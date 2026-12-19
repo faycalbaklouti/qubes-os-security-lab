@@ -1,0 +1,134 @@
+2869524c6545c35c2402c21570511fac1cff428a
+faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+tests: check PCI attachments after restarts
+
+Start a qube without the test device, then with it assigned while the
+qube was halted, then with it unassigned while halted. Check the
+attached devices after each start.
+
+For: https://github.com/QubesOS/qubes-core-admin/pull/855
+
+123ce9e1790bf329b6a00a0c0da35dd887355d90
+faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+tests: check the frontend a listed block device reports
+
+The backend lists the frontend after attachment and omits it after
+detachment. Check both forms, the device object and its serialized
+form, after attach, detach and reattach.
+
+For: https://github.com/QubesOS/qubes-core-admin/pull/855
+
+ea25eba338cf8969a4bb61fc1268832a46a8e7b9
+faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+tests: cover the attachment lookup of listed block devices
+
+Check one XML read per running domain, including dom0, when a backend
+with three block devices is listed. Check the frontend each listed
+device reports, and that a second backend exposing the same port id
+gets its own frontend. A device looked up on its own still reads libvirt
+on every access. An empty listing reads no XML.
+
+For: https://github.com/QubesOS/qubes-core-admin/pull/855
+
+3d51876ce8fdf1f68c2165f89ad94856dbe45e53
+faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+ext/block: look attachments up once per device listing
+
+Listing the block devices of a backend scanned the libvirt XML of the
+running qubes separately for each listed device:
+admin.vm.device.block.Available serializes every device, and
+BlockDevice.attachment read one running qube after another until it
+found the frontend.
+
+Build the attachment map once per listing instead, with the
+get_device_attachments() pass the extension already has, and give it
+to every listed device. Each listing takes one snapshot of the
+attachments. A device looked up on its own still reads libvirt on every
+access, through the same pass over all running qubes. The two callers
+that enumerate devices for the event cache take the frontend from the
+listed devices instead of a second pass. A listing of a qube without
+devices reads no XML at all.
+
+For: https://github.com/QubesOS/qubes-core-admin/pull/855
+Fixes QubesOS/qubes-issues#10569
+Fixes QubesOS/qubes-issues#9902
+
+4212b2eec7fa816752babf6ee5974450f206f6ee
+faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+tests: adapt block fixtures for online libvirt and any port
+
+TestApp mocks vmm with a bare Mock, whose offline_mode is a truthy
+Mock, so handlers that check it took the offline path unless a test
+configured it. Set it to False in the fixture, as the tests that
+exercise get_device_attachments() already do one by one. Let get_qdb()
+build the QubesDB entries of any port, not only sda.
+
+598e9699b46340547de92da2066ba5638ac74f2c
+faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+tests: cover the PCI device caches
+
+A second listing of dom0's PCI devices reuses the node data of the
+first one. A running qube's attached devices are read from libvirt
+once, and again after an attach, a detach or a shutdown. A listing that
+fails half way is not cached.
+
+For: https://github.com/QubesOS/qubes-core-admin/pull/855
+
+f6f6f37b877891f8ae2025138f8cb70f7fb52be1
+faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+ext/pci: cache PCI devices and their attachments
+
+Every dom0 PCI listing looked up the libvirt node of each device and
+read its XML twice, and every listing of the PCI devices attached to a
+qube read the qube's domain XML.
+
+Cache dom0's PCI device list for the life of qubesd, and with each
+device only its node XML string: nothing uses the libvirt node object
+once the XML is read. This assumes PCI hotplug is unsupported.
+
+Cache each running qube's attached PCI devices too. Drop a qube's list
+on device-attach, device-detach and domain-shutdown, so the next
+listing reads it from libvirt: assignments can also change while the
+qube is halted. Cache a list only once it is complete, so a listing
+that fails half way isn't kept, and clear both caches on qubes-close,
+like _cache_get.
+
+Unlike the version in #855, the attached-device listing doesn't skip
+PVH qubes: virt_mode is the configured mode, and a running qube keeps
+its PCI device when unassigning it switches the default to PVH.
+
+Changes made with virsh or xl don't invalidate the caches.
+
+Based on Ben Grande's "Cache libvirt device nodes" and "Cache PCI
+devices" (47888e0f) in QubesOS/qubes-core-admin#855.
+
+For: https://github.com/QubesOS/qubes-core-admin/pull/855
+Co-authored-by: Ben Grande <ben@invisiblethingslab.com>
+
+70f896529fae45d5ef05f29772132a5d6207afc3
+faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+tests: cover the virt_mode of dom0
+
+Check that virt_mode of dom0 follows the kernel for PV and PVH, and that
+dom0 rejects assignments. Repeated accesses open the file only once.
+Read errors give an empty string and the next read tries again.
+
+For: https://github.com/QubesOS/qubes-core-admin/pull/855
+
+58f0c2aa26c32506a63063ecb61017e83671a8d7
+faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+vm/adminvm: add the virt_mode property
+
+Reading virt_mode of dom0 raises AttributeError. Add a read-only
+property that returns the mode the kernel reports in
+/sys/hypervisor/guest_type, so it reads "pvh" once dom0 runs in PVH
+mode. The Xen driver of libvirt can't tell: it describes Domain-0 with
+a fixed OS type. If the kernel doesn't expose the guest type or the
+read fails, virt_mode is an empty string instead of an error.
+
+Cache the first successful read, as start_time does. The mode changes
+only when dom0 reboots, which also restarts qubesd. Retry failed reads
+on the next access.
+
+For: https://github.com/QubesOS/qubes-core-admin/pull/855
+

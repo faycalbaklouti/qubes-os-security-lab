@@ -1,0 +1,193 @@
+ 1:  58f0c2aa =  1:  58f0c2aa vm/adminvm: add the virt_mode property
+ 2:  70f89652 =  2:  70f89652 tests: cover the virt_mode of dom0
+ 3:  03698a4e !  3:  f6f6f37b Cache libvirt device nodes
+    @@
+      ## Metadata ##
+    -Author: Ben Grande <ben@invisiblethingslab.com>
+    +Author: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+     
+      ## Commit message ##
+    -    Cache libvirt device nodes
+    +    ext/pci: cache PCI devices and their attachments
+     
+    -    Assuming that hotplug is unsupported.
+    +    Every dom0 PCI listing looked up the libvirt node of each device and
+    +    read its XML twice, and every listing of the PCI devices attached to a
+    +    qube read the qube's domain XML.
+    +
+    +    Cache dom0's PCI device list for the life of qubesd, and with each
+    +    device only its node XML string: nothing uses the libvirt node object
+    +    once the XML is read. This assumes PCI hotplug is unsupported.
+    +
+    +    Cache each running qube's attached PCI devices too. Drop a qube's list
+    +    on device-attach, device-detach and domain-shutdown, so the next
+    +    listing reads it from libvirt: assignments can also change while the
+    +    qube is halted. Cache a list only once it is complete, so a listing
+    +    that fails half way isn't kept, and clear both caches on qubes-close,
+    +    like _cache_get.
+    +
+    +    Unlike the version in #855, the attached-device listing doesn't skip
+    +    PVH qubes: virt_mode is the configured mode, and a running qube keeps
+    +    its PCI device when unassigning it switches the default to PVH.
+    +
+    +    Changes made with virsh or xl don't invalidate the caches.
+    +
+    +    Based on Ben Grande's "Cache libvirt device nodes" and "Cache PCI
+    +    devices" (47888e0f) in QubesOS/qubes-core-admin#855.
+    +
+    +    For: https://github.com/QubesOS/qubes-core-admin/pull/855
+    +    Co-authored-by: Ben Grande <ben@invisiblethingslab.com>
+     
+      ## qubes/ext/pci.py ##
+     @@ qubes/ext/pci.py: class PCIDevice(qubes.device_protocol.DeviceInfo):
+                      port_id=port_id,
+                      devclass="pci",
+                  )
+    -+        self._hostdev_details = None
+     +        self._hostdev_details_xmldesc = None
+    -+        self._all_attached = None
+      
+              super().__init__(port)
+      
+    @@ qubes/ext/pci.py: class PCIDevice(qubes.device_protocol.DeviceInfo):
+              return result
+      
+     +    def hostdev_details_xmldesc(self) -> str:
+    -+        if self._hostdev_details is None:
+    ++        if self._hostdev_details_xmldesc is None:
+     +            assert self.backend_domain
+     +            assert self.libvirt_name
+    -+            self._hostdev_details = (
+    ++            self._hostdev_details_xmldesc = (
+     +                self.backend_domain.app.vmm.libvirt_conn.nodeDeviceLookupByName(
+     +                    self.libvirt_name
+    -+                )
+    ++                ).XMLDesc()
+     +            )
+    -+        assert self._hostdev_details
+    -+        if self._hostdev_details_xmldesc is None:
+    -+            self._hostdev_details_xmldesc = self._hostdev_details.XMLDesc()
+     +        assert self._hostdev_details_xmldesc
+     +        return self._hostdev_details_xmldesc
+     +
+    @@ qubes/ext/pci.py: class PCIDevice(qubes.device_protocol.DeviceInfo):
+      
+              self._vendor = result["vendor"] = (
+                  hostdev_xml.findtext("capability/vendor") or unknown
+    -@@ qubes/ext/pci.py: class PCIDevice(qubes.device_protocol.DeviceInfo):
+    +@@ qubes/ext/pci.py: class PCIDeviceExtension(qubes.ext.Extension):
+    +         super().__init__()
+    +         # lazy load this
+    +         self.pci_classes = {}
+    ++        self._all_devices = []
+    ++        self._attached = {}
+      
+    -     @property
+    -     def frontend_domain(self):
+    --        # TODO: cache this
+    --        all_attached = attached_devices(self.backend_domain.app)
+    --        return all_attached.get(self.port_id, None)
+    -+        if self._all_attached is None:
+    -+            # TODO: reload cache on hotplug with
+    -+            # VIR_DOMAIN_EVENT_ID_DEVICE_(ADDED|REMOVED)?
+    -+            self._all_attached = attached_devices(self.backend_domain.app)
+    -+        return self._all_attached.get(self.port_id, None)
+    +     @qubes.ext.handler("device-list:pci")
+    +     def on_device_list_pci(self, vm, event):
+    +@@ qubes/ext/pci.py: class PCIDeviceExtension(qubes.ext.Extension):
+    +         if vm.qid != 0:
+    +             return
+    + 
+    ++        if self._all_devices:
+    ++            yield from self._all_devices
+    ++            return
+    ++
+    ++        devices = []
+    +         for libvirt_name in vm.app.vmm.libvirt_conn.listDevices("pci"):
+    +             try:
+    +-                yield PCIDevice(
+    ++                dev = PCIDevice(
+    +                     Port(backend_domain=vm, port_id=None, devclass="pci"),
+    +                     libvirt_name=libvirt_name,
+    +                 )
+    ++                yield dev
+    ++                devices.append(dev)
+    +             except UnsupportedDevice as e:
+    +                 if libvirt_name not in unsupported_devices_warned:
+    +                     vm.log.warning(
+    +@@ qubes/ext/pci.py: class PCIDeviceExtension(qubes.ext.Extension):
+    +             except DeviceNotFound:
+    +                 # libvirt still lists a device that is gone from sysfs
+    +                 continue
+    ++        # cache only a complete list
+    ++        self._all_devices = devices
+    + 
+    +     @qubes.ext.handler("device-get:pci")
+    +     def on_device_get_pci(self, vm, event, port_id):
+    +@@ qubes/ext/pci.py: class PCIDeviceExtension(qubes.ext.Extension):
+    +         if not vm.app.vmm.offline_mode:
+    +             yield _cache_get(vm, port_id)
+    + 
+    ++    @qubes.ext.handler(
+    ++        "device-attach:pci", "device-detach:pci", "domain-shutdown"
+    ++    )
+    ++    def on_attached_changed(self, vm, event, **kwargs):
+    ++        # pylint: disable=unused-argument
+    ++        # read the attached devices from libvirt at the next listing;
+    ++        # assignments can also change while the qube is halted
+    ++        self._attached.pop(vm, None)
+    ++
+    +     @qubes.ext.handler("device-list-attached:pci")
+    +     def on_device_list_attached(
+    +         self, vm, event, **kwargs
+    +@@ qubes/ext/pci.py: class PCIDeviceExtension(qubes.ext.Extension):
+    +         # pylint: disable=unused-argument
+    +         if not vm.is_running() or isinstance(vm, qubes.vm.adminvm.AdminVM):
+    +             return
+    ++
+    ++        if vm in self._attached:
+    ++            yield from self._attached[vm]
+    ++            return
+    ++
+    ++        listed: list[tuple[qubes.device_protocol.DeviceInfo, dict]] = []
+    +         xml_desc = lxml.etree.fromstring(vm.libvirt_domain.XMLDesc())
+    + 
+    +         for hostdev in xml_desc.findall(
+    +@@ qubes/ext/pci.py: class PCIDeviceExtension(qubes.ext.Extension):
+    +                     Port(vm.app.domains[0], e.args[0], "pci"),
+    +                 )
+    +             yield dev, {}
+    ++            listed.append((dev, {}))
+    ++        # cache only a complete list
+    ++        self._attached[vm] = listed
+    + 
+    +     @qubes.ext.handler("device-pre-attach:pci")
+    +     def on_device_pre_attached_pci(self, vm, event, device, options):
+    +@@ qubes/ext/pci.py: class PCIDeviceExtension(qubes.ext.Extension):
+    +     def on_app_close(self, app, event):
+    +         # pylint: disable=unused-argument
+    +         _cache_get.cache_clear()
+    ++        self._all_devices = []
+    ++        self._attached.clear()
+      
+      
+    - class PCIDeviceExtension(qubes.ext.Extension):
+    + # FIXME: needs to be smarter when pci-hotplug arrives
+ 4:  9e330004 <  -:  -------- Cache PCI devices
+ 5:  36276600 <  -:  -------- ext/pci: keep the PCI device caches in step with qubes
+ 6:  9065e9fa <  -:  -------- ext/pci: keep only the node XML of a PCI device
+ 7:  0d54f396 =  4:  598e9699 tests: cover the PCI device caches
+ 8:  18cc2b51 =  5:  4212b2ee tests: adapt block fixtures for online libvirt and any port
+ 9:  40f6ae8b !  6:  3d51876c ext/block: look attachments up once per device listing
+    @@ Commit message
+         devices reads no XML at all.
+     
+         For: https://github.com/QubesOS/qubes-core-admin/pull/855
+    +    Fixes QubesOS/qubes-issues#10569
+    +    Fixes QubesOS/qubes-issues#9902
+     
+      ## qubes/ext/block.py ##
+     @@ qubes/ext/block.py: import asyncio
+10:  c8668521 =  7:  ea25eba3 tests: cover the attachment lookup of listed block devices
+11:  f66357e5 =  8:  123ce9e1 tests: check the frontend a listed block device reports
+12:  b66215b5 =  9:  2869524c tests: check PCI attachments after restarts
