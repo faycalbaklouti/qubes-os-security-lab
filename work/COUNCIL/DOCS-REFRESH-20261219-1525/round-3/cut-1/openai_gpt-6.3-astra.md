@@ -1,0 +1,4 @@
+REPLACE "hughsie, a fwupd maintainer, replied:" WITH "fwupd maintainer hughsie replied:" because the shorter attribution keeps the name and role.
+REPLACE "On 19 December 2026, hughsie, a fwupd maintainer, wrote on the pull request:" WITH "On 19 December 2026, fwupd maintainer hughsie replied:" because the preceding sentence already identifies and links the pull request.
+REPLACE "The fix states were checked on 18 December 2026, and those on GitHub again on 19 December." WITH "Fix states checked: 18 December 2026 (all), 19 December (GitHub only)." because the dates and scope are easier to scan.
+REPLACE "On 19 December, hughsie, a fwupd maintainer, wrote on our fix:" WITH "On 19 December, fwupd maintainer hughsie wrote on our fix:" because the role fits before the name without interrupting the sentence.
