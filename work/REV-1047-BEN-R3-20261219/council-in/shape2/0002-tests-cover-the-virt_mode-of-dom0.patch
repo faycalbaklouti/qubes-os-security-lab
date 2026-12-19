@@ -1,0 +1,51 @@
+From 70f896529fae45d5ef05f29772132a5d6207afc3 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 18 Dec 2026 11:21:22 +0000
+Subject: [PATCH 2/9] tests: cover the virt_mode of dom0
+
+Check that virt_mode of dom0 follows the kernel for PV and PVH, and that
+dom0 rejects assignments. Repeated accesses open the file only once.
+Read errors give an empty string and the next read tries again.
+
+For: https://github.com/QubesOS/qubes-core-admin/pull/855
+---
+ qubes/tests/vm/adminvm.py | 23 +++++++++++++++++++++++
+ 1 file changed, 23 insertions(+)
+
+diff --git a/qubes/tests/vm/adminvm.py b/qubes/tests/vm/adminvm.py
+index 5589123b..d0d7857e 100644
+--- a/qubes/tests/vm/adminvm.py
++++ b/qubes/tests/vm/adminvm.py
+@@ -79,6 +79,29 @@ class TC_00_AdminVM(qubes.tests.QubesTestCase):
+     def test_001_property_icon(self):
+         self.assertEqual(self.vm.icon, "adminvm-black")
+ 
++    def test_002_property_virt_mode(self):
++        for error in (FileNotFoundError, OSError):
++            with self.subTest(error=error), unittest.mock.patch(
++                "builtins.open", side_effect=error
++            ):
++                self.assertEqual(self.vm.virt_mode, "")
++        with unittest.mock.patch(
++            "builtins.open", unittest.mock.mock_open(read_data="PV\n")
++        ) as mock_open:
++            for _ in range(3):
++                self.assertEqual(self.vm.virt_mode, "pv")
++        mock_open.assert_called_once_with(
++            "/sys/hypervisor/guest_type", encoding="ascii"
++        )
++        with self.assertRaises(qubes.exc.QubesPropertyValueError):
++            self.vm.virt_mode = "pvh"
++
++    def test_003_property_virt_mode_pvh(self):
++        with unittest.mock.patch(
++            "builtins.open", unittest.mock.mock_open(read_data="PVH\n")
++        ):
++            self.assertEqual(self.vm.virt_mode, "pvh")
++
+     def test_100_xid(self):
+         self.assertEqual(self.vm.xid, 0)
+ 
+-- 
+2.43.0
+

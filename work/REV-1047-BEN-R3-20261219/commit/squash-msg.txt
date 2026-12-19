@@ -1,0 +1,28 @@
+ext/pci: cache the PCI device lists
+
+Every dom0 PCI listing looked up the libvirt node of each device and
+read its XML twice, and every listing of the PCI devices attached to a
+qube read the qube's domain XML.
+
+Cache dom0's PCI device list for the life of qubesd, and with each
+device only its node XML string: nothing uses the libvirt node object
+once the XML is read. This assumes PCI hotplug is unsupported.
+
+Cache each running qube's attached PCI devices too. Drop a qube's list
+on device-attach, device-detach and domain-shutdown, so the next
+listing reads it from libvirt: assignments can also change while the
+qube is halted. Cache a list only once it is complete, so a listing
+that fails half way isn't kept, and clear both caches on qubes-close,
+like _cache_get.
+
+Unlike the version in #855, the attached-device listing doesn't skip
+PVH qubes: virt_mode is the configured mode, and a running qube keeps
+its PCI device when unassigning it switches the default to PVH.
+
+Changes made with virsh or xl don't invalidate the caches.
+
+Based on Ben Grande's "Cache libvirt device nodes" and "Cache PCI
+devices" (47888e0f) in QubesOS/qubes-core-admin#855.
+
+For: https://github.com/QubesOS/qubes-core-admin/pull/855
+Co-authored-by: Ben Grande <ben@invisiblethingslab.com>
