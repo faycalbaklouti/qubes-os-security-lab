@@ -2,10 +2,10 @@
  "__typename": "PullRequest",
  "number": 3,
  "title": "Read .ssh-add-option whenever it exists [sec:mid]",
- "body": "An attacker controlling a client qube with qrexec access to the vault's split-ssh agent can sign without the confirmation, host or lifetime limits set for each key. The private key stays in the vault, but only these limits restrict its use by a compromised client. This requires the opt-in qubes-split-ssh package and option files in a Fedora vault, where SELinux enforces by default. On Qubes OS 4.3.2 with the shipped 1.1.0 in a Fedora 44 vault, the repository's test_080 showed a service-loaded `-c` key signing without confirmation.\n\nAt every start, including vault boot when configured, the service loads every key without its options. The script runs as `init_t`, which can see files in `~/.ssh` but not read them. The `-r` check therefore skips the options even though `cat` runs unconfined and can read them. On every template, the same check makes `split-ssh add` and `split-ssh reload` silently ignore existing but unreadable option files.\n\nBoth scripts now check for existence and let `cat` read the file under `set -e`. A missing file still means no options. An unreadable file or a dangling link prints the file and the reason and stops the script before the key is loaded, as DemiMarie asked. The service fails and restarts every 5 seconds, offering no keys until the file is fixed. `split-ssh reload` leaves the agent with only the keys loaded before the bad one.\n\nThe SELinux labelling of the helper scripts is unchanged. I asked about it separately, because moving them or adding a file context affects paths the Ansible collection's tests check.\n\n<details><summary><strong>Testing and verification</strong></summary>\n\nOn Qubes OS 4.3.2 with fedora-44-xfce (SELinux enforcing) and debian-13-xfce and packages built from each commit, the shipped 1.1.0 fails the three new tests on Fedora. Both 11-test runs finished without failures, with one skip each from setUp's install check. The fix alone passed all 8 existing tests on Debian 13. From a client qube after a vault boot, keys with `-c`, `-h github.com` and a linked `-c` option file are refused, the plain key signs, and a mode-000 or dangling option file stops `split-ssh reload` and the service until it is fixed. I did not test the real Ansible role or an SSH login to a real host with the `-h` key. Full logs and the remaining limits: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/5b492b05148ebbe54e8b2770cb161738cad95260/proofs/QubesOS__qubes-app-linux-split-ssh__3-r3/README.md.\n\n</details>\n\n<details><summary>Decisive lines</summary>\n\nFedora 44, shipped 1.1.0:\n\n```\nAssertionError: 0 == 0 : the agent signed without confirmation\nAssertionError: 0 == 0 : reload ignored: install -m 000 /dev/null\nAssertionError: False is not true : the agent service did not fail on the option file\nRan 11 tests in 9538.721s\nFAILED (failures=3)\n```\n\nThis branch, Fedora 44 and Debian 13:\n\n```\nRan 11 tests in 7828.451s\nOK (skipped=1)\nRan 11 tests in 6280.083s\nOK (skipped=1)\n```\n\nFix commit alone, Debian 13:\n\n```\nRan 8 tests in 333.993s\nOK\n```\n\nClient qube, this branch:\n\n```\nCouldn't sign message (signer): agent refused operation\ncat: /home/user/.ssh/identities.d/work/id_confirm.ssh-add-option: Permission denied\nThe agent has no identities.\n```\n\n</details>\n\nRelated to QubesOS/qubes-issues#11396\n\nWritten with AI assistance: Claude Opus 5.5 wrote the patch and the tests and ran every build and test shown here on Qubes OS 4.3.2, Claude Fable 5.1 wrote this text, GPT 6.3 Astra reviewed the plan, the patch and the text, the model that first found the bug was not recorded, and no step was checked by hand.\n",
+ "body": "The attacker is a compromised client qube that the qrexec policy allows to use the vault's agent. It controls only its own qube and sends sign requests through the forwarded socket. The vault's agent restricts each key by confirmation at each use, destination host or lifetime. In a Fedora-based vault the agent service loads every key without these limits at each start. Shown on Qubes OS 4.3.2 with the shipped 1.1.0: after a Fedora 44 vault boot, a client qube signed with every restricted key without any of these limits.\n\nOn every template, `split-ssh add` and `split-ssh reload` also silently ignore existing but unreadable option files.\n\nBoth scripts used `-r` to check the option file. The service's script is labelled `lib_t`, so systemd runs it as `init_t`, which may stat files in the user's SSH directory but not read them. The test is false and the options are skipped.\n\nThe service and both commands now share one Python loader, `load-keys`. For an existing but unreadable option file, dangling link, directory or NUL byte, the loader names the file, reports the reason and skips the key. `split-ssh` stops at the first key that fails and exits non-zero. The service reports the error in its journal, skips that key and loads the others. Both did the same when ssh-add failed. The service runs `load-keys` through `runuser` as the vault user, so the option files are read in the domain that already reads the keys. The service now logs ssh-add's messages to its journal. The packages depend on python3.\n\nThe helper scripts' SELinux labelling remains an open issue.\n\n<details><summary><strong>Testing and verification</strong></summary>\n\nI ran this on Qubes OS 4.3.2 on bare metal, with throwaway clones of fedora-44-xfce (SELinux enforcing) and debian-13-xfce as vault and client, and packages built from each commit with the repository's spec, debian/ and PKGBUILD files. With the shipped 1.1.0 on Fedora 44 a client signed with all five test keys after a vault boot and `split-ssh reload` with a mode-000 option file exited 0; with this branch the `-c`, `-h` and linked keys are refused, the `-t 60` key is gone at 131 s, there are no AVC denials, and `reload` names the file and exits 1, on Fedora 44 and Debian 13 alike. With readable option files, both commands and a service restart load all five keys. The three new tests fail on the shipped package and pass on the branch. Without an askpass program, the service's agent refuses `-c` keys; I didn't test the real Ansible role or an SSH login to a real host with the `-h` key, and the Arch package was only built. Full logs: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/85aed352a23ff33aaf09f0530e8cb1160428fe86/proofs/QubesOS__qubes-app-linux-split-ssh__3-r4/README.md\n\n</details>\n\n<details><summary>Before: shipped 1.1.0, Fedora 44 vault, after a vault boot</summary>\n\n```\nSELinux Enforcing; AVC denials this boot: 5\n      1   avc:  denied  { read } for  comm=\"start-agent\" name=\"id_confirm.ssh-add-option\" dev=\"xvdb\" scontext=system_u:system_r:init_t:s0 tcontext=unconfined_u:object_r:ssh_home_t:s0 tclass=file permissive=0\n$ ssh-keygen -Y sign -f k.pub -n test m   # key 'confirm-each-use'\nSigning file m\nWrite signature to m.sig\n  => SIGNED for the client\n```\n\nThe `only-github`, `linked-options` and `no-options` keys sign the same way, and at 131 s the `lifetime-60s` key is still offered and still signs. `split-ssh reload work` with a mode-000 option file: `(exit 0)`, all keys added. The service restarted with a dangling option link: the key loaded, the journal names no file. Debian 13 applies the options, but `reload` and the service are silent in the same two cases.\n\n</details>\n\n<details><summary>After: this branch, Fedora 44 vault, after a vault boot</summary>\n\n```\nSELinux Enforcing; AVC denials this boot: 0\nstart-agent[794]: Identity added: /home/user/.ssh/identities.d/work/id_confirm (confirm-each-use)\nstart-agent[794]: The user must confirm each use of the key\nstart-agent[796]: Lifetime set to 00:01:00\n$ ssh-keygen -Y sign -f k.pub -n test m   # key 'confirm-each-use'\nSigning file m\nCouldn't sign message (signer): agent refused operation\n  => refused\n```\n\n`only-github` and `linked-options` are refused the same way, `lifetime-60s` and `no-options` sign, and at 131 s: `key 'lifetime-60s': not offered by the agent`. `split-ssh reload work` with the mode-000 file: `/home/user/.ssh/identities.d/work/id_confirm.ssh-add-option: Permission denied`, `(exit 1)`, `The agent has no identities.` The service restarted with a dangling option link: journal `.../id_confirm.ssh-add-option: No such file or directory`, that key absent, the other four present. Debian 13 gives the same results.\n\n</details>\n\n<details><summary>Test results</summary>\n\n```\nshipped 1.1.0, Fedora 44:     Ran 11 tests in 324.954s   FAILED (failures=3)   test_080, test_090, test_100\nshipped 1.1.0, Debian 13:     Ran 11 tests in 276.888s   FAILED (failures=2)   test_090, test_100\nfix commit alone, Fedora 44:  Ran 8 tests in 171.780s    OK\nbranch, Fedora 44:            Ran 11 tests in 232.057s   OK\nbranch, Debian 13:            Ran 11 tests in 189.803s   OK\nnew tests on the shipped package again, Fedora 44: Ran 3 tests in 135.973s  FAILED (failures=3)\n```\n\n</details>\n\nRelated to QubesOS/qubes-issues#11396\n\nWritten with AI assistance: Claude Fable 5.1 wrote the code, the tests and this text (from a fact sheet) and ran every build and test shown here on Qubes OS 4.3.2, Claude Opus 5.5 did the reading and the SELinux analysis, GPT 6.3 Astra reviewed the plan, the code and the final tree in four rounds, Gemini 4 Neon and GPT 6.3 Astra cut and reviewed this text, and no step was checked by hand.\n",
  "state": "OPEN",
  "createdAt": "2026-12-12T11:23:03Z",
- "updatedAt": "2026-12-18T20:17:02Z",
+ "updatedAt": "2026-12-18T23:51:50Z",
  "url": "https://github.com/QubesOS/qubes-app-linux-split-ssh/pull/3",
  "author": {
   "login": "faycalbaklouti"
@@ -44,12 +44,22 @@
     "updatedAt": "2026-12-18T20:17:02Z",
     "url": "https://github.com/QubesOS/qubes-app-linux-split-ssh/pull/3#issuecomment-7852198441",
     "body": "I would switch to Python for this."
+   },
+   {
+    "author": {
+     "login": "faycalbaklouti"
+    },
+    "authorAssociation": "NONE",
+    "createdAt": "2026-12-18T23:51:50Z",
+    "updatedAt": "2026-12-18T23:51:50Z",
+    "url": "https://github.com/QubesOS/qubes-app-linux-split-ssh/pull/3#issuecomment-7856708463",
+    "body": "The agent service, `split-ssh add` and `reload` now share `load-keys`, a Python program installed beside the two helpers.\n\nIf an existing option file can't be read (permission denied, dangling link, directory or NUL byte), `load-keys` reports the file and the error and skips that key. Both commands stop and exit non-zero. The service logs the error and loads the other keys instead of restarting every 5 seconds. The service runs `load-keys` through `runuser` as the vault user, as it did for `ssh-add`. On Fedora the same domain now reads both option files and keys. The start script keeps its path and label, so the labelling half of the issue stays open.\n\nI tested each commit's packages on Qubes OS 4.3.2 with Fedora 44 (SELinux enforcing) and Debian 13 vaults. Boot produces no AVC denials. The client can sign with plain and `-t` keys but not `-c`, `-h` or linked-option keys. With a mode-000 option file, `split-ssh reload` prints `<file>: Permission denied` and exits 1 with an empty agent. On restart, the service logs `<file>: No such file or directory` for a dangling option link and loads only the other four keys. All 11 repository tests pass on both.\n\nWritten with AI assistance (code, tests and this reply by Claude Fable 5.1, the reply written from a fact sheet; the plan, the code and the final tree reviewed by GPT 6.3 Astra in four council rounds; the reply cut by GPT 6.3 Astra).\n"
    }
   ]
  },
  "isDraft": false,
  "headRefName": "selinux-option-files",
- "headRefOid": "612d6d38cf889944e41044269777f9e287b4b9bf",
+ "headRefOid": "c4a83de52d4eab9e77495cd389b8482895f01169",
  "baseRefName": "main",
  "mergeable": "MERGEABLE",
  "reviews": {
@@ -59,10 +69,10 @@
   "nodes": [
    {
     "commit": {
-     "oid": "f437b3c3442c79765310591b5f86571deb94a294",
+     "oid": "56e3b9efdd2efa84ae01608835717c1d0498926c",
      "messageHeadline": "Read .ssh-add-option whenever it exists",
-     "message": "Read .ssh-add-option whenever it exists\n\nThe agent service and split-ssh silently ignore a key's options when\nthe shell considers its .ssh-add-option file unreadable.\n\nIn a Fedora vault with SELinux enforcing, the service does this for\nevery key that has an option file. The start-agent script has the\nlib_t label, so systemd runs it as init_t. That domain can stat files\nlabelled ssh_home_t but can't read them. cat, started from the script,\nruns as unconfined_service_t and can.\n\nTest only that the file exists and let cat read it. -L also counts a\nlink that the shell can't follow, which -e alone reports as missing.\nWhen cat fails, set -e stops the script before the key is loaded. The\nservice then exits, and its unit restarts it after 5 seconds.\n\nQubesOS/qubes-issues#11396",
-     "authoredDate": "2026-12-16T04:39:11Z",
+     "message": "Read .ssh-add-option whenever it exists\n\nThe agent service and split-ssh silently ignore a key's options when\nthe shell considers its .ssh-add-option file unreadable.\n\nIn a Fedora vault with SELinux enforcing, the service does this for\nevery key that has an option file. The start-agent script is labelled\nlib_t, so systemd runs it as init_t, which may stat files in ~/.ssh\nbut not read them. The -r test fails and the service loads the key\nwithout its options.\n\nAdd load-keys, a Python program that loads the keys of one directory,\nand have both scripts call it. It reads a key's option file whenever\nthe path exists. A file it can't read, a dangling link or a NUL byte\nin the options is an error: it prints the file and the reason and\ndoes not load that key. When split-ssh scans the directory it stops\nat the first key that fails to load and exits non-zero, as it already\ndid when ssh-add failed. The service passes --ignore-errors and keeps\nthe agent running with the keys that did load, as it did when ssh-add\nfailed; ssh-add's messages now reach the journal.\n\nThe service runs load-keys as the vault user through runuser, like\nssh-agent and ssh-add. The vault user reads the option files in the\nSELinux domain that already reads the keys, and the start script no\nlonger reads the option files itself.\n\nQubesOS/qubes-issues#11396",
+     "authoredDate": "2026-12-18T21:32:43Z",
      "author": {
       "name": "faycalbaklouti",
       "email": "133955468+faycalbaklouti@users.noreply.github.com"
@@ -71,10 +81,10 @@
    },
    {
     "commit": {
-     "oid": "612d6d38cf889944e41044269777f9e287b4b9bf",
+     "oid": "c4a83de52d4eab9e77495cd389b8482895f01169",
      "messageHeadline": "tests: cover unreadable .ssh-add-option files",
-     "message": "tests: cover unreadable .ssh-add-option files\n\nCheck that the agent service enforces a key's confirmation option.\nCheck that the service and 'split-ssh reload' fail when the option\nfile exists but can't be read, and that the service loads the key\nagain once the file is fixed.\n\nThe agent socket appears before the agent has loaded its keys, so the\nnew tests poll with wait_for(), the loop taken out of\nwait_for_socket().\n\nQubesOS/qubes-issues#11396",
-     "authoredDate": "2026-12-16T04:39:11Z",
+     "message": "tests: cover unreadable .ssh-add-option files\n\nCheck that the agent service enforces a key's confirmation option. An\noption file that exists but can't be read must stop 'split-ssh reload'\nbefore the next key and be named in its error; the service must report\nit, skip that key and load the others.\n\nThe agent socket appears before the agent has loaded its keys, so the\nnew tests poll with wait_for(), the loop taken out of\nwait_for_socket().\n\nQubesOS/qubes-issues#11396",
+     "authoredDate": "2026-12-18T21:32:43Z",
      "author": {
       "name": "faycalbaklouti",
       "email": "133955468+faycalbaklouti@users.noreply.github.com"
@@ -86,18 +96,48 @@
  "files": {
   "nodes": [
    {
-    "path": "src/split-ssh",
+    "path": "Makefile",
     "additions": 1,
     "deletions": 1
+   },
+   {
+    "path": "archlinux/PKGBUILD.in",
+    "additions": 1,
+    "deletions": 1
+   },
+   {
+    "path": "debian/control",
+    "additions": 1,
+    "deletions": 0
+   },
+   {
+    "path": "debian/qubes-split-ssh.install",
+    "additions": 1,
+    "deletions": 0
+   },
+   {
+    "path": "rpm_spec/split-ssh.spec.in",
+    "additions": 2,
+    "deletions": 0
+   },
+   {
+    "path": "src/load-keys",
+    "additions": 64,
+    "deletions": 0
+   },
+   {
+    "path": "src/split-ssh",
+    "additions": 1,
+    "deletions": 19
    },
    {
     "path": "src/start-agent",
-    "additions": 1,
-    "deletions": 1
+    "additions": 2,
+    "deletions": 14
    },
    {
     "path": "tests/splitssh/tests.py",
-    "additions": 80,
+    "additions": 99,
     "deletions": 4
    }
   ]

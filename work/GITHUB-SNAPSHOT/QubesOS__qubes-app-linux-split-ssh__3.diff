@@ -1,34 +1,204 @@
+diff --git a/Makefile b/Makefile
+index 1c60d7d..09f0d9a 100644
+--- a/Makefile
++++ b/Makefile
+@@ -25,7 +25,7 @@ build:
+ 
+ install-vm-common:
+ 	install -d $(DESTDIR)$(LIBDIR)/split-ssh
+-	install -m 0755 -t $(DESTDIR)$(LIBDIR)/split-ssh src/start-agent src/start-forwarder
++	install -m 0755 -t $(DESTDIR)$(LIBDIR)/split-ssh src/start-agent src/start-forwarder src/load-keys
+ 	install -D -m 0755 src/split-ssh $(DESTDIR)/usr/bin/split-ssh
+ 	install -D -m 0755 qubes-rpc/qubes.SshAgent $(DESTDIR)/etc/qubes-rpc/qubes.SshAgent
+ 	install -D -m 0644 src/qubes-ssh.sh $(DESTDIR)/etc/profile.d/qubes-ssh.sh
+diff --git a/archlinux/PKGBUILD.in b/archlinux/PKGBUILD.in
+index 35f9655..084f190 100644
+--- a/archlinux/PKGBUILD.in
++++ b/archlinux/PKGBUILD.in
+@@ -6,7 +6,7 @@ pkgdesc="The Qubes service for secure ssh-agent separation"
+ arch=(any)
+ url="https://www.qubes-os.org/"
+ license=(GPL-2.0-or-later)
+-depends=(socat openssh)
++depends=(socat openssh python)
+ _pkgnvr="${pkgname}-${pkgver}-${pkgrel}"
+ source=("${_pkgnvr}.tar.gz")
+ sha256sums=(SKIP)
+diff --git a/debian/control b/debian/control
+index 12884e9..617eea8 100644
+--- a/debian/control
++++ b/debian/control
+@@ -12,6 +12,7 @@ Architecture: all
+ Depends:
+  socat,
+  openssh-client,
++ python3,
+  qubes-core-agent,
+  ${misc:Depends}
+ Description: The Qubes service for secure ssh-agent separation
+diff --git a/debian/qubes-split-ssh.install b/debian/qubes-split-ssh.install
+index 541b373..45e6b0c 100644
+--- a/debian/qubes-split-ssh.install
++++ b/debian/qubes-split-ssh.install
+@@ -1,5 +1,6 @@
+ usr/lib/split-ssh/start-agent
+ usr/lib/split-ssh/start-forwarder
++usr/lib/split-ssh/load-keys
+ usr/bin/split-ssh
+ etc/qubes-rpc/qubes.SshAgent
+ etc/profile.d/qubes-ssh.sh
+diff --git a/rpm_spec/split-ssh.spec.in b/rpm_spec/split-ssh.spec.in
+index 8769238..e8aba6c 100644
+--- a/rpm_spec/split-ssh.spec.in
++++ b/rpm_spec/split-ssh.spec.in
+@@ -39,6 +39,7 @@ BuildRequires:	make
+ 
+ Requires:	socat
+ Requires:	openssh-clients
++Requires:	python3
+ Requires:	qubes-core-agent-qrexec
+ 
+ Source0: %{name}-%{version}.tar.gz
+@@ -68,6 +69,7 @@ rm -rf $RPM_BUILD_ROOT
+ %dir /usr/lib/split-ssh
+ /usr/lib/split-ssh/start-agent
+ /usr/lib/split-ssh/start-forwarder
++/usr/lib/split-ssh/load-keys
+ /usr/bin/split-ssh
+ /etc/qubes-rpc/qubes.SshAgent
+ /etc/profile.d/qubes-ssh.sh
+diff --git a/src/load-keys b/src/load-keys
+new file mode 100755
+index 0000000..8474c61
+--- /dev/null
++++ b/src/load-keys
+@@ -0,0 +1,64 @@
++#!/usr/bin/python3
++# Load the keys in <keydir> into the agent at SSH_AUTH_SOCK with the options
++# from <key>.ssh-add-option; a key whose option file can't be read is skipped.
++
++import argparse
++import errno
++import glob
++import os
++import subprocess
++import sys
++
++
++def is_private_key(path: str) -> bool:
++    if path.endswith((".pub", ".ssh-add-option")) or not os.path.isfile(path):
++        return False
++    try:
++        with open(path, "rb") as f:
++            return b"PRIVATE KEY-----" in f.read()
++    except OSError:
++        return False
++
++
++def read_options(path: str) -> list[bytes]:
++    try:
++        os.lstat(path)
++    except FileNotFoundError:
++        return []
++    with open(path, "rb") as f:
++        options = f.read().split()
++    if any(b"\0" in option for option in options):
++        raise OSError(errno.EINVAL, "embedded null byte", path)
++    return options
++
++
++def main() -> int:
++    parser = argparse.ArgumentParser()
++    parser.add_argument(
++        "--ignore-errors",
++        action="store_true",
++        help="report a key that fails to load and go on with the others",
++    )
++    parser.add_argument("keydir")
++    args = parser.parse_args()
++    found = False
++    for key in sorted(glob.glob(os.path.join(glob.escape(args.keydir), "*"))):
++        if not is_private_key(key):
++            continue
++        found = True
++        try:
++            options = read_options(key + ".ssh-add-option")
++            ret = subprocess.call(["ssh-add", *options, "--", key])
++        except OSError as e:
++            print("{}: {}".format(e.filename, e.strerror), file=sys.stderr)
++            ret = 1
++        if ret != 0 and not args.ignore_errors:
++            return ret
++    if not found:
++        print("no keys found in {}".format(args.keydir), file=sys.stderr)
++        return 0 if args.ignore_errors else 1
++    return 0
++
++
++if __name__ == "__main__":
++    sys.exit(main())
 diff --git a/src/split-ssh b/src/split-ssh
-index 30afe90..0b43265 100755
+index 30afe90..700145f 100755
 --- a/src/split-ssh
 +++ b/src/split-ssh
-@@ -84,7 +84,7 @@ load_from_dir() {
-         grep -q -- "PRIVATE KEY-----" "$key" 2>/dev/null || continue
-         found=1
-         opts=""
+@@ -75,25 +75,7 @@ load_from_dir() {
+         echo "no key directory: $keydir" >&2
+         exit 1
+     }
+-    found=0
+-    for key in "$keydir"/*; do
+-        [ -f "$key" ] || continue
+-        case "$key" in
+-            *.pub|*.ssh-add-option) continue ;;
+-        esac
+-        grep -q -- "PRIVATE KEY-----" "$key" 2>/dev/null || continue
+-        found=1
+-        opts=""
 -        if [ -r "${key}.ssh-add-option" ]; then
-+        if [ -L "${key}.ssh-add-option" ] || [ -e "${key}.ssh-add-option" ]; then
-             opts=$(cat -- "${key}.ssh-add-option")
-         fi
-         # shellcheck disable=SC2086
+-            opts=$(cat -- "${key}.ssh-add-option")
+-        fi
+-        # shellcheck disable=SC2086
+-        SSH_AUTH_SOCK="$sock" ssh-add $opts -- "$key"
+-    done
+-    [ "$found" = 1 ] || {
+-        echo "no keys found in $keydir" >&2
+-        exit 1
+-    }
++    SSH_AUTH_SOCK="$sock" /usr/lib/split-ssh/load-keys "$keydir"
+ }
+ 
+ case "$cmd" in
 diff --git a/src/start-agent b/src/start-agent
-index c96dbc9..c9cc7b1 100755
+index c96dbc9..93d0657 100755
 --- a/src/start-agent
 +++ b/src/start-agent
-@@ -41,7 +41,7 @@ for key in "$KEYDIR"/*; do
-     esac
-     grep -q -- "PRIVATE KEY-----" "$key" || continue
-     opts=""
+@@ -34,19 +34,7 @@ while [ ! -S "$SOCK" ] && [ $i -lt 20 ]; do
+     i=$((i + 1))
+ done
+ 
+-for key in "$KEYDIR"/*; do
+-    [ -f "$key" ] || continue
+-    case "$key" in
+-        *.pub|*.ssh-add-option) continue ;;
+-    esac
+-    grep -q -- "PRIVATE KEY-----" "$key" || continue
+-    opts=""
 -    if [ -r "${key}.ssh-add-option" ]; then
-+    if [ -L "${key}.ssh-add-option" ] || [ -e "${key}.ssh-add-option" ]; then
-         opts=$(cat -- "${key}.ssh-add-option")
-     fi
-     # shellcheck disable=SC2086
+-        opts=$(cat -- "${key}.ssh-add-option")
+-    fi
+-    # shellcheck disable=SC2086
+-    runuser -u "$USER" -- env SSH_AUTH_SOCK="$SOCK" ssh-add $opts "$key" \
+-        2>/dev/null || true
+-done
++runuser -u "$USER" -- env SSH_AUTH_SOCK="$SOCK" \
++    /usr/lib/split-ssh/load-keys --ignore-errors "$KEYDIR"
+ 
+ wait "$AGENT_PID"
 diff --git a/tests/splitssh/tests.py b/tests/splitssh/tests.py
-index 0b9a7ba..4f96188 100644
+index 0b9a7ba..33d028b 100644
 --- a/tests/splitssh/tests.py
 +++ b/tests/splitssh/tests.py
-@@ -86,12 +86,31 @@ def setUp(self):
+@@ -86,12 +86,43 @@ def setUp(self):
          self.frontend_sock = "$HOME/.split-ssh/{}.sock".format(self.agent)
          self.wait_for_socket(self.frontend, self.frontend_sock)
  
@@ -55,16 +225,28 @@ index 0b9a7ba..4f96188 100644
 +        )
 +        self.assertEqual(ret, 0, "cannot restart the agent service")
 +
-+    def wait_for_key(self):
++    def wait_for_key(self, comment):
 +        listed = "SSH_AUTH_SOCK={} ssh-add -l | grep -qF {}".format(
-+            self.backend_sock, self.key_comment
++            self.backend_sock, comment
 +        )
 +        if not self.wait_for(self.backend, listed):
-+            self.fail("the agent does not list the key")
++            self.fail("the agent does not list the key {}".format(comment))
++
++    def add_second_key(self):
++        # id_test2 sorts after id_test and has no option file.
++        comment = "{}-second".format(self.agent)
++        ret = self.backend.run(
++            "ssh-keygen -q -t ed25519 -N '' -C {} -f {}/id_test2".format(
++                comment, self.keydir
++            ),
++            wait=True,
++        )
++        self.assertEqual(ret, 0, "cannot generate the second key")
++        return comment
  
      def ssh_add(self, vm, sock, args):
          p = vm.run(
-@@ -235,6 +254,63 @@ def test_070_cli_rejects_bad_agent(self):
+@@ -235,6 +266,70 @@ def test_070_cli_rejects_bad_agent(self):
          ret = self.backend.run("split-ssh list ../etc", wait=True)
          self.assertNotEqual(ret, 0, "invalid agent name was not rejected")
  
@@ -77,7 +259,7 @@ index 0b9a7ba..4f96188 100644
 +        )
 +        self.assertEqual(ret, 0, "cannot write the option file")
 +        self.restart_agent()
-+        self.wait_for_key()
++        self.wait_for_key(self.key_comment)
 +        ret, _, err = self.ssh_add(
 +            self.backend,
 +            self.backend_sock,
@@ -87,8 +269,15 @@ index 0b9a7ba..4f96188 100644
 +        self.assertIn("agent refused operation", err)
 +
 +    def test_090_cli_reload_fails_on_unreadable_options(self):
++        # id_test sorts first, so the CLI stops before the second key.
++        self.add_second_key()
 +        optfile = "{}/id_test.ssh-add-option".format(self.keydir)
-+        for create in ("install -m 000 /dev/null", "ln -sf /nonexistent"):
++        # Each command replaces the file the one before it left behind.
++        for create in (
++            "printf -- '-c\\0\\n' >",
++            "install -m 000 /dev/null",
++            "ln -sf /nonexistent",
++        ):
 +            ret = self.backend.run("{} {}".format(create, optfile), wait=True)
 +            self.assertEqual(ret, 0, "cannot create the option file")
 +            p = self.backend.run(
@@ -101,29 +290,29 @@ index 0b9a7ba..4f96188 100644
 +            self.assertIn(optfile, stderr.decode())
 +            # ssh-add -l exits 1 for an agent without keys, 2 without an agent
 +            ret, out, err = self.ssh_add(self.backend, self.backend_sock, "-l")
-+            self.assertEqual(ret, 1, "cannot list the agent: {}".format(err))
-+            self.assertNotIn(self.key_comment, out)
++            self.assertEqual(
++                ret, 1, "the agent still holds keys: {}{}".format(out, err)
++            )
 +
-+    def test_100_agent_fails_on_unreadable_options(self):
++    def test_100_agent_skips_key_with_unreadable_options(self):
++        second = self.add_second_key()
 +        optfile = "{}/id_test.ssh-add-option".format(self.keydir)
 +        ret = self.backend.run("ln -sf /nonexistent " + optfile, wait=True)
 +        self.assertEqual(ret, 0, "cannot create the option file")
 +        self.restart_agent()
-+        unit = "split-ssh-agent@{}.service".format(self.agent)
-+        failed = (
-+            "journalctl -b -u {u} | grep -qF {f} && "
-+            '[ "$(systemctl show -p NRestarts --value {u})" -gt 0 ]'.format(
-+                u=unit, f=optfile
++        self.wait_for_key(second)
++        logged = (
++            "journalctl -b -u split-ssh-agent@{}.service | grep -qF {}".format(
++                self.agent, optfile
 +            )
 +        )
 +        self.assertTrue(
-+            self.wait_for(self.backend, failed, user="root"),
-+            "the agent service did not fail on the option file",
++            self.wait_for(self.backend, logged, user="root"),
++            "the agent service did not report the option file",
 +        )
-+        # Once the file is fixed, the unit's restart loads the key again.
-+        ret = self.backend.run("rm " + optfile, wait=True)
-+        self.assertEqual(ret, 0, "cannot remove the option file")
-+        self.wait_for_key()
++        ret, out, err = self.ssh_add(self.backend, self.backend_sock, "-l")
++        self.assertEqual(ret, 0, "cannot list the agent: {}".format(err))
++        self.assertNotIn(self.key_comment, out)
 +
  
  def list_tests():
