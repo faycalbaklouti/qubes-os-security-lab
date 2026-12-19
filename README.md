@@ -99,6 +99,8 @@ marmarek merged five of our pull requests to `qubes-core-admin-client` into `mai
 | [#548][pr-qubes-core-admin-client-548] | `qvm-pci ls -s` and the other device listings show only the selected qube's assignments. It closed the user report `qubes-issues#9890`. |
 | [#544][pr-qubes-core-admin-client-544] | When an HVM qube starts, its audio qube, such as `sys-audio`, no longer asks dom0 for a GUI setting. dom0 denied that call and showed a notification. |
 
+[#11422][i11422] reports a bug in a patch on the unreleased qubes-dev kernel branch. valpackett, who wrote the patch, answered that it "is probably not going anywhere (as gntdev-dmabuf also requires PVH dom0)" and that they'll drop it from the branch.
+
 ### 18 December 2026
 
 Two reports joined the [advisory index][advisories], and advisory 77 gained results from an AMD host.
