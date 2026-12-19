@@ -99,6 +99,7 @@ machines is published once, and its entry lists the other places it goes. See `o
 ## ops/hosts/aws2/srv/lanes/rules/
 
 - `PROOF-RULES.md`: aws2 `/srv/lanes/rules/PROOF-RULES.md`
+- `XEN-WAVE-20261219.plan.md`: aws2 `/srv/lanes/rules/XEN-WAVE-20261219.plan.md`
 
 ## ops/hosts/aws2/srv/lanes/tools/
 
