@@ -7,9 +7,12 @@ The token belongs to the user's account (@burazicu:matrix.org), so every message
 Usage:
   matrix_bot.py create                 create the status room once (ids kept in matrix-state.json)
   matrix_bot.py post [--public] [--ping] FILE   post Markdown FILE ('-' = stdin) to the status room, or to qubes-public with --public
-  matrix_bot.py digest                 post new public actions and changed LANES.md / LEADS.md (quiet if nothing new)
+  matrix_bot.py digest                 post new public actions and changed LANES.md / LEADS.md (quiet if nothing new),
+                                       one message per issue or PR in its thread
   matrix_bot.py read [N]               print the last N messages of the status room (default 20)
-  matrix_bot.py note [--thread EVENT] TEXT...   post a one-line [agent] note (lane started/finished), in EVENT's thread
+  matrix_bot.py note [--thread EVENT] TEXT...   post a one-line [agent] note (lane started/finished), in EVENT's thread,
+                                       else in the thread of the first issue or PR it names
+  matrix_bot.py thread-root REF EVENT  make EVENT the thread of issue or PR REF (core-admin#1047)
   matrix_bot.py edit [--public] EVENT FILE   replace the text of an earlier post
   matrix_bot.py redact EVENT [REASON...]     remove one of our own posts from the status room
   matrix_bot.py pin EVENT [--unpin OLD]      pin one of our posts in the status room (and unpin OLD)
@@ -18,6 +21,7 @@ Usage:
 
 Public text is scrubbed: IPv4 addresses, session ids, internal paths and lab host names are removed.
 """
+import fcntl
 import hashlib
 import html
 import json
@@ -88,7 +92,22 @@ def load():
 
 
 def save(s):
-    json.dump(s, open(STATE, 'w'), indent=1)
+    """Replace the state file in one step, so a reader or a run killed while writing never meets half a file."""
+    tmp = f'{STATE}.{os.getpid()}.tmp'
+    with open(tmp, 'w') as f:
+        json.dump(s, f, indent=1)
+    os.replace(tmp, STATE)
+
+
+def update_state(change):
+    """Change the state under a lock: reload it from disk, let change() set only the keys its command owns, and save
+    it. watch runs every minute, the digest every 5 minutes and notes at any time, so no command may write back a copy
+    it loaded before a network call; change() makes none, since the lock is held while it runs."""
+    with open(STATE + '.lock', 'a') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        s = load()
+        change(s)
+        save(s)
 
 
 def scrub(text):
@@ -293,6 +312,14 @@ def norm_key(text):
     return hashlib.sha256(re.sub(r'\s+', ' ', re.sub(r'^\S+ UTC ', '', text.strip().lower())).encode()).hexdigest()[:16]
 
 
+def trim_keys(s, keys):
+    """The newest 500 posted keys, and the older ones the digest still needs: after an item that failed, it reads the
+    action lines from actions_seen on again, and a line whose key was dropped would be posted twice."""
+    lines = open(ACTIONS).read().splitlines()[s['actions_seen']:] if 'actions_seen' in s else []
+    needed = {norm_key(l[2:]) for l in lines if l.startswith('- ')}
+    return [k for k in keys[:-500] if k in needed] + keys[-500:]
+
+
 def edit_event(room, event_id, text, mentions=()):
     h = to_html(text)
     new = {'msgtype': 'm.text', 'body': text, 'format': 'org.matrix.custom.html', 'formatted_body': h,
@@ -339,7 +366,7 @@ def cmd_create():
                 {'type': 'm.room.guest_access', 'state_key': '', 'content': {'guest_access': 'can_join'}}]}
     r = api('POST', '/_matrix/client/v3/createRoom', body)
     s.update(room=r['room_id'], alias=f'#{ALIAS_LOCAL}:matrix.org')
-    save(s)
+    update_state(lambda st: st.update(room=s['room'], alias=s['alias']))
     print('created', r['room_id'], s['alias'])
 
 
@@ -358,8 +385,7 @@ def cmd_post(args):
     mentions = re.findall(MXID, text) if ping else []
     room = PUBLIC_ROOM if public else s['room']
     print(send(room, text, mentions))
-    s['posted_keys'] = (s.get('posted_keys', []) + [k])[-500:]
-    save(s)
+    update_state(lambda st: st.update(posted_keys=trim_keys(st, st.get('posted_keys', []) + [k])))
 
 
 def section_changed(s, key, path):
@@ -374,20 +400,26 @@ def section_changed(s, key, path):
 
 
 def canon_refs(text):
-    """Canonical owner/repo#N for every issue or PR reference in a line."""
-    refs = set()
+    """Canonical owner/repo#N for every issue or PR reference in a line, in the order they first appear."""
+    refs = []
     for m in _TOKEN.finditer(re.sub(r'([\w.-]+/[\w.-]+)__(\d+)', r'\1#\2', text)):
         kind, tok = m.lastgroup, m.group(0)
         if kind == 'full':
-            refs.add(tok.lower())
+            refs.append(tok.lower())
         elif kind == 'short':
             name, num = tok.split('#')
             repo = (REPO_ALIASES.get(name) or REPO_ALIASES.get(name.removeprefix('qubes-'))
                     or (f'QubesOS/{name}' if name.startswith('qubes-') else name))
-            refs.add(f'{repo}#{num}'.lower())
+            refs.append(f'{repo}#{num}'.lower())
         elif kind == 'bare' and 9000 <= int(tok[1:]) < 20000:
-            refs.add(f'qubesos/qubes-issues{tok}')
-    return refs
+            refs.append(f'qubesos/qubes-issues{tok}')
+    return list(dict.fromkeys(refs))
+
+
+def update_refs(text):
+    """The issues and PRs an update is about, in order, as owner/repo#N, GitHub links included; the first one picks its
+    Matrix thread. A short name the tool can't resolve (round#2, rust-vmm#1) names no repository, so it picks none."""
+    return [r for r in canon_refs(GH_REF.sub(r'\1/\2#\4', text)) if '/' in r]
 
 
 _LANE = r'(?:[A-Z][A-Za-z0-9]*(?:-[A-Za-z0-9]+)+|[A-Z]{1,4}\d+[a-z]?)'
@@ -574,60 +606,88 @@ def describe_actions(lines):
     return out
 
 
+def digest_text(items):
+    """One digest message: the live notes, then the public actions in plain words, under the "Just posted" title."""
+    parts = [f'- {text}' for kind, text, _, _ in items if kind != 'posted']
+    posted = [f'- {t}' for t in describe_actions([text for kind, text, _, _ in items if kind == 'posted'])]
+    parts += (['', f'**{len(posted)} items**', ''] + posted) if len(posted) > 8 else posted
+    return scrub(f'{MARK} **Just posted**\n\n' + '\n'.join(parts).strip())
+
+
 def cmd_digest():
     require_orchestrator()
     s = load()
     lines = open(ACTIONS).read().splitlines()
     start = s.get('actions_seen', len(lines))
-    acts = [l[2:] for l in lines[start:] if l.startswith('- ')]
+    acts = [(i, l[2:]) for i, l in enumerate(lines[start:], start) if l.startswith('- ')]
     # The user's own posts (user, 16 Dec: "don't send status update on matrix about manual comments") and private
     # mail are not status items.
-    acts = [l for l in acts if PUBLIC_ACTION.search(l) and (NEW_ARTIFACT.search(l) or re.search(r'/pull/\d+: (?:pushed|set the body)\b', l)
-                                                          or re.search(r'set the body(?: and title)? of https://github\.com/\S+/issues/\d+', l))
+    acts = [(i, l) for i, l in acts if PUBLIC_ACTION.search(l) and (NEW_ARTIFACT.search(l) or re.search(r'/pull/\d+: (?:pushed|set the body)\b', l)
+                                                                  or re.search(r'set the body(?: and title)? of https://github\.com/\S+/issues/\d+', l))
             and not INTERNAL.search(l) and not re.search(r'\b(edited|retitled|published)\b', l, re.I)
             and 'posted manually by the user' not in l and not re.search(r'\bprivate (?:reply|mail|message)\b', l, re.I)]
     queued = [json.loads(l) for l in open(QUEUE)] if os.path.exists(QUEUE) else []
     seen = set(s.get('posted_keys', []))
     groups = {'finished': [], 'started': [], 'note': [], 'posted': []}
-    for kind, text in [(q['kind'], q['text']) for q in queued] + [('posted', a) for a in acts]:
+    for kind, text, src in [(q['kind'], q['text'], q) for q in queued] + [('posted', a, i) for i, a in acts]:
         k = norm_key(text)
         if k in seen:
             continue
         seen.add(k)
         if kind == 'posted':
             text = re.sub(r'([\w.-]+/[\w.-]+)__(\d+)', r'\1#\2', re.sub(r'^\d{4}-\d{2}-\d{2} ', '', text))
-        groups[kind].append(text)
+        groups[kind].append((kind, text, k, src))
     now = time.time()
-    recent = {r: t for r, t in s.get('posted_refs', {}).items() if now - t < 6 * 3600}
-    note_refs = set().union(*[canon_refs(t) for k in ('finished', 'started', 'note') for t in groups[k]]) if any(
-        groups[k] for k in ('finished', 'started', 'note')) else set()
-    fresh, batch_refs = [], set()
-    for t in groups['posted']:
-        r = canon_refs(t)
-        if r and r <= (note_refs | set(recent) | batch_refs):
-            continue  # already announced in this update or in the last 6 hours
-        batch_refs |= r
-        fresh.append(t)
-    groups['posted'] = describe_actions(fresh)
-    parts = []
-    for kind in ('finished', 'started', 'note'):
-        parts += [f'- {t}' for t in groups[kind]]
-    if groups['posted']:
-        items = [f'- {t}' for t in groups['posted']]
-        parts += (['', f'**{len(items)} items**', ''] + items) if len(items) > 8 else items
-    if parts:
-        text = scrub(f'{MARK} **Just posted**\n\n' + '\n'.join(parts).strip())
-        print(send(s['room'], text))
-    else:
+    recent = {r for r, t in s.get('posted_refs', {}).items() if now - t < 6 * 3600}
+    notes = groups['finished'] + groups['started'] + groups['note']
+    note_refs = set().union(*[canon_refs(text) for _, text, _, _ in notes])
+    fresh, batch_refs, done, covered = [], set(), [], []
+    for item in groups['posted']:
+        r = set(canon_refs(item[1]))
+        if r and r <= recent:
+            done.append(item)  # already announced in the last 6 hours
+        elif r and r <= note_refs | recent | batch_refs:
+            covered.append(item)  # announced by a post of this update, so done once that post is
+        else:
+            batch_refs |= r
+            fresh.append(item)
+    # One message per issue or PR, in its Matrix thread (ben, 19 Dec: "Keep everything related to the same PR, in the
+    # same Matrix thread, to not pollute the channel"); the items that name none go together to the top level.
+    threads = {}
+    for item in notes + fresh:
+        refs = update_refs(item[1])
+        threads.setdefault(refs[0] if refs else None, []).append(item)
+    posts = [(ref, items, digest_text(items)) for ref, items in threads.items()]
+    waiting = notes + fresh + covered
+
+    def record(st, ref=None, eid=None, items=()):
+        if ref:
+            st.setdefault('thread_roots', {}).setdefault(ref, eid)
+        st['actions_seen'] = min((src for *_, src in waiting if isinstance(src, int)), default=len(lines))
+        have = st.get('posted_keys', [])
+        st['posted_keys'] = trim_keys(st, have + [k for _, _, k, _ in done if k not in have])
+        stamps = {r: t for r, t in st.get('posted_refs', {}).items() if now - t < 6 * 3600}
+        st['posted_refs'] = stamps | {r: now for _, body, _, _ in items for r in canon_refs(body)}
+
+    for ref, items, text in posts:
+        try:
+            # The thread as it is now, after the GitHub reads: a note may have started it meanwhile.
+            eid = send(s['room'], text, thread=load().get('thread_roots', {}).get(ref))
+        except (SystemExit, Exception) as err:
+            # No fallback to the top level: the items stay, and the next run tries them again.
+            print(f'digest: not posted ({ref or "top level"}): {err}', file=sys.stderr)
+            continue
+        print(eid)
+        recent |= {r for _, body, _, _ in items for r in canon_refs(body)}
+        done += [i for i in waiting if i in items or i in covered and set(canon_refs(i[1])) <= recent]
+        waiting = [i for i in waiting if i not in done]
+        update_state(lambda st: record(st, ref, eid, items))  # a run cut short after this post doesn't post it again
+    if not posts:
         print('nothing new')
-    if parts:
-        for r in note_refs | batch_refs:
-            recent[r] = now
-    s['posted_refs'] = recent
-    s['posted_keys'] = list(seen)[-500:]
-    s['actions_seen'] = len(lines)
-    open(QUEUE, 'w').close()
-    save(s)
+    update_state(record)
+    open(QUEUE, 'w').writelines(json.dumps(src) + '\n' for *_, src in waiting if isinstance(src, dict))
+    if waiting:
+        sys.exit(f'digest: {len(waiting)} items were not posted; the next run tries them again')
 
 
 def cmd_board(args):
@@ -635,7 +695,7 @@ def cmd_board(args):
     require_orchestrator()
     s = load()
     print(update_board(s, force='--force' in args) or 'board unchanged')
-    save(s)
+    update_state(lambda st: st.update(board_hash=s['board_hash']))
 
 
 def cmd_edit(args):
@@ -654,8 +714,9 @@ def cmd_edit(args):
 def cmd_note(args):
     """note [--started|--finished|--lead|--resolved] [--reply-to EVENT|--thread EVENT] TEXT...|-: post one short live
     note now. --thread answers in EVENT's thread, which keeps the room's timeline clean (ben, 17 Dec); --reply-to EVENT
-    is a plain reply. Only new information: an exact repeat is refused, and lists or tables already posted are never
-    re-posted."""
+    is a plain reply. Without either, the first issue or PR the note names picks its thread (ben, 19 Dec): the thread
+    that one has, else a new one at the top level, which then holds every issue or PR the note names that had none.
+    Only new information: an exact repeat is refused, and lists or tables already posted are never re-posted."""
     require_orchestrator()
     require_claude_author()
     labels = {'--started': 'Started', '--finished': 'Finished', '--lead': 'Unconfirmed lead', '--resolved': 'Lead resolved'}
@@ -682,12 +743,42 @@ def cmd_note(args):
     k = norm_key(text)
     if k in s.get('posted_keys', []):
         sys.exit('matrix_bot: already posted; not repeating it')
-    print(send(s['room'], text, [], reply_to=target.get('--reply-to'), thread=target.get('--thread')))
-    s['posted_keys'] = (s.get('posted_keys', []) + [k])[-500:]
-    refs = s.setdefault('posted_refs', {})
-    for r in canon_refs(text):
-        refs[r] = time.time()
-    save(s)
+    about = update_refs(text)
+    thread = target.get('--thread')
+    if not target and about:
+        thread = s.get('thread_roots', {}).get(about[0])
+    eid = send(s['room'], text, [], reply_to=target.get('--reply-to'), thread=thread)
+    print(eid)
+
+    def record(st):
+        if not target and not thread:
+            for r in about:
+                st.setdefault('thread_roots', {}).setdefault(r, eid)
+        st['posted_keys'] = trim_keys(st, st.get('posted_keys', []) + [k])
+        refs = st.setdefault('posted_refs', {})
+        for r in canon_refs(text):
+            refs[r] = time.time()
+    update_state(record)
+
+
+def cmd_thread_root(args):
+    """thread-root REF EVENT: make EVENT the thread of issue or PR REF (core-admin#1047, owner/repo#N or its GitHub
+    link) for notes and the digest, replacing the one it had."""
+    require_orchestrator()
+    if len(args) != 2:
+        sys.exit('thread-root: give an issue or PR and an event id, as in: thread-root core-admin#1047 $event')
+    unknown = [r for r in canon_refs(args[0]) if '/' not in r]
+    if unknown:
+        sys.exit(f'thread-root: no repository is known for {", ".join(unknown)}; write it as owner/repo#N or give its '
+                 'GitHub link')
+    refs = update_refs(args[0])
+    if len(refs) != 1:
+        sys.exit(f'thread-root: {args[0]!r} must name exactly one issue or PR: core-admin#1047, owner/repo#N or a '
+                 'GitHub link')
+    if not re.fullmatch(r'\$\S+', args[1]):
+        sys.exit(f'thread-root: {args[1]!r} is not an event id: a $ and then the id, without spaces')
+    update_state(lambda s: s.setdefault('thread_roots', {}).update({refs[0]: args[1]}))
+    print(refs[0], args[1])
 
 
 def cmd_redact(args):
@@ -807,7 +898,6 @@ def cmd_watch():
         q += '&since=' + urllib.parse.quote(s['since'])
     d = api('GET', q)
     first = not s.get('since')
-    s['since'] = d['next_batch']
     pending = json.load(open(PENDING)) if os.path.exists(PENDING) else []
     now = time.time()
     if not first:
@@ -820,7 +910,7 @@ def cmd_watch():
     pending = [n for n in pending if now - n['seen'] < 1800 and n['id'] not in done]
     shown, pending = pending[:10], pending[10:]
     json.dump(pending, open(PENDING, 'w'))
-    save(s)
+    update_state(lambda st: st.update(since=d['next_batch']))
     print('MATRIX-NOTES ' + json.dumps([{k: v for k, v in n.items() if k != 'seen'} for n in shown]) if shown else 'none',
           flush=True)
     mark_delivered([n['id'] for n in shown])
@@ -868,7 +958,7 @@ def main():
         sys.exit(__doc__)
     c, args = sys.argv[1], sys.argv[2:]
     {'create': lambda: cmd_create(), 'post': lambda: cmd_post(args), 'digest': lambda: cmd_digest(),
-     'read': lambda: cmd_read(args), 'watch': lambda: cmd_watch(), 'wait': lambda: cmd_wait(args), 'edit': lambda: cmd_edit(args), 'note': lambda: cmd_note(args), 'board': lambda: cmd_board(args), 'redact': lambda: cmd_redact(args), 'pin': lambda: cmd_pin(args)}[c]()
+     'read': lambda: cmd_read(args), 'watch': lambda: cmd_watch(), 'wait': lambda: cmd_wait(args), 'edit': lambda: cmd_edit(args), 'note': lambda: cmd_note(args), 'thread-root': lambda: cmd_thread_root(args), 'board': lambda: cmd_board(args), 'redact': lambda: cmd_redact(args), 'pin': lambda: cmd_pin(args)}[c]()
 
 
 if __name__ == '__main__':

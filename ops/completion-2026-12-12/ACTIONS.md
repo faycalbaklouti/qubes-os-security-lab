@@ -1090,3 +1090,5 @@
 - 2026-12-19 04:42 UTC https://github.com/QubesOS/qubes-core-admin/pull/1047: pushed signed b66215b56013 (tree 2cd663345232) and set the body (resubmit_apply, verdict REV-1047-BEN-R2-pr1047-revision.json)
 - 2026-12-19 04:45 UTC posted the reply https://github.com/QubesOS/qubes-core-admin/pull/1047#discussion_r4986239192 (post_apply, verdict REV-1047-BEN-R2-reply-cache.json)
 - 2026-12-19 05:03 UTC posted the comment https://github.com/QubesOS/qubes-core-admin/pull/1051#issuecomment-7861264950 (post_apply, verdict REPLY-1051-BEN-20261219-sk2.json)
+- 2026-12-19 07:44 UTC https://github.com/QubesOS/qubes-core-admin/pull/1047: pushed signed 6685ba96df75 (tree 2cd663345232) and set the body (resubmit_apply, verdict REV-1047-BEN-R3-pr1047-revision.json)
+- 2026-12-19 07:50 UTC posted the comment https://github.com/QubesOS/qubes-core-admin/pull/1047#issuecomment-7863405410 (post_apply, verdict REV-1047-BEN-R3-comment.json)
