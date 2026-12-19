@@ -1,4 +1,4 @@
-# Status of the 12 December completion pass (regenerated 2026-12-18 23:34 UTC)
+# Status of the 12 December completion pass (regenerated 2026-12-19 01:40 UTC)
 Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main lab host and writes `SUMMARY.md` when it finishes. Lanes without a SUMMARY.md were still running (or stopped) at this time; read their newest files to see where they were.
 
 | Lane dir | Last change (UTC) | SUMMARY.md | Status file | First line of SUMMARY.md |
@@ -411,7 +411,7 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `G-e2e-usbip2` | 2026-12-16 16:54 | yes | verdicts.json | SUMMARY: usbip 4-patch series, end-to-end run |
 | `G-linux-rfc` | 2026-12-16 16:54 | yes | verdicts.json | Lane G: unsent Linux fixes, verified against current mainline |
 | `G-review-carbon` | 2026-12-16 16:54 | yes | verdicts.json | Lane G-review-carbon: Hostile Review of 6 Linux Kernel RFC Patch Series |
-| `GITHUB-SNAPSHOT` | 2026-12-18 22:37 | no |  |  |
+| `GITHUB-SNAPSHOT` | 2026-12-19 00:45 | no |  |  |
 | `GOAL-AUDIT-20261217` | 2026-12-17 21:57 | yes |  | GOAL-AUDIT-20261217: summary |
 | `GOAL-AUDIT-20261218` | 2026-12-18 02:44 | no |  |  |
 | `GR-e2e` | 2026-12-16 16:54 | yes | verdicts.json | Lane GR-e2e2: Booted End-to-End Verification of Two Mailed GRUB Fixes |
@@ -533,7 +533,7 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `JQ7-QIfix` | 2026-12-16 16:54 | no |  |  |
 | `JQ8-1006` | 2026-12-16 16:54 | no |  |  |
 | `JQ9-T6live` | 2026-12-16 16:54 | yes |  | JQ9-T6live |
-| `JUDGE-QUEUE` | 2026-12-18 23:32 | no |  |  |
+| `JUDGE-QUEUE` | 2026-12-18 23:49 | no |  |  |
 | `K-tracker` | 2026-12-16 16:54 | yes |  | Lane K: tracker calibration (12 December 2026) |
 | `K1a-e2e-qubes-kits` | 2026-12-16 16:54 | yes | results.json | K1a: end-to-end tests for four submission kits (12 Dec 2026) |
 | `K1a-sub` | 2026-12-16 16:54 | no |  |  |
@@ -863,6 +863,7 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `PREJUDGE-20261218-1347-1` | 2026-12-18 13:52 | yes | verdict.json | PREJUDGE-20261218-1347-1 |
 | `PREJUDGE-20261218-1350-1` | 2026-12-18 13:58 | yes |  | PREJUDGE-20261218-1350-1 |
 | `PREJUDGE-20261218-2241-1` | 2026-12-18 22:45 | yes |  | PREJUDGE-20261218-2241-1 |
+| `PREJUDGE-20261218-2342-1` | 2026-12-18 23:49 | yes |  | PREJUDGE-20261218-2342-1: verdict for REV-SPLITSSH3-DEMI-20261218-PR-3 |
 | `PRIO-PARANOID` | 2026-12-16 16:54 | yes |  | PRIO-PARANOID: priority of qubes-issues#11412 and qubes-mgmt-salt#50 |
 | `PRIORITY-11318` | 2026-12-16 16:54 | no |  |  |
 | `PRIORITY-11378-20261218` | 2026-12-18 22:32 | no |  |  |
@@ -1122,7 +1123,7 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `REV-999-BODY` | 2026-12-16 16:54 | yes |  | REV-999-BODY: PR description, title and reply for the reworked QubesOS/qubes-core-admin#999 |
 | `REV-999-DEDUP` | 2026-12-16 16:54 | yes |  | REV-999-DEDUP: QubesOS/qubes-core-admin#999 rewritten without the duplication |
 | `REV-999-PROOF` | 2026-12-16 16:54 | yes |  | REV-999-PROOF: proof folder of QubesOS/qubes-core-admin#999 rewritten by Claude Fable 5.2, final edits by Claude Opus 5.5 |
-| `REV-SPLITSSH3-DEMI-20261218` | 2026-12-18 23:32 | yes |  | REV-SPLITSSH3-DEMI-20261218: answer DemiMarie's "I would switch to Python for this" on QubesOS/qubes-app-linux-split-ssh#3 |
+| `REV-SPLITSSH3-DEMI-20261218` | 2026-12-18 23:42 | yes |  | REV-SPLITSSH3-DEMI-20261218: answer DemiMarie's "I would switch to Python for this" on QubesOS/qubes-app-linux-split-ssh#3 |
 | `REYNIR-19-REPLY` | 2026-12-16 16:54 | yes |  | REYNIR-19-REPLY: summary (14 Dec 2026) |
 | `RPC-SMOKE-20261214` | 2026-12-16 16:54 | no |  |  |
 | `S-qubsd` | 2026-12-16 16:54 | yes | results.json | Lane S: quBSD PR #14 `.Xresources` race closed |

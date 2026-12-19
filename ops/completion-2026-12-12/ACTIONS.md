@@ -1084,3 +1084,5 @@
 - 2026-12-18 22:45 UTC set the body and title of https://github.com/QubesOS/qubes-issues/issues/11378 (post_apply, verdict REV-11378-MARMAREK-20261218-retag-issue.json)
 - 2026-12-18 22:45 UTC https://github.com/QubesOS/qubes-core-qrexec/pull/262: set the body and title (resubmit_apply, verdict REV-11378-MARMAREK-20261218-retag-pr262.json)
 - 2026-12-18 22:49 UTC posted the comment https://github.com/QubesOS/qubes-issues/issues/11378#issuecomment-7855558850 (post_apply, verdict REV-11378-MARMAREK-20261218-reply.json)
+- 2026-12-18 23:51 UTC https://github.com/QubesOS/qubes-app-linux-split-ssh/pull/3: pushed signed c4a83de52d4e (tree 953d3d79570b) and set the body (resubmit_apply, verdict REV-SPLITSSH3-DEMI-20261218-PR-3.json)
+- 2026-12-18 23:51 UTC https://github.com/QubesOS/qubes-app-linux-split-ssh/pull/3: posted the reply https://github.com/QubesOS/qubes-app-linux-split-ssh/pull/3#issuecomment-7856708463 (resubmit_apply, verdict REV-SPLITSSH3-DEMI-20261218-PR-3.json)
