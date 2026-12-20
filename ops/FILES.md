@@ -95,11 +95,18 @@ machines is published once, and its entry lists the other places it goes. See `o
 
 - `AGENTS.md`: aws2 `/srv/lanes/AGENTS.md`
 - `DOCS-FABLE.template.md`: aws2 `/srv/lanes/DOCS-FABLE.template.md`
+- `council.py`: aws2 `/srv/lanes/council.py`
+- `lane_idle.sh`: aws2 `/srv/lanes/lane_idle.sh`
+- `prose_writer.py`: aws2 `/srv/lanes/prose_writer.py`
 
 ## ops/hosts/aws2/srv/lanes/rules/
 
 - `PROOF-RULES.md`: aws2 `/srv/lanes/rules/PROOF-RULES.md`
 - `XEN-WAVE-20261219.plan.md`: aws2 `/srv/lanes/rules/XEN-WAVE-20261219.plan.md`
+
+## ops/hosts/aws2/srv/lanes/
+
+- `run_lane_rpc.py`: aws2 `/srv/lanes/run_lane_rpc.py`
 
 ## ops/hosts/aws2/srv/lanes/tools/
 
@@ -426,7 +433,7 @@ machines is published once, and its entry lists the other places it goes. See `o
 
 ## ops/tools/
 
-- `council.py`: workstation `~/sec/ledger/council.py`; also aws2 `/srv/lanes/council.py`
+- `council.py`: workstation `~/sec/ledger/council.py`
 - `curl_cffi_fetch.py`: workstation `~/.venvs/curl-cffi/fetch.py`
 - `docs_loop.sh`: workstation `~/sec/ledger/docs_loop.sh`
 - `docs_publish.py`: workstation `~/sec/ledger/docs_publish.py`
@@ -469,7 +476,7 @@ machines is published once, and its entry lists the other places it goes. See `o
 - `lab-capacity.sh`: workstation `~/sec/ledger/lab-capacity.sh`
 - `lane_exit_watch.sh`: workstation `~/sec/ledger/lane_exit_watch.sh`
 - `lane_host.sh`: workstation `~/sec/ledger/lane_host.sh`
-- `lane_idle.sh`: workstation `~/sec/ledger/lane_idle.sh`; also aws2 `/srv/lanes/lane_idle.sh`
+- `lane_idle.sh`: workstation `~/sec/ledger/lane_idle.sh`
 - `lane_queue.py`: workstation `~/sec/ledger/lane_queue.py`
 - `lane_status.sh`: workstation `~/sec/ledger/lane_status.sh`
 - `lane_stop.sh`: workstation `~/sec/ledger/lane_stop.sh`; also aws2 `/srv/lanes/lane_stop.sh`
@@ -521,7 +528,7 @@ One-off experiment scripts from 10 to 12 December, kept for the record. They are
 - `prejudge_launcher.py`: workstation `~/sec/ledger/prejudge_launcher.py`
 - `proof_step.py`: workstation `~/sec/ledger/proof_step.py`
 - `prose_ab_blind.py`: workstation `~/sec/ledger/prose_ab_blind.py`
-- `prose_writer.py`: workstation `~/sec/ledger/prose_writer.py`; also aws2 `/srv/lanes/prose_writer.py`
+- `prose_writer.py`: workstation `~/sec/ledger/prose_writer.py`
 - `public_scan.py`: workstation `~/sec/ledger/public_scan.py`; also aws `/srv/qubes-lab/scripts/public_scan.py`
 - `publish_and_push.py`: workstation `/tmp/opencode/completion-20261212/publish_and_push.py`
 - `publish_proof.py`: workstation `/tmp/opencode/completion-20261212/publish_proof.py`
@@ -553,7 +560,7 @@ One-off experiment scripts from 10 to 12 December, kept for the record. They are
 - `run_chain2.sh`: workstation `~/sec/ledger/run_chain2.sh`; also aws2 `/srv/lanes/run_chain2.sh`
 - `run_lane.sh`: workstation `~/sec/ledger/run_lane.sh`; also aws2 `/srv/lanes/run_lane.sh`
 - `run_lane2.sh`: workstation `~/sec/ledger/run_lane2.sh`; also aws2 `/srv/lanes/run_lane2.sh`
-- `run_lane_rpc.py`: workstation `~/sec/ledger/run_lane_rpc.py`; also aws2 `/srv/lanes/run_lane_rpc.py`
+- `run_lane_rpc.py`: workstation `~/sec/ledger/run_lane_rpc.py`
 - `style_check_remote.sh`: workstation `~/sec/ledger/style_check_remote.sh`
 - `style_collect.py`: workstation `~/sec/ledger/style_collect.py`
 - `style_gate.py`: workstation `~/sec/ledger/style_gate.py`

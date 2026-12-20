@@ -1092,3 +1092,7 @@
 - 2026-12-19 05:03 UTC posted the comment https://github.com/QubesOS/qubes-core-admin/pull/1051#issuecomment-7861264950 (post_apply, verdict REPLY-1051-BEN-20261219-sk2.json)
 - 2026-12-19 07:44 UTC https://github.com/QubesOS/qubes-core-admin/pull/1047: pushed signed 6685ba96df75 (tree 2cd663345232) and set the body (resubmit_apply, verdict REV-1047-BEN-R3-pr1047-revision.json)
 - 2026-12-19 07:50 UTC posted the comment https://github.com/QubesOS/qubes-core-admin/pull/1047#issuecomment-7863405410 (post_apply, verdict REV-1047-BEN-R3-comment.json)
+- 2026-12-20 20:56 UTC posted the comment https://github.com/QubesOS/qubes-issues/issues/11425#issuecomment-7894393306 (post_apply, verdict CLOSE-11425-20261220-r43-comment.json)
+- 2026-12-20 21:02 UTC posted the reply https://github.com/QubesOS/qubes-core-qrexec/pull/263#discussion_r4994996191 (post_apply, verdict REV-263-MARMAREK-20261220-reply.json)
+- 2026-12-20 21:40 UTC posted the reply https://github.com/fwupd/fwupd/pull/11617#discussion_r4995146637 (post_apply, verdict REV-11617-HUGHSIE-20261219-reply.json)
+- 2026-12-20 22:07 UTC https://github.com/QubesOS/qubes-core-agent-linux/pull/712: pushed signed b67ec93fd5dd (tree 04baea4776d2) and set the body (resubmit_apply, verdict REV-712-MARMAREK-20261219-pr712-revision.json)
