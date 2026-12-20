@@ -2212,7 +2212,7 @@ The expected results are 0 key files on disk and `[  full  ]` trust on `Qubes OS
 
 ### Permanent fix
 
-Issue [#11350](https://github.com/QubesOS/qubes-issues/issues/11350) is open, and the maintainers labeled it `security`. Community templates are outside Qubes security support, so there will be no bulletin. On 19 December 2026 marmarek merged the fix that keeps the key out of new template builds, but no template built with it is published yet. So run the workaround above on new installs too. He requested changes to the still-open fix for installed templates that day.
+Issue [#11350](https://github.com/QubesOS/qubes-issues/issues/11350) is open, and the maintainers labeled it `security`. Community templates are outside Qubes security support, so there will be no bulletin. On 19 December 2026 marmarek merged the fix that keeps the key out of new template builds, but no template built with it is published yet. So run the workaround above on new installs too. He requested changes to the fix for installed templates that day. The audit revised it on 20 December 2026. It remains open.
 
 | PR | What it does, and where it was tested |
 |---|---|
@@ -2845,7 +2845,7 @@ Remove the `IgnorePkg` line and run `sudo pacman -Syu`. If the same dependency e
 
 ### Permanent fix
 
-Issue [qubes-issues#11425](https://github.com/QubesOS/qubes-issues/issues/11425) is open. PR [qubes-gui-agent-linux#282](https://github.com/QubesOS/qubes-gui-agent-linux/pull/282) is open and targets `main`. In the test, a build of `release4.3` with it updated the template to xorg-server 26.1.0-4, and the GUI kept working. R4.3 still needs that change on `release4.3` and a rebuilt package in its repository.
+Issue [qubes-issues#11425](https://github.com/QubesOS/qubes-issues/issues/11425) is open. PR [qubes-gui-agent-linux#282](https://github.com/QubesOS/qubes-gui-agent-linux/pull/282) was merged into `main` on 20 December 2026. In the test, a build of `release4.3` with it updated the template to xorg-server 26.1.0-4, and the GUI kept working. R4.3 still needs that change on `release4.3` and a rebuilt package in its repository. On 20 December 2026 the newest `qubes-vm-gui` in the R4.3 repositories was 4.3.21-1, and the update still failed ([record](../proofs/QubesOS__qubes-issues__11425-r43-still-fails/README.md)).
 
 ---
 

@@ -6,7 +6,7 @@ This is a security bug for users of the opt-in Arch Linux community template. An
 
 The other 11 repositories don't run in a default Qubes OS R4.3 dom0 or qube. Their fixes are hardening and reliability work on build hosts, prototypes and old releases.
 
-| Status | 19 December 2026 |
+| Status | 20 December 2026 |
 |---|---|
 | Rating | HIGH on this tracker's scale for users of the opt-in Arch Linux template, MEDIUM or LOW for the rest |
 | Affected template | `qubes-template-archlinux-4.3.0-202608190001` (R4.3 `templates-community-testing`) and `4.2.0-202309141139` (R4.2 `templates-community`) |
@@ -279,7 +279,7 @@ The files are in `../../patches/verified/expansion/e4-qubes-extra/` under the na
 
 ## Fix and upstream
 
-The Arch Linux template key is filed as [#11350][i11350], with tested re-keying commands in its first comment, and with the PGP-signed pull requests [`qubes-builder-archlinux#83`][pr83] and [`qubes-core-agent-linux#712`][pr712]. On 10 December 2026 marmarek wrote on the issue: "FYI community templates are not covered by security support, so there will be no QSB for this one. But (if correct) this definitely want fixing." On 16 December DemiMarie asked on `#712` whether it should also import a revocation for the published keys, and the audit answered the same day. All three were open on 17 December 2026. On 19 December marmarek merged `#83`, so new template builds leave the key out. No template built with it is published yet: the R4.3 `templates-community-testing` repository still has `4.3.0-202608190001` as its newest Arch Linux template. The same day he requested changes on `#712`: "Why `--gpgdir`? The intention is to adjust keyring that pacman will use, regardless of its location, no?" [WORKAROUNDS.md, section 20](../WORKAROUNDS.md#20-opt-in-qubes-archlinux-templatevm-shipped-pacman-master-secret-key-self-check--keyring-rotation) has the self-check and the keyring rotation for users.
+The Arch Linux template key is filed as [#11350][i11350], with tested re-keying commands in its first comment, and with the PGP-signed pull requests [`qubes-builder-archlinux#83`][pr83] and [`qubes-core-agent-linux#712`][pr712]. On 10 December 2026 marmarek wrote on the issue: "FYI community templates are not covered by security support, so there will be no QSB for this one. But (if correct) this definitely want fixing." On 16 December DemiMarie asked on `#712` whether it should also import a revocation for the published keys, and the audit answered the same day. All three were open on 17 December 2026. On 19 December marmarek merged `#83`, so new template builds leave the key out. No template built with it is published yet: the R4.3 `templates-community-testing` repository still has `4.3.0-202608190001` as its newest Arch Linux template. The same day he requested changes on `#712`: "Why `--gpgdir`? The intention is to adjust keyring that pacman will use, regardless of its location, no?" On 20 December the audit revised `#712` as requested. It now removes the published key from whichever keyring GPGDir in pacman.conf selects ([test record](../../proofs/QubesOS__qubes-core-agent-linux__712-arch-keyring/README.md)). [WORKAROUNDS.md, section 20](../WORKAROUNDS.md#20-opt-in-qubes-archlinux-templatevm-shipped-pacman-master-secret-key-self-check--keyring-rotation) has the self-check and the keyring rotation for users.
 
 The host `git` part of the `qubes-builderv2` patch isn't sent upstream and stays in this repository only: it needs an already compromised fetch cage, and there is no small fix. The other patches weren't filed either.
 
@@ -321,4 +321,4 @@ Both reviews passed all 12 patches. [`anthropic/claude-fable-5-2`](../../verific
 [pc-proof]: ../../verification/pc-control-proofs/proofs/lane-18-expansion-51-56.md
 [pc-verdict]: ../../verification/pc-control-proofs/verdicts/lane-18-expansion-51-56.json
 
-Models used: finding and patches not recorded, patch review and remediation tests by Claude Fable 5.2 and Gemini 4 Carbon, text by Claude Opus 5.5. GPT 6.3 Astra reviewed the 19 December fix state.
+Models used: finding and patches not recorded, patch review and remediation tests by Claude Fable 5.2 and Gemini 4 Carbon, text by Claude Opus 5.5. GPT 6.3 Astra reviewed the 19 and 20 December fix state.

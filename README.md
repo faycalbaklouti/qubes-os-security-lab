@@ -89,11 +89,17 @@ Later on 14 December more pull requests tagged `[sec:low]` went out, among them 
 
 ### 20 December 2026
 
-marmarek requested changes to our RemoteVM routing fix, [qubes-core-qrexec#263][pr-qubes-core-qrexec-263] (`sec:mid`).
+We revised our fix for installed Arch Linux templates, [qubes-core-agent-linux#712][pr-qubes-core-agent-linux-712] (`sec:high`), as marmarek asked. It now removes the published pacman master key from whichever keyring pacman is configured to use ([test record][proof-712-keyring]).
+
+marmarek requested changes to our RemoteVM routing fix, [qubes-core-qrexec#263][pr-qubes-core-qrexec-263] (`sec:mid`). We replied that the fix still passes the name because the relay finds a RemoteVM only by name.
+
+hughsie requested changes to the OpenSSL check in our fwupd fix [fwupd/fwupd#11617][pr-fwupd-11617] (`sec:low`). We agreed that dom0 shouldn't need OpenSSL or `jcat-tool verify`. We asked whether to remove the experimental `update-heads` command or have it read its release from metadata fwupd already verified.
 
 Kicksecure fixed the sdwdate finding of [advisory 34][a2-34] on its own in `master`. No sdwdate release has the fix yet.
 
 Zrubi reworked [qubes-core-admin#1013][pr-qubes-core-admin-1013], the open pull request behind [advisory 67-LOW][a2-67-low], and wrote that our point about paranoid restore is "Not addressed in this update".
+
+marmarek merged [qubes-gui-agent-linux#282][pr-qubes-gui-agent-linux-282], the fix for updating Arch Linux templates ([#11425][i11425]), into `main`. The R4.3 repositories have no `qubes-vm-gui` newer than 4.3.21-1, so the update still fails ([test record][proof-arch-r43]). Use [WORKAROUNDS.md §26][w-26] until a fixed package reaches those repositories.
 
 ### 19 December 2026
 
@@ -816,6 +822,7 @@ On this page, "dual review" means a hostile review by `claude-fable-5-2` and `ge
 <!-- Proofs and screenshots -->
 [proof-adv20]: proofs/advisory-20-remotevm-dispvm-live-verdicts/README.md
 [proof-arch-xorg]: proofs/QubesOS__qubes-gui-agent-linux__archlinux-xorg-26-abi/README.md
+[proof-arch-r43]: proofs/QubesOS__qubes-issues__11425-r43-still-fails/README.md
 [proof-btrfs-lvm]: proofs/QubesOS__qubes-issues__btrfs-lvm-devices-file/README.md
 [proof-copy-out]: proofs/QubesOS__qubes-builderv2__copy-out-isolation/README.md
 [proof-devuan-mail]: proofs/waterfish__allinone__mail-series/README.md
@@ -840,6 +847,7 @@ On this page, "dual review" means a hostile review by `claude-fable-5-2` and `ge
 [proof-whonix-5]: proofs/Whonix__Whonix-Installer__5/README.md
 [proof-11350]: proofs/QubesOS__qubes-issues__11350/README.md
 [proof-712]: proofs/QubesOS__qubes-core-agent-linux__712/README.md
+[proof-712-keyring]: proofs/QubesOS__qubes-core-agent-linux__712-arch-keyring/README.md
 [proof-qwt-19]: proofs/QubesOS__qubes-core-agent-windows__19/README.md
 [proof-qwt-20]: proofs/QubesOS__qubes-core-agent-windows__20/README.md
 [proof-qwt-21]: proofs/QubesOS__qubes-core-agent-windows__21/README.md
