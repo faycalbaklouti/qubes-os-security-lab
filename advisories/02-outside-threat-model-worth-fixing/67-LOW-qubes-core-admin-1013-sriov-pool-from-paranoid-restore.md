@@ -6,9 +6,9 @@ An attacker who controls the content of a backup could make dom0 give a host PCI
 |---|---|
 | Severity | LOW (`sec:low`) |
 | Qubes threat model | The restore disposable is untrusted, and only the proposed extension would turn its feature setting into a device assignment. Only the unmerged pull request is affected. |
-| Shown | Four restores of one backup in paranoid mode on a nested Qubes OS 4.3.2 system with an emulated card, and unit tests on five source trees. |
-| Not shown | A physical SR-IOV card. Preloaded disposables. A restore with the deny rule below installed. |
-| Fix | None in the pull request yet. This audit [asked on the pull request][comment] who should be allowed to set the feature, and ben-grande [suggested][reply] developer documentation for paranoid mode. |
+| Shown | Four restores of one backup in paranoid mode on a nested Qubes OS 4.3.2 system with an emulated card, and unit tests on five source trees. Both tested the pull request at commit b4f3f4ce. |
+| Not shown | A physical SR-IOV card. Preloaded disposables. A restore with the deny rule below installed. The pull request as reworked on 20 December. |
+| Fix | None in the pull request yet. This audit [asked on the pull request][comment] who should be allowed to set the feature, and ben-grande [suggested][reply] developer documentation for paranoid mode. Zrubi, who wrote the pull request, [reworked it][rework] on 20 December and wrote that this point is "Not addressed in this update". |
 | Proof | [Live restores and unit tests][proof-1013], [verification pass and the checks of this page][proof-ver] |
 
 ## Who is affected
@@ -74,7 +74,11 @@ To check the policy rule, run `policy-deny-rule-check.py` from the [proof folder
 
 ## Fix
 
-The pull request needs a rule for who may change `sriov-pool`. On 15 December 2026 this audit [asked on the pull request][comment] whether setting the feature should need the same permission as assigning a PCI device. ben-grande [replied][reply] that paranoid mode should get developer documentation. That documentation would establish "some threat modelling (what does it actually protect)" and set rules for code that works with that mode. He asked to wait for marmarek's input. Three places could hold such a rule:
+The pull request needs a rule for who may change `sriov-pool`. On 15 December 2026 this audit [asked on the pull request][comment] whether setting the feature should need the same permission as assigning a PCI device. ben-grande [replied][reply] that paranoid mode should get developer documentation. That documentation would establish "some threat modelling (what does it actually protect)" and set rules for code that works with that mode. He asked to wait for marmarek's input.
+
+On 20 December Zrubi, the author of the pull request, [reworked it][rework] so that it changes no core code, and kept it for disposables only. On this point Zrubi wrote: "Not addressed in this update. The feature is read from the template when a disposable is created, so a restored template can carry it, as described." Zrubi will add a rule if the maintainers choose one. This audit hasn't tested the reworked code.
+
+Three places could hold such a rule:
 
 - The extension. In the live runs and in the unit tests, a check that accepts changes only from dom0 made qubesd refuse the call of the restore disposable. A new disposable of the restored disposable template then got no PCI device, and dom0 could still set the feature. That check, [`dom0-only-check.diff`][dom0-check], is a test aid. The check would also refuse a management qube that is allowed to assign devices. qubes-core-admin already limits the `created-by-` tags to dom0 in this way, in [`qubes/ext/admin.py`](https://github.com/QubesOS/qubes-core-admin/blob/16d5a7333423497c0dcfd4ced50a69e958b0743b/qubes/ext/admin.py#L73-L87).
 - The restore policy. The shipped `85-admin-backup-restore.policy` could carry a deny rule like the one above. That would close the path for restored backups without new code. Only the parser check above covers it.
@@ -89,6 +93,7 @@ The pull request needs a rule for who may change `sriov-pool`. On 15 December 20
 [dom0-check]: ../../proofs/QubesOS__qubes-core-admin__1013__sriov-pool-paranoid-restore/dom0-only-check.diff
 [comment]: https://github.com/QubesOS/qubes-core-admin/pull/1013#issuecomment-7731236730
 [reply]: https://github.com/QubesOS/qubes-core-admin/pull/1013#issuecomment-7734668272
+[rework]: https://github.com/QubesOS/qubes-core-admin/pull/1013#issuecomment-7881945837
 
 Models used: finding by Gemini 4 Neon and Claude Fable 5.2, verification by Claude Opus 5.5, GPT 6.3 Astra and Claude Fable 5.2, live tests by Claude Fable 5.2 and Claude Opus 5.5, self-check and policy check by Claude Fable 5.2, review by GPT 6.3 Astra, Gemini 4 Neon, Gemini 4 Carbon, Claude Fable 5.2 and Claude Opus 5.5, text by Claude Opus 5.5, Claude Fable 5.2 and Claude Fable 5.1.
 

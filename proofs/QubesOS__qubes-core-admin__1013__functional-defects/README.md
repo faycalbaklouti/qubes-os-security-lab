@@ -1,6 +1,6 @@
 # qubes-core-admin#1013: functional problems found in review (no security impact shown)
 
-The first audit pass found nine functional problems in the open pull request [QubesOS/qubes-core-admin#1013](https://github.com/QubesOS/qubes-core-admin/pull/1013) at head b4f3f4ce. Five are in what the pull request adds, and four are in existing qubes-core-admin code that it relies on. The first pass used container tests, a spec check and two CI jobs of the pull request. No security impact was shown for any of them, so they are recorded here and were not posted on the pull request. The verification pass didn't repeat the tests.
+The first audit pass found nine functional problems in the open pull request [QubesOS/qubes-core-admin#1013](https://github.com/QubesOS/qubes-core-admin/pull/1013) at head b4f3f4ce. Five are in what the pull request adds, and four are in existing qubes-core-admin code that it relies on. The first pass used container tests, a spec check and two CI jobs of the pull request. No security impact was shown for any of them, so they are recorded here and were not posted on the pull request. The verification pass didn't repeat the tests. On 20 December 2026 the author force-pushed commit 2a475361. None of these tests ran on the rework.
 
 ## The problems
 
@@ -65,7 +65,7 @@ The "after" runs used two different trees. Neither change is a proposed patch.
 ## Reported by the first pass, not tested
 
 - A disposable would keep its VF until it is removed, if it was created through `admin.vm.CreateDisposable` and never started.
-- The author announced a move of the assignment to the `domain-create-on-disk` event. The first pass expects that this would also run for named disposables and could hide the "no free VF" error behind a `KeyError`.
+- The author moved the assignment to the `domain-create-on-disk` event on 20 December 2026, as announced. The first pass expected that this would also run for named disposables and could hide the "no free VF" error behind a `KeyError`. The author writes that the reworked handler acts only on disposables with `auto_cleanup`, so it doesn't change named disposables.
 - The Read the Docs job of the pull request also fails. The first pass attributes that to the base branch, not to the pull request.
 
 ## How the tests were run

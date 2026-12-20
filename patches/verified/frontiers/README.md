@@ -2,7 +2,7 @@
 
 These 20 patch series fix bugs in 12 Qubes OS 4.3 and Whonix/Kicksecure repositories audited for the first time, and in newly audited parts of `qubes-core-admin-linux`, `qubes-gui-agent-linux` and `qubes-manager`. The most visible bugs: the Heads updater skipped Tor for its download, a repeated boot option left PCI devices attached to dom0, split-ssh let a client qube lock or change the shared agent, and Qube Settings could silently give a qube full network access again.
 
-None meets the default Qubes security bulletin bar ([advisories 32 to 36](../../../advisories/02-outside-threat-model-worth-fixing/README.md)). The Heads fix is merged upstream. On 18 December 2026 several other issues and pull requests were still open, and some patches were not sent ([Where they were sent](#where-they-were-sent)).
+None meets the default Qubes security bulletin bar ([advisories 32 to 36](../../../advisories/02-outside-threat-model-worth-fixing/README.md)). The Heads fix is merged upstream, and Kicksecure fixed the sdwdate bug on its own in `master` on 20 December 2026. That day several other issues and pull requests were still open, and some patches were not sent ([Where they were sent](#where-they-were-sent)).
 
 ## The patches
 
@@ -47,7 +47,7 @@ None meets the default Qubes security bulletin bar ([advisories 32 to 36](../../
 
 ## Where they were sent
 
-State on 18 December 2026, from the advisories' upstream sections and [`docs/submissions.md`](../../../docs/submissions.md):
+State on 20 December 2026, from the advisories' upstream sections and [`docs/submissions.md`](../../../docs/submissions.md):
 
 | Patch | Upstream |
 |---|---|
@@ -59,7 +59,8 @@ State on 18 December 2026, from the advisories' upstream sections and [`docs/sub
 | image converter | Not sent: no submission recorded |
 | Video Companion | Filed as [qubes-issues#11380](https://github.com/QubesOS/qubes-issues/issues/11380) and [#11381](https://github.com/QubesOS/qubes-issues/issues/11381), with the pull requests [qubes-video-companion#48](https://github.com/QubesOS/qubes-video-companion/pull/48) and [#49](https://github.com/QubesOS/qubes-video-companion/pull/49), all open |
 | onion-grater | The cross-workstation part of the Bisq finding is [Whonix/onion-grater#15](https://github.com/Whonix/onion-grater/issues/15), with its fix [#16](https://github.com/Whonix/onion-grater/pull/16), both open with no answer. The other findings remain unreported. |
-| sdwdate, qubes-whonix | Not reported |
+| sdwdate | Not reported. Kicksecure merged its own fix into `master` on 20 December 2026. No release has it yet. |
+| qubes-whonix | Not reported |
 | notification proxy | The agent crash is [qubes-issues#11355](https://github.com/QubesOS/qubes-issues/issues/11355) (`P: minor`) with the PGP-signed pull request [qubes-notification-proxy#24](https://github.com/QubesOS/qubes-notification-proxy/pull/24), both open. No submission is recorded for the other notification fixes. |
 | PipeWire | No submission is recorded |
 | rpm-oxide | Not sent: no user or security impact shown, and marmarek asked on [qubes-vmm-xen#230](https://github.com/QubesOS/qubes-vmm-xen/pull/230) not to send minor pull requests |

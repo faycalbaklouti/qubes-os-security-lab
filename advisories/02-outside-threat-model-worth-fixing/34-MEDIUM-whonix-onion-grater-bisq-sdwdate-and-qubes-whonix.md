@@ -6,13 +6,13 @@ This audit reports the onion-service leak upstream as a security issue: [Whonix/
 
 The page is in this folder because these profiles are opt-in. The other findings are not security vulnerabilities under the Qubes threat model. Switching off Tor for the other workstations only denies service, the event, regex and merger bugs affect custom profiles, and the sdwdate and qubes-whonix items are defence in depth. They are still worth fixing, because they weaken the isolation and privacy that Whonix exists to give.
 
-| Status | 18 December 2026 |
+| Status | 20 December 2026 |
 |---|---|
 | Severity | MEDIUM: opt-in Whonix privacy and denial of service, and defence in depth |
 | Tag of this audit | `[sec:mid]` on onion-grater#15 and #16 |
 | Threat model | The onion-service leak breaks the isolation between workstations in opt-in setups. The rest is outside the QSB bar. |
 | Shown by | The onion-service leak live on Qubes-Whonix 18; the rest in container suites with real Tor |
-| Upstream | onion-grater#15 and #16 open, with no answer (17 December 2026). The other findings are not reported. |
+| Upstream | onion-grater#15 and #16 open, with no answer (20 December 2026). The other findings are not reported. Kicksecure fixed the sdwdate finding on its own in `master` on 20 December 2026. No release has the fix yet. |
 | Fix | Patches in this repository, and pull request #16 for the leak |
 | Workaround | A dedicated Whonix-Gateway for each workstation that needs an opt-in profile |
 
@@ -83,7 +83,11 @@ Unlike this repository's patch, the upstream pull request [#16][og16] has no pro
 
 ## Upstream
 
-[Whonix/onion-grater#15][og15] reports the `HS_DESC` part of the Bisq finding for all four opt-in profiles that allow it, and [Whonix/onion-grater#16][og16] is its open fix. No upstream issue or pull request covers the other findings.
+[Whonix/onion-grater#15][og15] reports the `HS_DESC` part of the Bisq finding for all four opt-in profiles that allow it, and [Whonix/onion-grater#16][og16] is its open fix.
+
+Kicksecure fixed the sdwdate finding on its own. Since 20 December 2026, the helper on `master` reads only the response headers and doesn't follow redirects, as in this audit's patch ([code][sdw-master]). No sdwdate release has the fix yet: the newest tag, `29.7-1`, doesn't contain it.
+
+No upstream issue or pull request covers the other findings.
 
 ## <a name="program-counter-pc--rip-control-proof--verification"></a>Control-flow check
 
@@ -127,5 +131,6 @@ The hostile reviews are [`02-opus`](../../verification/verified-patches/frontier
 
 [og15]: https://github.com/Whonix/onion-grater/issues/15
 [og16]: https://github.com/Whonix/onion-grater/pull/16
+[sdw-master]: https://github.com/Kicksecure/sdwdate/blob/631d765a8027c694c247765c777d57f79eb6a239/usr/bin/url_to_unixtime#L119-L124
 
 Models used: finding by Gemini 4 Carbon, verification by Claude Opus 5.5, patch review by Gemini 4 Carbon and Claude Opus 5.5, patches by a model the records don't name, text by Claude Opus 5.5, text review by GPT 6.3 Astra.

@@ -1,6 +1,6 @@
 # Where the security findings stand upstream
 
-This page lists the confirmed security findings of this audit that are not fixed upstream yet, highest priority first, with what each project has done about them. It was last checked on 18 December 2026 at 05:57 UTC against GitHub, the mailing lists and their archives, the mail of this audit and the code of the projects. GitHub was checked again at 20:30 UTC and on 19 December at 02:52, 09:13, 15:30 and 21:37 UTC. The fixed findings follow at the end.
+This page lists the confirmed security findings of this audit that are not fixed upstream yet, highest priority first, with what each project has done about them. It was last checked on 18 December 2026 at 05:57 UTC against GitHub, the mailing lists and their archives, the mail of this audit and the code of the projects. GitHub was checked again at 20:30 UTC, on 19 December at 02:52, 09:13, 15:30 and 21:37 UTC, and on 20 December at 09:53 UTC. The fixed findings follow at the end.
 
 | State | Findings | What it means |
 |---|---:|---|
@@ -90,7 +90,7 @@ Priority is the `[kind:priority]` tag of the report, or its planned tag when the
 ### Low: maintainer reaction, no fix (4)
 
 - A Split GPG client can make the backend trust any key in its keyring, for all clients.<br>DemiMarie commented on the issue on 14 December: "That is so wierd. gpg making this persistant is… odd." We sent the fix as a pull request on 17 December. No maintainer has reviewed it yet. [QubesOS/qubes-issues#11398], [QubesOS/qubes-app-linux-split-gpg#125], [advisory][a2-07-low]
-- A paranoid-mode restore can set `sriov-pool`, so disposables of a restored template get a VF.<br>ben-grande answered our comment on 15 December. He suggested developer documentation for paranoid mode first and wrote: "Wait for Marek's input on this." No fix yet. [QubesOS/qubes-core-admin#1013], [advisory][a2-67-low]
+- A paranoid-mode restore can set the `sriov-pool` feature that an open pull request adds, so disposables of a restored template get a VF.<br>ben-grande answered our comment on 15 December. He suggested developer documentation for paranoid mode first and wrote: "Wait for Marek's input on this." On 20 December Zrubi, who wrote the pull request, reworked it and wrote that this point is "Not addressed in this update". [QubesOS/qubes-core-admin#1013], [advisory][a2-67-low]
 - A qube's MMIO requests can end up in a dom0 RAM page when a PV dom0 on the unreleased qubes-dev kernel serves a VirtIO device for it. No released Qubes OS kernel has this code.<br>valpackett, who wrote that code, answered on 19 December: "That patch is probably not going anywhere (as gntdev-dmabuf also requires PVH dom0). I'll make sure to drop it from the branch to avoid further attention." The patch is still on the branch. [QubesOS/qubes-issues#11422]
 - Heads: an unsigned trigger file in `/boot` softens the tamper warning.<br>Someone else reported it in 2024, and a Heads developer replied then that "maybe it would be best to remove this". The report is still open, and the new Heads fix series doesn't touch it. [linuxboot/heads#1600], [advisory][a4-09-low]
 
