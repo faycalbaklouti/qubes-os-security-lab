@@ -1,0 +1,201 @@
+diff --git a/README.md b/README.md
+index 0dadc5409..7044ce6d7 100644
+--- a/README.md
++++ b/README.md
+@@ -89,12 +89,18 @@ Later on 14 December more pull requests tagged `[sec:low]` went out, among them
+ 
+ ### 20 December 2026
+ 
+-marmarek requested changes to our RemoteVM routing fix, [qubes-core-qrexec#263][pr-qubes-core-qrexec-263] (`sec:mid`).
++We revised our fix for installed Arch Linux templates, [qubes-core-agent-linux#712][pr-qubes-core-agent-linux-712] (`sec:high`), as marmarek asked. It now removes the published pacman master key from whichever keyring pacman is configured to use ([test record][proof-712-keyring]).
++
++marmarek requested changes to our RemoteVM routing fix, [qubes-core-qrexec#263][pr-qubes-core-qrexec-263] (`sec:mid`). We replied that the fix still passes the name because the relay finds a RemoteVM only by name.
++
++hughsie requested changes to the OpenSSL check in our fwupd fix [fwupd/fwupd#11617][pr-fwupd-11617] (`sec:low`). We agreed that dom0 shouldn't need OpenSSL or `jcat-tool verify`. We asked whether to remove the experimental `update-heads` command or have it read its release from metadata fwupd already verified.
+ 
+ Kicksecure fixed the sdwdate finding of [advisory 34][a2-34] on its own in `master`. No sdwdate release has the fix yet.
+ 
+ Zrubi reworked [qubes-core-admin#1013][pr-qubes-core-admin-1013], the open pull request behind [advisory 67-LOW][a2-67-low], and wrote that our point about paranoid restore is "Not addressed in this update".
+ 
++marmarek merged [qubes-gui-agent-linux#282][pr-qubes-gui-agent-linux-282], the fix for updating Arch Linux templates ([#11425][i11425]), into `main`. The R4.3 repositories have no `qubes-vm-gui` newer than 4.3.21-1, so the update still fails ([test record][proof-arch-r43]). Use [WORKAROUNDS.md §26][w-26] until a fixed package reaches those repositories.
++
+ ### 19 December 2026
+ 
+ New Arch Linux template builds no longer contain the pacman master secret key, because marmarek merged our fix [qubes-builder-archlinux#83][pr-qubes-builder-archlinux-83] (`sec:high`). No template built with it is published yet, so even new installs need the re-key steps in [WORKAROUNDS.md §20][w-20]. On the fix for installed templates, [qubes-core-agent-linux#712][pr-qubes-core-agent-linux-712], he requested changes: "Why `--gpgdir`? The intention is to adjust keyring that pacman will use, regardless of its location, no?"
+@@ -816,6 +822,7 @@ On this page, "dual review" means a hostile review by `claude-fable-5-2` and `ge
+ <!-- Proofs and screenshots -->
+ [proof-adv20]: proofs/advisory-20-remotevm-dispvm-live-verdicts/README.md
+ [proof-arch-xorg]: proofs/QubesOS__qubes-gui-agent-linux__archlinux-xorg-26-abi/README.md
++[proof-arch-r43]: proofs/QubesOS__qubes-issues__11425-r43-still-fails/README.md
+ [proof-btrfs-lvm]: proofs/QubesOS__qubes-issues__btrfs-lvm-devices-file/README.md
+ [proof-copy-out]: proofs/QubesOS__qubes-builderv2__copy-out-isolation/README.md
+ [proof-devuan-mail]: proofs/waterfish__allinone__mail-series/README.md
+@@ -840,6 +847,7 @@ On this page, "dual review" means a hostile review by `claude-fable-5-2` and `ge
+ [proof-whonix-5]: proofs/Whonix__Whonix-Installer__5/README.md
+ [proof-11350]: proofs/QubesOS__qubes-issues__11350/README.md
+ [proof-712]: proofs/QubesOS__qubes-core-agent-linux__712/README.md
++[proof-712-keyring]: proofs/QubesOS__qubes-core-agent-linux__712-arch-keyring/README.md
+ [proof-qwt-19]: proofs/QubesOS__qubes-core-agent-windows__19/README.md
+ [proof-qwt-20]: proofs/QubesOS__qubes-core-agent-windows__20/README.md
+ [proof-qwt-21]: proofs/QubesOS__qubes-core-agent-windows__21/README.md
+diff --git a/advisories/02-outside-threat-model-worth-fixing/20-MEDIUM-OPTIN-qrexec-policy-remotevm-guivm-dispvm.md b/advisories/02-outside-threat-model-worth-fixing/20-MEDIUM-OPTIN-qrexec-policy-remotevm-guivm-dispvm.md
+index 0cd3160d1..49af5e98d 100644
+--- a/advisories/02-outside-threat-model-worth-fixing/20-MEDIUM-OPTIN-qrexec-policy-remotevm-guivm-dispvm.md
++++ b/advisories/02-outside-threat-model-worth-fixing/20-MEDIUM-OPTIN-qrexec-policy-remotevm-guivm-dispvm.md
+@@ -11,7 +11,7 @@ The other items are not security vulnerabilities under the Qubes threat model. T
+ | Severity | The pull request of this audit for the RemoteVM item is tagged `[sec:mid]`. The live record of 13 December had proposed `[sec:low]`. The other confirmed bugs are LOW, with no security impact shown. |
+ | Threat model | One item breaks a boundary, in opt-in RemoteVM setups only. The others show no security impact. |
+ | Shown by | Live runs on Qubes OS 4.3.2 with the official packages on 13 December 2026 |
+-| Upstream | The RemoteVM fix [qubes-core-qrexec#263][pr263] is open. marmarek requested changes on 20 December 2026. |
++| Upstream | The RemoteVM fix [qubes-core-qrexec#263][pr263] is open. On 20 December 2026 marmarek requested changes and the audit replied. |
+ | Fix | That pull request. One more patch in this repository is not sent. |
+ | Workaround | Explicit `deny` rules for each RemoteVM, [WORKAROUNDS.md, section 25.4][wa254] |
+ 
+@@ -95,6 +95,8 @@ The current fix is PR [`qubes-core-qrexec#263`][pr263], for the RemoteVM target
+ 
+ On 20 December 2026 marmarek requested changes. On the changed line, he asked: "`self.target` as in the non-remote case?" ([review][review263])
+ 
++The audit replied that day: the fix keeps the name because the relay finds a RemoteVM only by name ([reply][reply263]). After an `allow target=uuid:...` rule, `self.target` still holds the UUID, so the relay would refuse the call. Using `self.target` fails the PR's UUID redirect test.
++
+ The test ran before the fix, with it, and after reverting it, on one system and across two ([proof][proof263]). After it is installed, `rerun-kit/repro-run.sh` from the proof folder prints `RESULT: PASS`.
+ 
+ A [separate patch](../../proofs/advisory-20-remotevm-dispvm-live-verdicts/patches/remotevm-dom0-policy-source-main.patch) fixes the caller name that a dom0 service sees. It is not sent upstream, because nobody has reported the problem.
+@@ -284,6 +286,7 @@ The records name the pairing of model families for the third pass, not the model
+ 
+ [pr263]: https://github.com/QubesOS/qubes-core-qrexec/pull/263
+ [review263]: https://github.com/QubesOS/qubes-core-qrexec/pull/263#discussion_r4993427594
++[reply263]: https://github.com/QubesOS/qubes-core-qrexec/pull/263#discussion_r4994996191
+ [live]: ../../proofs/advisory-20-remotevm-dispvm-live-verdicts/README.md
+ [proof263]: ../../proofs/QubesOS__qubes-core-qrexec__remotevm-transport-target/README.md
+ [t59]: ../../traces/59-baremetal-track04-gui-mfndump-and-sysgui-h02.txt
+diff --git a/advisories/02-outside-threat-model-worth-fixing/53-HIGH-OPTIN-qubes-archlinux-template-pacman-master-secret-key-builderv2-and-extra-repos.md b/advisories/02-outside-threat-model-worth-fixing/53-HIGH-OPTIN-qubes-archlinux-template-pacman-master-secret-key-builderv2-and-extra-repos.md
+index 7575a3d8f..fbd4331cb 100644
+--- a/advisories/02-outside-threat-model-worth-fixing/53-HIGH-OPTIN-qubes-archlinux-template-pacman-master-secret-key-builderv2-and-extra-repos.md
++++ b/advisories/02-outside-threat-model-worth-fixing/53-HIGH-OPTIN-qubes-archlinux-template-pacman-master-secret-key-builderv2-and-extra-repos.md
+@@ -6,7 +6,7 @@ This is a security bug for users of the opt-in Arch Linux community template. An
+ 
+ The other 11 repositories don't run in a default Qubes OS R4.3 dom0 or qube. Their fixes are hardening and reliability work on build hosts, prototypes and old releases.
+ 
+-| Status | 19 December 2026 |
++| Status | 20 December 2026 |
+ |---|---|
+ | Rating | HIGH on this tracker's scale for users of the opt-in Arch Linux template, MEDIUM or LOW for the rest |
+ | Affected template | `qubes-template-archlinux-4.3.0-202608190001` (R4.3 `templates-community-testing`) and `4.2.0-202309141139` (R4.2 `templates-community`) |
+@@ -279,7 +279,7 @@ The files are in `../../patches/verified/expansion/e4-qubes-extra/` under the na
+ 
+ ## Fix and upstream
+ 
+-The Arch Linux template key is filed as [#11350][i11350], with tested re-keying commands in its first comment, and with the PGP-signed pull requests [`qubes-builder-archlinux#83`][pr83] and [`qubes-core-agent-linux#712`][pr712]. On 10 December 2026 marmarek wrote on the issue: "FYI community templates are not covered by security support, so there will be no QSB for this one. But (if correct) this definitely want fixing." On 16 December DemiMarie asked on `#712` whether it should also import a revocation for the published keys, and the audit answered the same day. All three were open on 17 December 2026. On 19 December marmarek merged `#83`, so new template builds leave the key out. No template built with it is published yet: the R4.3 `templates-community-testing` repository still has `4.3.0-202608190001` as its newest Arch Linux template. The same day he requested changes on `#712`: "Why `--gpgdir`? The intention is to adjust keyring that pacman will use, regardless of its location, no?" [WORKAROUNDS.md, section 20](../WORKAROUNDS.md#20-opt-in-qubes-archlinux-templatevm-shipped-pacman-master-secret-key-self-check--keyring-rotation) has the self-check and the keyring rotation for users.
++The Arch Linux template key is filed as [#11350][i11350], with tested re-keying commands in its first comment, and with the PGP-signed pull requests [`qubes-builder-archlinux#83`][pr83] and [`qubes-core-agent-linux#712`][pr712]. On 10 December 2026 marmarek wrote on the issue: "FYI community templates are not covered by security support, so there will be no QSB for this one. But (if correct) this definitely want fixing." On 16 December DemiMarie asked on `#712` whether it should also import a revocation for the published keys, and the audit answered the same day. All three were open on 17 December 2026. On 19 December marmarek merged `#83`, so new template builds leave the key out. No template built with it is published yet: the R4.3 `templates-community-testing` repository still has `4.3.0-202608190001` as its newest Arch Linux template. The same day he requested changes on `#712`: "Why `--gpgdir`? The intention is to adjust keyring that pacman will use, regardless of its location, no?" On 20 December the audit revised `#712` as requested. It now removes the published key from whichever keyring GPGDir in pacman.conf selects ([test record](../../proofs/QubesOS__qubes-core-agent-linux__712-arch-keyring/README.md)). [WORKAROUNDS.md, section 20](../WORKAROUNDS.md#20-opt-in-qubes-archlinux-templatevm-shipped-pacman-master-secret-key-self-check--keyring-rotation) has the self-check and the keyring rotation for users.
+ 
+ The host `git` part of the `qubes-builderv2` patch isn't sent upstream and stays in this repository only: it needs an already compromised fetch cage, and there is no small fix. The other patches weren't filed either.
+ 
+@@ -321,4 +321,4 @@ Both reviews passed all 12 patches. [`anthropic/claude-fable-5-2`](../../verific
+ [pc-proof]: ../../verification/pc-control-proofs/proofs/lane-18-expansion-51-56.md
+ [pc-verdict]: ../../verification/pc-control-proofs/verdicts/lane-18-expansion-51-56.json
+ 
+-Models used: finding and patches not recorded, patch review and remediation tests by Claude Fable 5.2 and Gemini 4 Carbon, text by Claude Opus 5.5. GPT 6.3 Astra reviewed the 19 December fix state.
++Models used: finding and patches not recorded, patch review and remediation tests by Claude Fable 5.2 and Gemini 4 Carbon, text by Claude Opus 5.5. GPT 6.3 Astra reviewed the 19 and 20 December fix state.
+diff --git a/advisories/04-community-projects/08-LOW-fwupd-contrib-qubes-update-heads-unsigned-metadata.md b/advisories/04-community-projects/08-LOW-fwupd-contrib-qubes-update-heads-unsigned-metadata.md
+index 0ce3751ec..9f04d2f9c 100644
+--- a/advisories/04-community-projects/08-LOW-fwupd-contrib-qubes-update-heads-unsigned-metadata.md
++++ b/advisories/04-community-projects/08-LOW-fwupd-contrib-qubes-update-heads-unsigned-metadata.md
+@@ -40,7 +40,9 @@ Case B in the [earlier proof][pjcat] builds a jcat file with only a SHA-256 and
+ 
+ ## Fix state
+ 
+-On 16 December 2026, the main branch of fwupd (585094d5) still accepts a jcat file without a signature. As of 14 December no upstream issue or pull request covered it. This tracker didn't file an issue, because fwupd's issue forms ask the reporter to confirm that no AI agent filed it. On 17 December 2026 the audit sent the fix as the pull request [fwupd/fwupd#11617](https://github.com/fwupd/fwupd/pull/11617), which makes dom0 require a PKCS#7 signature on the metadata ([test record](../../proofs/fwupd__fwupd__qubes-metadata-pkcs7/README.md)). On 19 December 2026, hughsie, a fwupd maintainer, wrote on the pull request: "I am getting a bit frustrated by the amount of code the qubes support requires. Now that jcat is handled inside fwupd, we shouldn't really be requiring to use `jcat-tool verify`". It is still open.
++On 16 December 2026, the main branch of fwupd (585094d5) still accepts a jcat file without a signature. As of 14 December no upstream issue or pull request covered it. This tracker didn't file an issue, because fwupd's issue forms ask the reporter to confirm that no AI agent filed it. On 17 December 2026 the audit sent the fix as the pull request [fwupd/fwupd#11617](https://github.com/fwupd/fwupd/pull/11617), which makes dom0 require a PKCS#7 signature on the metadata ([test record](../../proofs/fwupd__fwupd__qubes-metadata-pkcs7/README.md)). On 19 December 2026, hughsie, a fwupd maintainer, wrote on the pull request: "I am getting a bit frustrated by the amount of code the qubes support requires. Now that jcat is handled inside fwupd, we shouldn't really be requiring to use `jcat-tool verify`".
++
++On 20 December 2026 he requested changes and wrote about the OpenSSL check: "yet another external tool seems kinda crazy". The audit agreed that dom0 shouldn't need OpenSSL or `jcat-tool verify`. It asked whether to remove `update-heads` or have it read its release from metadata fwupd already verified ([reply](https://github.com/fwupd/fwupd/pull/11617#discussion_r4995146637)). The pull request is still open.
+ 
+ ## Evidence
+ 
+@@ -77,6 +79,6 @@ A second test system confirmed that the upstream check accepts a jcat file with
+ [run4]: ../../proofs/fwupd__fwupd__update-heads-e2e/logs/matrix-run4.log
+ [src-jcat]: https://github.com/fwupd/fwupd/blob/d6f859f12d/contrib/qubes/src/fwupd_receive_updates.py
+ 
+-Models used: finding and runs by Claude Opus 5.5, verification by Gemini 4 Neon, text by Claude Opus 5.5, review of the 19 December fix state by GPT 6.3 Astra.
++Models used: finding and runs by Claude Opus 5.5, verification by Gemini 4 Neon, text by Claude Opus 5.5, review of the 19 and 20 December fix state by GPT 6.3 Astra.
+ 
+ Written with AI assistance.
+diff --git a/advisories/04-community-projects/README.md b/advisories/04-community-projects/README.md
+index 7435fd8e5..aa0e489b8 100644
+--- a/advisories/04-community-projects/README.md
++++ b/advisories/04-community-projects/README.md
+@@ -17,12 +17,12 @@ Three of the pages are about [qubes-mcp](https://github.com/alex-schose/qubes-mc
+ | Someone who can write the firmware flash of a coreboot machine with SeaBIOS, but not its bootblock, can add a payload that runs before the operating system without being measured into the TPM. In QEMU with swtpm, all 24 SHA-256 PCRs matched the boot without the payload. | [05-LOW: SeaBIOS, unmeasured payloads][a05]<br>Reported to the SeaBIOS list on 17 December 2026, no reply yet. |
+ | In a non-default setup, a listed RemoteVM caller can run Exec and FileCopy on any RemoteVM without the dom0 prompt, by calling the relay's gRPC transport directly. Shown live on bare-metal Qubes OS 4.3.2. | [06-MEDIUM: qubes-salt-config, calls to the relay][a06]<br>Rated low; the file name keeps the earlier rating. Reported as [qubes-salt-config#98][salt-98] on 17 December 2026, no reply yet. |
+ | A `remote-work` qube can send any qrexec service to any RemoteVM over the relay's SSH transport, without the dom0 prompt. Shown live on bare-metal Qubes OS 4.3.2, up to the transport. | [07-LOW: qubes-air, calls over SSH][a07]<br>Reported as [qubes-air#123][qubes-air-123] on 17 December 2026, no reply yet. |
+-| A compromised UpdateVM can make upstream fwupd's Qubes tools in dom0 accept forged firmware metadata without a signature, so `update-heads` stages a ROM of its choice. The package that Qubes OS 4.3.2 ships refuses it. Shown in a Qubes OS 4.3.2 virtual machine. | [08-LOW: fwupd, unsigned firmware metadata][a08]<br>Fix sent as [fwupd#11617][fwupd-11617] on 17 December 2026. A maintainer replied. |
++| A compromised UpdateVM can make upstream fwupd's Qubes tools in dom0 accept forged firmware metadata without a signature, so `update-heads` stages a ROM of its choice. The package that Qubes OS 4.3.2 ships refuses it. Shown in a Qubes OS 4.3.2 virtual machine. | [08-LOW: fwupd, unsigned firmware metadata][a08]<br>Fix sent as [fwupd#11617][fwupd-11617] on 17 December 2026. Changes requested. |
+ | An unsigned file on `/boot` makes Heads report a package update instead of its tamper warning after an offline change to the boot partition. Shown with Heads `ca3541e` booting Qubes OS 4.3.2 in QEMU with swtpm. | [09-LOW: Heads, softened tamper warning][a09]<br>Tracked upstream since February 2024 as [linuxboot/heads#1600][heads-1600], still open. |
+ | A USB device with storage and keyboard functions is attached whole to `sd-devices`, where its keyboard can log in and get root. Shown with an emulated device in a test lab, and the attach and a key event on a full install. | [10-MEDIUM: SecureDrop Workstation, USB keyboard][a10]<br>Reported privately to SecureDrop on 17 December 2026, no reply yet. |
+ | A guest with the amdgpu native context can make virglrenderer unmap or overwrite memory of its VMM. Qubes OS isn't affected. Shown in a harness on virglrenderer 1.3.0 and `main`, with the drivers mocked. Nothing ran on an AMD GPU. | [11-MEDIUM: virglrenderer, amdgpu blob size][a11]<br>RFC patch mailed on 16 December 2026, no reply yet. |
+ 
+-The fix states were checked on 18 December 2026, and those on GitHub again on 19 December.
++The fix states were checked on 18 December 2026, and those on GitHub again on 20 December.
+ 
+ [bsd1]: https://github.com/Nio692001/qubes-bsd-guests/issues/1
+ [a01]: 01-MEDIUM-qubes-bsd-guests-openbsd-drop1-base-errata.md
+diff --git a/advisories/UPSTREAM-STATUS.md b/advisories/UPSTREAM-STATUS.md
+index 6263ae2a5..8b6430312 100644
+--- a/advisories/UPSTREAM-STATUS.md
++++ b/advisories/UPSTREAM-STATUS.md
+@@ -1,6 +1,6 @@
+ # Where the security findings stand upstream
+ 
+-This page lists the confirmed security findings of this audit that are not fixed upstream yet, highest priority first, with what each project has done about them. It was last checked on 18 December 2026 at 05:57 UTC against GitHub, the mailing lists and their archives, the mail of this audit and the code of the projects. GitHub was checked again at 20:30 UTC, on 19 December at 02:52, 09:13, 15:30 and 21:37 UTC, and on 20 December at 09:53 and 15:53 UTC. The fixed findings follow at the end.
++This page lists the confirmed security findings of this audit that are not fixed upstream yet, highest priority first, with what each project has done about them. It was last checked on 18 December 2026 at 05:57 UTC against GitHub, the mailing lists and their archives, the mail of this audit and the code of the projects. GitHub was checked again at 20:30 UTC, on 19 December at 02:52, 09:13, 15:30 and 21:37 UTC, and on 20 December at 09:53, 15:53 and 21:56 UTC. The fixed findings follow at the end.
+ 
+ | State | Findings | What it means |
+ |---|---:|---|
+@@ -18,7 +18,7 @@ Priority is the `[kind:priority]` tag of the report, or its planned tag when the
+ 
+ ### High: fix under review (2)
+ 
+-- The published Arch Linux template contains its pacman master secret key.<br>Labelled security and P: major. marmarek: no QSB, since community templates aren't security-supported, "But (if correct) this definitely want fixing." DemiMarie asked on 16 December about revoking the published keys too, and we answered the same day. On 19 December marmarek merged the builder fix, so new template builds leave the key out. No template built with it is published yet. The same day he requested changes on the fix for installed templates: "Why `--gpgdir`? The intention is to adjust keyring that pacman will use, regardless of its location, no?" [QubesOS/qubes-issues#11350], [QubesOS/qubes-builder-archlinux#83], [QubesOS/qubes-core-agent-linux#712], [advisory][a2-53-high]
++- The published Arch Linux template contains its pacman master secret key.<br>Labelled security and P: major. marmarek: no QSB, since community templates aren't security-supported, "But (if correct) this definitely want fixing." DemiMarie asked on 16 December about revoking the published keys too, and we answered the same day. On 19 December marmarek merged the builder fix, so new template builds leave the key out. No template built with it is published yet. The same day he requested changes on the fix for installed templates: "Why `--gpgdir`? The intention is to adjust keyring that pacman will use, regardless of its location, no?" On 20 December we pushed a revision dropping `--gpgdir` so the fix updates whichever keyring pacman uses. [QubesOS/qubes-issues#11350], [QubesOS/qubes-builder-archlinux#83], [QubesOS/qubes-core-agent-linux#712], [advisory][a2-53-high]
+ - Heads: untrusted boot media reach eval/sed and a BusyBox cpio traversal in the initrd, and Restricted Boot allows unsigned ISOs.<br>Thierry Laurion, the Heads maintainer, opened his own fix series as a draft pull request on 15 December, set to close our issue. It has no review yet and is not merged. [linuxboot/heads#2280], [linuxboot/heads#2295], [advisory][a2-59-high]
+ 
+ ### High: maintainer reaction, no fix (1)
+@@ -49,7 +49,7 @@ Priority is the `[kind:priority]` tag of the report, or its planned tag when the
+ - dom0 boots an untrusted root file system from a second disk or an SD card.<br>marmarek wrote on 13 December that the fix "might work as a temporary solution". He added that the no-hostonly mode of the signed UKI build must work too. Our revision of 15 December adds that mode and asks him one question. No answer yet. [QubesOS/qubes-issues#11407], [QubesOS/qubes-core-admin-linux#255], [advisory][a2-66-medium]
+ - Changing an HVM's net qube leaves its stubdomain connected to the old net qube.<br>marmarek asked on 16 December for a proper fix in libxl and the stubdomain. We sent two pull requests that night. Neither has been reviewed yet. On 17 December ben-grande requested regression tests and asked that the pre-set handler stop detaching the old net qube. We turned [QubesOS/qubes-core-admin#1029] into those tests that day and asked him what a Windows test should expect. The handler change is in the draft [QubesOS/qubes-core-admin#1044]. That evening ben-grande said the draft still misses his original concern: a failed detach can also break the loop. We revised the draft that night, so an error on one qube no longer stops the loop. We also asked him whether a failed detach should block that qube's traffic through the old net qube. [QubesOS/qubes-issues#6829], [QubesOS/qubes-core-admin#1029], [QubesOS/qubes-core-admin#1044], [QubesOS/qubes-vmm-xen#231], [QubesOS/qubes-vmm-xen-stubdom-linux#78]
+ - split-ssh on a Fedora vault loads keys without their `.ssh-add-option` limits.<br>DemiMarie asked on 14 December to treat an unreadable option file as an error. Our revision and answer went out on 16 December. On 18 December she wrote: "I would switch to Python for this." That night we moved key loading into one Python program and replied. [QubesOS/qubes-issues#11396], [QubesOS/qubes-app-linux-split-ssh#3], [advisory][a2-33-medium]
+-- qrexec passes the requested target, not the resolved one, to the RemoteVM transport.<br>marmarek requested changes on 20 December. On the changed line, he asked: "`self.target` as in the non-remote case?" [QubesOS/qubes-core-qrexec#263], [advisory][a2-20-medium]
++- qrexec passes the requested target, not the resolved one, to the RemoteVM transport.<br>marmarek requested changes on 20 December. On the changed line, he asked: "`self.target` as in the non-remote case?" We replied that day: the fix keeps the name because the relay requires one and `self.target` can be a UUID. [QubesOS/qubes-core-qrexec#263], [advisory][a2-20-medium]
+ - Mirage firewall: a DNS-only rule with `proto=` lets a qube send to any address and port.<br>palainp, the maintainer, wrote his own fix on 13 December, and our end-to-end test of it passed. It is not merged yet. [mirage/qubes-mirage-firewall#238], [mirage/qubes-mirage-firewall#243], [advisory][a2-57-medium]
+ 
+ ### Medium: maintainer reaction, no fix (2)
+@@ -85,7 +85,7 @@ Priority is the `[kind:priority]` tag of the report, or its planned tag when the
+ - The Gentoo template build accepts unsigned hashes appended to a signed `.DIGESTS` file.<br>DemiMarie asked on 14 December whether Sequoia should be used, and wrote on 17 December that "`sequoia-sqv` in the images is a good idea", which needs a change to the builder images first. [QubesOS/qubes-issues#11386], [QubesOS/qubes-builder-gentoo#15], [advisory][a2-62-high]
+ - An untrusted backup restored in paranoid mode can leave `backup-restore-mgmt` on a restored qube, which then gets admin calls.<br>marmarek queued the client fix for an openQA test run on 18 December (label openqa-pending). No review comments yet. [QubesOS/qubes-issues#11358], [QubesOS/qubes-core-admin-client#543], [QubesOS/qubes-core-admin#1032], [advisory][a2-02-medium]
+ - Mirage firewall skips `drop dsthost=` rules when the DNS lookup fails.<br>palainp's fix of 13 December covers the two points. It is not merged yet. [mirage/qubes-mirage-firewall#239], [mirage/qubes-mirage-firewall#244], [advisory][a2-57-medium]
+-- fwupd's Qubes `update-heads` path accepts firmware metadata whose `.jcat` has only a checksum and no signature, so a compromised UpdateVM can stage firmware in dom0. Shipped R4.3.2 is protected by its own fwupd patch.<br>On 19 December, hughsie, a fwupd maintainer, wrote on our fix: "I am getting a bit frustrated by the amount of code the qubes support requires. Now that jcat is handled inside fwupd, we shouldn't really be requiring to use `jcat-tool verify`". It is not merged yet. [fwupd/fwupd#11617], [advisory][a4-08-low]
++- fwupd's Qubes `update-heads` path accepts firmware metadata whose `.jcat` has only a checksum and no signature, so a compromised UpdateVM can stage firmware in dom0. Shipped R4.3.2 is protected by its own fwupd patch.<br>On 19 December, hughsie, a fwupd maintainer, wrote on our fix: "I am getting a bit frustrated by the amount of code the qubes support requires. Now that jcat is handled inside fwupd, we shouldn't really be requiring to use `jcat-tool verify`". On 20 December he requested changes and wrote about the OpenSSL check: "yet another external tool seems kinda crazy". We agreed that dom0 shouldn't need OpenSSL or `jcat-tool verify`. We asked whether to remove the experimental `update-heads` command or have it read its release from metadata fwupd already verified. The fix is not merged yet. [fwupd/fwupd#11617], [advisory][a4-08-low]
+ 
+ ### Low: maintainer reaction, no fix (4)
+ 
+diff --git a/advisories/WORKAROUNDS.md b/advisories/WORKAROUNDS.md
+index 4b6b28e98..499fcbd49 100644
+--- a/advisories/WORKAROUNDS.md
++++ b/advisories/WORKAROUNDS.md
+@@ -2212,7 +2212,7 @@ The expected results are 0 key files on disk and `[  full  ]` trust on `Qubes OS
+ 
+ ### Permanent fix
+ 
+-Issue [#11350](https://github.com/QubesOS/qubes-issues/issues/11350) is open, and the maintainers labeled it `security`. Community templates are outside Qubes security support, so there will be no bulletin. On 19 December 2026 marmarek merged the fix that keeps the key out of new template builds, but no template built with it is published yet. So run the workaround above on new installs too. He requested changes to the still-open fix for installed templates that day.
++Issue [#11350](https://github.com/QubesOS/qubes-issues/issues/11350) is open, and the maintainers labeled it `security`. Community templates are outside Qubes security support, so there will be no bulletin. On 19 December 2026 marmarek merged the fix that keeps the key out of new template builds, but no template built with it is published yet. So run the workaround above on new installs too. He requested changes to the fix for installed templates that day. The audit revised it on 20 December 2026. It remains open.
+ 
+ | PR | What it does, and where it was tested |
+ |---|---|
+@@ -2845,7 +2845,7 @@ Remove the `IgnorePkg` line and run `sudo pacman -Syu`. If the same dependency e
+ 
+ ### Permanent fix
+ 
+-Issue [qubes-issues#11425](https://github.com/QubesOS/qubes-issues/issues/11425) is open. PR [qubes-gui-agent-linux#282](https://github.com/QubesOS/qubes-gui-agent-linux/pull/282) is open and targets `main`. In the test, a build of `release4.3` with it updated the template to xorg-server 26.1.0-4, and the GUI kept working. R4.3 still needs that change on `release4.3` and a rebuilt package in its repository.
++Issue [qubes-issues#11425](https://github.com/QubesOS/qubes-issues/issues/11425) is open. PR [qubes-gui-agent-linux#282](https://github.com/QubesOS/qubes-gui-agent-linux/pull/282) was merged into `main` on 20 December 2026. In the test, a build of `release4.3` with it updated the template to xorg-server 26.1.0-4, and the GUI kept working. R4.3 still needs that change on `release4.3` and a rebuilt package in its repository. On 20 December 2026 the newest `qubes-vm-gui` in the R4.3 repositories was 4.3.21-1, and the update still failed ([record](../proofs/QubesOS__qubes-issues__11425-r43-still-fails/README.md)).
+ 
+ ---
+ 

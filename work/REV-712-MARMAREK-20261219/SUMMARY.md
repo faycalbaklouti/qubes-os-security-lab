@@ -126,3 +126,12 @@ Every round has RESPONSES.md; shortstat before and after every code round: 1 fil
   policy file, and SWAP.log has the END line.
 - aws2: the clone, worktree, repository copy, exported template keyring and build outputs are deleted (see NOTES.md); this lane
   folder stays.
+
+
+## Hold fix, 2026-12-20T22:15:03Z (pre-judge automatic round 1)
+
+The pre-judge held REV-712-MARMAREK-20261219-reply-gpgdir because the item carried `kind_priority: sec:high`. That makes the executor treat the reply as a security item, and the reply doesn't open with the four security grounds. I removed `kind_priority` from the queue item and from its lane copy, as the judge asked. The reply makes no new security claim, and the #712 body it sits under opens with the [sec:high] grounds, the same setup as the 16 Dec reply-demi item. A note in the item's `notes` says this.
+
+reply-final.md is unchanged (sha256 66d6da35d7746e526d7db9b421fdc45c2864a8dc197ece7863170e412497355d, checked before and after the edit), so no text, plan or prose round was needed. `priority` stays `maintainer`. The item file (22:14:47 UTC) is newer than its hold verdict (22:12:45 UTC), so the pipeline re-judges it. The revision it depends on was posted at 2026-12-20T22:07:45Z (head b67ec93f, tree 04baea47).
+
+Model for this step: metadata edit by Claude Opus 5.5 (this lane); no new code or text.
