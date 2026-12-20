@@ -13,11 +13,15 @@ skipped. Write "path:function" in the first column when the chunk has two
 functions of that name in different files.
 
 Every function of the chunk needs exactly one row whose start and end lines
-are within 3 lines of the chunk's, with a verdict in {clean, lead,
-unreachable, not-built} and non-empty callers, inputs, checks and reason.
-"none" is accepted for inputs, and for callers and checks only when the
-verdict is unreachable or not-built. A not-built verdict is refused for a
-function the build compiled (built=yes in the chunk list).
+are within 3 lines of the chunk's (and start <= end), with a verdict in
+{clean, lead, unreachable, not-built} and non-empty callers, inputs, checks
+and reason. "none" is accepted for inputs, and for callers and checks only
+when the verdict is unreachable or not-built; other placeholders ("todo",
+"?", "-", "n/a", ...) are refused everywhere. A not-built verdict is refused
+for a function the build compiled (built=yes in the chunk list). A row
+matches the function of that name whose lines are nearest to its own, so
+when a chunk has two functions of one name, a second row for the same one is
+EXTRA and the other is MISSING.
 
 Prints MISSING, EXTRA and BAD lines, then OK or FAIL; exits 0 or 1.
 """
@@ -88,13 +92,13 @@ def parse_int(text):
 def field_problems(cells, fn):
     name, start, end, callers, inputs, checks, verdict, reason = cells
     problems = []
-    if abs(start - fn.start) > LINE_SLACK or abs(end - fn.end) > LINE_SLACK:
+    if start > end or abs(start - fn.start) > LINE_SLACK or abs(end - fn.end) > LINE_SLACK:
         problems.append(f"lines {start}-{end}, chunk has {fn.start}-{fn.end}")
     if verdict not in VERDICTS:
         problems.append(f"verdict {verdict!r} not in {sorted(VERDICTS)}")
     dead = verdict in {"unreachable", "not-built"}
     for label, value in (("callers", callers), ("checks", checks)):
-        if not value or (value.lower() in PLACEHOLDERS and not dead):
+        if value.lower() in PLACEHOLDERS and not (dead and value.lower() == "none"):
             problems.append(f"{label} empty or placeholder")
     if not inputs or (inputs.lower() in PLACEHOLDERS and inputs.lower() != "none"):
         problems.append("untrusted inputs empty or placeholder")
@@ -125,12 +129,10 @@ def check(chunk_id, ledger_path, base):
         if not candidates:
             result.extra.append(f"{where}: {cells[0]} {start}-{end}: not a function of {chunk_id}")
             continue
-        free = [i for i in candidates if i not in matched]
-        if not free:
-            result.extra.append(f"{where}: {cells[0]} {start}-{end}: second row for "
-                                + functions[candidates[0]].label())
+        best = min(candidates, key=lambda i: abs(functions[i].start - start) + abs(functions[i].end - end))
+        if best in matched:
+            result.extra.append(f"{where}: {cells[0]} {start}-{end}: second row for {functions[best].label()}")
             continue
-        best = min(free, key=lambda i: abs(functions[i].start - start) + abs(functions[i].end - end))
         matched[best] = no
         problems = field_problems([cells[0], start, end] + cells[3:], functions[best])
         if problems:

@@ -1,0 +1,31 @@
+commit bc68312a47b01cd78c14bac62d005366af698847
+Author: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date:   Wed Dec 16 04:15:29 2026 +0000
+
+    policy: pass the resolved target to the RemoteVM transport
+    
+    A call to a RemoteVM chosen in the "ask" prompt fails when the caller
+    asks for "@default": the relay of that RemoteVM gets "@default". When
+    the user or an "allow target=" redirect chooses a different RemoteVM,
+    its relay still gets the name the caller gives.
+    
+    AllowResolution.execute() puts the requested target into the transport
+    service, TRANSPORT_RPC+<target>+<service>. Use the name of the resolved
+    target instead. The relay looks RemoteVMs up by name, and a request or
+    a policy can give the target as "uuid:...".
+    
+    Fixes QubesOS/qubes-issues#10914
+
+diff --git a/qrexec/policy/parser.py b/qrexec/policy/parser.py
+index 43d3e6e..ebd6a9a 100644
+--- a/qrexec/policy/parser.py
++++ b/qrexec/policy/parser.py
+@@ -846,7 +846,7 @@ class AllowResolution(AbstractResolution):
+             relayvm_info = request.system_info["domains"][relayvm_name]
+             transport_rpc = target_info["transport_rpc"]
+ 
+-            service = f"{transport_rpc}+{request.target}+{request.service}"
++            service = f"{transport_rpc}+{target_info['name']}+{request.service}"
+             service += f"{request.argument}"
+             lines.extend(
+                 [

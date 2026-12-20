@@ -3,8 +3,13 @@
 Classes: G (an HVM or PVH qube, a PV stub domain or a driver domain with
 passthrough reaches it under Qubes defaults), D0 (only dom0, the toolstack or
 hardware events reach it), BOOT (boot, firmware tables, early init).
-Headers that no rule names take the highest class of the compile units that
-use their inline functions.
+A file is G when a path a guest triggers (a hypercall, an MSR or control
+register access, an emulated access) runs its code on data or state the
+guest controls. A check that a guest reaches but that refuses the call
+before reading any guest data (an XSM_PRIV check), or returns at once
+because Qubes never sets the feature up, leaves the code behind it in its
+own class. Headers that no rule names take the highest class of the compile
+units that use their inline functions.
 """
 import re
 
@@ -25,7 +30,8 @@ HYP_RULES = [
     (r"xen/arch/x86/(hvm/)?(monitor|vm_event)\.c|xen/common/(monitor|vm_event)\.c|"
      r"xen/arch/x86/include/asm/(monitor|vm_event)\.h|xen/include/xen/(monitor|vm_event)\.h", "D0", "d0",
      "vm_event and monitor rings: set up by a dom0 introspection agent through domctl (XSM_PRIV); "
-     "no ring and no monitor is set up in Qubes"),
+     "no ring and no monitor is set up in Qubes, so the checks HVM exits reach (monitored_msr(), "
+     "vm_event_is_enabled()) return at once"),
     (r"xen/arch/x86/pv/(dom0_build)\.c", "BOOT", "boot", "builds the PV dom0 at boot"),
     (r"xen/arch/x86/ioport_emulate\.c", "D0", "d0", "I/O port emulation quirks for a PV domain with port access (dom0)"),
 
@@ -95,10 +101,45 @@ HYP_RULES = [
     (r"xen/arch/x86/pv/.*|xen/arch/x86/(x86_64/)?traps\.c|xen/arch/x86/include/asm/pv/.*", "G", "pv",
      "PV exception, privileged-op, descriptor and callback handling; the stub domains of HVM qubes are PV64"),
 
+    # dom0-only hypercalls whose entry reads guest memory before the XSM check
+    (r"xen/common/sysctl\.c", "G", "hypercall",
+     "do_sysctl() copies struct xen_sysctl from any caller and checks its interface_version before "
+     "xsm_sysctl(XSM_PRIV) refuses all but dom0 (sysctl is in the HVM, PVH and PV64 hypercall tables); "
+     "the code after that check is dom0 only"),
+    (r"xen/arch/x86/(x86_64/)?platform_hypercall\.c", "G", "hypercall",
+     "do_platform_op() and compat_platform_op() (built from the same source by x86_64/platform_hypercall.c) "
+     "copy struct xen_platform_op from any caller and check its interface_version before "
+     "xsm_platform_op(XSM_PRIV) refuses all but dom0; the code after that check is dom0 only"),
+
+    # guest MSR emulation helpers in the CPU, machine-check and MTRR directories
+    (r"xen/arch/x86/cpu/mcheck/mce\.h", "G", "hvm",
+     "inline vMCE helpers: guest_rdmsr() calls vmce_has_lmce(), and vmce_rdmsr()/vmce_wrmsr() call "
+     "mce_bank_msr() with the MSR index the qube uses"),
+    (r"xen/arch/x86/cpu/mcheck/mce_(intel|amd)\.c", "G", "hvm",
+     "vmce_intel_rdmsr()/vmce_intel_wrmsr() and vmce_amd_rdmsr()/vmce_amd_wrmsr() handle a qube's machine-check "
+     "bank MSRs with its MSR index and value (called from vmce.c); the rest handles host machine checks"),
+    (r"xen/arch/x86/cpu/mcheck/mce\.c", "D0", "d0",
+     "host machine-check handling and dom0's XEN_MC_* requests; do_mca() (PV64 table only) calls "
+     "xsm_do_mca(XSM_PRIV) before it copies its argument"),
+    (r"xen/arch/x86/cpu/mtrr/generic\.c", "G", "hvm",
+     "is_var_mtrr_overlapped() runs on the qube's virtual MTRR state when it writes a variable-range MTRR MSR "
+     "(hvm/mtrr.c mtrr_var_range_msr_set()); the rest sets up the host MTRRs"),
+    (r"xen/arch/x86/cpu/amd\.c", "G", "hvm",
+     "guest_wrmsr() calls amd_set_legacy_ssbd() (and with it core_set_legacy_ssbd()) with the SSBD bit a qube "
+     "writes to MSR_VIRT_SPEC_CTRL, and svm_ctxt_switch_from()/svm_ctxt_switch_to() call it on context switches; "
+     "the rest is AMD CPU setup at boot"),
+    (r"xen/arch/x86/cpu/common\.c", "G", "hvm",
+     "ctxt_switch_levelling() and set_cpuid_faulting() run when a qube toggles CPUID faulting (guest_wrmsr() on "
+     "MSR_INTEL_MISC_FEATURES_ENABLES, a PV CR4 write in pv/emul-priv-op.c) and on context switches; the rest "
+     "is CPU identification at boot"),
+    (r"xen/arch/x86/cpu/intel\.c", "BOOT", "boot",
+     "Intel CPU setup at boot; intel_ctxt_switch_masking() runs from ctxt_switch_levelling() only on hosts "
+     "without CPUID faulting and loads masks Xen or the toolstack chose"),
+
     # dom0, toolstack and hardware-only code
-    (r"xen/common/sysctl\.c|xen/arch/x86/sysctl\.c|xen/arch/x86/(x86_64/)?platform_hypercall\.c|"
-     r"xen/common/hypfs\.c|xen/include/xen/hypfs\.h", "D0", "d0",
-     "sysctl, platform_op and hypfs: dom0 only (XSM_PRIV)"),
+    (r"xen/arch/x86/sysctl\.c|xen/common/hypfs\.c|xen/include/xen/hypfs\.h", "D0", "d0",
+     "arch_do_sysctl() runs only after xsm_sysctl(XSM_PRIV) allowed dom0; do_hypfs_op() calls "
+     "xsm_hypfs_op(XSM_PRIV) before it reads any argument"),
     (r"xen/common/(core_parking|cpu|stop_machine|symbols|keyhandler|shutdown|domid)\.c|"
      r"xen/common/sched/(cpupool|null|rt)\.c|xen/arch/x86/(psr|debug|gdbsx|pci|shutdown|cpu-policy|io_apic)\.c|"
      r"xen/arch/x86/x86_64/(mmconfig_64|pci|cpu_idle|cpufreq)\.c|xen/arch/x86/lib/cpu-policy/.*|"

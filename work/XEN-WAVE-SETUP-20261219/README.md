@@ -16,12 +16,13 @@ The same files are on aws2 under `/srv/lanes/xenwave/` and on the lab host under
 | `xsa-history.tsv` | For each in-scope file, the XSAs whose fixes touched it, with the fix commit |
 | `r43-delta.tsv` | Why each r43 file is or is not chunked separately from r44 |
 | `r43-diff-functions.tsv` | Functions of r43 files covered by the r44 chunks whose body differs from r44 (for verifiers) |
-| `tools-selection.tsv` | Every dom0 tools file and directory considered, included or left out, with the reason |
+| `tools-selection.tsv` | Every source file the dom0 tools build compiled, and every tools directory, included or left out, with the reason |
 | `earlier-reviews.tsv` | Every earlier lane record that names an in-scope file (file:line) |
 | `calib/` | Calibration chunks C-0001 to C-0003 (see "Calibration chunks") |
-| `ledger_check.py`, `wave_status.py`, `tests/` | The ledger gate, the progress monitor and their pytest tests (`test-output.txt`) |
+| `ledger_check.py`, `wave_status.py`, `tests/` | The ledger gate, the progress monitor, and the pytest tests of both and of `xenidx.py` (`test-output.txt`) |
 | `xenidx.py`, `index/`, `model/`, `venv/` | The semantic index and its command line; `venv/` is on aws2 only, and on the lab host `model` links to `work/models/` |
 | `coverage-check.txt` | The check that every function is in exactly one chunk and every chunked file is covered line for line |
+| `CHANGES.md`, `fixround/` | What changed after the tool review (20 Dec), with the checks and test runs that prove each change |
 | `meta/` | Build facts: patch manifests, the files and objects each build used, DWARF and assembler function data |
 
 ## Counts
@@ -30,14 +31,14 @@ In-scope files (G, D0, BOOT) and the files left out (NB), from `scope.tsv`:
 
 | Tree | Class | Hypervisor files | Lines | Functions | Tools files | Lines | Functions |
 |---|---|---:|---:|---:|---:|---:|---:|
-| r44 | G | 340 | 194,614 | 5,236 | 38 | 48,681 | 1,413 |
-| r44 | D0 | 101 | 50,854 | 1,365 | 5 | 1,318 | 44 |
-| r44 | BOOT | 130 | 67,831 | 1,282 | 0 | 0 | 0 |
-| r44 | NB | 394 | 152,236 | 4,090 | 21 | 4,377 | 181 |
-| r43 | G | 341 | 195,685 | 5,282 | 38 | 47,358 | 1,371 |
-| r43 | D0 | 92 | 48,846 | 1,326 | 5 | 1,264 | 44 |
-| r43 | BOOT | 127 | 66,894 | 1,269 | 0 | 0 | 0 |
-| r43 | NB | 334 | 136,731 | 3,581 | 21 | 4,243 | 179 |
+| r44 | G | 351 | 200,760 | 5,377 | 38 | 48,681 | 1,413 |
+| r44 | D0 | 92 | 47,006 | 1,279 | 5 | 1,318 | 44 |
+| r44 | BOOT | 128 | 65,533 | 1,227 | 0 | 0 | 0 |
+| r44 | NB | 394 | 152,236 | 4,090 | 13 | 3,417 | 139 |
+| r43 | G | 351 | 201,845 | 5,423 | 38 | 47,358 | 1,371 |
+| r43 | D0 | 84 | 45,153 | 1,241 | 5 | 1,264 | 44 |
+| r43 | BOOT | 125 | 64,427 | 1,213 | 0 | 0 | 0 |
+| r43 | NB | 334 | 136,731 | 3,581 | 13 | 3,283 | 137 |
 
 In scope, r44 has 614 files with 363,298 lines and 9,340 functions, and r43 has 603 files with 360,047 lines and 9,292 functions. The hypervisor counts include the headers whose inline functions the build uses: 162 in r44 and 154 in r43.
 
@@ -45,11 +46,13 @@ Chunks, from `chunks.tsv`:
 
 | Tree | G | D0 | BOOT | Chunks | Functions | Lines |
 |---|---:|---:|---:|---:|---:|---:|
-| r44 (X44-0001 to X44-0387) | 256 | 59 | 72 | 387 | 9,340 | 363,298 |
-| r43 delta (X43-0001 to X43-0118, 105 files) | 82 | 16 | 20 | 118 | 2,357 | 101,070 |
+| r44 (X44-0001 to X44-0387) | 265 | 52 | 70 | 387 | 9,340 | 363,298 |
+| r43 delta (X43-0001 to X43-0118, 105 files) | 84 | 16 | 18 | 118 | 2,357 | 101,070 |
 | calibration (C-0001 to C-0003) | 3 | 0 | 0 | 3 | 98 | 4,059 |
 
-r44 G chunks by priority: G01 25, G02 58, G03 8, G04 8, G05 6, G06 32, G07 4, G08 31, G09 3, G10 35, G11 46.
+r44 G chunks by priority: G01 28, G02 63, G03 8, G04 8, G05 6, G06 32, G07 4, G08 31, G09 3, G10 36, G11 46.
+
+The chunk ids have not changed since the chunks were first cut. After the tool review, 11 chunks changed class in place, because a guest reaches code in one of their files (`CHANGES.md`). They are X44-0269, X44-0270, X44-0274, X44-0286, X44-0290, X44-0298, X44-0314, X44-0322, X44-0323, X43-0102 and X43-0103. These G chunks keep ids that sit among the D0 and BOOT chunks.
 
 ## The trees
 
@@ -77,11 +80,13 @@ The `class` column of `scope.tsv` and `chunks.tsv`:
 | BOOT | Boot, CPU and platform init, firmware tables (ACPI, EFI, DMI), dom0 kernel loading and decompression |
 | NB | Not built for the Qubes x86 configuration, listed for the record with the reason |
 
-Qubes defaults here: AppVMs are PVH. sys-net, sys-usb and the other HVM qubes run with a PV64 Linux stub domain. XSM is off, so the dummy policy in `xen/include/xsm/dummy.h` decides who may make each call. PV32 and shadow paging are off. An NB file is off because of a Kconfig option, belongs to another architecture, or is an object in `lib.a` that nothing links.
+Qubes defaults here: AppVMs are PVH. sys-net, sys-usb and the other HVM qubes run with a PV64 Linux stub domain. XSM is off, so the dummy policy in `xen/include/xsm/dummy.h` decides who may make each call. PV32 and shadow paging are off. An NB file is off because of a Kconfig option (the note names the first option on its Makefile path that the Qubes `xen/.config` does not meet), belongs to another architecture, or is an object in `lib.a` that nothing links. Tools files the build compiled but the wave leaves out (test and example programs, `libxl-save-helper`, unused libxl parts) are not NB: `tools-selection.tsv` gives their reason.
+
+A file is G when a path a guest triggers runs its code on data or state the guest controls, even if the rest of the file is dom0 or boot code. Such paths are hypercalls, MSR and control register accesses, and emulated accesses. For example, `do_sysctl()` and `do_platform_op()` copy the caller's argument before their XSM check, and guest MSR writes reach helpers in `cpu/amd.c`, `cpu/common.c`, `cpu/mtrr/generic.c` and `cpu/mcheck/`. Some checks refuse a guest before they read any of its data, or return at once because Qubes never sets the feature up. Such a check leaves the code behind it in its own class, as for `do_hypfs_op()`, `do_mca()` and the monitor and vm_event checks. The note of each file says which case applies.
 
 A header is in scope when the build used at least one of its inline functions (DWARF of `xen-syms` records it). Unless a rule names it, a header takes the highest class of the compile units that use its functions.
 
-G chunks come first, in this order (the `priority` column): G01 hypercall handlers, G02 HVM emulation, G03 PV emulation, G04 grant tables, G05 event channels, G06 memory ops, G07 ioreq and dm_op, G08 passthrough and IOMMU, G09 XSM, G10 other guest-reachable core code (locks, RCU, timers, scheduling, allocation, string helpers, console), G11 dom0 tools. D0 chunks follow, then BOOT.
+G chunks come first. The `priority` column gives the order, and the 11 re-classed chunks above keep their old ids. The order is G01 hypercall handlers, G02 HVM emulation, G03 PV emulation, G04 grant tables, G05 event channels, G06 memory ops, G07 ioreq and dm_op, G08 passthrough and IOMMU, G09 XSM, G10 other guest-reachable core code (locks, RCU, timers, scheduling, allocation, string helpers, console), G11 dom0 tools. D0 chunks follow, then BOOT.
 
 r44 chunks cover every G, D0 and BOOT file. r43 chunks cover only the files r44 does not cover: files outside r44's scope, files whose diff against the r44 copy changes more than 20% of their lines, and every file a release4.3 Qubes patch touches (`r43-delta.tsv` gives the reason per file).
 
@@ -105,10 +110,10 @@ Each finder writes `LEDGER.tsv` with one tab-separated row per function of its c
 function	start	end	callers	untrusted inputs	checks	verdict	reason
 ```
 
-- `function` is the name from `chunks/<id>.tsv`. Write `path:function` when the chunk has two functions of that name in different files.
-- `start` and `end` must be within 3 lines of the chunk list.
+- `function` is the name from `chunks/<id>.tsv`. Write `path:function` when the chunk has two functions of that name in different files. When one file has two of them (`#ifdef` variants), write one row for each, with its own lines. A row matches the function of that name nearest to its lines. So a second row for the same function is `EXTRA`, and the other function is `MISSING`.
+- `start` and `end` must be within 3 lines of the chunk list, and `start` must not be after `end`.
 - `verdict` is one of `clean`, `lead`, `unreachable`, `not-built`. `not-built` is refused for a function the build compiled (`built=yes`).
-- `callers`, `untrusted inputs`, `checks` and `reason` must not be empty. `none` is accepted for `untrusted inputs`, and for `callers` and `checks` only with the verdicts `unreachable` and `not-built`.
+- `callers`, `untrusted inputs`, `checks` and `reason` must not be empty. `none` is accepted for `untrusted inputs`, and for `callers` and `checks` only with the verdicts `unreachable` and `not-built`. Other placeholders (`todo`, `tbd`, `?`, `-`, `n/a`, `unknown`) are refused with every verdict.
 - A header line starting with `function` and lines starting with `#` are skipped.
 
 Run the gate before writing STATUS:
@@ -137,7 +142,7 @@ $X/venv/bin/python $X/xenidx.py callers r44:map_domain_pirq
 $X/venv/bin/python $X/xenidx.py callees r44:xen/arch/x86/irq.c:map_domain_pirq
 ```
 
-Output is TSV with a header line: `rank, score, tree, path, function, start, end` for `query` and `similar`, and the caller or callee with the call line for `callers` and `callees`. A name that several files define needs the `tree:path:function` form.
+Output is TSV with a header line: `rank, score, tree, path, function, start, end` for `query` and `similar`, and the caller or callee with the call line for `callers` and `callees`. Name a function as `tree:function`, or as `tree:path:function` when several files define the name. When one file defines it twice, add the start line: `tree:path:function:start`. That applies to 142 names, mostly `#ifdef` variants such as `r44:tools/libs/light/libxl_json.c:libxl__object_to_json:1455` and `:1489`. An ambiguous name lists its candidates in that form, and an unknown tree is refused. `similar` ranks every function of the tree against the named one, so the named function comes first. `callers` matches the callee by name only.
 
 Model: `Qwen/Qwen3-Embedding-0.6B`, revision `97b0c614be4d77ee51c0cef4e5f07c00f9eb65b3`, Apache-2.0, run on the CPU in bfloat16 through `transformers` (no remote code). A query gets the model's instruction prefix ("Given a description of code behaviour, retrieve the C functions of the Xen hypervisor that implement it"); function texts are embedded without it. It was chosen over `jinaai/jina-embeddings-v2-base-code` (revision `516f4baf13dec4ddddda8631e019b5737c8bc250`, Apache-2.0) on a 1,500-function sample of r44: both returned each of 50 functions first for its own body, but for the plain-language queries jina mostly matched the words "count" and "read", while Qwen3 returned guest-memory access and buffer-offset code. Qwen3 also embedded faster on the lab host (269 s against 308 s for 1,679 texts). `index/model-comparison.txt` has both runs.
 
@@ -170,4 +175,14 @@ For the orchestrator. Lane names follow the chunk ids: XF44-0001 reviews X44-000
 python3 /srv/qubes-lab/runs/completion-20261212/XEN-WAVE-SETUP-20261219/wave_status.py
 ```
 
-It prints only what changed since the previous run (state in `~/.cache/xenwave/wave-status.json`, `--state` to move it): `XW-GATE-FAIL <lane> missing=<n> bad=<n> extra=<n>`, `XW-LEAD <lane> <lead id> <path>:<line>`, `XW-LEAD-MALFORMED <lane> line=<n>` (a `## LEAD` line it cannot parse), `XW-NOSTATUS <lane>` (a lane dir older than 3 hours with no STATUS), and `XW-PROGRESS finished=<n>/<chunks> leads=<n> gatefail=<n>` after every 25 newly finished lanes and once when every chunk is finished. It writes nothing in any lane dir.
+It prints only what changed since the previous run (state in `~/.cache/xenwave/wave-status.json`, `--state` to move it):
+
+| Line | When |
+|---|---|
+| `XW-GATE-FAIL <lane> missing=<n> bad=<n> extra=<n>` | the lane has a STATUS and its ledger fails the gate (again when the counts change); a missing `LEDGER.tsv` counts as `bad=1`, also for the chunks without functions |
+| `XW-LEAD <lane> <lead id> <path>:<line>` | a new lead id in `FINDINGS.md`; a lead id counts once per lane |
+| `XW-LEAD-MALFORMED <lane> line=<n>` | a `## LEAD` line it cannot parse |
+| `XW-NOSTATUS <lane>` | the lane dir was created more than 3 hours ago and has no STATUS |
+| `XW-PROGRESS finished=<n>/<chunks> leads=<n> gatefail=<n>` | after every 25 newly finished lanes, and once when every chunk is finished |
+
+The start of a lane is the birth time of its dir where the filesystem records one, else the mtime of the dir itself. It is never later than the first run that saw the lane. The files inside the dir play no part, so a copied file with an old mtime or a broken symlink changes nothing. A dir named like a lane whose chunk id is not in `chunks.tsv` is ignored and not counted. It writes nothing in any lane dir.

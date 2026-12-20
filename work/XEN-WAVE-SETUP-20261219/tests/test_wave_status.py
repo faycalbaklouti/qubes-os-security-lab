@@ -80,7 +80,49 @@ def test_gate_failure_reported_once_and_again_on_change(env, capsys):
 
 def test_missing_ledger_fails_the_gate(env, capsys):
     make_lane(env["root"], "XF44-0001", ledger=None)
-    assert run(env, capsys) == ["XW-GATE-FAIL XF44-0001 missing=2 bad=0 extra=0"]
+    assert run(env, capsys) == ["XW-GATE-FAIL XF44-0001 missing=2 bad=1 extra=0"]
+
+
+def test_missing_ledger_fails_a_zero_function_chunk(tmp_path, capsys):
+    env = {"base": make_base(tmp_path, ["X44-0001"]), "root": tmp_path / "runs", "state": str(tmp_path / "s.json")}
+    env["root"].mkdir()
+    (env["base"] / "chunks" / "X44-0001.tsv").write_text(CHUNK_TSV.splitlines()[0] + "\n")
+    make_lane(env["root"], "XF44-0001", ledger=None)
+    assert run(env, capsys) == ["XW-GATE-FAIL XF44-0001 missing=0 bad=1 extra=0",
+                                "XW-PROGRESS finished=1/1 leads=0 gatefail=1"]
+
+
+def test_lane_whose_chunk_is_not_in_chunks_tsv_is_ignored(env, capsys):
+    make_lane(env["root"], "XF44-0001")
+    make_lane(env["root"], "XF44-9999", ledger=None)
+    assert run(env, capsys) == []
+    make_lane(env["root"], "XF44-0002")
+    assert run(env, capsys) == ["XW-PROGRESS finished=2/2 leads=0 gatefail=0"]
+
+
+def test_repeated_lead_id_counts_once(tmp_path, capsys):
+    env = {"base": make_base(tmp_path, ["X44-0001"]), "root": tmp_path / "runs", "state": str(tmp_path / "s.json")}
+    env["root"].mkdir()
+    make_lane(env["root"], "XF44-0001", findings=("## LEAD X44-0001-01 | xen/common/a.c:12 | first\n"
+                                                  "## LEAD X44-0001-01 | xen/common/a.c:30 | same id again\n"))
+    assert run(env, capsys) == ["XW-LEAD XF44-0001 X44-0001-01 xen/common/a.c:12",
+                                "XW-PROGRESS finished=1/1 leads=1 gatefail=0"]
+
+
+def test_broken_symlink_in_lane_dir_does_not_stop_the_run(env, capsys):
+    lane = make_lane(env["root"], "XF44-0001", findings=LEADS)
+    os.symlink(env["root"] / "no-such-file", lane / "dangling")
+    assert run(env, capsys) == ["XW-LEAD XF44-0001 X44-0001-01 xen/common/a.c:12",
+                                "XW-LEAD XF44-0001 X44-0001-02 xen/common/a.c:30"]
+
+
+def test_old_file_in_a_new_lane_dir_is_not_reported(env, capsys):
+    lane = make_lane(env["root"], "XF44-0001", status=None, ledger=None)
+    copied = lane / "copied-with-its-mtime.md"
+    copied.write_text("notes\n")
+    old = time.time() - 5 * 3600
+    os.utime(copied, (old, old))
+    assert run(env, capsys) == []
 
 
 def test_lane_without_status_reported_after_three_hours(env, capsys):

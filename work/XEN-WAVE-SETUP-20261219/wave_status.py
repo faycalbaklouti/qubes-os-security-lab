@@ -4,16 +4,22 @@
 usage: wave_status.py [--remote HOST] [--lanes-root DIR] [--base DIR] [--state FILE]
 
 Finder lanes are R/XF44-NNNN (chunk X44-NNNN), R/XF43-NNNN (X43-NNNN) and
-R/XFC-NNNN (calibration chunk C-NNNN). For every lane with a STATUS file it
+R/XFC-NNNN (calibration chunk C-NNNN); a lane dir whose chunk id is not in
+chunks.tsv is ignored and not counted. For every lane with a STATUS file it
 runs ledger_check on LEDGER.tsv and reads the "## LEAD <id> | <path>:<line> |"
 lines of FINDINGS.md. It prints only what changed since the previous run:
 
-  XW-GATE-FAIL <lane> missing=<n> bad=<n> extra=<n>   gate failure (again when the counts change)
-  XW-LEAD <lane> <lead id> <path>:<line>               each new lead
+  XW-GATE-FAIL <lane> missing=<n> bad=<n> extra=<n>   gate failure (again when the counts change);
+                                                       a missing LEDGER.tsv counts as bad=1
+  XW-LEAD <lane> <lead id> <path>:<line>               each new lead (a lead id counts once per lane)
   XW-LEAD-MALFORMED <lane> line=<n>                    a "## LEAD" line that does not parse
-  XW-NOSTATUS <lane>                                   lane dir older than 3 hours without STATUS
+  XW-NOSTATUS <lane>                                   lane dir created more than 3 hours ago, no STATUS
   XW-PROGRESS finished=<n>/<chunks> leads=<n> gatefail=<n>
                                      after every 25 newly finished lanes, and once when every chunk is finished
+
+A lane's start is the lane dir's birth time where the filesystem records it,
+else the dir's own mtime, and never later than the first run that saw it; the
+files inside the dir play no part.
 
 It never writes to a lane dir. With --remote it reads all lane dirs through a
 single ssh call to HOST; without it, it reads them locally. The state file
@@ -52,26 +58,31 @@ def collect(root):
             if t.isdigit() and int(t) > 0:
                 births[os.path.basename(path)] = int(t)
     for name in names:
-        d = os.path.join(root, name)
-        times = [os.stat(d).st_mtime] + [os.stat(os.path.join(d, f)).st_mtime for f in os.listdir(d)]
-        if name in births:
-            times.append(births[name])
-        lane = {"started": min(times), "status": None, "ledger": None, "leads": []}
-        status = os.path.join(d, "STATUS")
-        if os.path.isfile(status):
-            with open(status, errors="replace") as f:
-                lane["status"] = (f.readline().strip() or "(empty)")
-            ledger = os.path.join(d, "LEDGER.tsv")
-            if os.path.isfile(ledger):
-                with open(ledger, errors="replace") as f:
-                    lane["ledger"] = f.read()
-            findings = os.path.join(d, "FINDINGS.md")
-            if os.path.isfile(findings):
-                with open(findings, errors="replace") as f:
-                    lane["leads"] = [[no, line.rstrip("\n")] for no, line in enumerate(f, 1)
-                                     if line.startswith("## LEAD")]
-        lanes[name] = lane
+        try:
+            lanes[name] = read_lane(os.path.join(root, name), births.get(name))
+        except FileNotFoundError:
+            continue
     return lanes
+
+def read_lane(d, birth):
+    started = os.lstat(d).st_mtime
+    if birth is not None:
+        started = min(started, birth)
+    lane = {"started": started, "status": None, "ledger": None, "leads": []}
+    status = os.path.join(d, "STATUS")
+    if os.path.isfile(status):
+        with open(status, errors="replace") as f:
+            lane["status"] = (f.readline().strip() or "(empty)")
+        ledger = os.path.join(d, "LEDGER.tsv")
+        if os.path.isfile(ledger):
+            with open(ledger, errors="replace") as f:
+                lane["ledger"] = f.read()
+        findings = os.path.join(d, "FINDINGS.md")
+        if os.path.isfile(findings):
+            with open(findings, errors="replace") as f:
+                lane["leads"] = [[no, line.rstrip("\n")] for no, line in enumerate(f, 1)
+                                 if line.startswith("## LEAD")]
+    return lane
 
 if __name__ == "__main__":
     json.dump(collect(sys.argv[1]), sys.stdout)
@@ -98,21 +109,19 @@ def chunk_of(lane):
     return ("C" if m.group(1) == "C" else "X" + m.group(1)) + "-" + m.group(2)
 
 
-def count_chunks(base):
+def chunk_ids(base):
     with open(os.path.join(base, "chunks.tsv")) as f:
-        return sum(1 for line in f if re.match(r"^(X44|X43|C)-\d{4}\t", line))
+        return {line.split("\t", 1)[0] for line in f if re.match(r"^(X44|X43|C)-\d{4}\t", line)}
 
 
 def gate(lane, ledger_text, base):
+    """[missing, bad, extra] of the lane's ledger; without LEDGER.tsv every function is missing and bad is 1."""
     with tempfile.TemporaryDirectory() as tmp:
         path = os.path.join(tmp, "LEDGER.tsv")
         with open(path, "w") as f:
             f.write(ledger_text or "")
-        try:
-            result = ledger_check.check(chunk_of(lane), path, base)
-        except FileNotFoundError:
-            return [-1, 0, 0]
-    return [len(result.missing), len(result.bad), len(result.extra)]
+        result = ledger_check.check(chunk_of(lane), path, base)
+    return [len(result.missing), len(result.bad) + (1 if ledger_text is None else 0), len(result.extra)]
 
 
 def load_state(path):
@@ -133,9 +142,12 @@ def save_state(path, state):
 
 def update(lanes, state, base, now):
     out = []
-    total = count_chunks(base)
+    chunks = chunk_ids(base)
+    total = len(chunks)
     finished = gatefail = leads = 0
     for name, lane in sorted(lanes.items()):
+        if chunk_of(name) not in chunks:
+            continue
         st = state["lanes"].setdefault(name, {"gate": None, "leads": [], "malformed": [], "nostatus": False,
                                               "first_seen": now})
         if lane["status"] is None:
@@ -151,6 +163,7 @@ def update(lanes, state, base, now):
             if g != st["gate"]:
                 out.append(f"XW-GATE-FAIL {name} missing={g[0]} bad={g[1]} extra={g[2]}")
         st["gate"] = g
+        lane_leads = set()
         for no, line in lane["leads"]:
             m = LEAD_RE.match(line)
             if not m:
@@ -158,11 +171,14 @@ def update(lanes, state, base, now):
                     out.append(f"XW-LEAD-MALFORMED {name} line={no}")
                     st["malformed"].append(line)
                 continue
-            leads += 1
             lead_id = m.group(1)
+            if lead_id in lane_leads:
+                continue
+            lane_leads.add(lead_id)
             if lead_id not in st["leads"]:
                 out.append(f"XW-LEAD {name} {lead_id} {m.group(2)}:{m.group(3)}")
                 st["leads"].append(lead_id)
+        leads += len(lane_leads)
     progress = f"XW-PROGRESS finished={finished}/{total} leads={leads} gatefail={gatefail}"
     if finished - state["progress_at"] >= PROGRESS_STEP:
         out.append(progress)

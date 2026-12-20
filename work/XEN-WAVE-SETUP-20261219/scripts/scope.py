@@ -45,6 +45,25 @@ LIBXL_UNUSED = {
 }
 LIBXL_UNUSED_PREFIX = (("libxl_colo_", "COLO checkpointing: not used by Qubes"),
                        ("libxl_remus", "Remus checkpointing: not used by Qubes"))
+SAVE_HELPER = ("compiled into libxl-save-helper, which the package installs but libxl starts only to save, "
+               "restore or migrate a domain; Qubes never does")
+SAVE_MSGS = ("generated messages between libxl and libxl-save-helper, used only to save, restore or migrate a "
+             "domain; Qubes never does")
+LIBXL_TESTS = ("compiled into libxl's test programs (libxenlight_test.so, test_timedereg, test_fdderegrace), "
+               "which the package doesn't install")
+VCHAN_NODES = "compiled into the vchan-node1 and vchan-node2 example programs; tools/vchan installs only vchan-socket-proxy"
+TOOLS_UNSHIPPED = {
+    "tools/libs/light/libxl_save_helper.c": SAVE_HELPER,
+    "tools/libs/light/libxl_test_fdevent.c": LIBXL_TESTS,
+    "tools/libs/light/libxl_test_timedereg.c": LIBXL_TESTS,
+    "tools/libs/light/test_common.c": LIBXL_TESTS,
+    "tools/libs/light/test_fdderegrace.c": LIBXL_TESTS,
+    "tools/libs/light/test_timedereg.c": LIBXL_TESTS,
+    "tools/libs/light/testidl.c": "compiled into testidl, libxl's IDL test program, which the package doesn't install",
+    "tools/vchan/node.c": VCHAN_NODES,
+    "tools/vchan/node-select.c": VCHAN_NODES,
+}
+CONTAINER_ROOT = "/b"
 TOOLS_DIRS = {
     "tools/ocaml": "OCaml xenstored and bindings: the package builds with OCAML_TOOLS=n and Qubes runs C xenstored",
     "tools/firmware": "hvmloader, ROMs and firmware run inside the HVM qube, not in dom0",
@@ -183,9 +202,12 @@ def select_hypervisor(t):
 
 def libxl_decision(path, tree_root):
     base = os.path.basename(path)
-    if base.startswith("_libxl_") or base == "dsdt_pvh.c" or path.startswith("tools/libacpi/"):
-        return "exclude", ("generated code: IDL (de)serialisers for the dom0 domain config, or ACPI tables "
-                           "built from the dom0 config")
+    if base.startswith("_libxl_save_msgs_"):
+        return "exclude", SAVE_MSGS
+    if base.startswith("_libxl_"):
+        return "exclude", "generated code: IDL (de)serialisers for the dom0 domain config"
+    if base == "dsdt_pvh.c" or path.startswith("tools/libacpi/"):
+        return "exclude", TOOLS_DIRS["tools/libacpi"]
     if base in LIBXL_UNUSED:
         return "exclude", LIBXL_UNUSED[base]
     for prefix, reason in LIBXL_UNUSED_PREFIX:
@@ -207,8 +229,7 @@ def select_tools(t):
         if p in decisions or not os.path.exists(os.path.join(t.src, p)) and not p.startswith("tools/libs/light/_"):
             continue
         if p.startswith("tools/libs/light/") or p.startswith("tools/libacpi/"):
-            decisions[p] = libxl_decision(p, t.src) if os.path.exists(os.path.join(t.src, p)) else \
-                ("exclude", "generated code: IDL (de)serialisers for the dom0 domain config")
+            decisions[p] = libxl_decision(p, t.src)
         elif p.startswith("tools/libs/store/"):
             decisions[p] = ("exclude", TOOLS_DIRS["tools/libs/store"])
         else:
@@ -216,7 +237,38 @@ def select_tools(t):
     client = "tools/console/client/main.c"
     if os.path.exists(os.path.join(t.tools_build, "tools/console/client/main.o")):
         decisions[client] = ("include", "compiled into tools/console/client/xenconsole")
+    for p, obj_dirs in sorted(compiled_tools_sources(t).items()):
+        if p not in decisions:
+            decisions[p] = ("exclude", compiled_tools_reason(p, obj_dirs, t.src))
     return decisions
+
+
+def compiled_tools_sources(t):
+    """{source: object dirs} of every object the tools build compiled, from the .d files it wrote in the container."""
+    sources = collections.defaultdict(set)
+    for dirpath, _, files in os.walk(os.path.join(t.tools_build, "tools")):
+        obj_dir = os.path.relpath(dirpath, t.tools_build)
+        for f in files:
+            if f.endswith((".o", ".opic")):
+                with open(os.path.join(dirpath, f".{f}.d"), errors="replace") as dep:
+                    src = re.match(r"[^:]+:\s*(\S+)", dep.read().replace("\\\n", " ")).group(1)
+                full = os.path.normpath(os.path.join(CONTAINER_ROOT, obj_dir, src))
+                sources[os.path.relpath(full, CONTAINER_ROOT)].add(obj_dir)
+    return sources
+
+
+def compiled_tools_reason(path, obj_dirs, tree_root):
+    """Why a compiled tools source outside the compile units of the binaries in scope is left out; halts without one."""
+    if path in TOOLS_UNSHIPPED:
+        return TOOLS_UNSHIPPED[path]
+    reasons = sorted(f"compiled in {d}/: {TOOLS_DIRS[d]}" for d in obj_dirs if d in TOOLS_DIRS)
+    if reasons:
+        return "; ".join(reasons)
+    if path.startswith(("tools/libs/light/", "tools/libacpi/")):
+        decision, reason = libxl_decision(path, tree_root)
+        if decision == "exclude":
+            return reason
+    sys.exit(f"compiled tools source with no decision: {path} (objects in {', '.join(sorted(obj_dirs))})")
 
 
 def run_ctags(t, files):
@@ -315,7 +367,39 @@ def merge_functions(t, path, kind, ctags_funcs, dwarf_rows, asm_rows, check_rows
              ",".join(sorted(f[5])) or "-") for f in funcs]
 
 
-def makefile_reason(tree_root, path):
+def read_config(path):
+    with open(path) as f:
+        return set(re.findall(r"^(CONFIG_\w+)=[ym]$", f.read(), re.M))
+
+
+def makefile_objects(mk):
+    """(objects, conditions) of each obj-/lib- assignment; a condition is (CONFIG option, wanted set or not)."""
+    conds, out = [], []
+    with open(mk, errors="replace") as f:
+        text = f.read().replace("\\\n", " ")
+    for line in text.splitlines():
+        s = line.strip()
+        m = (re.match(r"(ifeq|ifneq)\s*\(\s*\$\((CONFIG_\w+)\)\s*,\s*y\s*\)", s)
+             or re.match(r"(ifdef|ifndef)\s+(CONFIG_\w+)", s))
+        if m:
+            conds.append((m.group(2), m.group(1) in ("ifeq", "ifdef")))
+        elif re.match(r"if(eq|neq|def|ndef)\b", s):
+            conds.append(None)
+        elif re.match(r"else\b", s) and conds:
+            top = conds.pop()
+            conds.append(top and (top[0], not top[1]))
+        elif re.match(r"endif\b", s) and conds:
+            conds.pop()
+        else:
+            a = re.match(r"(?:obj|lib)(?:-bin)?-(?:y|\$\((CONFIG_\w+)\))\s*[+:]?=(.*)", s)
+            if a:
+                own = [(a.group(1), True)] if a.group(1) else []
+                out.append((a.group(2).split(), [c for c in conds if c] + own))
+    return out
+
+
+def makefile_reason(tree_root, path, config):
+    """Why the build skipped path: the first CONFIG condition on its Makefile chain that config does not meet."""
     d, name = os.path.split(path)
     obj = re.sub(r"\.[cS]$", ".o", name)
     probe = d
@@ -323,16 +407,17 @@ def makefile_reason(tree_root, path):
         mk = os.path.join(tree_root, probe, "Makefile")
         if os.path.exists(mk):
             target = obj if probe == d else os.path.relpath(d, probe).split("/")[0] + "/"
-            for line in open(mk, errors="replace"):
-                if re.search(r"(^|[\s+=])" + re.escape(target) + r"(\s|$)", line):
-                    m = re.search(r"\$\((CONFIG_\w+)\)", line)
-                    if m:
-                        return f"not compiled: {m.group(1)} is not set in the Qubes config"
+            for objects, conds in makefile_objects(mk):
+                if target not in objects:
+                    continue
+                for option, wanted in conds:
+                    if (option in config) != wanted:
+                        return f"not compiled: {option} is {'not ' if wanted else ''}set in the Qubes config"
         probe = os.path.dirname(probe)
     return "not compiled in the x86 build"
 
 
-def nb_hypervisor(t, selected, nb):
+def nb_hypervisor(t, selected, nb, config):
     rows = {}
     for root, _, files in os.walk(os.path.join(t.src, "xen")):
         for f in files:
@@ -348,7 +433,7 @@ def nb_hypervisor(t, selected, nb):
             elif re.match(r"xen/arch/(arm|riscv|ppc)/", p):
                 rows[p] = "other architecture"
             else:
-                rows[p] = makefile_reason(t.src, p)
+                rows[p] = makefile_reason(t.src, p, config)
     return rows
 
 
@@ -402,7 +487,7 @@ def main():
         asm = collections.defaultdict(list)
         for r in read_tsv(f"{t.meta}/build/asm-functions.tsv"):
             asm[t.resolve(r["path"]) or r["path"]].append(r)
-        nb_rows = nb_hypervisor(t, selected, nb)
+        nb_rows = nb_hypervisor(t, selected, nb, read_config(f"{t.build}/xen/.config"))
         tools_nb = {}
         for d in ("tools/xenstored", "tools/console/daemon", "tools/console/client", "tools/vchan",
                   "tools/libs/vchan", "tools/libs/light"):

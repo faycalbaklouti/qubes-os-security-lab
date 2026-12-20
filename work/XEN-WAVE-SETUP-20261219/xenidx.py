@@ -8,6 +8,12 @@ usage:
   xenidx.py callees r44:xen/arch/x86/irq.c:map_domain_pirq
   xenidx.py sanity
 
+A function is named tree:function, tree:path:function, or
+tree:path:function:start when one file has two functions of that name
+(#ifdef variants); an ambiguous name lists the candidates in that form.
+`similar` ranks every function of the tree against the named one, so the
+named function itself comes first. `callers` matches by name only.
+
 Output is TSV with a header line. The index (records.tsv, calls.tsv,
 vectors.npy, meta.json) lives in index/ next to this script, the embedding
 model in model/; both stay local (no network, no external API). Long
@@ -24,6 +30,7 @@ import time
 
 import numpy as np
 
+TREES = ("r43", "r44")
 HOME = os.environ.get("XENIDX_HOME", os.path.dirname(os.path.abspath(__file__)))
 INDEX = os.path.join(HOME, "index")
 QUERY_TASK = "Given a description of code behaviour, retrieve the C functions of the Xen hypervisor that implement it"
@@ -77,30 +84,42 @@ class Index:
         return Encoder(os.path.join(HOME, self.meta["model_dir"]), self.meta["model_kind"],
                        self.meta.get("max_length", 1024))
 
-    def rank(self, qvec, tree, k, exclude=None):
+    def rank(self, qvec, tree, k):
         rows = [i for i, r in enumerate(self.records) if r["tree"] == tree]
         sims = np.asarray(self.vectors[self.vec_of[rows]], dtype=np.float32) @ qvec.astype(np.float32)
         best = {}
         for i, s in zip(rows, sims):
             r = self.records[i]
             key = (r["path"], r["function"], r["start"])
-            if key != exclude and (key not in best or s > best[key][0]):
+            if key not in best or s > best[key][0]:
                 best[key] = (float(s), i)
         top = sorted(best.values(), key=lambda x: -x[0])[:k]
         return [(s, self.records[i]) for s, i in top]
 
     def find(self, spec):
-        tree, _, rest = spec.partition(":")
-        path, _, name = rest.rpartition(":")
+        tree, path, name, start = parse_spec(spec)
         hits = [r for r in self.records if r["tree"] == tree and r["function"] == name
-                and (not path or r["path"] == path)]
+                and (not path or r["path"] == path) and (start is None or r["start"] == start)]
         if not hits:
             raise SystemExit(f"no function {spec!r} in the index")
-        paths = {(r["path"], r["start"]) for r in hits}
-        if len(paths) > 1:
-            raise SystemExit(f"{spec!r} is ambiguous, write tree:path:function; candidates: "
-                             + ", ".join(f"{p}:{s}" for p, s in sorted(paths)))
+        places = sorted({(r["path"], int(r["start"])) for r in hits})
+        if len(places) > 1:
+            raise SystemExit(f"{spec!r} is ambiguous, write tree:path:function:start; candidates: "
+                             + ", ".join(f"{tree}:{p}:{name}:{s}" for p, s in places))
         return hits
+
+
+def parse_spec(spec):
+    """(tree, path, function, start) of tree:[path:]function[:start]; path is '' and start None when absent."""
+    tree, _, rest = spec.partition(":")
+    if tree not in TREES:
+        raise SystemExit(f"unknown tree {tree!r} in {spec!r}; the trees are {', '.join(TREES)}")
+    head, _, last = rest.rpartition(":")
+    start = None
+    if head and last.isdigit():
+        rest, start = head, last
+    path, _, name = rest.rpartition(":")
+    return tree, path, name, start
 
 
 def print_hits(hits):
@@ -118,13 +137,11 @@ def cmd_similar(idx, args):
     hits = idx.find(args.function)
     vec = np.asarray(idx.vectors[[int(r["vector"]) for r in hits]], dtype=np.float32).mean(0)
     vec /= np.linalg.norm(vec) or 1.0
-    first = hits[0]
-    print_hits(idx.rank(vec, first["tree"], args.k, exclude=(first["path"], first["function"], first["start"])))
+    print_hits(idx.rank(vec, hits[0]["tree"], args.k))
 
 
 def cmd_callers(idx, args):
-    tree, _, rest = args.function.partition(":")
-    name = rest.rpartition(":")[2]
+    tree, _, name, _ = parse_spec(args.function)
     print("tree\tcaller path\tcaller\tcaller start\tcall line")
     for c in idx.calls:
         if c["tree"] == tree and c["callee"] == name:
@@ -179,15 +196,15 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description="Search the Xen wave function index.")
     sub = ap.add_subparsers(dest="cmd", required=True)
     q = sub.add_parser("query")
-    q.add_argument("--tree", default="r44", choices=["r43", "r44"])
+    q.add_argument("--tree", default="r44", choices=TREES)
     q.add_argument("text")
     q.add_argument("-k", type=int, default=20)
     s = sub.add_parser("similar")
-    s.add_argument("function", help="tree:path:function or tree:function")
+    s.add_argument("function", help="tree:function, tree:path:function or tree:path:function:start")
     s.add_argument("-k", type=int, default=20)
     for name in ("callers", "callees"):
         c = sub.add_parser(name)
-        c.add_argument("function", help="tree:function or tree:path:function")
+        c.add_argument("function", help="tree:function, tree:path:function or tree:path:function:start")
     sa = sub.add_parser("sanity")
     sa.add_argument("-n", type=int, default=50)
     sa.add_argument("--seed", type=int, default=19)

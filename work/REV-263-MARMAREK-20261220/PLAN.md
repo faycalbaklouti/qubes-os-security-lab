@@ -37,7 +37,7 @@ C. Keep the line, add a one-line comment above it saying why the name, squash in
 K.
 - Repository guide, section 7: "a behaviour that works stays, even if a peer relies on a bug" (qubes-core-qrexec#98, #204). S breaks a working `target=uuid:` rule.
 - Repository guide, section 7: "Say why in the commit message" (#247). Ours does.
-- Code skill C6.3 and description skill D5.3: when a suggestion would break a case, give one reason with its evidence and leave the decision to the maintainer.
+- Description skill D5.3 and the lane brief: when a suggestion would break a case, give one reason with its evidence and leave the decision to the maintainer ("If his suggestion would break a case our change meant to cover, show that case with a test and explain it in the reply instead").
 - Description skill D5.1/D5.2: answer first, in his thread, one or two sentences, one reference.
 
 ## Reply content (written with prose_writer.py --kind reply, then a cut-only round)
@@ -51,3 +51,7 @@ K.
 1. K, S or C?
 2. One link in the reply: the core-admin lines, a small proof page with the table, or none?
 3. What would a maintainer cut from the reply content?
+
+## Choice (after council round 1, 20 Dec 2026)
+
+K, as GPT 6.3 Astra also chose (round 1 clean, 0 blocking points). The code stays at tree `ce404c67`; no push, no body edit, no new live run. One reply in his thread, with the single core-admin permalink. It leads with the difference between the two consumers (the relay looks up names, qrexec-daemon also takes UUIDs), then says `self.target` would hand the relay a UUID after `allow target=uuid:...` even when the caller named that RemoteVM. If he still prefers `self.target`, a later lane implements it or withdraws (C6.3). Answers to every point: `round-1-RESPONSES.md`.
