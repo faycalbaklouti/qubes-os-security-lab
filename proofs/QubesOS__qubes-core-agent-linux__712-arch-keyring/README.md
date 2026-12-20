@@ -7,60 +7,82 @@ f077e5e (January 2021) are affected, and so are their clones and standalone qube
 also read the secret key from the root volume. This was shown on Qubes OS 4.3.2 with the published template: pacman
 installed a package from a test repository signed with the key from the template package.
 
-The revised commit `b073a3fa` (tree `a65edfa3`) repairs an installed template when qubes-vm-core is upgraded. It signs
-the keys of the installed keyrings with a master key that exists only in the ramfs. Then it deletes the published key
-from the keyring and its file from the root volume. Keys added by hand in a running template stay valid. If signing
-fails, nothing is deleted and the next upgrade tries again. The patch is in `patch/`. The runs below used commit
-`d2ff8498`, which has the same tree. Only the commit message changed since.
+The commit `1fc4c3eb` (tree `04baea47`) repairs an installed template when qubes-vm-core is upgraded. If the key file
+is below the ramfs on /etc/pacman.d/gnupg/private-keys-v1.d, it signs the keys of the installed keyrings with another
+master key, then deletes the published key and its file. It does this in the keyring that pacman uses, wherever
+GPGDir in pacman.conf points. With the default GPGDir, the master key used for signing exists only in the ramfs. Keys
+added by hand in a running template stay valid. If signing fails, nothing is deleted and the next upgrade tries again.
+The patch is in `patch/`.
+
+This commit answers a review: the posted version passed `--gpgdir /etc/pacman.d/gnupg` to pacman-key, so with GPGDir
+moved it repaired a keyring that pacman doesn't read. The runs of 20 Dec below test this commit, the posted version and
+the package without either, on the same published template.
 
 ## Result
 
 Each arm starts from a fresh clone of the published template archlinux 4.3.0-202608190001. A test repository is
 signed with the published key, and pacman reads it with `SigLevel = Required`.
 
-| Arm | Key file on the root volume | Published key trusted | Test package from that repository |
-|---|---|---|---|
-| published template, before any upgrade | present | yes | installed |
-| control package 4.3.48-1, after the upgrade and a restart | present | yes | installed |
-| this commit 4.3.48-5, after the upgrade | gone | no | refused, key unknown |
-| this commit, after a second upgrade, a restart and in an app qube | gone | no | refused |
-| control package again, on another fresh clone, after the upgrade | present | yes | installed |
+| Arm | GPGDir | Key file on the root volume | Published key in pacman's keyring | Test package |
+|---|---|---|---|---|
+| published template, before any upgrade | default | present | trusted | installed |
+| without the commit (4.3.48-1), after the upgrade and a restart | default | present | trusted | installed |
+| this commit (4.3.48-6), after the upgrade | default | gone | gone | refused, key unknown |
+| this commit, after a second upgrade, a restart and in an app qube | default | gone | gone | refused |
+| posted version (4.3.48-5), after the upgrade and a restart | keyring copied to /var/lib/pacman-gnupg | gone | trusted | installed |
+| this commit, after the upgrade and a restart | keyring copied to /var/lib/pacman-gnupg | gone | gone | refused |
+| posted version, after the upgrade and a restart | keyring files moved to /var/lib/pacman-gnupg | present | trusted | installed |
+| this commit, after the upgrade and a restart | keyring files moved to /var/lib/pacman-gnupg | gone | gone | refused |
 
-The logs of these arms are in `logs/live/`. In the second control arm a pacman lock was left behind, so the package
-checks after its restart stopped with "unable to lock database". The forged signature still verified there.
+In the moved arms, the keyring was copied (or its files moved) to /var/lib/pacman-gnupg in the running template and
+`GPGDir = /var/lib/pacman-gnupg/` was added to pacman.conf. The posted version repaired /etc/pacman.d/gnupg, which
+pacman no longer read, or, with the files moved, found no key there at all. The logs are in `logs/revision/`, one
+file per arm.
 
 ## Still working with the commit
 
-- Arch and Qubes packages from the real repositories download and verify, before and after the repair.
-- A key the user added by hand before the upgrade keeps its validity. A package signed with it still verifies after a
-  second upgrade, a restart and in an app qube (`logs/live/arm-patched-hand.log`).
-- Right after the upgrade a normal user can run `pacman-key -l`, in the template and in an app qube
-  (`logs/live/arm-patched-nonroot.log`).
-- One pacman transaction can upgrade archlinux-keyring together with qubes-vm-core. archlinux-keyring's own
-  `--populate` fails first, as on every published template, because no secret key is there. The repair then signs
-  the new keyring's keys too. Afterwards 85 keys are valid instead of 83 (`logs/live/arm-together.log`).
-- A full `pacman -Syu` of that repaired template upgraded 308 packages and installed 30, exit status 0, every package verified by the repaired keyring. After it and after a restart the published key is still gone, the test package is still refused, and Arch and Qubes packages verify (`logs/live/arm-full-upgrade.log`). Two earlier tries stopped before any package changed, because the package databases timed out on connect through the test system's update proxy (`logs/earlier/`).
-- Eleven container cases run the scriptlet of this commit on the keyring of the published R4.3 build, and again on
-  the keyring of the R4.2 build 202309141139 with the R4.2 Qubes repository (`logs/container/`). They cover a build
-  chroot without the ramfs, a tmpfs in its place, a second run, a restart and a clean system. They also cover keys
-  added by hand in the same boot and in an earlier boot, the keyring package's own `--populate`, a failing
-  `--populate`, and a normal user right after the upgrade. In the failing case nothing is deleted, updates keep
-  working, and the next run repairs it.
+- A key the user added by hand before the upgrade keeps its validity, also after a second upgrade and a restart
+  (`logs/revision/arm-revision-hand.log`).
+- In an app qube based on the repaired template, the test package is refused, and a normal user can run `pacman-key -l`
+  (`logs/revision/arm-revision.log`).
+- The upgrade of all packages works the same with and without the commit. After a restart, so that the ramfs was empty
+  as after any boot, `pacman -Syu` upgraded 311 packages and installed 30 with exit status 0 on both. Every package
+  signature was checked by the template's keyring. It held back the X server and its libinput driver, because
+  QubesOS/qubes-issues#11425 stops a plain `pacman -Syu` on R4.3 before any download. Then pacman installed one package
+  from Arch and one from the Qubes repository, and downloaded and verified two more (`logs/revision/normal-use-*.log`).
+- During that upgrade, archlinux-keyring's own step prints "There is no secret key available to sign with" on both
+  builds. A published template has no secret key after a restart, so this comes from the template, not from the commit.
+  Container case 8 shows the same message before any repair.
+- With GPGDir moved to a directory without a ramfs, the repair still works on pacman's keyring. pacman-key then writes
+  the new master key to that directory, on disk, as it does for any key made in that layout. `arm-revision-gpgdir-copy.log`
+  shows one secret key file in /var/lib/pacman-gnupg/private-keys-v1.d afterwards.
+- Eleven container cases run the scriptlet of this commit on the keyring of the published R4.3 template
+  (`logs/container/cases-on-this-revision.txt`). They cover a build chroot without the ramfs, a tmpfs in its place, a
+  second run, a restart and a clean system. They also cover keys added by hand in the same boot and in an earlier boot,
+  and the keyring package's own `--populate`. A failing `--populate` with a retry and a normal user right after the
+  upgrade are covered too. Four more container cases compare this commit, the posted version and main with the default GPGDir, a copied
+  keyring, moved keyring files and a keyring set up from scratch at the new path (`logs/container/gpgdir-cases.txt`).
+  In the last case the published key was never in pacman's keyring, and the repair leaves everything as it was.
+- `./run-tests` and CI's shellcheck line pass on main df0029e4, on the base 573c5c05 and on this tree (`logs/ci/`).
 
 ## How it ran
 
-- The test system runs Qubes OS 4.3.2 with Xen 4.19.6 and `qubes-core-dom0-4.3.53`, inside a KVM virtual machine whose
-  host has kernel samepage merging on. No result here depends on timing or memory. Each log starts with its dom0
-  boot_id.
-- The template is the published archlinux 4.3.0-202608190001 from qubes-templates-community-testing. Each arm uses a
-  fresh clone. The qubes are named by role: arch-control, arch-patched5, arch-hand5, arch-app and so on.
-- Packages were built with makepkg from v4.3.48 as the control, and from v4.3.48 plus the commit. The control has
-  pkgrel 1 and the patched build pkgrel 5. main is version 4.4.2 and needs qubes-vm-qrexec 4.4, but the R4.3
-  repositories carry 4.3.15 at most. `archlinux/PKGBUILD.install` is the same on v4.3.48 and on main, so the patched
-  file is the same in both trees. The upgrade, hand-added-key and transaction arms print the sha256 of the installed
-  scriptlet, 28ab56af, which is that of the commit's file. The build logs are in `logs/build/`.
+- The test system runs Qubes OS 4.3.2 on bare metal with Xen 4.19.6 and `qubes-core-dom0-4.3.53`, with kernel
+  samepage merging off. No result here depends on timing or memory. Each log starts with its dom0 boot_id.
+- The template is the published `qubes-template-archlinux-4.3.0-202608190001` package from
+  qubes-templates-community-testing. Its RPM signature was checked with the Qubes OS 4.3 community templates key
+  27219F358EDCBF6681314B0B2A4BA672B8D0B898, and its root image was imported into a throwaway template
+  (`logs/revision/template-import.log`). The host's own archlinux template had already been changed by an earlier test
+  (`logs/revision/host-template-already-changed.log`), so it wasn't used. The qubes are named by role, for example
+  arch-control, arch-revision and arch-posted-gpgdir-copy.
+- Packages were built with makepkg from v4.3.48: the control without a change as pkgrel 1, the posted version as
+  pkgrel 5 and this commit as pkgrel 6. main is version 4.4.2 and needs qubes-vm-qrexec 4.4, but the R4.3
+  repositories carry 4.3.x. `archlinux/PKGBUILD.install` is the same file on v4.3.48 and on main, so the patched file is
+  the same in both trees. Every arm prints the sha256 of the installed scriptlet. For this commit it is 93872527, the
+  same as that of the commit's file (`logs/build/arch-revision.log`).
+- The test system's qubes have no network. For the normal-use runs, the Arch and Qubes R4.3 repositories were copied at
+  test time with their signatures (`logs/revision/repository-copy.log`), and pacman read them from a file:// server.
 - The test repository holds a small package signed with the key taken from the template package (`scripts/mkrepo.sh`).
-- `./run-tests` and CI's shellcheck line pass on main and on the commit (`logs/ci/`).
 
 ## If the published key comes back
 
@@ -81,35 +103,25 @@ the pacman 7.1.0 and qubes-builder-archlinux sources, not from a test.
 
 ## Not covered
 
-- No R4.2 template ran live. Its keyring ran in the container cases, with current pacman and gnupg.
-- A system where only the key file was deleted by hand is not detected. A custom GPGDir is not handled.
+- The repair finds the published key only by its file below the ramfs. A system where that file was deleted or moved
+  by hand, for example with the whole keyring directory moved, is not repaired.
+- After a repair with GPGDir moved, the old keyring in /etc/pacman.d/gnupg, which pacman no longer reads, still trusts
+  the published key. Pointing GPGDir back at it would trust the key again.
+- No R4.2 template ran live. Its keyring ran in the container cases of 15 Dec, with current pacman and gnupg.
 
 ## Files
 
-- `patch/` has the commit as a patch.
-- `logs/live/` has the arms on the final package and the two control arms.
-- `logs/earlier/` has the arms and checks of earlier versions of the commit. They include the first version, which
-  deleted the key first, the round-3 and round-4 packages, two tries of the transaction arm, and a full upgrade that
-  stalled on slow mirror downloads. They also hold the two timed-out full-upgrade tries of the final package. In the
-  first of them the checks after the restart ran while the second try held the pacman lock.
+- `patch/` has this commit as a patch, and `patch/earlier/` the posted version.
+- `logs/revision/` has the runs of 20 Dec: the arms above, the normal-use runs and the template import.
+  The second half of `arm-revision.log` and `normal-use-second-try.log` are the first two tries of the upgrade of all
+  packages. The first stopped on a conflict of xf86-input-libinput with the held-back X server. The second upgraded 311
+  packages, but the test setup had turned a symlink of the Qubes repository configuration into a plain file
+  (`normal-use-second-try-pacman-log.txt`), so the clean runs were done again with that fixed.
+- `logs/live/` has the arms of the posted version from 15 Dec, and `logs/earlier/` the arms and checks of versions
+  before it.
 - The container cases, the builds and the repository's checks have their own folders under `logs/`.
-- `scripts/` has everything that ran.
+- `scripts/` has everything that ran. The scripts of 20 Dec are in `scripts/revision/`.
 
-Models used: finding by a model that is not recorded, first patch (the posted four-file version, replaced) by Gemini 4 Neon, this patch by Claude Fable 5.2 (design, the block, its comments) and Claude Opus 5.5 (later changes and the commit message), container cases, package builds and live arms by Claude Fable 5.2 (until 14 Dec, 22:05 UTC) and Claude Opus 5.5, review by GPT 6.3 Astra, Gemini 4 Neon, Gemini 4 Carbon and Claude Opus 5.5 (14-15 Dec) and GPT 6.3 Astra (final tree, 16 Dec), text of this page and of the PR by Claude Opus 5.5, the re-import check, the trust-level paragraph and their section by Claude Opus 5.5 (16 Dec), reviewed by GPT 6.3 Astra.
+Models used: finding by a model that is not recorded, first patch (the posted four-file version, replaced) by Gemini 4 Neon, the patch by Claude Fable 5.2 (design, the block, its comments) and Claude Opus 5.5 (later changes, the commit message and the GPGDir revision of 20 Dec), container cases, package builds and live arms by Claude Fable 5.2 (until 14 Dec, 22:05 UTC) and Claude Opus 5.5, review by GPT 6.3 Astra, Gemini 4 Neon, Gemini 4 Carbon and Claude Opus 5.5 (14-15 Dec) and GPT 6.3 Astra (final trees of 16 Dec and 20 Dec, plan and patch rounds of 20 Dec), text of this page by Claude Opus 5.5, the PR text by Claude Opus 5.5 with cuts by GPT 6.3 Astra, the re-import check, the trust-level paragraph and their section by Claude Opus 5.5 (16 Dec), reviewed by GPT 6.3 Astra.
 
 Written with AI assistance: AI models did every step on this page, from the patch to the tests and the text, and no step was done by hand.
-
-<!-- models: QubesOS/qubes-core-agent-linux#712 -->
-## Models used for each step of QubesOS/qubes-core-agent-linux#712
-
-From the lanes' transcripts and records, refusal fallbacks included.
-
-| Step | Model |
-|---|---|
-| finding | not recorded (attribution.json) |
-| first patch replaced | Gemini 4 Neon |
-| patch | Claude Fable 5.2 (ca6cb7d9: design, block, comments); Claude Opus 5.5 (rounds 3-4 of lane w2b and the 16 Dec message change) |
-| verification | Claude Fable 5.2 (until 14 Dec 22:05 UTC) and Claude Opus 5.5 (container cases, builds, live arms, lane w2b); Claude Opus 5.5 (repository checks, this lane) |
-| review | GPT 6.3 Astra, Gemini 4 Neon, Gemini 4 Carbon, Claude Opus 5.5 (RCALW2B-712 rounds 1-6); GPT 6.3 Astra (RV3CAL-712) |
-| text | Claude Opus 5.5 (prose_writer and this lane); cut and reader rounds by GPT 6.3 Astra |
-<!-- /models: QubesOS/qubes-core-agent-linux#712 -->
