@@ -1,0 +1,153 @@
+diff --git a/README.md b/README.md
+index 597964e4e..2b33a7240 100644
+--- a/README.md
++++ b/README.md
+@@ -87,6 +87,14 @@ Later on 14 December more pull requests tagged `[sec:low]` went out, among them
+ 
+ ## Recent changes
+ 
++### 20 December 2026
++
++marmarek reviewed our fix for the RemoteVM routing bug, [qubes-core-qrexec#263][pr-qubes-core-qrexec-263] (`sec:mid`), and requested changes. On the line the fix changes, he asked: "`self.target` as in the non-remote case?"
++
++Kicksecure fixed the sdwdate finding of [advisory 34][a2-34] on its own in `master`. No sdwdate release has the fix yet.
++
++Zrubi reworked [qubes-core-admin#1013][pr-qubes-core-admin-1013], the open pull request behind [advisory 67][a2-67-low], and wrote that our point about paranoid restore is "Not addressed in this update".
++
+ ### 19 December 2026
+ 
+ New Arch Linux template builds no longer contain the pacman master secret key, because marmarek merged our fix [qubes-builder-archlinux#83][pr-qubes-builder-archlinux-83] (`sec:high`). No template built with it is published yet, so even new installs need the re-key steps in [WORKAROUNDS.md §20][w-20]. On the fix for installed templates, [qubes-core-agent-linux#712][pr-qubes-core-agent-linux-712], he requested changes: "Why `--gpgdir`? The intention is to adjust keyring that pacman will use, regardless of its location, no?"
+@@ -228,7 +236,7 @@ For advisories with several fixes, each row gives the main fix and the limits of
+ | **Desktop GUI, window managers, notifications, PipeWire and `rpm-oxide`.** In `qubes-manager`, saving any unrelated change in Qube Settings, Firewall tab, could silently grant an expired temporary full-network-access rule again, or widen `/0` and temporary `drop` rules into `accept`. This firewall fail-open is triggered by the administrator and rated MEDIUM. dom0 dialogs also rendered text supplied by a qube as rich text. Plus fixes for `xfwm4`, `i3` and `awesome`, a panic of the notification agent, PipeWire, and a memory leak in `rpm-oxide`.<br><br>Proof: live [Trace 38][t38], 77/77 PyQt6 tests, real `Xorg 21.1.23`, `xfwm4` and `qubes-guid`, `i3 4.25.1` under ASan, and Valgrind. | [35-LOW][a2-35]<br> [36-LOW][a2-36], [#11395][i11395] (open)<br> [43-LOW][a2-43]<br> Patches: [frontiers][p-frontiers], [dom0 window managers and GUI][p-s4] |
+ | **Qubes helper tools: `usb-proxy`, the file unpacker, `qrexec` policy, U2F, Split-GPG2, `rpm-oxide`, the input proxy.** Three bugs have a real but low effect. First, `usb-import`, which runs in the receiving qube on every `qvm-usb attach`, can report success when the device never attached. Also the two-argument form of `qubes.USBDetach` can exit 0 without detaching, while the standard `qvm-usb detach` is not affected. Second, the file unpacker used by `qvm-copy` and by dom0 updates leaks up to 16 KiB of memory for every new directory an untrusted sender creates, until the transfer ends. Third, a `default_dispvm` that points at a missing or non-disposable template made `qrexec` policy evaluation crash `ask` prompts or resolve `@dispvm` to that qube, which `qubesd` then refused. The other fixes have no security impact demonstrated.<br><br>Proof: sanitizer builds and libFuzzer (about 19.3M logged executions), `pytest` and `cargo test`. Dual review completed. | [50-LOW][a2-50]<br> [Patches][p-p5] (15 files)<br> [Workaround §18.7][w-187] |
+ | **Source fixes for the earlier linked issues.** A drop rule for `iifgroup 1` in custom VPN qubes (`#11320`). Tag and feature filtering in paranoid restore, and duplicate-IP guards (`#11317`, closed). The `../` traversal in app icons (`#11324`, closed). QEMU memory-safety fixes (`#11326`, closed). Xen ring -1 and the C `xenstored` (`#11327`, closed): its `11327-01` grant-unmap fix is upstream as XSA-543 / [QSB-126][qsb-126] in Xen `4.19.6-7`, which carries no other `11327-*` fix. Other Xen advisories describe the same defects as more of these patches: XSA-542 as `11327-06`, XSA-548 as `11327-04`, XSA-550 as `11327-03` and, in part, XSA-551 as `11327-05` ([mapping][xen-mapping]). XSA-552 of 15 December fixes the race that `11327-02` fixes ([retracted 00c][ar-00c]). Linux `netfront`, `blkfront` and `usbip` (`#11329`, closed). Memory safety in the GUI, audio, `qrexec` and local `/dev/xen/*` code (`#11330`, `#11331`). The closed [#11323][ar-19] remains visibly retracted.<br><br>Proof: the live post-fix [Traces 28 to 35][traces] on Qubes 4.3.2, `-Werror` builds, and ASan, UBSan and MSan suites. | [Source bugs that remain][adv-remain]<br> [Advisory index][advisories]<br> [Issue and PR tracker][triage]<br> Patches (82): [core Python][p-core-python], [userspace C][p-userspace-c], [Linux kernel][p-linux], [Xen and QEMU][p-xen-qemu] |
+-| **Opt-in RemoteVM and `@dispvm` policy bugs.** One item is a security problem. Where one relay qube serves several RemoteVMs, a qube can send a call to another RemoteVM than the one the user picked or the one `target=` names. The policy of the other system still applies. Live checks on 13 Dec settled the rest. Three items are real bugs with no security impact shown: dom0 services see the relay qube as the caller, `@dispvm:` source rules never match, and two `@dispvm` deny rules mismatch. The mid-restore claim was refuted live. The last item is intended behavior: when a qube uses an interface qube other than dom0, that interface qube is asked about every target the `ask` rule allows, including a `vault` managed by dom0. The maintainer closed [#11367][i11367] as intended. The prompt should list every target the policy allows, so write a narrower rule such as `<service> * @tag:guivm-sys-gui @tag:guivm-sys-gui ask`.<br><br>Proof: the [live verdicts of 13 Dec][proof-adv20], and a live run of the fix for the misrouted call with the official package, the fix, and the official package again ([proof][proof-remotevm]). Also [Trace 59][t59] on bare-metal Qubes OS 4.3.2 for the prompt scope, `422` `pytest` tests and a 936-case fuzzer of policy invariants. The older combined `h02` policy patch for `main` and `r43` ([patch notes][p-core-python]) is superseded. Its part for `@dispvm:` source rules is withdrawn, because the maintainers decided in `qubes-issues#11017` to warn about such rules instead, and its interface-qube filtering part changes intended behavior. | [20-MEDIUM-OPTIN][a2-20]<br> [#11367][i11367] (closed as not planned)<br> PR [qubes-core-qrexec#263][pr-qubes-core-qrexec-263] (open), for the misrouted call<br> PR [qubes-core-qrexec#260][pr-qubes-core-qrexec-260] for the prompt scope (closed after the maintainer's answer) |
++| **Opt-in RemoteVM and `@dispvm` policy bugs.** One item is a security problem. Where one relay qube serves several RemoteVMs, a qube can send a call to another RemoteVM than the one the user picked or the one `target=` names. The policy of the other system still applies. Live checks on 13 Dec settled the rest. Three items are real bugs with no security impact shown: dom0 services see the relay qube as the caller, `@dispvm:` source rules never match, and two `@dispvm` deny rules mismatch. The mid-restore claim was refuted live. The last item is intended behavior: when a qube uses an interface qube other than dom0, that interface qube is asked about every target the `ask` rule allows, including a `vault` managed by dom0. The maintainer closed [#11367][i11367] as intended. The prompt should list every target the policy allows, so write a narrower rule such as `<service> * @tag:guivm-sys-gui @tag:guivm-sys-gui ask`.<br><br>Proof: the [live verdicts of 13 Dec][proof-adv20], and a live run of the fix for the misrouted call with the official package, the fix, and the official package again ([proof][proof-remotevm]). Also [Trace 59][t59] on bare-metal Qubes OS 4.3.2 for the prompt scope, `422` `pytest` tests and a 936-case fuzzer of policy invariants. The older combined `h02` policy patch for `main` and `r43` ([patch notes][p-core-python]) is superseded. Its part for `@dispvm:` source rules is withdrawn, because the maintainers decided in `qubes-issues#11017` to warn about such rules instead, and its interface-qube filtering part changes intended behavior. | [20-MEDIUM-OPTIN][a2-20]<br> [#11367][i11367] (closed as not planned)<br> PR [qubes-core-qrexec#263][pr-qubes-core-qrexec-263] (open, changes requested), for the misrouted call<br> PR [qubes-core-qrexec#260][pr-qubes-core-qrexec-260] for the prompt scope (closed after the maintainer's answer) |
+ 
+ The results cover the repositories, versions and tests of these passes: the 204-repository mirror, the 34 community repositories and the TCB source trees. They do not rule out other bugs in the `~20M+` lines of upstream Linux, Xen and QEMU C code.
+ 
+@@ -654,6 +662,7 @@ On this page, "dual review" means a hostile review by `claude-fable-5-2` and `ge
+ [pr-qubes-core-admin-1000]: https://github.com/QubesOS/qubes-core-admin/pull/1000
+ [pr-qubes-core-admin-1009]: https://github.com/QubesOS/qubes-core-admin/pull/1009
+ [pr-qubes-core-admin-1011]: https://github.com/QubesOS/qubes-core-admin/pull/1011
++[pr-qubes-core-admin-1013]: https://github.com/QubesOS/qubes-core-admin/pull/1013
+ [pr-qubes-core-admin-1016]: https://github.com/QubesOS/qubes-core-admin/pull/1016
+ [pr-qubes-core-admin-1029]: https://github.com/QubesOS/qubes-core-admin/pull/1029
+ [pr-qubes-core-admin-1032]: https://github.com/QubesOS/qubes-core-admin/pull/1032
+diff --git a/advisories/02-outside-threat-model-worth-fixing/20-MEDIUM-OPTIN-qrexec-policy-remotevm-guivm-dispvm.md b/advisories/02-outside-threat-model-worth-fixing/20-MEDIUM-OPTIN-qrexec-policy-remotevm-guivm-dispvm.md
+index 5e01c4db7..5dab524d3 100644
+--- a/advisories/02-outside-threat-model-worth-fixing/20-MEDIUM-OPTIN-qrexec-policy-remotevm-guivm-dispvm.md
++++ b/advisories/02-outside-threat-model-worth-fixing/20-MEDIUM-OPTIN-qrexec-policy-remotevm-guivm-dispvm.md
+@@ -6,12 +6,12 @@ One item on this page is a security problem. A compromised qube that may reach a
+ 
+ The other items are not security vulnerabilities under the Qubes threat model. They need a RemoteVM setup, custom policy rules that an administrator wrote in a form the policy engine does not honor, or a choice the user makes in the dom0 prompt. No shipped policy uses those forms. They are still worth fixing because a deny rule that is skipped without a message misleads the person who wrote it.
+ 
+-| Status | 15 December 2026 |
++| Status | 20 December 2026 |
+ |---|---|
+ | Severity | The pull request of this audit for the RemoteVM item is tagged `[sec:mid]`. The live record of 13 December had proposed `[sec:low]`. The other confirmed bugs are LOW, with no security impact shown. |
+ | Threat model | One item breaks a boundary, in opt-in RemoteVM setups only. The others show no security impact. |
+ | Shown by | Live runs on Qubes OS 4.3.2 with the official packages on 13 December 2026 |
+-| Upstream | [qubes-core-qrexec#263][pr263] is open. It fixes the RemoteVM item. |
++| Upstream | [qubes-core-qrexec#263][pr263] is open. It fixes the RemoteVM item. marmarek requested changes on 20 December 2026. |
+ | Fix | That pull request. One more patch in this repository is not sent. |
+ | Workaround | Explicit `deny` rules for each RemoteVM, [WORKAROUNDS.md, section 25.4][wa254] |
+ 
+@@ -93,6 +93,8 @@ Until the fix is installed, add an explicit `deny` rule on the calling system fo
+ 
+ The current fix is PR [`qubes-core-qrexec#263`][pr263], for the RemoteVM target item. It also fixes the user report [qubes-issues#10914](https://github.com/QubesOS/qubes-issues/issues/10914), where a call to a RemoteVM fails if the original target was `@default`.
+ 
++On 20 December 2026 marmarek requested changes to the pull request. On the line the fix changes, he asked: "`self.target` as in the non-remote case?" ([review][review263])
++
+ The test ran before the fix, with it, and after reverting it, on one system and across two ([proof][proof263]). After it is installed, `rerun-kit/repro-run.sh` from the proof folder prints `RESULT: PASS`.
+ 
+ A [separate patch](../../proofs/advisory-20-remotevm-dispvm-live-verdicts/patches/remotevm-dom0-policy-source-main.patch) fixes the caller name that a dom0 service sees. It is not sent upstream, because nobody has reported the problem.
+@@ -281,6 +283,7 @@ The records name the pairing of model families for the third pass, not the model
+ </details>
+ 
+ [pr263]: https://github.com/QubesOS/qubes-core-qrexec/pull/263
++[review263]: https://github.com/QubesOS/qubes-core-qrexec/pull/263#discussion_r4993427594
+ [live]: ../../proofs/advisory-20-remotevm-dispvm-live-verdicts/README.md
+ [proof263]: ../../proofs/QubesOS__qubes-core-qrexec__remotevm-transport-target/README.md
+ [t59]: ../../traces/59-baremetal-track04-gui-mfndump-and-sysgui-h02.txt
+diff --git a/advisories/02-outside-threat-model-worth-fixing/README.md b/advisories/02-outside-threat-model-worth-fixing/README.md
+index 3ce205f36..d3156cf7b 100644
+--- a/advisories/02-outside-threat-model-worth-fixing/README.md
++++ b/advisories/02-outside-threat-model-worth-fixing/README.md
+@@ -130,7 +130,7 @@ All 87 reports as of 18 December 2026, grouped by the software the bug is in.
+ | Report | What breaks |
+ |---|---|
+ | [16-LOW][a16] | An interrupted policy save can block all calls between qubes, plus smaller robustness bugs in `qrexec`. |
+-| [20-MEDIUM-OPTIN][a20] | A call can reach another RemoteVM than the one approved, plus `@dispvm` rule bugs. Live checks on 13 December 2026 confirmed one finding as a security problem in RemoteVM setups, fixed by PR [qubes-core-qrexec#263][pr263] (open). The GuiVM `ask` scope item, [#11367][i11367], was closed as intended behaviour, and PR [qubes-core-qrexec#260][pr260] was closed. The bare-metal `sys-gui*` run of [Trace 59][t59] stays as an observation. The other findings are bugs without a demonstrated security impact, and one part of the patch is withdrawn. |
++| [20-MEDIUM-OPTIN][a20] | A call can reach another RemoteVM than the one approved, plus `@dispvm` rule bugs. Live checks on 13 December 2026 confirmed one finding as a security problem in RemoteVM setups, fixed by PR [qubes-core-qrexec#263][pr263] (open, changes requested). The GuiVM `ask` scope item, [#11367][i11367], was closed as intended behaviour, and PR [qubes-core-qrexec#260][pr260] was closed. The bare-metal `sys-gui*` run of [Trace 59][t59] stays as an observation. The other findings are bugs without a demonstrated security impact, and one part of the patch is withdrawn. |
+ | [84-LOW-OPTIN][a84] | `sys-gui` keeps global Admin API write access after its permissions are lowered to read-only. |
+ | [89-LOW-OPTIN][a89] | A GUI domain with read-only global permissions sees the names and activity of qubes outside its scope. |
+ | [92-LOW-OPTIN][a92] | A GUI domain with limited rights can still assign the PCI devices of dom0 to the qubes it displays. |
+diff --git a/advisories/UPSTREAM-STATUS.md b/advisories/UPSTREAM-STATUS.md
+index 5d5c0e399..b3bb4da65 100644
+--- a/advisories/UPSTREAM-STATUS.md
++++ b/advisories/UPSTREAM-STATUS.md
+@@ -1,14 +1,14 @@
+ # Where the security findings stand upstream
+ 
+-This page lists the confirmed security findings of this audit that are not fixed upstream yet, highest priority first, with what each project has done about them. It was last checked on 18 December 2026 at 05:57 UTC against GitHub, the mailing lists and their archives, the mail of this audit and the code of the projects. GitHub was checked again at 20:30 UTC, on 19 December at 02:52, 09:13, 15:30 and 21:37 UTC, and on 20 December at 09:53 UTC. The fixed findings follow at the end.
++This page lists the confirmed security findings of this audit that are not fixed upstream yet, highest priority first, with what each project has done about them. It was last checked on 18 December 2026 at 05:57 UTC against GitHub, the mailing lists and their archives, the mail of this audit and the code of the projects. GitHub was checked again at 20:30 UTC, on 19 December at 02:52, 09:13, 15:30 and 21:37 UTC, and on 20 December at 09:53 and 15:53 UTC. The fixed findings follow at the end.
+ 
+ | State | Findings | What it means |
+ |---|---:|---|
+ | Fixed upstream | 13 | The fix is in something users can install: a tagged release, a stable package, or a testing repository named by a Qubes security bulletin. |
+ | Fix merged, not released | 4 | The fix is merged but no release has it yet. |
+-| Fix under review | 19 | A maintainer is reviewing or testing a fix, or wrote one. |
++| Fix under review | 20 | A maintainer is reviewing or testing a fix, or wrote one. |
+ | Maintainer reaction, no fix | 15 | A maintainer answered, but no fix is in progress: they declined, asked for something else first, or acknowledged a private report. |
+-| No reaction yet | 50 | Reported, and no maintainer has answered yet. Labels and other triage don't count as an answer. |
++| No reaction yet | 49 | Reported, and no maintainer has answered yet. Labels and other triage don't count as an answer. |
+ | Not reported yet | 3 | Written up here but not sent to the project; the row says why. |
+ | Total | 104 | |
+ 
+@@ -36,7 +36,7 @@ Priority is the `[kind:priority]` tag of the report, or its planned tag when the
+ - Fresh installs trust the devel and community-templates RPM keys, and dom0 updates accepted packages signed by them.<br>Solved differently by marmarek: dom0 updates now use only the keys of enabled repositories. Merged for R4.4 on 15 December, and he plans an R4.3 backport after more testing. [QubesOS/qubes-core-admin-linux#254], [QubesOS/qubes-issues#11404]
+ - Initial setup ignores unticking "Automatically accept USB keyboard".<br>Merged on 16 December, which closed the issue. The package is in the R4.4 development testing repository. There is no R4.3 package yet. [QubesOS/qubes-issues#11408], [QubesOS/qubes-anaconda-addon#30], [advisory][a2-03-medium]
+ 
+-### Medium: fix under review (12)
++### Medium: fix under review (13)
+ 
+ - Named disposables lose their disposable template's firewall rules after qubesd restarts.<br>ben-grande reviewed the fix on 16 December. The revision he asked for and our answers went out the same evening. [QubesOS/qubes-issues#11318], [QubesOS/qubes-core-admin#1000], [advisory][a1-04-high]
+ - Expired firewall rules still apply after a qubesd restart.<br>marmarek asked for changes on 11 December. Our revision of 15 December waits for his next look. [QubesOS/qubes-issues#11319], [QubesOS/qubes-core-admin#999], [advisory][a1-05-medium]
+@@ -49,6 +49,7 @@ Priority is the `[kind:priority]` tag of the report, or its planned tag when the
+ - dom0 boots an untrusted root file system from a second disk or an SD card.<br>marmarek wrote on 13 December that the fix "might work as a temporary solution". He added that the no-hostonly mode of the signed UKI build must work too. Our revision of 15 December adds that mode and asks him one question. No answer yet. [QubesOS/qubes-issues#11407], [QubesOS/qubes-core-admin-linux#255], [advisory][a2-66-medium]
+ - Changing an HVM's net qube leaves its stubdomain connected to the old net qube.<br>marmarek asked on 16 December for a proper fix in libxl and the stubdomain. We sent two pull requests that night. Neither has been reviewed yet. On 17 December ben-grande requested regression tests and asked that the pre-set handler stop detaching the old net qube. We turned [QubesOS/qubes-core-admin#1029] into those tests that day and asked him what a Windows test should expect. The handler change is in the draft [QubesOS/qubes-core-admin#1044]. That evening ben-grande said the draft still misses his original concern: a failed detach can also break the loop. We revised the draft that night, so an error on one qube no longer stops the loop. We also asked him whether a failed detach should block that qube's traffic through the old net qube. [QubesOS/qubes-issues#6829], [QubesOS/qubes-core-admin#1029], [QubesOS/qubes-core-admin#1044], [QubesOS/qubes-vmm-xen#231], [QubesOS/qubes-vmm-xen-stubdom-linux#78]
+ - split-ssh on a Fedora vault loads keys without their `.ssh-add-option` limits.<br>DemiMarie asked on 14 December to treat an unreadable option file as an error. Our revision and answer went out on 16 December. On 18 December she wrote: "I would switch to Python for this." That night we moved key loading into one Python program and replied. [QubesOS/qubes-issues#11396], [QubesOS/qubes-app-linux-split-ssh#3], [advisory][a2-33-medium]
++- qrexec passes the requested target, not the resolved one, to the RemoteVM transport.<br>marmarek requested changes on 20 December. On the line the fix changes, he asked: "`self.target` as in the non-remote case?" [QubesOS/qubes-core-qrexec#263], [advisory][a2-20-medium]
+ - Mirage firewall: a DNS-only rule with `proto=` lets a qube send to any address and port.<br>palainp, the maintainer, wrote his own fix on 13 December, and our end-to-end test of it passed. It is not merged yet. [mirage/qubes-mirage-firewall#238], [mirage/qubes-mirage-firewall#243], [advisory][a2-57-medium]
+ 
+ ### Medium: maintainer reaction, no fix (2)
+@@ -56,14 +57,13 @@ Priority is the `[kind:priority]` tag of the report, or its planned tag when the
+ - Qube Manager and the Template Manager show text from qubes as Qt rich text, so dom0 decodes images that a qube supplies.<br>marmarta closed the pull request unmerged on 15 December. She asked us to "rewrite this in normal, readable, concise manner". We rewrote it and asked her on 16 December to reopen it. No answer yet. [QubesOS/qubes-manager#488], [advisory][a2-83-medium]
+ - A qube's popup can cover the qrexec confirmation prompt while the prompt keeps the keyboard focus. The next Enter then approves the preselected target, on Xfce and on KDE when KWin focuses the prompt.<br>We described it on the open feature request on 17 December. That day marmarek said it would probably be better to restart the prompt's one-second wait whenever a qube window covers the prompt. [QubesOS/qubes-issues#6768], [advisory][a2-91-medium]
+ 
+-### Medium: no reaction yet (15)
++### Medium: no reaction yet (14)
+ 
+ - Existing connections survive a new firewall rule that blocks a port range or ICMP.<br>[QubesOS/qubes-issues#11321], [QubesOS/qubes-core-agent-linux#704], [advisory][a1-07-medium]
+ - split-gpg2 lets a client qube sign with an RSA subkey by requesting decryption.<br>No review yet, and no reply from the Qubes security team to the private report of 10 December. [QubesOS/qubes-issues#11366], [QubesOS/qubes-app-linux-split-gpg2#43], [advisory][a2-58-high]
+ - qvm-create-windows-qube's `install.sh` installs code from an unsigned commit into dom0 after "Good signature".<br>[QubesOS/qubes-issues#11392], [QubesOS/qvm-create-windows-qube#102], [advisory][a2-63-medium]
+ - `qubes-open` runs a `.desktop` file sent through `qubes.OpenInVM`, even with `--view-only`.<br>[QubesOS/qubes-core-agent-linux#715]
+ - The 4.2 to 4.3 upgrade adds the disk of a qube to the LVM devices file of dom0.<br>[QubesOS/qubes-dist-upgrade#26]
+-- qrexec passes the requested target, not the resolved one, to the RemoteVM transport.<br>[QubesOS/qubes-core-qrexec#263], [advisory][a2-20-medium]
+ - A Windows qube can leak memory to its block-device provider when the sector size changes on a live disk.<br>No reply on win-pv-devel or on the Qubes issue yet, and no xenvbd commit since November. [win-pv-devel report][r2], [QubesOS/qubes-issues#11420], [advisory][a2-67-medium]
+ - In dom0, `zpool import -a` imports and mounts a ZFS pool that a qube wrote to its own volume. The qube's code can then run in dom0.<br>We sent the fix as a pull request on 17 December. Its first CI run failed on a DNS error while pulling a container image. Outside CI, the packages from that run install without errors ([proof][zfs-proof]). [QubesOS/qubes-issues#11424], [QubesOS/qubes-zfs#5], [advisory][a2-76-medium]
+ - Under opt-in onion-grater profiles, a workstation sees other workstations' onion services and lookups.<br>[Whonix/onion-grater#15], [Whonix/onion-grater#16], [advisory][a2-34-medium]
+diff --git a/advisories/WORKAROUNDS.md b/advisories/WORKAROUNDS.md
+index 31592105f..72a29f61c 100644
+--- a/advisories/WORKAROUNDS.md
++++ b/advisories/WORKAROUNDS.md
+@@ -2793,7 +2793,7 @@ On the calling system, remove the `deny` lines you added. On the receiving syste
+ 
+ #### Permanent fix
+ 
+-PR [qubes-core-qrexec#263](https://github.com/QubesOS/qubes-core-qrexec/pull/263) is open. It answers the user report [qubes-issues#10914](https://github.com/QubesOS/qubes-issues/issues/10914).
++PR [qubes-core-qrexec#263](https://github.com/QubesOS/qubes-core-qrexec/pull/263) is open. It answers the user report [qubes-issues#10914](https://github.com/QubesOS/qubes-issues/issues/10914). marmarek requested changes to the pull request on 20 December 2026.
+ 
+ ## 26. Arch Linux template: updates stop at xorg-server 26.1.0-4
+ 

@@ -1,0 +1,1 @@
+REPLACE "Kicksecure fixed the sdwdate finding of [advisory 34][a2-34] on its own in `master`. No sdwdate release has the fix yet." WITH "Kicksecure's own fix for the sdwdate finding ([advisory 34][a2-34]) is in `master` but not yet in a release." because one sentence distinguishes the upstream fix from a released fix without repeating the project name or losing attribution.
