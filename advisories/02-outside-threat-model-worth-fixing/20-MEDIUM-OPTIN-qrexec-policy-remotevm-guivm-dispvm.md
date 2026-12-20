@@ -6,12 +6,12 @@ One item on this page is a security problem. A compromised qube that may reach a
 
 The other items are not security vulnerabilities under the Qubes threat model. They need a RemoteVM setup, custom policy rules that an administrator wrote in a form the policy engine does not honor, or a choice the user makes in the dom0 prompt. No shipped policy uses those forms. They are still worth fixing because a deny rule that is skipped without a message misleads the person who wrote it.
 
-| Status | 15 December 2026 |
+| Status | 20 December 2026 |
 |---|---|
 | Severity | The pull request of this audit for the RemoteVM item is tagged `[sec:mid]`. The live record of 13 December had proposed `[sec:low]`. The other confirmed bugs are LOW, with no security impact shown. |
 | Threat model | One item breaks a boundary, in opt-in RemoteVM setups only. The others show no security impact. |
 | Shown by | Live runs on Qubes OS 4.3.2 with the official packages on 13 December 2026 |
-| Upstream | [qubes-core-qrexec#263][pr263] is open. It fixes the RemoteVM item. |
+| Upstream | The RemoteVM fix [qubes-core-qrexec#263][pr263] is open. marmarek requested changes on 20 December 2026. |
 | Fix | That pull request. One more patch in this repository is not sent. |
 | Workaround | Explicit `deny` rules for each RemoteVM, [WORKAROUNDS.md, section 25.4][wa254] |
 
@@ -92,6 +92,8 @@ Until the fix is installed, add an explicit `deny` rule on the calling system fo
 ## Fix and post-mitigation verification
 
 The current fix is PR [`qubes-core-qrexec#263`][pr263], for the RemoteVM target item. It also fixes the user report [qubes-issues#10914](https://github.com/QubesOS/qubes-issues/issues/10914), where a call to a RemoteVM fails if the original target was `@default`.
+
+On 20 December 2026 marmarek requested changes. On the changed line, he asked: "`self.target` as in the non-remote case?" ([review][review263])
 
 The test ran before the fix, with it, and after reverting it, on one system and across two ([proof][proof263]). After it is installed, `rerun-kit/repro-run.sh` from the proof folder prints `RESULT: PASS`.
 
@@ -281,6 +283,7 @@ The records name the pairing of model families for the third pass, not the model
 </details>
 
 [pr263]: https://github.com/QubesOS/qubes-core-qrexec/pull/263
+[review263]: https://github.com/QubesOS/qubes-core-qrexec/pull/263#discussion_r4993427594
 [live]: ../../proofs/advisory-20-remotevm-dispvm-live-verdicts/README.md
 [proof263]: ../../proofs/QubesOS__qubes-core-qrexec__remotevm-transport-target/README.md
 [t59]: ../../traces/59-baremetal-track04-gui-mfndump-and-sysgui-h02.txt

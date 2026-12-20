@@ -2793,7 +2793,7 @@ On the calling system, remove the `deny` lines you added. On the receiving syste
 
 #### Permanent fix
 
-PR [qubes-core-qrexec#263](https://github.com/QubesOS/qubes-core-qrexec/pull/263) is open. It answers the user report [qubes-issues#10914](https://github.com/QubesOS/qubes-issues/issues/10914).
+PR [qubes-core-qrexec#263](https://github.com/QubesOS/qubes-core-qrexec/pull/263) is open. It answers the user report [qubes-issues#10914](https://github.com/QubesOS/qubes-issues/issues/10914). marmarek requested changes on 20 December 2026.
 
 ## 26. Arch Linux template: updates stop at xorg-server 26.1.0-4
 

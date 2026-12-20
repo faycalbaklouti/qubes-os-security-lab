@@ -1,14 +1,14 @@
 # Where the security findings stand upstream
 
-This page lists the confirmed security findings of this audit that are not fixed upstream yet, highest priority first, with what each project has done about them. It was last checked on 18 December 2026 at 05:57 UTC against GitHub, the mailing lists and their archives, the mail of this audit and the code of the projects. GitHub was checked again at 20:30 UTC, on 19 December at 02:52, 09:13, 15:30 and 21:37 UTC, and on 20 December at 09:53 UTC. The fixed findings follow at the end.
+This page lists the confirmed security findings of this audit that are not fixed upstream yet, highest priority first, with what each project has done about them. It was last checked on 18 December 2026 at 05:57 UTC against GitHub, the mailing lists and their archives, the mail of this audit and the code of the projects. GitHub was checked again at 20:30 UTC, on 19 December at 02:52, 09:13, 15:30 and 21:37 UTC, and on 20 December at 09:53 and 15:53 UTC. The fixed findings follow at the end.
 
 | State | Findings | What it means |
 |---|---:|---|
 | Fixed upstream | 13 | The fix is in something users can install: a tagged release, a stable package, or a testing repository named by a Qubes security bulletin. |
 | Fix merged, not released | 4 | The fix is merged but no release has it yet. |
-| Fix under review | 19 | A maintainer is reviewing or testing a fix, or wrote one. |
+| Fix under review | 20 | A maintainer is reviewing or testing a fix, or wrote one. |
 | Maintainer reaction, no fix | 15 | A maintainer answered, but no fix is in progress: they declined, asked for something else first, or acknowledged a private report. |
-| No reaction yet | 50 | Reported, and no maintainer has answered yet. Labels and other triage don't count as an answer. |
+| No reaction yet | 49 | Reported, and no maintainer has answered yet. Labels and other triage don't count as an answer. |
 | Not reported yet | 3 | Written up here but not sent to the project; the row says why. |
 | Total | 104 | |
 
@@ -36,7 +36,7 @@ Priority is the `[kind:priority]` tag of the report, or its planned tag when the
 - Fresh installs trust the devel and community-templates RPM keys, and dom0 updates accepted packages signed by them.<br>Solved differently by marmarek: dom0 updates now use only the keys of enabled repositories. Merged for R4.4 on 15 December, and he plans an R4.3 backport after more testing. [QubesOS/qubes-core-admin-linux#254], [QubesOS/qubes-issues#11404]
 - Initial setup ignores unticking "Automatically accept USB keyboard".<br>Merged on 16 December, which closed the issue. The package is in the R4.4 development testing repository. There is no R4.3 package yet. [QubesOS/qubes-issues#11408], [QubesOS/qubes-anaconda-addon#30], [advisory][a2-03-medium]
 
-### Medium: fix under review (12)
+### Medium: fix under review (13)
 
 - Named disposables lose their disposable template's firewall rules after qubesd restarts.<br>ben-grande reviewed the fix on 16 December. The revision he asked for and our answers went out the same evening. [QubesOS/qubes-issues#11318], [QubesOS/qubes-core-admin#1000], [advisory][a1-04-high]
 - Expired firewall rules still apply after a qubesd restart.<br>marmarek asked for changes on 11 December. Our revision of 15 December waits for his next look. [QubesOS/qubes-issues#11319], [QubesOS/qubes-core-admin#999], [advisory][a1-05-medium]
@@ -49,6 +49,7 @@ Priority is the `[kind:priority]` tag of the report, or its planned tag when the
 - dom0 boots an untrusted root file system from a second disk or an SD card.<br>marmarek wrote on 13 December that the fix "might work as a temporary solution". He added that the no-hostonly mode of the signed UKI build must work too. Our revision of 15 December adds that mode and asks him one question. No answer yet. [QubesOS/qubes-issues#11407], [QubesOS/qubes-core-admin-linux#255], [advisory][a2-66-medium]
 - Changing an HVM's net qube leaves its stubdomain connected to the old net qube.<br>marmarek asked on 16 December for a proper fix in libxl and the stubdomain. We sent two pull requests that night. Neither has been reviewed yet. On 17 December ben-grande requested regression tests and asked that the pre-set handler stop detaching the old net qube. We turned [QubesOS/qubes-core-admin#1029] into those tests that day and asked him what a Windows test should expect. The handler change is in the draft [QubesOS/qubes-core-admin#1044]. That evening ben-grande said the draft still misses his original concern: a failed detach can also break the loop. We revised the draft that night, so an error on one qube no longer stops the loop. We also asked him whether a failed detach should block that qube's traffic through the old net qube. [QubesOS/qubes-issues#6829], [QubesOS/qubes-core-admin#1029], [QubesOS/qubes-core-admin#1044], [QubesOS/qubes-vmm-xen#231], [QubesOS/qubes-vmm-xen-stubdom-linux#78]
 - split-ssh on a Fedora vault loads keys without their `.ssh-add-option` limits.<br>DemiMarie asked on 14 December to treat an unreadable option file as an error. Our revision and answer went out on 16 December. On 18 December she wrote: "I would switch to Python for this." That night we moved key loading into one Python program and replied. [QubesOS/qubes-issues#11396], [QubesOS/qubes-app-linux-split-ssh#3], [advisory][a2-33-medium]
+- qrexec passes the requested target, not the resolved one, to the RemoteVM transport.<br>marmarek requested changes on 20 December. On the changed line, he asked: "`self.target` as in the non-remote case?" [QubesOS/qubes-core-qrexec#263], [advisory][a2-20-medium]
 - Mirage firewall: a DNS-only rule with `proto=` lets a qube send to any address and port.<br>palainp, the maintainer, wrote his own fix on 13 December, and our end-to-end test of it passed. It is not merged yet. [mirage/qubes-mirage-firewall#238], [mirage/qubes-mirage-firewall#243], [advisory][a2-57-medium]
 
 ### Medium: maintainer reaction, no fix (2)
@@ -56,14 +57,13 @@ Priority is the `[kind:priority]` tag of the report, or its planned tag when the
 - Qube Manager and the Template Manager show text from qubes as Qt rich text, so dom0 decodes images that a qube supplies.<br>marmarta closed the pull request unmerged on 15 December. She asked us to "rewrite this in normal, readable, concise manner". We rewrote it and asked her on 16 December to reopen it. No answer yet. [QubesOS/qubes-manager#488], [advisory][a2-83-medium]
 - A qube's popup can cover the qrexec confirmation prompt while the prompt keeps the keyboard focus. The next Enter then approves the preselected target, on Xfce and on KDE when KWin focuses the prompt.<br>We described it on the open feature request on 17 December. That day marmarek said it would probably be better to restart the prompt's one-second wait whenever a qube window covers the prompt. [QubesOS/qubes-issues#6768], [advisory][a2-91-medium]
 
-### Medium: no reaction yet (15)
+### Medium: no reaction yet (14)
 
 - Existing connections survive a new firewall rule that blocks a port range or ICMP.<br>[QubesOS/qubes-issues#11321], [QubesOS/qubes-core-agent-linux#704], [advisory][a1-07-medium]
 - split-gpg2 lets a client qube sign with an RSA subkey by requesting decryption.<br>No review yet, and no reply from the Qubes security team to the private report of 10 December. [QubesOS/qubes-issues#11366], [QubesOS/qubes-app-linux-split-gpg2#43], [advisory][a2-58-high]
 - qvm-create-windows-qube's `install.sh` installs code from an unsigned commit into dom0 after "Good signature".<br>[QubesOS/qubes-issues#11392], [QubesOS/qvm-create-windows-qube#102], [advisory][a2-63-medium]
 - `qubes-open` runs a `.desktop` file sent through `qubes.OpenInVM`, even with `--view-only`.<br>[QubesOS/qubes-core-agent-linux#715]
 - The 4.2 to 4.3 upgrade adds the disk of a qube to the LVM devices file of dom0.<br>[QubesOS/qubes-dist-upgrade#26]
-- qrexec passes the requested target, not the resolved one, to the RemoteVM transport.<br>[QubesOS/qubes-core-qrexec#263], [advisory][a2-20-medium]
 - A Windows qube can leak memory to its block-device provider when the sector size changes on a live disk.<br>No reply on win-pv-devel or on the Qubes issue yet, and no xenvbd commit since November. [win-pv-devel report][r2], [QubesOS/qubes-issues#11420], [advisory][a2-67-medium]
 - In dom0, `zpool import -a` imports and mounts a ZFS pool that a qube wrote to its own volume. The qube's code can then run in dom0.<br>We sent the fix as a pull request on 17 December. Its first CI run failed on a DNS error while pulling a container image. Outside CI, the packages from that run install without errors ([proof][zfs-proof]). [QubesOS/qubes-issues#11424], [QubesOS/qubes-zfs#5], [advisory][a2-76-medium]
 - Under opt-in onion-grater profiles, a workstation sees other workstations' onion services and lookups.<br>[Whonix/onion-grater#15], [Whonix/onion-grater#16], [advisory][a2-34-medium]

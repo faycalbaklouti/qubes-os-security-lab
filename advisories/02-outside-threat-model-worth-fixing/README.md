@@ -130,7 +130,7 @@ All 87 reports as of 18 December 2026, grouped by the software the bug is in.
 | Report | What breaks |
 |---|---|
 | [16-LOW][a16] | An interrupted policy save can block all calls between qubes, plus smaller robustness bugs in `qrexec`. |
-| [20-MEDIUM-OPTIN][a20] | A call can reach another RemoteVM than the one approved, plus `@dispvm` rule bugs. Live checks on 13 December 2026 confirmed one finding as a security problem in RemoteVM setups, fixed by PR [qubes-core-qrexec#263][pr263] (open). The GuiVM `ask` scope item, [#11367][i11367], was closed as intended behaviour, and PR [qubes-core-qrexec#260][pr260] was closed. The bare-metal `sys-gui*` run of [Trace 59][t59] stays as an observation. The other findings are bugs without a demonstrated security impact, and one part of the patch is withdrawn. |
+| [20-MEDIUM-OPTIN][a20] | A call can reach another RemoteVM than the one approved, plus `@dispvm` rule bugs. Live checks on 13 December 2026 confirmed one finding as a security problem in RemoteVM setups, fixed by PR [qubes-core-qrexec#263][pr263] (open, changes requested). The GuiVM `ask` scope item, [#11367][i11367], was closed as intended behaviour, and PR [qubes-core-qrexec#260][pr260] was closed. The bare-metal `sys-gui*` run of [Trace 59][t59] stays as an observation. The other findings are bugs without a demonstrated security impact, and one part of the patch is withdrawn. |
 | [84-LOW-OPTIN][a84] | `sys-gui` keeps global Admin API write access after its permissions are lowered to read-only. |
 | [89-LOW-OPTIN][a89] | A GUI domain with read-only global permissions sees the names and activity of qubes outside its scope. |
 | [92-LOW-OPTIN][a92] | A GUI domain with limited rights can still assign the PCI devices of dom0 to the qubes it displays. |
@@ -481,4 +481,4 @@ Before the fixes, no `PC` control across a boundary was seen for 54 of the 56 re
 [wa]: ../WORKAROUNDS.md
 [xsa]: https://www.qubes-os.org/security/xsa/
 
-Models used: text of this index by Claude Opus 5.5, and the models of each finding, patch and review are on its report.
+Models used: text of this index by Claude Opus 5.5, and the models of each finding, patch and review are on its report. GPT 6.3 Astra reviewed the 20 December fix state.
