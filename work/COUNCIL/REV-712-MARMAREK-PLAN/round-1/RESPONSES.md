@@ -2,9 +2,9 @@
 
 Author of the plan and of these answers: Claude Opus 5.5 (this lane). Critic: GPT 6.3 Astra, blocking, 3 points. Shortstat
 before the round: posted head 4545eea0, 1 file, 27 insertions. After: 2c5f5e64, 1 file, 27 insertions (the two `pacman-key`
-lines became one, the top comment gained one line). Evidence for every answer: `work/harness/gpgdir-cases-run2.txt` (container,
+lines became one, the top comment gained one line). Evidence for every answer: `evidence/gpgdir-cases-run2-A-vs-Aprime.txt` in the lane folder (container,
 pacman 7.1.0, gnupg 2.4.9, a keyring made the way the template builder makes it, four trees: main df0029e4 as the base and the
-reverted arm, the posted head, A, and A'), and the CI logs `work/ci/logs/{main-df0029e4,base-573c5c05,pr712-2c5f5e64}.txt`.
+reverted arm, the posted head, A, and A'), and the CI logs `evidence/ci-logs/` in the lane folder.
 
 ## BLOCKING 1: A still looks the fingerprint up in the old keyring
 

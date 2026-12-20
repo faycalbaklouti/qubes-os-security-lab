@@ -1,0 +1,8 @@
+[PIECE 1]
+On upgrade, for each key file below the ramfs, qubes-vm-core works in the keyring that pacman uses, wherever GPGDir points. It signs the installed keyrings' keys with a new master key, then deletes the published key from that keyring and its file from the root volume. With the default GPGDir, the new master key exists only in the ramfs. Keys added by hand in a running template stay valid because their signing master key stays. If signing fails, nothing is deleted and updates keep working. One line on stderr says so, and the next upgrade tries again.
+
+[PIECE 2]
+The repair finds the published key only by its file below the ramfs, so it misses systems where that file was deleted or moved by hand, for example with the whole keyring directory moved with `mv`.
+
+[PIECE 3]
+I tested makepkg builds of v4.3.48 without this commit, with the posted version (4.3.48-5) and with this revision (4.3.48-6) on Qubes OS 4.3.2. Each run used a fresh clone of the published archlinux 4.3.0-202608190001 template. With the default GPGDir, the control build kept the key file and pacman installed the test package. This revision removed the key file, and pacman refused the package, also after a second upgrade, after a restart and in an app qube. With the keyring moved to /var/lib/pacman-gnupg through GPGDir, the posted version left the key trusted and the package installed, while this revision made pacman refuse it. After a restart, upgrading everything except the X server packages held back by QubesOS/qubes-issues#11425 upgraded 311 packages (exit 0), the same as without the commit. A key added by hand before the upgrade still verified. R4.2 had only container keyring tests (full logs: PROOF_URL).

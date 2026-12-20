@@ -25,7 +25,7 @@ rules read: /srv/lanes/rules/{REVIEW-RULES,PROOF-RULES}.md, JUDGE-QUEUE/README.m
   `pacman-conf` in the repository: 0 on base, 1 on head (the lookup; pacman-key resolves the same setting itself).
 - Asked for / not asked for (C6.3): asked: the repair adjusts the keyring pacman uses wherever it is. Not asked: anything else; the
   rm-before-message point of patch round 2 stays out (unchanged line, tracker note).
-- Container cases (aws2, pacman 7.1.0, gnupg 2.4.9): work/harness/gpgdir-cases-run2.txt. Decision A' (drop --gpgdir and look the
+- Container cases (aws2, pacman 7.1.0, gnupg 2.4.9): evidence/gpgdir-cases-run2-A-vs-Aprime.txt (lane folder). Decision A' (drop --gpgdir and look the
   fingerprint up in pacman's keyring); A alone missed case 3 and nagged in case 4.
 - Revision: commit 1fc4c3eb7f162f9cff53c3e9587b900c00a2e684, tree 04baea4776d2e7c7751889c87981f4621f7ad046, 1 file, 27 insertions
   (posted head: 1 file, 27 insertions). Tests: none committed (no harness for Arch scriptlets in the repository), so the branch
@@ -34,3 +34,17 @@ rules read: /srv/lanes/rules/{REVIEW-RULES,PROOF-RULES}.md, JUDGE-QUEUE/README.m
 - Councils: REV-712-MARMAREK-PLAN round 1 (plan) blocking 3, round 2 (patch) blocking 2, all answered (RESPONSES.md);
   REV-712-MARMAREK-SHAPE round 1 (shape, tree 04baea47): clean, ship. Critic in every round: GPT 6.3 Astra.
 - Build: qubes-vm-core 4.3.48-6 from v4.3.48 + the commit (43fb6754); .INSTALL sha256 93872527... = PKGBUILD.install of 1fc4c3eb.
+
+## Live re-proof, texts, queue and cleanup (2026-12-20T21:52Z)
+
+- Lab: perf3bm (bare-metal Qubes OS 4.3.2, KSM off, dom0 boot_id 7824a2b8-eb42-41a8-83e8-a7c58072aefd), SWAP.log START
+  21:16:55Z / END 21:48:11Z; no dom0 package change, no LOCK needed, no policy file. The probe of the host's `archlinux` template
+  (20:41Z) showed it was changed on 12 Dec by our old four-file head, so the published RPM was imported into e2e-r712-pub.
+- Evidence kept in this lane folder: `evidence/` (container runs, CI logs, lab logs, build log, repository-copy log) and the proof
+  folder `proof-for-publish/QubesOS__qubes-core-agent-linux__712-arch-keyring/` (lab names mapped to roles).
+- Texts: reply `reply/reply-final.md` (council REV-712-MARMAREK-REPLY round 1, clean), body `body/body.final.md` (council
+  REV-712-MARMAREK-BODY rounds 1-2, clean). Writer sessions under /srv/prose-writer/REV-712-MARMAREK-{reply,reply-v2,body} on aws2
+  (MODEL.txt: claude-opus-5-5); the first reply draft (reply-draft-v1.md) was replaced after a writer run with a clearer task.
+- Queue: JUDGE-QUEUE/items/REV-712-MARMAREK-20261219-pr712-revision.json and -reply-gpgdir.json, both "priority": "maintainer".
+- Cleanup: perf3bm lane qubes 0, lane folder removed (cleanup log in evidence/lab-logs/cleanup.log); aws2 clone, worktree,
+  repository copy, exported template keyring and build outputs removed; council records and writer sessions kept as records.

@@ -1,0 +1,2 @@
+REPLACE "`--gpgdir` kept every step on /etc/pacman.d/gnupg, where the ramfs is, so with GPGDir moved pacman kept trusting the published key." WITH "Yes, `--gpgdir` tied every step to the ramfs path, so moving GPGDir left pacman trusting the published key." because the next sentence already names the path.
+REPLACE "use the keyring from pacman.conf, and only the ramfs check and the bind mount stay on" WITH "use the configured keyring, and only the ramfs check and bind mount stay on" because the configured keyring is clear from the preceding reference to GPGDir.

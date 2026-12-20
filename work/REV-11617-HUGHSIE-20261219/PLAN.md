@@ -20,7 +20,7 @@ State: head 8291e6e6, open; his review and inline comment are the newest items (
 | | Change | Lines | Trade-off |
 |---|---|---|---|
 | A | Drop `jcat-tool verify`, `--ignore-postquantum` and dom0's `Requires: libjcat`; `update-heads` hands its download to `refresh_metadata()` before parsing | about -85/+7 | Signature still required, but `update-heads` fails after any normal refresh (fact 4) and otherwise swaps the stable metadata for the 3mdeb file |
-| B | As A, but `update-heads` reads the Heads release from fwupd's own verified data (`fwupdmgr --json search`) instead of downloading metadata | about -120/+30, docs, test rewrite | Uses fwupd's checks and keeps working; users add a remote for the 3mdeb metadata and refresh first; `--url` goes for `update-heads`; a redesign of marmarek's feature |
+| B | As A, but `update-heads` reads the Heads release from fwupd's own verified data (`fwupdmgr --json search`) instead of downloading metadata | about -120/+30, docs, test rewrite | Uses fwupd's checks; a separately configured and refreshed remote replaces `--url`; untested (search output not checked against Heads metadata); a redesign of marmarek's feature |
 | C | Remove `update-heads` (command, module, tests, doc, 7 images) with A's removals | about -530 | Least code; removes an experimental feature |
 | D | Swap `jcat-tool verify` for `fwupdtool jcat-verify`, or keep the openssl check | 0 / +65 | D1 still passes a checksum-only jcat; D2 is what he rejected |
 
@@ -43,3 +43,14 @@ State: head 8291e6e6, open; his review and inline comment are the newest items (
 It ends with `Written with AI assistance (...)`. Line counts, the live log and the dates stay out of the reply.
 
 Open points for the critic: is (b) right, or is one option clearly what he asked for? Should the reply name marmarek, or say that the only Heads firmware is from 2020?
+
+## Decision after council round 1 (GPT 6.3 Astra: CHOICE (b), two wording points)
+
+(b) stands: push nothing, one reply in his inline thread (kind `reply`, `in_reply_to` 4994960056). Changes from round 1, answered in round-1/RESPONSES.md:
+
+1. Open by agreeing that dom0 should run neither OpenSSL nor `jcat-tool verify`, because fwupd already requires a signature on refresh.
+2. `update-heads` parses its own download, including custom metadata given with `--url`; fwupd rejects that custom feed if `lvfs` already has newer metadata, and otherwise it replaces the stable metadata.
+3. Ask directly: keep the experimental command and have it read its release from metadata fwupd already verified (a separately configured and refreshed remote instead of `--url`), or remove it? cc @marmarek.
+4. No dates, counts, fwupd output, promise sentence or folds; the disclosure stays.
+
+For the lane that implements his answer: tests in their own commit; drop dom0's `Requires: libjcat` but keep the UpdateVM's (`jcat-tool info` and `export`); run `python3 -m unittest -v test.test_qubes_fwupdmgr` and the end-to-end check from the proof page before and after.
