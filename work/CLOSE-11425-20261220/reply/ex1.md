@@ -1,0 +1,1 @@
+FYI community templates are not covered by security support, so there will be no QSB for this one. But (if correct) this definitely want fixing.

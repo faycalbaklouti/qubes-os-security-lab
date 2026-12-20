@@ -1,0 +1,1 @@
+Excluding `<` and `>` from device descriptions globally is probably too far, those are valid characters to use there. Escaping when displaying them is IMO the correct approach.

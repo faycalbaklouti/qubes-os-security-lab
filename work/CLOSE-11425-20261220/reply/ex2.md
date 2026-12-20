@@ -1,0 +1,1 @@
+Generally, I prefer minimal fix for stable branch, so this one looks okay, even if introduces a delay in this corner case (not a common one).
