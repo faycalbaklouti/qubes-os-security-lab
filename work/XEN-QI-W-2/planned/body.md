@@ -4,11 +4,11 @@ R4.3 with `xen-hypervisor 4.19.6-9.fc41`, and R4.4 development with `xen 4.22.0-
 
 ### Brief summary
 
-Security grounds: a compromised QEMU in the device-model stub domain of an HVM qube can make Xen free a page that stays mapped read-write in that qube. It needs two calls on its own ioreq server, and Xen allows both to a device model: `XEN_DMOP_get_ioreq_server_info`, then `XENMEM_acquire_resource`. This crosses stub domain isolation, into Xen's page allocator and whichever domain gets the freed page next. The initial QEMU compromise wasn't demonstrated. Every default install has such stub domains (`sys-net-dm` and `sys-usb-dm`).
+Security grounds: a compromised QEMU in the device-model stub domain of an HVM qube can make Xen free a page that stays mapped read-write in that qube. It needs two calls on its own ioreq server, and Xen allows both to a device model: `XEN_DMOP_get_ioreq_server_info`, then `XENMEM_acquire_resource`. This crosses stub domain isolation, into Xen's page allocator and whichever domain gets the freed page next. The initial QEMU compromise wasn't demonstrated. Default installs run such stub domains for sys-net and sys-usb (`sys-net-dm` and `sys-usb-dm`).
 
-On upstream Xen staging, the failed acquire call took a page from the HVM guest while GFN `0xfeff0` stayed mapped as RAM. Page reuse wasn't tested on this path. In #11325, the same condition allowed reads and writes to another qube's memory on a live Qubes OS 4.3.2 system.
+This was shown on upstream Xen staging nested in KVM, not on Qubes OS. The failed acquire call took a page from the HVM guest while GFN `0xfeff0` stayed mapped as RAM. I didn't try to read or write another domain's memory through the freed page on this path.
 
-So once a qube compromises QEMU in its stub domain, it keeps read-write access to a freed page that Xen may give to another domain.
+So once QEMU in a qube's stub domain is compromised, the qube keeps a read-write mapping of a freed page. If Xen gives that page to another domain, the qube may still reach it.
 
 ### Steps to reproduce
 
@@ -27,23 +27,23 @@ Tests and scripts:
 
 A test domain stands in for the compromised QEMU: an XTF PV domain that got device-model rights over a paused HVM guest through `XEN_DOMCTL_set_target`.
 
+On R4.3, a `-Werror` build of the 4.19.6 tree and the disassembly of `xen-syms` show the same error path: a jump to `ioreq_server_free_mfn` on `-EPERM`. R4.4 was checked in the source only.
+
 ### Expected behavior
 
 The failed acquire call doesn't free a page still mapped.
 
 ### Actual behavior
 
-The guest's page count drops from 32752 to 32751, and GFN `0xfeff0` stays mapped as RAM (`HVMMEM_ram_rw`) in the guest.
+The guest's page count drops from 32752 to 32751, and GFN `0xfeff0` stays mapped as RAM (`HVMMEM_ram_rw`).
 
 ### Additional information
 
-The cause is in `ioreq_server_alloc_pages()` in `xen/common/ioreq.c` (lines 467-480 at staging 4d908c5ec8, 18 December). On any error it calls `ioreq_server_free_mfn(s, false)`. That includes the `-EPERM` from `ioreq_server_alloc_mfn()` when the page came from a guest frame. `ioreq_server_free_mfn()` then drops the allocation and type references while `iorp->gfn` stays in the guest's P2M.
+This is upstream Xen code, and neither qubes-vmm-xen branch patches it (release4.3 at 60777e8, main at 9b0525d). The cause is in `ioreq_server_alloc_pages()` in `xen/common/ioreq.c` (lines 467-480 at staging 4d908c5ec8, 18 December). On any error it calls `ioreq_server_free_mfn(s, false)`. That includes the `-EPERM` from `ioreq_server_alloc_mfn()` when the page came from a guest frame. `ioreq_server_free_mfn()` then drops the allocation and type references while `iorp->gfn` stays in the guest's P2M. The same code is in stable-4.19 f671f965a5, stable-4.20 fd2ecf4e2b and stable-4.22 59e7e39179.
 
-The same code is in stable-4.19 f671f965a5, stable-4.20 fd2ecf4e2b and stable-4.22 59e7e39179. Neither qubes-vmm-xen branch carries an ioreq patch (release4.3 at 60777e8, main at 9b0525d). R4.3 evidence comes from source and disassembly of the 4.19.6 build, not a live Qubes OS run.
+As of 21 December, there's no upstream fix or XSA. I reported it to the Xen security team on 16 December, without a patch, and the team acknowledged receipt that day. Xen's contributor guide treats defects that need "the privileges of a device-model or stub domain over its target domain" as ordinary bugs to fix in public (`AGENTS.md` section 5.1 in xen.git staging). So an XSA may not come.
 
-As of 21 December, there's no upstream fix or XSA for this bug. I reported the bug publicly without a patch on 16 December. The Xen security team acknowledged receipt that day. Xen's contributor guide treats defects that need "the privileges of a device-model or stub domain over its target domain" as ordinary bugs to fix in public (`AGENTS.md` section 5.1 in xen.git staging). So Qubes OS can't count on an XSA for the fix.
-
-Issue #11325 reaches the same condition through a different ioreq path.
+Related: #11325 leaves a freed page mapped through a different ioreq path, with a separate root cause. There, a live test on Qubes OS 4.3.2 read and wrote another qube's memory through such a page.
 
 No workaround known.
 

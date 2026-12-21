@@ -1,0 +1,86 @@
+diff --git a/advisories/02-outside-threat-model-worth-fixing/67-MEDIUM-OPTIN-xenvbd-live-sector-size-change-leaks-windows-qube-memory.md b/advisories/02-outside-threat-model-worth-fixing/67-MEDIUM-OPTIN-xenvbd-live-sector-size-change-leaks-windows-qube-memory.md
+index f923d31a9..4472a530e 100644
+--- a/advisories/02-outside-threat-model-worth-fixing/67-MEDIUM-OPTIN-xenvbd-live-sector-size-change-leaks-windows-qube-memory.md
++++ b/advisories/02-outside-threat-model-worth-fixing/67-MEDIUM-OPTIN-xenvbd-live-sector-size-change-leaks-windows-qube-memory.md
+@@ -2,15 +2,19 @@
+ 
+ A compromised storage qube can read unrelated memory of a Windows qube that uses one of its disks. A storage qube here is any qube that provides a block device to the Windows qube, such as `sys-usb` exporting a USB drive, or a qube whose disk image you attach with `qvm-block`. The storage qube only needs to raise the sector size in its own XenStore backend directory while the disk is attached, for example from 512 to 4096 bytes. The Windows PV disk driver then sizes later requests with the new value and fills the extra space with whatever memory the entries past the end of its scatter-gather list point to.
+ 
+-The issue affects only a Windows qube that uses the Xen PV storage driver, `xenvbd.sys`, and has a block device attached from the attacker's qube. That setup is opt-in and uncommon: Qubes OS creates no Windows qubes by default. Qubes Windows Tools installs that driver, which comes from the upstream Xen PV drivers.  A live test showed the leak on bare-metal Qubes OS 4.3.2, with Windows 11 and version <version> of the driver from Qubes Windows Tools 4.3.0-1. The test wrote to a raw disk without a file system. One 4 KiB write reached the storage qube as 32 KiB. Besides the written pattern, it carried 22,594 nonzero bytes, including 16 KiB of tagged data from another Windows process. Neither the control run nor the run with a prototype driver set showed any of these bytes. Upstream `xenvbd` has the same code. Until a fix is available, don't attach block devices from less trusted qubes to a Windows qube that uses this driver.
++The issue affects only a Windows qube that uses the Xen PV storage driver, `xenvbd.sys`, and has a block device attached from the attacker's qube. That setup is opt-in and uncommon: Qubes OS creates no Windows qubes by default. Qubes Windows Tools installs that driver, which comes from the upstream Xen PV drivers. The QWT-NG test qube had a Xen PV storage adapter too, but this audit didn't check which driver it uses.
++
++A live test showed the leak on bare-metal Qubes OS 4.3.2, with Windows 11 and version <version> of the driver from Qubes Windows Tools 4.3.0-1, which is in R4.3 `current-testing`. The test wrote to a raw disk without a file system. One 4 KiB write reached the storage qube as 32 KiB. Besides the written pattern, it carried 22,594 nonzero bytes, including 16 KiB of tagged data from another Windows process. The control run showed none of these bytes, and a run with a prototype driver set showed none either.
++
++ Upstream `xenvbd` has the same code, and there is no fix yet. Until there is one, don't attach block devices from less trusted qubes to a Windows qube that uses this driver.
+ 
+ | | |
+ |---|---|
+ | **Classification** | Security issue under the Qubes OS threat model, `sec:mid`: the leak crosses a qube boundary. This tracker keeps folder `01` for issues in common installations, so this opt-in setup goes in folder `02`. |
+-| **Affected versions** | `xenvbd.sys` version <version> in Qubes Windows Tools 4.3.0-1. The current Qubes PV driver package pins the `xenvbd` commit `db1af4dede92`, but which commit version <version> was built from wasn't checked. Upstream `master` at `df4cd2c55715` has the same code (checked on 15 December 2026). |
++| **Affected versions** | `xenvbd.sys` version <version> from Qubes Windows Tools 4.3.0-1, in R4.3 `current-testing`, leaked in the test. The driver in 4.2.2-1, the newest release in R4.3 `current`, has the same flaw in its source but wasn't tested. The R4.4 branch and upstream `master` have the same flaw. [Affected shipped packages](#affected-shipped-packages) lists the commits. |
+ | **How it was proven** | The leak: live on one bare-metal Qubes OS 4.3.2 host with KSM off, Xen 4.19.6 and Windows 11. An earlier run on a second host showed the disk break and a crash, not the leak. The [proof folder](../../proofs/xenproject__xenvbd__live-sector-size-memory-leak/README.md) has every run with its raw log. |
+-| **Fix** | None upstream. A reference change in three parts stopped the leak in a test build and passed the normal-use checks. An earlier prototype also stopped the leak but isn't proposed, because its storage driver also stops retrying requests when it runs short of resources. |
+-| **Upstream** | Reported on 16 December 2026 to the xenvbd maintainers on [win-pv-devel](https://lists.xenproject.org/archives/html/win-pv-devel/2026-12/msg00083.html) and as [QubesOS/qubes-issues#11420](https://github.com/QubesOS/qubes-issues/issues/11420). andrewdavidwong labelled the Qubes issue on 17 December. Neither report has a reply yet. |
++| **Fix** | None upstream or in Qubes OS on 21 December 2026. A reference change in three parts stopped the leak in a test build and passed the normal-use checks. An earlier prototype also stopped the leak but isn't proposed, because its storage driver also stops retrying requests when it runs short of resources. |
++| **Upstream** | Reported on 16 December 2026 to the xenvbd maintainers on [win-pv-devel](https://lists.xenproject.org/archives/html/win-pv-devel/2026-12/msg00083.html) and as [QubesOS/qubes-issues#11420](https://github.com/QubesOS/qubes-issues/issues/11420). andrewdavidwong labelled the Qubes issue on 17 December. Neither report had a reply by 21 December. |
+ 
+ ## Am I affected?
+ 
+@@ -30,8 +34,8 @@ You are exposed only if a Windows qube with the Xen PV storage driver uses a blo
+    (Get-Item C:\Windows\System32\drivers\xenvbd.sys).VersionInfo.FileVersion
+    ```
+ 
+-   - Version <version> is the version that leaked in the test, and Qubes Windows Tools 4.3.0-1 ships it. The qube is affected.
+-   - For any other version, treat the qube as affected until a fixed driver is released. This audit tested no other released version. The same code is in upstream `master` and in the commit that the Qubes PV driver package pins. This audit didn't read the source of other releases.
++   - Version <version> from Qubes Windows Tools 4.3.0-1 leaked in the test. The 4.2.2-1 driver has the same version number and flaw but uses older source. Treat the qube as affected in either case. Compare the [package hashes](#affected-shipped-packages) to tell them apart.
++   - For any other version, treat the qube as affected until a fixed driver is released. This audit tested no other released version, and upstream `master` has the same code.
+    - If the file doesn't exist, open Device Manager and look under Storage controllers. If a Xen storage adapter is listed, treat the qube as affected. If there is none, this issue doesn't apply. The QWT-NG test qube had such an adapter, `Xen PV Storage Host Adapter` ([test log](../../proofs/arkenoi__qubes-win-idd-driver__updates-relay-and-staging/qwtng-3-arms-live.log)), but this audit didn't check the file or the version of its driver.
+ 
+ ## Workaround
+@@ -46,15 +50,39 @@ Use the names that `qvm-block list` shows, without the angled brackets, for exam
+ 
+ To verify the workaround, run `qvm-block list` in dom0 again. The Windows qube should use no device from a qube other than dom0.
+ 
++## Affected shipped packages
++
++The Qubes PV driver package pins these `xenvbd` commits for the two newest Qubes Windows Tools releases in R4.3:
++
++| `xenvbd` source | Qubes Windows Tools |
++|---|---|
++| [`db1af4dede92`](https://xenbits.xen.org/gitweb/?p=pvdrivers/win/xenvbd.git;a=commit;h=db1af4dede929dd990e1ba3d515f9fead526610b) | 4.3.0-1 (`current-testing`): both the packaged driver and an [unmodified rebuild](../../proofs/xenproject__xenvbd__live-sector-size-memory-leak/logs/03-unmodified-rebuild.log) leaked. |
++| [`054c2e534d01`](https://xenbits.xen.org/gitweb/?p=pvdrivers/win/xenvbd.git;a=commit;h=054c2e534d0151c7a4ac54adb295b3c7b1d096b5) | 4.2.2-1, the newest in `current`: same flaw in the source, not tested. |
++
++The PV driver package has pinned `db1af4dede92` since August 2026: in its version 4.2.1 ([`b3a10ee`](https://github.com/QubesOS/qubes-vmm-xen-windows-pvdrivers/tree/b3a10ee8e6597fa43a1ed826b449a9e92c675e68)), on its R4.3 branch and on its development branch for R4.4. From March 2025 to April 2026 it pinned `054c2e534d01`, also used at the R4.3.0 tag ([`388c821c173f`](https://github.com/QubesOS/qubes-vmm-xen-windows-pvdrivers/tree/388c821c173f294812302318cd55da9c07ca63b7)). Qubes Windows Tools 4.3.0-1 is from December 2026, and 4.2.2-1 from November 2025. The 4.2.2-1 driver contains log messages found in `054c2e534d01` but not `db1af4dede92`.
++
++Both `xenvbd.sys` files report version <version>. To tell them apart, compare this PowerShell output with the hashes below:
++
++```powershell
++(Get-FileHash C:\Windows\System32\drivers\xenvbd.sys).Hash
++```
++
++```text
++4.3.0-1  AB8487BFF3C339663AA872E67FE8095DA8BE33470AC5C8D76610951452286613
++4.2.2-1  2630FC979CD193E963BD55A3950AF6ED0C4ED32DFD68078703C2B05A76F84D63
++```
++
+ ## What goes wrong
+ 
+-The steps below refer to `xenvbd` at `df4cd2c55715`. The pinned commit has the same code.
++The steps below refer to `xenvbd` at [`df4cd2c55715`](https://xenbits.xen.org/gitweb/?p=pvdrivers/win/xenvbd.git;a=commit;h=df4cd2c55715cbca1e8f5739e346830e5f09d297), the latest upstream commit as of 21 December 2026. `db1af4dede92`, the source of the tested driver, has the same code.
+ 
+ 1. The driver re-reads the disk geometry whenever the XenStore directory of the backend changes. It accepts any power-of-two sector size of at least 512 bytes, with no upper limit and no rule against changes while the disk is connected (`frontend.c`).
+ 2. Windows keeps sizing requests in the old 512-byte blocks. The driver converts them with the new sector size, so a 4 KiB write becomes a 32 KiB request at eight times the offset (`ring.c`). Nothing checks that the result still fits the data buffer of the request (`target.c`).
+ 3. The scatter-gather walk checks its index only with a debug assertion (`adapter.c`). In release builds it reads entries past the end of the list and uses the page numbers it finds there.
+ 4. Aligned segments grant those pages to the backend, read-only for a write and writable for a read. Unaligned segments go through a bounce buffer: for a write the driver copies the page out, and for a read it copies data from the backend into the page. So a write puts the contents of those pages into the storage qube's disk image. Corruption of Windows memory through reads cannot be ruled out, but no run observed a change.
+ 
++The older `054c2e534d01` in Qubes Windows Tools 4.2.2-1 differs in steps 1 and 2. It re-reads the sector size on watch events while the disk is connected ([`frontend.c`](https://xenbits.xen.org/gitweb/?p=pvdrivers/win/xenvbd.git;a=blob;f=src/xenvbd/frontend.c;hb=054c2e534d0151c7a4ac54adb295b3c7b1d096b5#l1837)), but its only check logs an error for zero. It also doesn't convert requests to 512-byte units ([`ring.c`](https://xenbits.xen.org/gitweb/?p=pvdrivers/win/xenvbd.git;a=blob;f=src/xenvbd/ring.c;hb=054c2e534d0151c7a4ac54adb295b3c7b1d096b5#l757)). Instead each segment gets one sector of the new size, so a 4 KiB write after the change still asks for eight segments while the scatter-gather list describes one page. Steps 3 and 4 are the same code. That release wasn't tested, so the same leak remains unconfirmed.
++
+ ## What the tests showed
+ 
+ The leak test used one Windows 11 qube with Driver Verifier off, and a storage qube with an unformatted 128 MiB test disk at 512-byte sectors. A separate Windows process kept writing tagged lines to its own disk. In each attack run, root in the storage qube changed `sector-size` from 512 to 4096 in its own backend directory. A test program running as SYSTEM then wrote known patterns straight to the raw disk, unbuffered. The runs were a control run, an attack with the stock driver, an attack with a prototype driver set, an attack after restoring the stock driver, and a regression run of the prototype set.
+@@ -90,4 +118,4 @@ Xen Project doesn't handle backend-triggered bugs in its Windows frontends as se
+ 
+ [`40-MEDIUM-OPTIN`](40-MEDIUM-OPTIN-qubes-windows-tools-system-privesc-openurl-and-pvdrivers.md) lists the other Windows PV driver and Qubes Windows Tools issues from earlier audits. The [audit notes page](../../docs/audits/exp-u33-2026-12-14.md) has the other results of this audit, including the non-security bugs and the refuted claim.
+ 
+-Models used: finding and prototype fixes by Gemini 4 Carbon and Gemini 4 Neon, verification by Claude Opus 5.5 and Gemini 4 Neon, reference change and its test runs by Claude Fable 5.2, review by Claude Opus 5.5, GPT 6.3 Astra, Gemini 4 Carbon, Gemini 4 Neon and Claude Fable 5.2, text by Claude Opus 5.5.
++Models used: finding and prototype fixes by Gemini 4 Carbon and Gemini 4 Neon, verification by Claude Opus 5.5 and Gemini 4 Neon, reference change and its test runs by Claude Fable 5.2, review by Claude Opus 5.5, GPT 6.3 Astra, Gemini 4 Carbon, Gemini 4 Neon and Claude Fable 5.2, text by Claude Opus 5.5. Update of 21 December 2026: source and package checks and text by Claude Opus 5.5, review by GPT 6.3 Astra.

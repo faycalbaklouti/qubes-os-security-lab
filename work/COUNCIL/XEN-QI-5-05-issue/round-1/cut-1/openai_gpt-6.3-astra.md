@@ -1,0 +1,8 @@
+REPLACE "The current 4.19.6-9.fc41 is affected too." WITH "Current 4.19.6-9.fc41 is also affected." because the release is already named.
+REPLACE "A compromised QEMU in the stub domain of an HVM qube can crash Xen, and with it the whole host." WITH "A compromised QEMU in an HVM qube's stub domain can crash Xen and the host with one interrupt bind." because this incorporates the user-visible effect and the single-bind claim.
+REPLACE "Two things must be true first: QEMU is already compromised, and the qube has an MSI-only device plus at least one MSI-X device." WITH "The qube must have both an MSI-only device and at least one MSI-X device." because the opening sentence already requires a compromised QEMU.
+REPLACE "I did not check how often real hardware puts both kinds of device in one qube." WITH "I didn't check how common this combination is on real hardware." because the preceding sentence specifies the combination.
+DELETE "For the user: one interrupt bind from that stub domain crashes Xen, and every qube goes down with it." because the revised opening already states that one bind crashes the whole host.
+REPLACE "A rebuild with such a check returned `-EINVAL` and stayed up. An unmodified rebuild crashed the same way as the shipped build." WITH "A rebuild with the check returned `-EINVAL` and stayed up. An unmodified rebuild crashed like the shipped build." because both test results fit in fewer words.
+REPLACE "Upstream: there is no fix and no XSA." WITH "No upstream fix or XSA." because the following sentence gives the upstream evidence.
+REPLACE "I have not reported this to the Xen Project." WITH "I haven't reported this to the Xen Project." because the contraction keeps the reporting status clear.

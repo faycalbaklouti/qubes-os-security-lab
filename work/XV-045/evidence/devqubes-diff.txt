@@ -1,0 +1,202 @@
+=== xen/drivers/pci/physdev.c
+--- /tmp/xv045r44/xen/drivers/pci/physdev.c	2026-07-29 18:59:28.000000000 +0000
++++ xen/drivers/pci/physdev.c	2026-12-17 00:16:02.347566972 +0000
+@@ -114,7 +114,7 @@
+             break;
+ 
+         default:
+-            ret = -EINVAL;
++            BUILD_ERROR("PCI_DEVICE_RESET_* inconsistency");
+             break;
+         }
+         write_unlock(&pdev->domain->pci_lock);
+=== xen/arch/x86/x86_64/mmconfig_64.c
+--- /tmp/xv045r44/xen/arch/x86/x86_64/mmconfig_64.c	2026-07-29 18:59:28.000000000 +0000
++++ xen/arch/x86/x86_64/mmconfig_64.c	2026-12-17 00:16:02.324713068 +0000
+@@ -45,28 +45,29 @@
+     return NULL;
+ }
+ 
+-static char __iomem *pci_dev_base(unsigned int seg, unsigned int bus, unsigned int devfn)
++static char __iomem *pci_dev_base(pci_sbdf_t sbdf)
+ {
+-    char __iomem *addr;
++    unsigned int bus = sbdf.bus;
++    char __iomem *addr = get_virt(sbdf.seg, &bus);
+ 
+-    addr = get_virt(seg, &bus);
+     if (!addr)
+         return NULL;
+-     return addr + ((bus << 20) | (devfn << 12));
++
++    return addr + ((bus << 20) | (sbdf.devfn << 12));
+ }
+ 
+-int pci_mmcfg_read(unsigned int seg, unsigned int bus,
+-              unsigned int devfn, int reg, int len, u32 *value)
++int pci_mmcfg_read(
++    pci_sbdf_t sbdf, unsigned int reg, unsigned int len, uint32_t *value)
+ {
+     char __iomem *addr;
+ 
+     /* Why do we have this when nobody checks it. How about a BUG()!? -AK */
+-    if (unlikely((bus > 255) || (devfn > 255) || (reg > 4095))) {
++    if (unlikely(reg + len > PCI_CFG_SPACE_EXP_SIZE)) {
+ err:        *value = -1;
+         return -EINVAL;
+     }
+ 
+-    addr = pci_dev_base(seg, bus, devfn);
++    addr = pci_dev_base(sbdf);
+     if (!addr)
+         goto err;
+ 
+@@ -85,16 +86,16 @@
+     return 0;
+ }
+ 
+-int pci_mmcfg_write(unsigned int seg, unsigned int bus,
+-               unsigned int devfn, int reg, int len, u32 value)
++int pci_mmcfg_write(
++    pci_sbdf_t sbdf, unsigned int reg, unsigned int len, uint32_t value)
+ {
+     char __iomem *addr;
+ 
+     /* Why do we have this when nobody checks it. How about a BUG()!? -AK */
+-    if (unlikely((bus > 255) || (devfn > 255) || (reg > 4095)))
++    if (unlikely(reg + len > PCI_CFG_SPACE_EXP_SIZE))
+         return -EINVAL;
+ 
+-    addr = pci_dev_base(seg, bus, devfn);
++    addr = pci_dev_base(sbdf);
+     if (!addr)
+         return -EINVAL;
+ 
+=== xen/common/efi/boot.c
+--- /tmp/xv045r44/xen/common/efi/boot.c	2026-12-19 11:31:46.000000000 +0000
++++ xen/common/efi/boot.c	2026-12-17 00:16:02.329641340 +0000
+@@ -878,8 +878,13 @@
+     what = L"Allocation";
+     file->addr = min(1UL << (32 + PAGE_SHIFT),
+                      HYPERVISOR_VIRT_END - DIRECTMAP_VIRT_START);
+-    /* For config files allocate an extra byte to put a NUL there. */
+-    ret = efi_bs->AllocatePages(AllocateMaxAddress, EfiLoaderData,
++    /*
++     * For config files allocate an extra byte to put a NUL there.  There's
++     * also no constraint on addresses for them.
++     */
++    ret = efi_bs->AllocatePages(file != &cfg ? AllocateMaxAddress
++                                             : AllocateAnyPages,
++                                EfiLoaderData,
+                                 PFN_UP(size + (file == &cfg)), &file->addr);
+     if ( EFI_ERROR(ret) )
+         goto fail;
+@@ -931,7 +936,7 @@
+     if ( file == &cfg && file->size && !iscntrl(file->str[file->size - 1]) )
+     {
+         EFI_PHYSICAL_ADDRESS addr;
+-        EFI_STATUS ret = efi_bs->AllocatePages(AllocateMaxAddress,
++        EFI_STATUS ret = efi_bs->AllocatePages(AllocateAnyPages,
+                                                EfiLoaderData,
+                                                PFN_UP(file->size + 1), &addr);
+ 
+=== xen/common/efi/efi.h
+--- /tmp/xv045r44/xen/common/efi/efi.h	2026-12-19 11:31:46.000000000 +0000
++++ xen/common/efi/efi.h	2026-12-17 00:16:02.330886439 +0000
+@@ -75,5 +75,4 @@
+ 
+     return desc->NumberOfPages << EFI_PAGE_SHIFT;
+ }
+-
+ #endif /* EFI_EFI_H */
+=== xen/common/gzip/gunzip.c
+--- /tmp/xv045r44/xen/common/gzip/gunzip.c	2026-07-29 18:59:28.000000000 +0000
++++ xen/common/gzip/gunzip.c	2026-12-17 00:16:02.331910006 +0000
+@@ -3,6 +3,7 @@
+ #include <xen/init.h>
+ #include <xen/lib.h>
+ #include <xen/mm.h>
++#include <xen/softirq.h>
+ 
+ #define WSIZE           0x80000000U
+ 
+=== xen/common/gzip/inflate.c
+--- /tmp/xv045r44/xen/common/gzip/inflate.c	2026-07-29 18:59:28.000000000 +0000
++++ xen/common/gzip/inflate.c	2026-12-17 00:16:02.331910006 +0000
+@@ -1018,6 +1018,7 @@
+         r = inflate_block(s, &e);
+         if (r)
+             return r;
++        process_pending_softirqs();
+     } while (!e);
+ 
+     /* Undo too much lookahead. The next read will be byte aligned so we
+=== xen/arch/x86/efi/efi-boot.h
+--- /tmp/xv045r44/xen/arch/x86/efi/efi-boot.h	2026-12-19 11:31:46.000000000 +0000
++++ xen/arch/x86/efi/efi-boot.h	2026-12-17 00:16:02.301748027 +0000
+@@ -30,13 +30,13 @@
+ 
+ static void __init edd_put_string(u8 *dst, size_t n, const char *src)
+ {
+-    while ( n-- && *src )
+-       *dst++ = *src++;
++    for ( ; n && *src; --n )
++        *dst++ = *src++;
+     if ( *src )
+-       PrintErrMesg(L"Internal error populating EDD info",
+-                    EFI_BUFFER_TOO_SMALL);
++        PrintErrMesg(L"Internal error populating EDD info",
++                     EFI_BUFFER_TOO_SMALL);
+     while ( n-- )
+-       *dst++ = ' ';
++        *dst++ = ' ';
+ }
+ #define edd_put_string(d, s) edd_put_string(d, ARRAY_SIZE(d), s)
+ 
+@@ -272,7 +272,9 @@
+ 
+                    /* Jump to higher mappings. */
+                    "mov    stack_start(%%rip), %%rsp\n\t"
+-                   "movabs $__start_xen, %[rip]\n\t"
++                   "lea    __start_xen(%%rip), %[rip]\n\t"
++                   "add    %[offset], %[rip]\n\t"
++
+                    "push   %[cs]\n\t"
+                    "push   %[rip]\n\t"
+                    "lretq"
+@@ -280,7 +282,8 @@
+                      [cr4] "+&r" (cr4)
+                    : [cr3] "r" (idle_pg_table),
+                      [cs] "i" (__HYPERVISOR_CS),
+-                     [ds] "r" (__HYPERVISOR_DS)
++                     [ds] "r" (__HYPERVISOR_DS),
++                     [offset] "r" (__XEN_VIRT_START - xen_phys_start)
+                    : "memory" );
+     unreachable();
+ }
+@@ -738,6 +741,13 @@
+     place_string(&mb_modules[mbi.mods_count].string, local_name.s);
+     mb_modules[mbi.mods_count].mod_start = file->addr >> PAGE_SHIFT;
+     mb_modules[mbi.mods_count].mod_end = file->size;
++
++    if ( mb_modules[mbi.mods_count].mod_end != file->size )
++    {
++        PrintStr(name);
++        blexit(L" is too large");
++    }
++
+     ++mbi.mods_count;
+     efi_bs->FreePool(ptr);
+ }
+=== xen/arch/x86/traps-setup.c
+--- /tmp/xv045r44/xen/arch/x86/traps-setup.c	2026-07-29 18:59:28.000000000 +0000
++++ xen/arch/x86/traps-setup.c	2026-12-17 00:16:02.323641290 +0000
+@@ -245,7 +245,7 @@
+ 
+     /*
+      * Intel Pentium 4 is the only known CPU to not use the architectural MSR
+-     * indicies.
++     * indices.
+      */
+     switch ( boot_cpu_data.vendor )
+     {

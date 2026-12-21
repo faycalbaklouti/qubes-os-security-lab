@@ -1,0 +1,17 @@
+TAG: [sec:mid]
+
+BLOCKING:
+- W4, T7: “a freed page that stays mapped is cross-domain memory corruption” and “the effect is access to memory Xen hands to another domain” | `README.md` explicitly excludes page reuse and cross-domain reads or writes. Only #11325 demonstrated those effects. The [Qubes security-writing norms](https://www.qubes-os.org/security/xsa/) distinguish demonstrated corruption from possible further consequences. | “Xen frees a page that the guest still maps read-write. If Xen reallocates it to another domain, that domain's memory may be exposed.”
+- T7: “Maintainers haven't raised even the live-shown #11325 above P: default.” | `PRIORITY.md` records a proposed `sec:high` edit and no comments, not a maintainer priority decision. `ISSUES.md` §5 explains that most issues retain their [default priority](https://doc.qubes-os.org/en/latest/developer/releases/version-scheme.html#bug-priorities). | Delete this sentence. Judge the present evidence independently.
+- Filing eligibility is separate from classification. | `qubes-maintainer-review` §1.2 permits upstream hypervisor reports on qubes-issues only for Qubes-specific changes or live Qubes reproductions. The proof establishes neither for this path. The [related issue](https://github.com/QubesOS/qubes-issues/issues/11325) does not supply the missing reproduction. | Retain the priority verdict but hold the new Qubes issue pending evidence that meets that gate.
+
+NON-BLOCKING:
+- W4, T7: “every default install has stub domains” | Prefer “The default `sys-net` and `sys-usb` configurations use device-model stub domains.” Distinguish common deployment from the separate, undemonstrated QEMU compromise. See `SECURITY-WRITING.md` §§2–3.
+- W9, S6: “On Qubes 4.19.6 by -Werror build and disassembly only.” | “The Xen 4.19.6 build using the Qubes OS R4.3 configuration showed the same path in disassembly.” The proof identifies the `4.19.6-7` configuration, not a live `4.19.6-9` run.
+- W4: “Xen's AGENTS.md 5.1 rule decides whether an XSA comes” | “Xen treats this class as a public bug. Qubes OS assesses its own isolation boundary.” Upstream support policy does not establish the outcome of an individual report.
+- T7: “Low (P: minor) would rank it with crash-only reports.” | Delete the comparison. `PRIORITY.md` item 15 is itself `sec:low`, and item 4 demonstrated a heap modification as well as a crash. Base the distinction on the demonstrated effect and deployment conditions.
+- Keep the tag first, the four grounds, the upstream before/after counts, the XTF substitution and the untested reuse limitation. | Keep #11325 separate because the two causes differ, consistent with [the maintainer's one-problem-per-issue request](https://github.com/QubesOS/qubes-issues/issues/11331). No PR testing spoiler is required for an internal priority verdict.
+
+CHOICE: [sec:mid]. The compromised device model controls the calls, and the demonstrated stale writable mapping violates Xen's memory ownership boundary. That warrants `sec`, not a DoS-only `bug`, consistent with `SECURITY-WRITING.md` §§4–5 and [QSB-115](https://www.qubes-os.org/news/2026/06/09/qsb-115/). The common HVM configuration and demonstrated allocator error weigh against `low`. The independent compromise requirement, absence of a live Qubes reproduction and untested cross-domain access weigh against `high`. Use the standard Bug report template (`P: default`) if the filing gate is met.
+
+VERDICT: blocks submission

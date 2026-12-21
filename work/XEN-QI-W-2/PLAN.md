@@ -1,4 +1,23 @@
-# PLAN: XEN-QI-2-issue, new issue on QubesOS/qubes-issues, [sec:high], Bug report template
+# PLAN: XEN-QI-2-issue, new issue on QubesOS/qubes-issues, [sec:mid], Bug report template
+
+## Hold fix, 21 Dec (round 2 plan, round 3 text)
+
+The pre-judge held the round-1 text. The orchestrator decided (ORCHESTRATOR-DECISIONS.md, 09:10 UTC): tag `[sec:mid]` as the second-family priority verdict says, Bug report template kept (P: default), file it, name #11325 as related with a separate root cause, and say plainly that the code is upstream Xen, that it was shown on upstream Xen nested in KVM and not on Qubes OS, and that it was reported to the Xen security team on 16 Dec.
+
+Changes to the text, and nothing else:
+1. Title: `Compromised stub domain can leave a freed page mapped in its HVM qube [sec:mid]`.
+2. Brief summary keeps the grounds first, then states the limits that set the priority, in the verdict's terms: the QEMU exploit isn't demonstrated, nothing ran on Qubes OS, and no read or write of another domain's memory was shown for this path. #11325 moves out of the summary's severity argument: it is related, with a different path, and goes to Additional information only.
+3. The evidence sentence says where it ran: upstream Xen staging nested in KVM, an XTF test domain standing in for the stub domain; on R4.3 the same path is in the disassembly of the 4.19.6 build.
+4. Additional information says the code is upstream Xen with no Qubes patch, and replaces "I reported the bug publicly" with: reported to the Xen security team (security@xenproject.org) on 16 Dec without a patch, acknowledged the same day.
+5. Disclosure names the writer (Claude Opus 5.5) and the critic of this round.
+
+Options for the priority limits: (A) one sentence listing the three things not shown, right after what was shown; (B) a separate "Why not higher" paragraph. A matches QSB Impact sections, which state limits as plainly as the effect in the same paragraph (description skill D4.3); B reads as our own triage notes. Choice: A.
+
+Left out, as before: the alternative title, the fact sheet's old `sec:high` reasoning, lab names, how it was found.
+
+After the round-2 plan critique (GPT 6.3 Astra, RESPONSES.md in COUNCIL/XEN-QI-2-issue/round-2): the reuse consequence is conditional ("If Xen gives that page to another domain, the qube may still reach it"); Steps to reproduce separates the upstream run from the R4.3 build and disassembly check; "Default installs run such stub domains for sys-net and sys-usb"; "So an XSA may not come"; the disclosure names the final round's critic. Choice: B layout with A limits. The plan's original "what breaks" line below is superseded by the conditional form.
+
+## Original plan (round 1)
 
 Problem: if QEMU in an HVM qube's device-model stub domain is compromised, a failed ioreq resource call makes Xen free a page that stays mapped read-write in that qube. No fix exists upstream, in R4.3 or in R4.4, and Xen may never issue an XSA for it, so Qubes OS needs its own tracking issue with the real impact and the evidence tier.
 

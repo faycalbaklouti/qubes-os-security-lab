@@ -38,3 +38,28 @@ The transcript has 62 assistant turns, all on anthropic/claude-opus-5-5. Two of 
 - The command names `expu19v_set_target` and `test-hvm64-expu19v-ioreq-check` contain an old lane ID. They are the real names on the published proof page, and the brief asks for the command names.
 - Round 1 cut 7 (`DELETE " in the guest"`) hit its first occurrence, in Expected, probably not the one in Actual. It is accepted as applied; the meaning stays clear.
 - "I reported the bug publicly without a patch on 16 December" is the account's own report to security@xenproject.org (FACTS.md). The description skill (W10) uses "I" for the author's actions.
+
+
+## Hold fix, 21 Dec 09:21 UTC
+
+The pre-judge hold on XEN-QI-2-issue is answered, and the item has been updated in place (JUDGE-QUEUE/items/XEN-QI-2-issue.json).
+
+| Hold point | What changed |
+|---|---|
+| Duplicate search hit the rate limit | The orchestrator's authenticated search (09:10 UTC) found no duplicate. It is recorded in the item's duplicate_search field. |
+| Tag high vs mid | The title now ends in [sec:mid], per the second-family priority verdict. The Bug report template is kept. The Brief summary states the limits behind mid: no QEMU exploit shown, not run on Qubes OS, no cross-domain read or write on this path. |
+| "I reported the bug publicly" | Now reads: reported to the Xen security team on 16 December, without a patch, and acknowledged that day. |
+| Orchestrator's filing conditions | The body says this is upstream Xen code with no qubes-vmm-xen patch, that it was shown on upstream Xen nested in KVM and not on Qubes OS, and that #11325 is related, with a separate root cause. |
+
+Council: plan round 2 blocked on 2 points, which are answered. Text round 3 came back clean. Style check: 0 FAIL, 1 WARN (W11, answered in NOTES.md).
+
+### Models per step (this session, from its transcript: anthropic/claude-opus-5-5 throughout, no refusal fallback)
+
+| Step | Model |
+|---|---|
+| Hold-fix plan | anthropic/claude-opus-5-5 |
+| Plan critique, round 2 | openai/gpt-6.3-astra |
+| Text revision | anthropic/claude-opus-5-5 |
+| Cut pass and reader test, round 3 | openai/gpt-6.3-astra |
+| Responses, style check, queue update | anthropic/claude-opus-5-5 |
+| Facts and priority | XEN-QI-PRIO-20261221 and PRIORITY-qubes-issues-XEN-QI-2-issue (models in their own records) |

@@ -1,0 +1,47 @@
+#!/bin/sh
+# GRUB entries for the xenlab image: Xen @XENVER@ release (default) and debug,
+# both with the newest Debian kernel as PV dom0.
+#
+# "xenlab start" attaches a small FAT disk labelled XENLABCFG.  Its xenlab.cfg
+# sets xenlab_default (xen-release or xen-debug) and xenlab_xen_args (extra Xen
+# options).  A one-time choice made with grub-reboot inside the VM still wins.
+set -e
+. /usr/share/grub/grub-mkconfig_lib
+
+XENVER=@XENVER@
+XEN_ARGS="console=com1 com1=115200,8n1 console_timestamps=boot loglvl=all guest_loglvl=all noreboot dom0_mem=2048M,max:2048M ucode=scan smt=off gnttab_max_frames=2048 gnttab_max_maptrack_frames=4096"
+LINUX_ARGS="ro console=hvc0 earlyprintk=xen"
+
+kernel=$(ls /boot/vmlinuz-* | sort -V | tail -n 1)
+version=${kernel#/boot/vmlinuz-}
+root_uuid=$(grub-probe --target=fs_uuid /)
+boot_device=$(grub-probe --target=device /boot)
+rel_kernel=$(make_system_path_relative_to_its_root "$kernel")
+rel_initrd=$(make_system_path_relative_to_its_root "/boot/initrd.img-$version")
+rel_boot=$(make_system_path_relative_to_its_root /boot)
+
+cat <<EOF
+insmod fat
+search --no-floppy --label --set=xenlab_cfg XENLABCFG
+if [ -n "\${xenlab_cfg}" ]; then
+	source (\${xenlab_cfg})/xenlab.cfg
+fi
+if [ "\${boot_once}" != "true" ]; then
+	if [ -n "\${xenlab_default}" ]; then
+		set default="\${xenlab_default}"
+	fi
+fi
+EOF
+
+for build in release debug; do
+	suffix=
+	[ "$build" = debug ] && suffix='~debug'
+	echo "menuentry 'Xen $XENVER $build, Debian dom0 $version' --id xen-$build {"
+	prepare_grub_to_access_device "$boot_device" | sed -e 's/^/\t/'
+	echo "	echo 'Loading Xen $XENVER $build ...'"
+	echo "	multiboot2 $rel_boot/xen-$XENVER$suffix.gz placeholder $XEN_ARGS \${xenlab_xen_args}"
+	echo "	echo 'Loading Linux $version ...'"
+	echo "	module2 $rel_kernel placeholder root=UUID=$root_uuid $LINUX_ARGS"
+	echo "	module2 --nounzip $rel_initrd"
+	echo "}"
+done

@@ -48,3 +48,9 @@ No Gemini or GPT model wrote any part of the text. GPT 6.3 Astra's cuts were del
 
 - The body was edited by hand from the live body instead of with prose_writer.py, because the hold asks for the live body's parts to stay exact.
 - Rounds 2 (plan) and 3 (issue) used `--context live-body.md` (and FACTS.md in round 3), as the hold asks.
+
+## Hold-fix attempt 3 (21 Dec, answer to automatic round 2)
+
+The pre-judge asked for two steps: a Claude docs lane updates Advisory 67 (advisories/02-outside-threat-model-worth-fixing/67-MEDIUM-OPTIN-xenvbd-live-sector-size-change-leaks-windows-qube-memory.md) with the 4.2.2-1 / xenvbd 054c2e534d01 and R4.4 pin db1af4dede92 facts, and then this lane points the advisory permalink in body.md at that commit. On 21 Dec, tracker main (origin and the lab checkout) is 6d30ee71f005, the advisory has no commit after the earlier docs rewrites, and it contains neither 054c2e534d01 nor db1af4dede92. So the target commit doesn't exist yet. This lane has read-only access to the tracker and doesn't write advisories, so the docs update needs the orchestrator to start a docs lane. Once it lands, the only change here is the advisory permalink SHA in planned/body.md (plus body_sha256 in the item, and a re-run of style-check). The rest of the body stays as the judge said. The item file was left untouched, so it isn't re-judged with the same body.
+
+Model for this step: ai-gateway-anthropic/claude-opus-5-5 (check of the tracker state, notes only; no text written).

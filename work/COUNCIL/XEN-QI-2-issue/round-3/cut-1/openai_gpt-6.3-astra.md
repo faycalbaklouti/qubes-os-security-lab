@@ -1,0 +1,5 @@
+DELETE "On R4.3, the 4.19.6 build has the same error path in its disassembly." because Steps to reproduce gives the same evidence and identifies the exact branch in the disassembly.
+DELETE "So once QEMU in a qube's stub domain is compromised, the qube keeps a read-write mapping of a freed page." because the opening sentence already states the precondition and effect. The next sentence retains the risk if Xen reassigns the page.
+DELETE "These run on upstream Xen staging." because the summary already identifies the test environment and explicitly rules out a Qubes OS run.
+REPLACE "The guest's page count drops from 32752 to 32751, and GFN `0xfeff0` stays mapped as RAM (`HVMMEM_ram_rw`) in the guest." WITH "The guest's page count drops from 32752 to 32751, and GFN `0xfeff0` stays mapped as RAM (`HVMMEM_ram_rw`)." because the sentence already identifies the guest.
+REPLACE "As of 21 December, there's no upstream fix or XSA for this bug." WITH "As of 21 December, there's no upstream fix or XSA." because the subject is already clear.

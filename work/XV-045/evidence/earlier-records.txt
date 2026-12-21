@@ -1,0 +1,182 @@
+##### XF44-0309/FINDINGS.md :: pxm_to_node
+7:## LEAD X44-0309-01 | xen/drivers/pci/physdev.c:105 | code-note: pci_physdev_op(PHYSDEVOP_pci_device_reset) dereferences pdev->domain->pci_lock without checking pdev->domain != NULL
+1-# Findings - X44-0309
+2-
+3:No guest-reachable security vulnerabilities were found in chunk `X44-0309` (`xen/drivers/pci/physdev.c:1-141`, tree `r44`). Although `pci_physdev_op()` is reclassified from `D0` to `G` because PV64 stub domains reach it before XSM checks (see `CLASS.md`), the pre-XSM code performs only checked fixed-size guest copies, flag masking, a bounded `pxm_to_node()` scan (at most `MAX_NUMNODES` = 64 entries), and an RCU-safe `get_pseg()` lookup before every operation fails with `-EPERM` at its `XSM_PRIV` check.
+4-
+5-One dom0-only memory-safety defect in `PHYSDEVOP_pci_device_reset` is recorded below as a `code-note` lead (not a security issue under the Qubes OS threat model).
+6-
+7-## LEAD X44-0309-01 | xen/drivers/pci/physdev.c:105 | code-note: pci_physdev_op(PHYSDEVOP_pci_device_reset) dereferences pdev->domain->pci_lock without checking pdev->domain != NULL
+8-
+9-Classification: `code-note` (not security; dom0-only via `PHYSDEVOP_pci_device_reset`).
+--
+84-  - `copy_from_guest(&add, arg, 1)` (`:26`), `copy_from_guest(&dev, arg, 1)` (`:64`), and `copy_from_guest(&dev_reset, arg, 1)` (`:81`) copy constant count `1` of fixed-size structs.
+85-  - `copy_from_guest_offset(&pxm, arg, optarr_off, 1)` (`:42-46`) uses compile-time constant `optarr_off = offsetof(struct physdev_pci_device_add, optarr) / sizeof(add.optarr[0]) = 12 / 4 = 3` (`XEN_FLEX_ARRAY_DIM` is empty under C99+, `xen/include/public/xen.h:44-45`, so `sizeof(struct physdev_pci_device_add) == 12`). Because `sizeof(pxm) == 4`, the read address is `(unsigned long)arg.p + 12` for 4 bytes. Even if a PV64 guest passes `arg.p = 0xfffffffffffffff4UL` (which passes `__addr_ok()` at `xen/arch/x86/include/asm/x86_64/uaccess.h:47-49`), `(unsigned long)arg.p + 12` wraps to `0x0`, which `copy_from_guest_pv()` still validates via `access_ok(0, 4)` and reads only guest virtual address `0x0`, never hypervisor memory.
+86:  - `dev_reset.flags` is masked with `~PCI_DEVICE_RESET_MASK` (`:85`), rejecting undefined bits with `-EINVAL`. `pxm_to_node(pxm)` (`xen/arch/x86/srat.c:40-52`) compares unsigned `pxm < ARRAY_SIZE(pxm2node)` (`MAX_NUMNODES` = 64, `xen/arch/Kconfig:26-30`) and loops over at most 64 entries.
+87-- **b. Speculative array indexing (`array_index_nospec` / `evaluate_nospec`):**
+88-  - `xen/drivers/pci/physdev.c` contains no array indexing.
+89:  - Pre-XSM `PHYSDEVOP_pci_device_add` passes guest-controlled `uint32_t pxm` into `pxm_to_node(pxm)` (`xen/arch/x86/srat.c:44`), which indexes `pxm2node[pxm]` under `if (pxm < ARRAY_SIZE(pxm2node))` without `array_index_nospec()`. However, `srat.c` is outside this chunk, the returned `node` is never used as a memory index (it is passed to `pci_add_device()`, which immediately returns `-EPERM` at `pci.c:683`), and the speculative load `pxm2node[pxm].pxm` is only compared for equality with `pxm` itself rather than feeding a secret-dependent cache load.
+90-  - Pre-XSM `PHYSDEVOP_pci_device_remove` calls `get_pseg(seg)` (`pci.c:836` -> `radix_tree_lookup()`), where every radix-tree level index is bitwise-masked with `RADIX_TREE_MAP_MASK`.
+91-- **c. Guest memory double-fetch / unchecked handles:**
+92-  - All guest copies use checked `copy_from_guest` / `copy_from_guest_offset` (no `__copy_*`).
+93-  - Under C99+, `sizeof(struct physdev_pci_device_add)` is 12 bytes (excluding `optarr[]`), so line 26 and line 46 read disjoint fields (`[0..11]` and `[12..15]`). Even if compiled with `XEN_FLEX_ARRAY_DIM == 1`, `add.optarr[0]` is never read from `add`, so there is no double-fetch TOCTOU.
+94-- **d. Locking, races, teardown, UAF, and NULL dereference:**
+95-  - **Defect found (`X44-0309-01`, `code-note`):** Missing `!pdev->domain` check at `xen/drivers/pci/physdev.c:98` before `write_lock(&pdev->domain->pci_lock)` at line 105.
+--
+101-  - All early error paths (`-EOPNOTSUPP`, `-EFAULT`, `-EINVAL`, `-EPERM`, `-ENODEV`) exit cleanly with no locks held and no partial state written. Inside `vpci_reset_device()`, if `vpci_assign_device()` fails after `vpci_deassign_device()`, `vpci_assign_device()` cleans up via `vpci_deassign_device()` (`xen/drivers/vpci/vpci.c:165-166`) leaving `pdev->vpci == NULL`, and `write_unlock(&pdev->domain->pci_lock)` always runs at line 120.
+102-- **g. Hypercall continuations and preemption:**
+103:  - No loops and no `hypercall_create_continuation()` calls in `xen/drivers/pci/physdev.c`. Pre-XSM `pxm_to_node()` loops over at most `MAX_NUMNODES` (64) entries.
+104-- **h. `ASSERT()`, `BUG()`, `BUG_ON()`, `domain_crash()`, `panic()`:**
+105-  - None in `xen/drivers/pci/physdev.c`. Downstream `ASSERT(rw_is_write_locked(&pdev->domain->pci_lock))` (`vpci.c:94,131`) and `ASSERT(!pdev->vpci)` (`vpci.c:137`) are satisfied on the non-NULL `pdev->domain` path.
+106-- **i. Uninitialized data copied to a guest:**
+107-  - `pci_physdev_op()` never calls `copy_to_guest()` or `__copy_to_guest()`. (Internal minor note: when `!(add.flags & XEN_PCI_DEV_VIRTFN)`, `pdev_info.physfn` is left uninitialized on the stack and copied into `pdev->info` at `pci.c:701`, but `pdev->info.physfn` is only ever read inside `if ( pdev->info.is_virtfn )` and never exposed to any guest.)
+108-- **j. 32-bit compat translation; PV/HVM/PVH differences:**
+109-  - PV64 vs HVM/PVH asymmetry is the reason for the `D0 -> G` class change (`hvm_physdev_op()` blocks non-hardware HVM/PVH domains before `do_physdev_op()`, whereas PV64 stub domains call `do_physdev_op()` directly).
+##### XF44-0368/FINDINGS.md :: tboot_gen_frametable
+7-1. **Six of eight functions are not compiled in Qubes `r44`.** `rijndaelKeySetupDec` (819-859) and `rijndaelDecrypt` (1050-1231) are guarded by `#ifdef NEED_RIJNDAEL_DECRYPT`, and `rijndael_set_key_enc_only` (1239-1251), `rijndael_set_key` (1255-1269), `rijndael_decrypt` (1272-1275), and `rijndael_encrypt` (1278-1281) are guarded by `#ifdef NEED_RIJNDAEL_WRAPPERS`. Neither macro is defined anywhere in Xen, matching `built=no` in `chunks/X44-0368.tsv` and DWARF (`meta/r44/build/dwarf-functions.tsv`).
+8-
+9:2. **The two built functions are dom0-only and receive no guest-controlled data.** `rijndaelKeySetupEnc` (730-809) and `rijndaelEncrypt` (864-1045) are built only because `CONFIG_TBOOT=y` selects `CONFIG_CRYPTO=y`. Their sole callers in Xen are the macros `aes_key_setup` and `aes_encryption` in `xen/include/crypto/vmac.h:66-73`, called exclusively by `vmac_set_key` (`xen/crypto/vmac.c:934,939,949,960`) and `vmac` (`xen/crypto/vmac.c:905`; line 917 is compiled out under `VMAC_TAG_LEN == 64`). Those are called only by `tboot_gen_domain_integrity`, `tboot_gen_xenheap_integrity`, and `tboot_gen_frametable_integrity` (`xen/arch/x86/tboot.c:197,237,267`), which run only from:
+10-   - `tboot_shutdown(TB_SHUTDOWN_S3)` (`tboot.c:355-357`) <- `tboot_sleep(ACPI_STATE_S3)` (`xen/arch/x86/acpi/power.c:448`) <- `acpi_enter_sleep_state(3)` (`power.c:456-458`) <- `do_suspend_lowlevel` (`xen/arch/x86/acpi/wakeup_prot.S:31`) <- `enter_state(ACPI_STATE_S3)` (`power.c:237`);
+11-   - `tboot_s3_resume()` (`tboot.c:482,487,492`) <- `enter_state(ACPI_STATE_S3)` (`power.c:239`).
+12-   - (`machine_restart` in `xen/arch/x86/shutdown.c:567` passes `TB_SHUTDOWN_REBOOT`, which skips the `TB_SHUTDOWN_S3` block and never calls `vmac` or `rijndael`.)
+13-
+14-   `enter_state()` is reached only via `enter_state_helper` <- `acpi_enter_sleep` (`power.c:381`) <- `do_platform_op(XENPF_enter_acpi_sleep)` (`xen/arch/x86/platform_hypercall.c:501-502`), which enforces `xsm_platform_op(XSM_PRIV, op->cmd)` at `platform_hypercall.c:254`. Under Qubes defaults (`# CONFIG_XSM is not set`), `xen/include/xsm/dummy.h:606-610` requires `is_control_domain(current->domain)` (dom0 only), and `tboot_in_measured_env()` (`g_tboot_shared != NULL`) additionally requires a boot-time Intel TXT `tboot=<pa>` measured launch. Even on a TXT-measured host during S3, `rijndaelKeySetupEnc` receives only `g_tboot_shared->s3_key` (64 bytes, populated by tboot) and constant `VMAC_KEY_LEN = 128`, and `rijndaelEncrypt` receives only constant `Nr = 10`, fixed key-derivation counter blocks in `vmac_set_key`, and a local zeroed 16-byte `nonce` in `vmac`. Guest pages hashed by `tboot_gen_domain_integrity` go only to `vmac_update` (`xen/crypto/vmac.c`), never to `rijndael.c`. All domains are frozen, non-boot CPUs are offlined, and local IRQs are disabled across both S3 suspend and resume (`power.c:189-210`).
+15-
+##### XF44-0369/FINDINGS.md :: tboot_gen_frametable
+7:## LEAD X44-0369-01 | xen/crypto/vmac.c:722 | code-note: vhash_update() truncates 64-bit frame_table lengths to unsigned int and underflows signed loop counter i to -1 on first block, causing a 512 GiB out-of-bounds read
+14-2. `do_platform_op()` (`xen/arch/x86/platform_hypercall.c:254,501-502`) checks `xsm_platform_op(XSM_PRIV, op->cmd)` (dom0 only under the dummy XSM policy) and calls `acpi_enter_sleep()` (`xen/arch/x86/acpi/power.c:330`).
+15-3. `acpi_enter_sleep()` schedules `enter_state_helper()` -> `enter_state(ACPI_STATE_S3)` (`power.c:171,237`), which calls `do_suspend_lowlevel()` (`xen/arch/x86/acpi/wakeup_prot.S:31`) -> `acpi_enter_sleep_state(ACPI_STATE_S3)` (`power.c:452-458`).
+16:4. When `tboot_in_measured_env()` is true (`g_tboot_shared != NULL`), `acpi_enter_sleep_state()` calls `tboot_sleep(ACPI_STATE_S3)` (`power.c:406,448`) -> `tboot_shutdown(TB_SHUTDOWN_S3)` (`xen/arch/x86/tboot.c:295,357`) -> `tboot_gen_frametable_integrity(g_tboot_shared->s3_key, &frametable_mac)` (`tboot.c:267-293`). (The same function also runs on wakeup from `tboot_s3_resume()` at `tboot.c:486`.)
+17:5. `tboot_gen_frametable_integrity()` calls `vmac_set_key(key, &ctx)` (which sets `ctx.first_block_processed = 0`) and then passes a 64-bit `size_t` frame-table slice size into `vmac_update()` (macro for `vhash_update()` at `xen/include/crypto/vmac.h:122`):
+18-   - `tboot.c:282-284`: `vmac_update((uint8_t *)pdx_to_page(sidx * PDX_GROUP_COUNT), (eidx - sidx) * PDX_GROUP_COUNT * sizeof(*frame_table), &ctx);`
+19-   - `tboot.c:286-288`: `vmac_update((uint8_t *)pdx_to_page(sidx * PDX_GROUP_COUNT), (max_pdx - sidx * PDX_GROUP_COUNT) * sizeof(*frame_table), &ctx);`
+20-
+21-### Defect in code
+22-
+23-```c
+--
+63-
+64-Confirmed directly in the compiled `r44` release binary (`build-r44/xen/xen-syms`, GCC 14.3.1):
+65:- In `tboot_gen_frametable_integrity` (`ffff82d040357170`), both length calculations truncate to 32-bit `%esi` via `shl $0x15, %esi` (`ffff82d0403571e6`) and `shl $0x5, %esi` (`ffff82d04035724b`).
+66-- In `vhash_update` (`ffff82d040360100`), GCC computes `mov %esi,%ecx; shr $0x7,%ecx` (`+0x2..+0x9`), then in the `!first_block_processed` path executes `sub $0x1,%ecx` (`+0x4f`, turning `0` into 64-bit zero-extended `%rcx = 0x00000000ffffffff`), checks `test %ecx,%ecx; je +0x374` (`+0x139..+0x13b`, not taken), computes `shl $0x7,%rcx` (`+0x145`, yielding `0x0000007fffffff80` = `512 GiB - 128 B`), sets the loop end pointer `lea (%r8,%rcx,1),%rax; mov %rax,%r14` (`+0x1f5..+0x1f9`), and loops reading `(%r8)..0x78(%r8)` until `cmp %r14,%r8; jne +0x200` (`+0x360..+0x363`). The `r43` binary (`build-r43/xen/xen-syms`, `ffff82d0403586d0 <vhash_update>`) emits the identical sequence.
+67-
+68-### Preconditions
+69-
+70-- `CONFIG_TBOOT=y` and `CONFIG_CRYPTO=y` (both `y` in Qubes `r44` and `r43` `xen/.config`).
+71-- `# CONFIG_BIGMEM is not set` (Qubes default; `sizeof(struct page_info) == 32`, `4 GiB` truncation occurs at `512 GiB` contiguous PDX RAM; with `CONFIG_BIGMEM=y`, `sizeof(struct page_info) == 40` and truncation occurs around `409.6 GiB`).
+##### XF44-0290/FINDINGS.md :: pci_mmcfg_arch_disable
+14-
+15-2. **MMCONFIG and x86_64 PCI config accessors (`x86_64/mmconfig_64.c`, `x86_64/pci.c`):**
+16:   - `mcfg_ioremap`, `pci_mmcfg_arch_enable`, `pci_mmcfg_arch_disable` are boot-only or behind `PHYSDEVOP_pci_mmcfg_reserved` (`xsm_resource_setup_misc(XSM_PRIV)` at `xen/arch/x86/physdev.c:530`).
+17-   - `pci_mmcfg_arch_init` is `__init` (boot-only).
+18-   - `pci_ro_mmcfg_decode` is called only from `pv_ro_page_fault` behind `is_hardware_domain(currd)` (`xen/arch/x86/pv/ro-page-fault.c:439`); `pci_mmcfg_decode`'s only other caller (`xen/arch/x86/mm.c:935`) is compiled out under `#ifndef NDEBUG` in Qubes's `!CONFIG_DEBUG` build.
+19-   - `pci_conf_write8` is called only from boot/reboot/debug-port code and hwdom-only vPCI handlers (`XEN_X86_EMU_VPCI` is cleared for domUs in `tools/libs/light/libxl_x86.c:11`).
+20-   - The 9 guest/stubdom/driver-domain reachable functions (`get_virt`, `pci_dev_base`, `pci_mmcfg_read`, `pci_mmcfg_write`, `pci_conf_read8`, `pci_conf_read16`, `pci_conf_read32`, `pci_conf_write16`, `pci_conf_write32`) are reached via stubdom `PHYSDEVOP_map_pirq`/`unmap_pirq` (`XSM_DM_PRIV` + `irq_access_permitted` + `pci_get_pdev(d, msi->sbdf)`) and HVM driver-domain `msixtbl_write`/EOI (`xen/arch/x86/msi.c`). Every reachable caller supplies an assigned device's `pdev->sbdf`, a fixed aligned register offset well within `[0, 4096 - len]`, and `len` in `{1, 2, 4}`. Address arithmetic across `mcfg_ioremap`, `get_virt`, and `pci_dev_base` stays within mapped MCFG pages, and CF8/CFC fallback calls satisfy `pci_conf_read`/`pci_conf_write`'s `BUG_ON((offset + bytes) > 4)`.
+21-
+22-## `scope.tsv` reachability corrections
+--
+32-- `xen/arch/x86/x86_64/mmconfig_64.c:58-114` (`pci_mmcfg_read`, `pci_mmcfg_write`): `int reg` is signed and lines 64/94 check only `(reg > 4095)`, omitting `reg < 0`, `reg + len > 4096`, and a `default:` branch on `switch (len)`. Not a security lead because no guest-reachable caller can pass negative `reg`, `reg + len > 4096`, or `len` outside `{1, 2, 4}`.
+33-- `xen/arch/x86/x86_64/cpu_idle.c:40` (`xlat_malloc`): `(size + 0x3fUL) & ~0x3fUL` wraps to `0` if `size > SIZE_MAX - 0x3fUL`, bypassing the `xlat_page_left_size` check. Unreachable by non-dom0 (`XSM_PRIV`), and all current callers pass `1` or a `uint32_t` count (`sizeof(xen_processor_cx_t) * UINT32_MAX << SIZE_MAX`).
+34:- `xen/arch/x86/x86_64/mmconfig_64.c:164-180` (`pci_mmcfg_arch_disable`): clears `pci_mmcfg_virt[idx].virt = NULL` and unmaps the VA range without synchronizing concurrent lockless `pci_mmcfg_read`/`pci_mmcfg_write` readers and without removing `mmio_ro_ranges` entries. Only dom0 (trusted) can call `PHYSDEVOP_pci_mmcfg_reserved`.
+35-
+36-## r43 comparison
+37-
+38:Compared all 5 files against `/srv/lanes/xenwave/trees/r43/`: `cpu_idle.c` and `pci.c` are identical; `cpufreq.c` and `platform_hypercall.c` add `compat_set_cppc_pminfo` in r44 (dom0-only behind `XSM_PRIV`); `mmconfig_64.c` only adjusts return codes of `pci_mmcfg_arch_enable` and `pci_mmcfg_arch_disable` (dom0-only). No differences introduce guest-triggerable defects.
+##### XF44-0386/FINDINGS.md :: elf_set_xdest
+24-- **XSA history (`xsa-history.tsv`):**
+25-  - `xen/include/xen/acpi.h`: `XSA-59` (`1cc37ba8dbd8`, added `acpi_hest_init()` prototype for firmware-first AER handling).
+26:  - `xen/include/xen/libelf.h`: `XSA-55` (`13e2c808f7ea`, removed `elf_sval`/`elf_access_signed` and added `elf_ptrval` bounds-checked accessors) and `XSA-164` (`fb08f7d009a6`, added `elf_set_xdest()` to zero stack ELF headers in `elf_load_bsdsyms()`). No regression of either fix exists in `r44`.
+27-  - `xen/include/xen/cper.h`, `xen/include/xen/lz4.h`: no prior XSAs.
+28-- **`r43` comparison:** `cper.h`, `libelf.h`, and `lz4.h` are identical between `r43` and `r44`; `acpi.h` differs only in splitting `max_cstate` into `max_usable_cstate`/`max_allowed_cstate` and minor declaration/macro updates (same class and reachability).
+##### XF44-0231/FINDINGS.md :: elf_call_log_callback
+5:## LEAD X44-0231-01 | tools/libs/light/libxl_internal.c:56 | O(N^2) linear scan and unbounded growth in libxl__ptr_add under CTX_LOCK via stubdomain QMP JSON parsing
+130:## LEAD X44-0231-02 | tools/libs/light/libxl_internal.c:231 | Uninitialized stack buffers fileline and domain passed to xtl_log on vasprintf failure in libxl__logv
+191-### Variants
+192-- `xenidx.py similar r44:tools/libs/light/libxl_internal.c:libxl__logv -k 10`:
+193:  - `libxl__log` (rank 2), `libxl__vsprintf` (rank 3), `libxl__xs_vprintf` (rank 4), `libxl__sprintf` (rank 5), `libxl__xs_printf` (rank 7), `elf_call_log_callback` (rank 8), `default_xprintf` (rank 9): none uses uninitialized stack buffers on error.
+194-  - `tools/xenstored/utils.c:barf` (rank 6, lines 26–44): checks `if (bytes >= 0)` before logging `str` (safe).
+195-- `xenidx.py query --tree r44 "goto error label skips initialization of stack buffer before logging or formatting" -k 10`:
+196-  - Returned hypervisor error/trace helpers (`gunzip.c:error`, `tboot.c:tboot_s3_error`, `erst.c:erst_exec_goto`, `traps.c:show_trace`/`show_guest_stack`/`show_stack_overflow`/`show_stack`, `head.S:early_error`, `decompress.c:error`); none matches the `vasprintf` + skipped stack-array init pattern.
+197-
+198-### Optional features, modes, and parameters
+199-- **Logging (`libxl__logv`):** Always active in `libxl` / `virtxend` in dom0 under Qubes defaults (no optional feature required). Guest cannot change it.
+##### XF44-0321/FINDINGS.md :: perform_gunzip
+9:## LEAD X44-0321-01 | xen/arch/x86/bzimage.c:13 | code-note: out-of-bounds read before buffer in output_length when image_len < 4
+50:## LEAD X44-0321-02 | xen/arch/x86/bzimage.c:86 | code-note: unchecked setup_sects, 32-bit payload_offset wraparound, and unchecked payload_length in bzimage_headroom and bzimage_parse
+99:## LEAD X44-0321-03 | xen/arch/x86/bzimage.c:110 | code-note: bzimage_parse passes headroom-inflated image_len to bzimage_check and elf_is_elfbinary
+158:## LEAD X44-0321-04 | xen/arch/x86/bzimage.c:129 | code-note: unbounded decompression write past relocated module buffer in bzimage_parse
+72-
+73-Three bounds errors occur in these lines:
+74:1. **Missing upper-bound check on payload start and length:** Neither `bzimage_check()`, `bzimage_headroom()`, nor `bzimage_parse()` verifies that `offset = (hdr->setup_sects + 1) * 512 + hdr->payload_offset` is within the original `image_length` or that `offset + hdr->payload_length <= image_length` (without overflow). `hdr->payload_offset` and `hdr->payload_length` are arbitrary `uint32_t` values (up to ~4 GiB each), so `image_start` can point far outside the `bootstrap_map_bm()` mapping (`setup.c:511-520`) and `image_length` (saved into `orig_image_len` at line 93) can exceed the remaining mapped memory. Subsequent reads in `elf_is_elfbinary()` (lines 90, 122), `output_length()` (lines 94, 127), `gzip_check()` (line 95), `perform_gunzip()` (line 129), `decompress()` (line 130), and—if `elf_is_elfbinary()` succeeds at line 122—`elf_init()` (`pv/dom0_build.c:432`, `hvm/dom0_build.c:673`) then access out-of-bounds memory.
+75-2. **32-bit unsigned integer wraparound in offset calculation:** `hdr->setup_sects` is `uint8_t` (promoted to `int`), `(hdr->setup_sects + 1) * 512` has type `int` (up to `131072 = 0x20000`), and `hdr->payload_offset` has type `uint32_t`. Under C99 usual arithmetic conversions, `int + uint32_t` is evaluated in 32-bit `unsigned int`, wrapping modulo `2^32` whenever `hdr->payload_offset >= 0x100000000 - (hdr->setup_sects + 1) * 512` (e.g., `setup_sects == 0`, `payload_offset == 0xfffffe00` wraps to `0`). If wraparound yields offset `0` together with `payload_length == 0` and a zeroed 4-byte underflow read in `output_length()`, `headroom` becomes `0` and `bzimage_parse()` hits `BUG_ON(!(image_base < *image_start))` at line 125.
+76-3. **Unchecked `bootstrap_map_bm()` NULL return (related):** At `setup.c:1521`, if `bi->mods[0].size` exceeds the bootstrap map window (`BOOTSTRAP_MAP_LIMIT - BOOTSTRAP_MAP_BASE`, ~1008 MiB, `setup.c:514-515`), `bootstrap_map_bm()` returns `NULL` and `bzimage_headroom(NULL, size)` passes `NULL` with `size >= 0x250` to `bzimage_check()`, dereferencing `NULL + 0x202`.
+77-
+78-**Path:**
+79-1. `__start_xen()` (`xen/arch/x86/setup.c:1521`) -> `bzimage_headroom()` (`xen/arch/x86/bzimage.c:84-95`).
+80-2. `__start_xen()` (`setup.c:2212`) -> `create_dom0()` -> `construct_dom0()` -> `dom0_construct()` (`pv/dom0_build.c:429`) or `pvh_load_kernel()` (`hvm/dom0_build.c:667`) -> `bzimage_parse()` (`xen/arch/x86/bzimage.c:116-130`).
+--
+178-    output_len = output_length(*image_start, orig_image_len);
+179-
+180:    if ( (err = perform_gunzip(image_base, *image_start, orig_image_len)) > 0 )
+181-        err = decompress(*image_start, orig_image_len, image_base);
+182-
+183-    if ( !err )
+184-    {
+185-        *image_start = image_base;
+186-        *image_len = output_len;
+--
+189-
+190-None of the decompressor entry points accept or enforce the allocated output buffer size (`PAGE_ALIGN(headroom + orig_size)` at `setup.c:1602,1616-1618`):
+191:- `perform_gunzip(char *output, char *image, unsigned long image_len)` (`xen/common/gzip/gunzip.c:7,109-141`) hardcodes `WSIZE = 0x80000000U` (2 GiB) and writes into `s->window` (`image_base`) with no check against `headroom`.
+192-- `decompress(void *inbuf, unsigned int len, void *outbuf)` (`xen/common/decompress.c:11-38`) takes no `outbuf` length parameter and invokes `bunzip2`, `unxz`, `unlzma`, `unlzo`, `unlz4`, and `unzstd` with `flush == NULL`. When `flush == NULL`, `unxz.c:186` sets `b.out_size = (size_t)-1`, `unzstd.c:166` sets `out_len = ULONG_MAX - (unsigned long)out_buf`, and `bunzip2.c`/`unlzma.c`/`unlzo.c` write directly into `outbuf` without an upper bound.
+193-
+194-Two concrete triggers cause out-of-bounds writes:
+195-1. **Standalone non-gzip compressed ELF dom0 kernels:** Commit `3a2aa7c248` ("x86: allow Dom0 image to be compressed ELF") explicitly enables loading standalone compressed ELF images (not wrapped in a Linux bzImage that appends a 4-byte uncompressed size via `size_append`). Unlike `.gz` (RFC 1952 `ISIZE`), standard `.bz2`, `.xz`, `.lzma`, `.lzo`, and `.zst` files do **not** store their uncompressed length in the last 4 bytes. `output_length()` therefore reads arbitrary footer/checksum/stream bytes as `headroom` and `output_len`. Whenever those 4 bytes decode to a small value, `headroom` is only `~orig_image_len` (~1x compressed size, far smaller than a 3x-5x uncompressed kernel ELF), so `decompress()` overwrites `*image_start` (the compressed input) and overflows past `image_base + PAGE_ALIGN(headroom + orig_size)` into adjacent physical memory. (Conversely, for `.xz` whose trailing bytes end in `"YZ"` = `0x59 0x5a`, `output_length()` reads `>= ~1.5 GiB` and fails module relocation with a boot panic.)
+196:2. **Corrupted or undersized 4-byte size trailer in any gzip or bzImage kernel:** If the trailing 4 bytes understate the true uncompressed size (corruption or >= 4 GiB mod `2^32`), `perform_gunzip()` or `decompress()` writes past the relocated module buffer into adjacent physical RAM (which may contain other boot modules, Xen itself, or end of an E820 RAM region).
+197-
+198-**Path:**
+199-1. `__start_xen()` (`setup.c:1521`) -> `bzimage_headroom()` (`bzimage.c:94-103`) computes `headroom` from trailing 4 bytes; `setup.c:1602,1616-1618` allocates `PAGE_ALIGN(headroom + bm->size)` bytes for the relocated module.
+200:2. `__start_xen()` (`setup.c:2212`) -> `create_dom0()` -> `construct_dom0()` -> `dom0_construct()` (`pv/dom0_build.c:429`) or `pvh_load_kernel()` (`hvm/dom0_build.c:667`) -> `bzimage_parse()` (`bzimage.c:127-136`) -> `perform_gunzip()` (`gunzip.c:109`) or `decompress()` (`decompress.c:11`).
+201-
+202-**Preconditions (Qubes defaults):**
+203-- Requires either a standalone non-gzip compressed ELF dom0 kernel (e.g., `vmlinux.zst`/`.bz2`/`.xz`/`.lzo`/`.lzma`) or a corrupted/mismatched 4-byte uncompressed-length trailer in a dom0 bzImage/gzip kernel supplied by the trusted host bootloader.
+204-- Optional features: none required (`CONFIG_PV=y`, `CONFIG_HVM=y`, `CONFIG_XSM` off, `CONFIG_XEN_GUEST`/`CONFIG_PV_SHIM` off).
+205-
+206-**Duplicate search & variants:**
+--
+209-- `xsa-history.tsv`: `XSA-55` (`943de71cf07d`) touched only `elf_is_elfbinary()`.
+##### XF44-0330/FINDINGS.md :: wstrcpy
+9:## LEAD X44-0330-01 | xen/arch/x86/efi/efi-boot.h:33 | code-note: edd_put_string() post-decrement wraps n to SIZE_MAX on exact-fit strings (latent OOB write) and drops final padding space
+56:## LEAD X44-0330-02 | xen/arch/x86/efi/efi-boot.h:387 | code-note: efi_arch_edd() unconditionally increments u8 boot_edd_info_nr, wrapping 255 to 0 and writing ~20.4 KB out of bounds past boot_edd_info[6]
+46-
+47-- **Variant check (`xenidx.py similar r44:xen/arch/x86/efi/efi-boot.h:edd_put_string`):**
+48:  Checked top hits (`place_string`, `wstrcpy`, `reloc.c:copy_string`, `s2w`, `PrintStr`, `PrintErr`, `PrintErrMesg`, `blexit`); none use the `while (n-- && *src)` followed by `while (n--)` pattern.
+49-
+50-- **Ratings:**
+51-  - `defect: low` — Unbounded `SIZE_MAX` out-of-bounds write on exact-fit input plus off-by-one missing space padding, but latent across all current callers and already fixed upstream in `a6bc1a68b0`.
+52-  - `trigger under Qubes defaults: low` — Boot-only helper called exclusively with short constant literals; no current call triggers the out-of-bounds write, and no untrusted domain can reach it.
+53-
+54----
+##### XF43-0106/FINDINGS.md :: read_section
+5:## LEAD X43-0106-01 | xen/arch/x86/efi/efi-boot.h:25 | code-note: edd_put_string() underflows size_t n to SIZE_MAX on exact-length input and under-pads by one byte
+50-3. `place_string()` (`efi-boot.h:129,150`): if called with an empty string `""` (e.g., an empty `options=` line in `xen.cfg`) when `*addr` is already non-zero, `*addr` is overwritten with `0`, dropping earlier command-line options.
+51-4. `efi_arch_handle_cmdline()` (`efi-boot.h:324`) and `efi_arch_handle_module()` (`efi-boot.h:722`): the return value of `w2s()` is ignored on non-ASCII `CHAR16` characters (`> 0x7f`), leaving partially converted UTF-16 text (in `efi_arch_handle_module`, the original `CHAR16` `0x0000` terminator remains inside the copied buffer, so `strlen` in `place_string()` stays in bounds).
+52:5. `efi_arch_cfg_file_late()` (`efi-boot.h:300`): loading `ucode` from an embedded PE section via `read_section()` returns before calling `microcode_set_module(mbi.mods_count)` (unlike the `read_file()` branch at line 308).
+##### XF43-0114/FINDINGS.md :: pe_find_section
+9:## LEAD X43-0114-01 | xen/common/earlycpio.c:138 | code-note: find_cpio_data() reads out of bounds past CPIO filename and buffer end when a matching entry is not NUL-terminated
+78-Checked top hits from `xenidx.py similar r43:xen/common/earlycpio.c:find_cpio_data` and `xenidx.py query --tree r43 "unterminated filename in parsed binary header passed to strlen or strlcpy or printk"`:
+79-- `xen/common/unlzo.c:parse_header` (lines 60-115): skips filename bytes using explicit length `l` after checking `end - parse < l + 4`; does not call `strlen`/`strlcpy`/`printk("%s")`.
+80:- `xen/common/efi/pe.c:pe_find_section` (lines 105-156): compares fixed 8-byte section names via bounded `pe_name_compare()`.
+81-- `xen/common/libelf/libelf-tools.c:elf_strval` (lines 207-223): explicitly checks `elf_access_ok(elf, start + length, 1)` byte by byte for NUL termination up to `ELF_MAX_STRING_LENGTH` before returning a C string pointer.
+82-
+83----
+84-
+85-## Other Checks in `xen/common/earlycpio.c:1-151`
+86-
+##### XV-043/VARIANTS.md :: wstrcpy
+7:## LEAD V-043-01 | xen/arch/x86/hvm/dom0_build.c:231 | pvh_add_mem_range() merges with the following entry by lowering its start without growing its size
+25-| X44-0328-02 | `similar dmi_save_ident` and `dmi_table`; queries on fixed-offset reads without a record-length check, and on length-driven record walks | the rest of dmi_scan.c, `tboot_parse_dmar_table()`, `acpi_parse_dmar()`, the ERST readers, `acpi_get_entry()` | The DMAR parsers validate their own records (the tracker's s1-xen-boot patch 0004 covers their device-count check). The ERST readers bound by the record header. The MADT walker is X44-0332-01's. Nothing new. |
+26-| X44-0329-01 | `similar e820_add_range`; queries on merging into the following region, and on sorted-map inserts with merging | `pvh_add_mem_range()`, `e820_change_range_type()`, `rangeset_add_range()`, `merge()`, `bootmem_region_add()`, `add_memory_region()`, `pfn_pdx_add_region()` | `pvh_add_mem_range()` is V-043-01. `e820_change_range_type()` sets `addr` and `size` together in every split case, and its merge loop grows the size (e820.c:603-660). `rangeset_add_range()` stores inclusive end points. `bootmem_region_add()` and `add_memory_region()` don't merge. |
+27:| X44-0330-01 | `similar edd_put_string`; queries on space-padded copies with a post-decremented count, and on the `while (n-- && *src)` loop; grep of `while ( x-- && *` | `place_string()`, `copy_string()` (boot/reloc.c), `wstrcpy()`, `s2w()`, `w2s()`, `strlcpy()`, `string()` in vsprintf | The grep finds the loop only in `edd_put_string()` (efi-boot.h:33). The other copy helpers bound by length or NUL without a second pass over the count. Nothing new. |
+28-| X44-0330-02 | `similar efi_arch_edd`; queries on an 8-bit counter indexing a fixed array, and on a pointer computed before its bound check | `efi_arch_edid()`, `copy_edid()`, `setup_efi_pci()`, the BIOS-boot EDD code in edd.S, `do_platform_op()` | `boot_mbr_signature_nr` is checked against `EDD_MBR_SIG_MAX` before use (efi-boot.h:476). `setup_efi_pci()` counts in `UINTN`. edd.S compares the count with `EDD_INFO_MAX` before each store. `XEN_FW_DISK_INFO` checks its index against the clamped count (XF44-0286). Nothing new. |
+29-| X44-0332-01 | `similar acpi_set_intr_ovr`; queries on MADT handlers without a length check, and on table callbacks reading past the table; grep of the MADT and SRAT parse callers | `acpi_count_intr_ovr()`, `acpi_parse_int_src_ovr()`, `acpi_parse_lapic_addr_ovr()`, `pvh_setup_acpi_madt()`, `acpi_parse_entries()`, the SRAT handlers | The eight MADT handlers in acpi/boot.c all use `BAD_MADT_ENTRY()`, and the x86 SRAT handlers check `header.length` (srat.c:153, 189, 224). `acpi_count_intr_ovr()` reads only the header and belongs to the same lead. Nothing new. |

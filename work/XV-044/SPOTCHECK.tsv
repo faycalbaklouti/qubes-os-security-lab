@@ -1,0 +1,55 @@
+lane	function	reviewer verdict	your verdict	reason
+XF44-0334	apic_mem_read	clean	clean	Reads FIX_APIC_BASE + reg; every caller passes a constant APIC_* offset, so no guest value selects the register.
+XF44-0334	virt_to_fix	clean	clean	BUG_ON keeps vaddr inside [FIXADDR_START, FIXADDR_TOP); callers pass Xen's own fixmap addresses (MSI-X table mappings); a stub domain's map_pirq/unmap_pirq never supplies the address.
+XF44-0334	ack_APIC_irq	clean	clean	Writes 0 to APIC_EOI through apic_write(); no input.
+XF44-0334	apic_write	clean	clean	ledger written in one go. Chooses x2APIC MSR or MMIO; reg is a constant at every caller and values such as TMICT come from Xen's own timer code.
+XF44-0334	apic_wrmsr	clean	clean	ledger written in one go. Skips the read-only DFR/ID/LDR/LVR registers and writes MSR_X2APIC_FIRST + (reg >> 4) for constant registers.
+XF44-0334	apic_isr_read	clean	clean	ledger written in one go. vector is below 256 at every caller (do_IRQ's uint8_t vector, check_for_unexpected_msi), so APIC_ISR + vector / 32 * 0x10 stays within ISR0-ISR7.
+XF44-0335	hv_scale_tsc	clean	clean	64x64 multiply keeping the high 64 bits, plus the offset; a guest-chosen TSC only wraps in unsigned arithmetic and selects no index or size.
+XF44-0335	hypervisor_flush_tlb	clean	clean	With CONFIG_GUEST off this is the inline stub returning -EOPNOTSUPP (hypervisor.h:56-60); its arguments are unused.
+XF44-0335	hypervisor_setup	unreachable	unreachable	Substitute: the lane has 2 clean rows. Inline ASSERT_UNREACHABLE() stub with CONFIG_GUEST off, called only when hypervisor_probe() returns non-NULL, which it never does.
+XF44-0335	hypervisor_ap_setup	unreachable	unreachable	Substitute; ledger written in one go. Inline stub returning 0, called only during AP bring-up (boot or dom0 hotplug).
+XF44-0335	xen_hypercall_shutdown	unreachable	unreachable	Substitute; ledger written in one go. Inline ASSERT_UNREACHABLE() stub with CONFIG_XEN_GUEST off; reboot_type never becomes BOOT_XEN.
+XF44-0335	hypervisor_probe	unreachable	unreachable	Substitute; ledger written in one go. Inline stub returning NULL, called once at boot.
+XF44-0336	__io_apic_read	clean	clean	Writes reg to IOREGSEL and reads IOWIN of IO_APIC_BASE(apic); apic comes from Xen's tables or ioapic_physbase_to_id(); on guest-triggered paths reg comes from Xen's irq_2_pin data. The dom0-only unchecked reg is the lead chain (X44-0336-01).
+XF44-0336	__io_apic_write	clean	clean	Same as __io_apic_read for writes; guest-triggered mask, affinity and EOI paths use Xen-computed pins. The lane has no further clean or unreachable rows to sample.
+XF44-0337	highest_gsi	clean	clean	Loops over the nr_ioapics entries of mp_ioapic_routing[]; no input.
+XF44-0337	io_apic_gsi_base	clean	clean	Indexes mp_ioapic_routing[apic] without a check, but every caller passes a valid IO-APIC index: gsi_2_irq() (from mp_find_ioapic), apic_pin_2_gsi_irq() (from ioapic_physbase_to_id or loops below nr_ioapics) and the loop at vioapic.c:706.
+XF44-0337	MP_ioapic_info	unreachable	unreachable	Substitute: the lane has 2 clean rows. __init MP-table parser that checks nr_ioapics against MAX_IO_APICS before writing.
+XF44-0337	arch_numa_unavailable	unreachable	unreachable	Substitute; ledger written in one go. __init; returns acpi_numa <= 0.
+XF44-0337	mp_register_ioapic	unreachable	unreachable	Substitute; ledger written in one go. __init MADT parser; checks MAX_IO_APICS; firmware data only.
+XF44-0337	efi_check_config	unreachable	unreachable	Substitute; ledger written in one go. __init, firmware data only, so the reach verdict holds. The lane's ledger already notes the inverted checksum test at mpparse.c:725; recorded as V-044-02 (code-note) in VARIANTS.md.
+XF44-0338	alloc_chunk	unreachable	unreachable	Substitute: the lane has no clean rows. __init dom0 memory allocator with sizes from Xen's dom0 sizing; boot only.
+XF44-0338	dom0_update_physmap	unreachable	unreachable	Substitute. __init; writes Xen-chosen pfn/mfn pairs into dom0's initial P2M.
+XF44-0338	setup_pv_physmap	unreachable	unreachable	Substitute. __init; builds dom0's initial P2M mapping from Xen-chosen ranges and panics on overlap or shortage.
+XF44-0338	iommu_memory_setup	unreachable	unreachable	Substitute; ledger written in one go. __init; pre-maps dom0 frames into the IOMMU.
+XF44-0338	mark_pv_pt_pages_rdonly	unreachable	unreachable	Substitute; ledger written in one go. __init; walks the dom0 page tables Xen just built.
+XF44-0338	dom0_construct	unreachable	unreachable	Substitute; ledger written in one go. __init; parses the trusted dom0 kernel from the boot modules before any guest runs. Reach and inputs checked across its 709 lines, not every line.
+XF44-0339	setup_max_pdx	unreachable	unreachable	Substitute: the lane has no clean rows. __init; clamps max_pdx to the directmap, frame table and M2P limits.
+XF44-0339	parse_video_info	unreachable	unreachable	Substitute. __init; copies the firmware's video information.
+XF44-0339	parse_acpi_param	unreachable	unreachable	Substitute. __init command-line parser; bounded safe_strcpy() into acpi_param.
+XF44-0339	normalise_cpu_order	unreachable	unreachable	Substitute; ledger written in one go. __init; reorders x86_cpu_to_apicid among present CPUs, with loops bounded by nr_cpu_ids.
+XF44-0339	parse_smep_param	unreachable	unreachable	Substitute; ledger written in one go. __init command-line parser.
+XF44-0339	copy_bios_e820	unreachable	unreachable	Substitute; ledger written in one go. __init; copies min(bios_e820nr, limit) entries.
+XF44-0340	init_xen_cap_info	unreachable	unreachable	Substitute: the lane has no clean rows and 4 unreachable rows. __initcall building a fixed capability string.
+XF44-0340	remove_xen_ranges	unreachable	unreachable	Substitute. __hwdom_init, which is __init because CONFIG_LATE_HWDOM is off; removes Xen's own ranges from dom0's rangeset.
+XF44-0340	io_bitmap_cb	unreachable	unreachable	Substitute. __hwdom_init callback filling a PVH hardware domain's I/O bitmap from dom0's ioport_caps.
+XF44-0340	setup_io_bitmap	unreachable	unreachable	Substitute; ledger written in one go. __hwdom_init, called for dom0 from __start_xen (setup.c:2227); returns at once for a PV dom0.
+XF44-0341	cpu_smpboot_callback	unreachable	unreachable	Substitute: the lane has no clean rows. CPU notifier run at boot and by dom0 hotplug or S3; its dispatch follows the parking rules. The X44-0341-03 defect is in cpu_smpboot_alloc()'s own error path.
+XF44-0341	smp_cpus_done	unreachable	unreachable	Substitute. __init.
+XF44-0341	smp_store_cpu_info	unreachable	unreachable	Substitute. Runs on an AP during bring-up (boot, dom0 hotplug, S3), with no guest input, so the reach verdict holds. Its unchecked socket index is the new dom0-and-hardware-only variant V-044-01, which the row doesn't mention.
+XF44-0341	synchronize_tsc_slave	unreachable	unreachable	Substitute; ledger written in one go. TSC handshake with the BSP during AP bring-up; no guest input.
+XF44-0341	cpu_alloc_stack	unreachable	unreachable	Substitute; ledger written in one go. Allocates and guards a stack for a CPU being brought up.
+XF44-0341	alloc_cpu_id	unreachable	unreachable	Substitute; ledger written in one go. Returns the first id not in cpu_present_map, bounded by nr_cpu_ids; correct itself. Ids above the boot count are what X44-0341-01 is about.
+XF44-0342	parse_pv_l1tf	unreachable	unreachable	Substitute: the lane has no clean rows. __init command-line parser.
+XF44-0342	rfds_calculations	unreachable	unreachable	Substitute. __init; its RFDS model list matches linux-next.
+XF44-0342	l1tf_calculations	unreachable	unreachable	Substitute. __init; unknown models default to vulnerable, with RDCL_NO overriding; Skylake client is listed.
+XF44-0342	has_div_vuln	unreachable	unreachable	Substitute; ledger written in one go. __init; AMD/Hygon Zen1 only.
+XF44-0342	parse_xpti	unreachable	unreachable	Substitute; ledger written in one go. __init command-line parser.
+XF44-0342	xpti_init_default	unreachable	unreachable	Substitute; ledger written in one go. __init; XPTI on by default for Intel without RDCL_NO.
+XF44-0343	tsa_calculations	unreachable	unreachable	Substitute: the lane has no clean rows. __init; AMD Fam19h microcode table; unknown revisions only get a warning.
+XF44-0343	cpu_has_bug_bhi	unreachable	unreachable	Substitute. __init; Intel Family 6 with eIBRS and no BHI_NO.
+XF44-0343	gds_calculations	unreachable	unreachable	Substitute. __init and boot only, but its outcome (GDS_NO, AVX) reaches guests. The wrong outcome on Skylake client comes from cpu_has_gds(), lead X44-0343-03.
+XF44-0343	its_calculations	unreachable	unreachable	Substitute; ledger written in one go. __init; the ITS CPUs match linux-next.
+XF44-0343	bhi_calculations	unreachable	unreachable	Substitute; ledger written in one go. __init; its own logic is right. CPU 0 misses its result because of the call order in init_speculation_mitigations(), lead X44-0343-01.
+XF44-0343	spec_ctrl_init_domain	unreachable	unreachable	Substitute; ledger written in one go. Runs when the toolstack creates a domain; no guest input. Its IOMMU-only VERW rule is part of lead X44-0343-02's effect.

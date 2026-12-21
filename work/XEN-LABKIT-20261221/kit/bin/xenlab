@@ -1,0 +1,250 @@
+#!/bin/bash
+# xenlab - throwaway Xen test VMs on the lab host.  See /srv/qubes-lab/xenlab/README.md.
+set -euo pipefail
+
+K=/srv/qubes-lab/xenlab
+RUN=$K/run
+KEY=$K/keys/xenlab_ed25519
+MEM_MB=8192
+VCPUS=4
+MAX_VMS=8
+MIN_AVAIL_GB=12
+PORTS=$(seq 22400 22499)
+BOOT_TIMEOUT=${BOOT_TIMEOUT:-600}
+SSH_OPTS=(-i "$KEY" -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR
+	-o BatchMode=yes -o ConnectTimeout=5 -o ServerAliveInterval=15 -o ServerAliveCountMax=4)
+
+die() {
+	echo "xenlab: $*" >&2
+	exit 1
+}
+
+usage() {
+	cat >&2 <<-'EOF'
+	usage: xenlab start NAME xen44|xen43 [release|debug]   (prints the ssh port)
+	       xenlab ssh NAME [CMD...]
+	       xenlab copy NAME LOCAL REMOTE
+	       xenlab xtf NAME TEST [ARGS...]
+	       xenlab dmesg NAME
+	       xenlab reboot NAME [release|debug]   (debug or release: for this boot only)
+	       xenlab stop NAME
+	       xenlab list
+	Environment: XEN_ARGS (start: extra Xen options), BOOT_TIMEOUT (start, reboot: seconds, default 600).
+	EOF
+	exit 2
+}
+
+# The kit's files belong to one user; run every command as that user.
+owner=$(stat -c %U "$K")
+if [ "$(id -un)" != "$owner" ]; then
+	[ "$(id -u)" = 0 ] || die "run xenlab as $owner"
+	exec sudo -u "$owner" -H "$0" "$@"
+fi
+
+check_name() {
+	[[ $1 =~ ^[A-Za-z0-9][A-Za-z0-9_.-]{0,47}$ ]] || die "bad name '$1' (letters, digits, '_', '.', '-')"
+}
+
+# Print the QEMU pid of VM $1 if it runs.
+vm_pid() {
+	local pid
+	pid=$(cat "$RUN/$1/qemu.pid" 2> /dev/null) || return 1
+	[ -n "$pid" ] && tr '\0' '\n' 2> /dev/null < "/proc/$pid/cmdline" |
+		grep -qxF "xenlab-$1,process=xenlab-$1" || return 1
+	echo "$pid"
+}
+
+running_vms() {
+	local d
+	for d in "$RUN"/*/; do
+		[ -d "$d" ] || continue
+		d=${d%/}
+		vm_pid "${d##*/}" > /dev/null && echo "${d##*/}"
+	done
+	return 0
+}
+
+free_port() {
+	local p used
+	used=$(for n in $(running_vms); do cat "$RUN/$n/port"; done)
+	for p in $PORTS; do
+		grep -qx "$p" <<< "$used" && continue
+		ss -Htln "sport = :$p" | grep -q . && continue
+		echo "$p"
+		return 0
+	done
+	die "no free port in ${PORTS%%$'\n'*}-${PORTS##*$'\n'}"
+}
+
+need_vm() {
+	check_name "$1"
+	[ -f "$RUN/$1/port" ] || die "no VM named '$1' (xenlab list)"
+}
+
+vm_ssh() {
+	local name=$1
+	shift
+	ssh "${SSH_OPTS[@]}" -p "$(cat "$RUN/$name/port")" <email> "$@"
+}
+
+boot_id() {
+	vm_ssh "$1" cat /proc/sys/kernel/random/boot_id < /dev/null 2> /dev/null
+}
+
+# Wait until VM $1 answers ssh from a boot other than $2 and print the seconds
+# waited.  Right after "systemctl reboot" the old boot may still answer.
+wait_boot() {
+	local name=$1 old=$2 t0=$SECONDS id
+	until id=$(boot_id "$name") && [ "$id" != "$old" ]; do
+		vm_pid "$name" > /dev/null || die "$name: QEMU exited; see $RUN/$name/serial.log"
+		if [ $((SECONDS - t0)) -ge "$BOOT_TIMEOUT" ]; then
+			tail -n 30 "$RUN/$name/serial.log" | tr -d '\r' >&2
+			die "$name: no ssh after $BOOT_TIMEOUT s; the VM still runs (xenlab stop $name)"
+		fi
+		sleep 1
+	done
+	echo $((SECONDS - t0))
+}
+
+cmd_start() {
+	[ $# -ge 2 ] && [ $# -le 3 ] || usage
+	local name=$1 image=$2 build=${3:-release}
+	check_name "$name"
+	case $image in xen44 | xen43) ;; *) die "image must be xen44 or xen43" ;; esac
+	case $build in release | debug) ;; *) die "build must be release or debug" ;; esac
+	case ${XEN_ARGS:-} in *"'"* | *$'\n'*) die "XEN_ARGS must not contain a quote or a newline" ;; esac
+	local base=$K/images/$image.qcow2 d=$RUN/$name
+	[ -f "$base" ] || die "missing base image $base"
+
+	exec 9> "$RUN/.lock"
+	flock 9
+	vm_pid "$name" > /dev/null && die "$name already runs (xenlab stop $name)"
+	local n avail_gb port
+	n=$(running_vms | wc -l)
+	[ "$n" -lt "$MAX_VMS" ] || die "$n kit VMs already run, the limit is $MAX_VMS"
+	avail_gb=$(awk '/^MemAvailable:/ { print int($2 / 1048576) }' /proc/meminfo)
+	[ "$avail_gb" -ge "$MIN_AVAIL_GB" ] ||
+		die "MemAvailable is $avail_gb GB; a start needs at least $MIN_AVAIL_GB GB"
+	port=$(free_port)
+
+	mkdir -p "$d"
+	[ -f "$d/serial.log" ] && mv "$d/serial.log" "$d/serial-$(date -u +%Y%m%dT%H%M%SZ).log"
+	rm -f "$d/disk.qcow2" "$d/cfg.img" "$d/serial.sock" "$d/qmp.sock" "$d/qemu.pid"
+	qemu-img create -q -f qcow2 -F qcow2 -b "$base" "$d/disk.qcow2"
+	printf "set xenlab_default=xen-%s\nset xenlab_xen_args='%s'\n" "$build" "${XEN_ARGS:-}" > "$d/xenlab.cfg"
+	mkfs.vfat -n XENLABCFG -C "$d/cfg.img" 1024 > /dev/null
+	mcopy -i "$d/cfg.img" "$d/xenlab.cfg" ::xenlab.cfg
+	echo "$port" > "$d/port"
+	printf 'image=%q\nbuild=%q\nport=%q\nstarted=%q\nxen_args=%q\n' \
+		"$image" "$build" "$port" "$(date -u +%FT%TZ)" "${XEN_ARGS:-}" > "$d/info"
+
+	# -mem-prealloc commits the guest RAM before the lock is released, so the
+	# next start's MemAvailable check already counts this VM.
+	qemu-system-x86_64 -name "xenlab-$name,process=xenlab-$name" \
+		-machine q35,accel=kvm,mem-merge=off -cpu host,+invtsc -smp "$VCPUS" -m "$MEM_MB" -mem-prealloc \
+		-drive file="$d/disk.qcow2",format=qcow2,if=virtio,cache=unsafe,discard=unmap \
+		-drive file="$d/cfg.img",format=raw,if=virtio,readonly=on \
+		-netdev user,id=n0,hostfwd=tcp:127.0.0.1:$port-:22 -device virtio-net-pci,netdev=n0 \
+		-chardev "socket,id=ser0,path=$d/serial.sock,server=on,wait=off,logfile=$d/serial.log" \
+		-serial chardev:ser0 -qmp unix:"$d/qmp.sock",server=on,wait=off \
+		-display none -pidfile "$d/qemu.pid" -daemonize 9>&-
+	flock -u 9
+
+	local secs
+	secs=$(wait_boot "$name" "")
+	echo "xenlab: $name ($image $build) answers ssh on port $port after $secs s" >&2
+	echo "$port"
+}
+
+cmd_reboot() {
+	[ $# -ge 1 ] && [ $# -le 2 ] || usage
+	need_vm "$1"
+	local name=$1 build=${2:-} old secs
+	case $build in '' | release | debug) ;; *) die "build must be release or debug" ;; esac
+	old=$(boot_id "$name") || die "$name doesn't answer ssh"
+	if [ -n "$build" ]; then
+		vm_ssh "$name" grub-reboot "xen-$build" < /dev/null || die "grub-reboot xen-$build failed in $name"
+	fi
+	vm_ssh "$name" systemctl reboot < /dev/null || true
+	secs=$(wait_boot "$name" "$old")
+	echo "xenlab: $name rebooted${build:+ into $build} and answers ssh after $secs s" >&2
+}
+
+cmd_ssh() {
+	[ $# -ge 1 ] || usage
+	need_vm "$1"
+	if [ $# -eq 1 ]; then
+		ssh "${SSH_OPTS[@]}" -t -p "$(cat "$RUN/$1/port")" <email>
+	else
+		vm_ssh "$@"
+	fi
+}
+
+cmd_copy() {
+	[ $# -eq 3 ] || usage
+	need_vm "$1"
+	scp -r "${SSH_OPTS[@]}" -P "$(cat "$RUN/$1/port")" "$2" "<email>:$3"
+}
+
+cmd_xtf() {
+	[ $# -ge 2 ] || usage
+	need_vm "$1"
+	local name=$1
+	shift
+	# Console mode races with fast PV tests (xenconsole may find the guest gone);
+	# logfile mode reads the guest log that xenconsoled writes instead.
+	vm_ssh "$name" "cd /opt/xtf && ./xtf-runner --results-mode=logfile $(printf '%q ' "$@")" < /dev/null
+}
+
+cmd_dmesg() {
+	[ $# -eq 1 ] || usage
+	need_vm "$1"
+	vm_ssh "$1" xl dmesg < /dev/null || echo "xenlab: xl dmesg over ssh failed" >&2
+	echo "--- end of $RUN/$1/serial.log"
+	tail -n 40 "$RUN/$1/serial.log" | tr -d '\r'
+}
+
+cmd_stop() {
+	[ $# -eq 1 ] || usage
+	check_name "$1"
+	local d=$RUN/$1 pid
+	[ -d "$d" ] || die "no VM named '$1'"
+	if pid=$(vm_pid "$1"); then
+		kill "$pid"
+		for _ in $(seq 1 20); do
+			kill -0 "$pid" 2> /dev/null || break
+			sleep 0.5
+		done
+		kill -0 "$pid" 2> /dev/null && kill -9 "$pid"
+	fi
+	rm -f "$d/disk.qcow2" "$d/cfg.img" "$d/serial.sock" "$d/qmp.sock" "$d/qemu.pid" "$d/port"
+	echo "xenlab: $1 stopped, overlay deleted; serial log kept in $d"
+}
+
+cmd_list() {
+	local d n state
+	printf '%-24s %-6s %-8s %-8s %-6s %s\n' NAME IMAGE BUILD STATE PORT STARTED
+	for d in "$RUN"/*/; do
+		[ -f "$d/info" ] || continue
+		d=${d%/}
+		n=${d##*/}
+		state=stopped
+		vm_pid "$n" > /dev/null && state=running
+		(
+			image='' build='' port='' started='' xen_args=''
+			. "$d/info"
+			[ "$state" = running ] || port=-
+			printf '%-24s %-6s %-8s %-8s %-6s %s%s\n' "$n" "$image" "$build" "$state" "$port" "$started" \
+				"${xen_args:+  XEN_ARGS=$xen_args}"
+		)
+	done
+	echo "running $(running_vms | wc -l)/$MAX_VMS; MemAvailable $(awk '/^MemAvailable:/ { print int($2 / 1048576) }' /proc/meminfo) GB"
+}
+
+[ $# -ge 1 ] || usage
+cmd=$1
+shift
+case $cmd in
+start | ssh | copy | xtf | dmesg | reboot | stop | list) "cmd_$cmd" "$@" ;;
+*) usage ;;
+esac

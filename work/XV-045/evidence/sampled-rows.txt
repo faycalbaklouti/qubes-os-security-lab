@@ -1,0 +1,155 @@
+### XF44-0344 | node_found (34-38) | clean
+  callers: pxm_to_node (srat.c:44,48, reachable via PV64 PHYSDEVOP_pci_device_add pre-XSM in drivers/pci/physdev.c:49), setup_node (srat.c:63, boot and dom0 XENPF_cpu_hotadd/XENPF_mem_hotadd)
+  untrusted: pxm (uint32_t from PV64 guest via PHYSDEVOP_pci_device_add when XEN_PCI_DEV_PXM set) and idx (equal to pxm on srat.c:44 fast path)
+  checks: callers guard idx < ARRAY_SIZE(pxm2node) architecturally (srat.c:44,47,61), though srat.c:44 omits array_index_nospec; function checks pxm2node[idx].pxm == pxm and node != NUMA_NO_NODE
+  reason: Class changed BOOT->G via PV64 PHYSDEVOP_pci_device_add pre-XSM; helper itself compares two fields of caller-indexed pxm2node[idx] and the missing nospec barrier belongs to caller pxm_to_node.
+### XF44-0346 | mmio_config_writew (59-62) | clean
+  callers: pci_mmcfg_write (mmconfig_64.c:106) <- pci_conf_write16 (x86_64/pci.c:64, seg!=0 or reg>255) <- msi.c (write_msi_msg, msi/msix_set_enable, msi_set_mask_bit, setup_msi_irq, msi/msix_capability_init, __pci_disable_msix) and pci_intx <- stubdom PHYSDEVOP_{map,unmap}_pirq, XEN_DOMCTL_{bind,unbind}_pt_irq, HVM driver-domain msixtbl_write/PHYSDEVOP_eoi
+  untrusted: stubdom-supplied msi->sbdf and entry_nr for assigned device; 1-bit guest mask flag via msixtbl_write or XEN_DOMCTL_VMSI_X86_UNMASKED
+  checks: XSM_DM_PRIV and pci_get_pdev(d, msi->sbdf); Xen constructs MSI/MSI-X control/data words and guest only controls mask bool; pci_mmcfg_write validates bus<=255, devfn<=255, reg<=4095 and pci_dev_base!=NULL
+  reason: G-class (BOOT->G): single movw %%ax,(%1) accessor with memory clobber to validated MMCFG mapping; callers write Xen-controlled 16-bit MSI/MSI-X registers at aligned in-device offsets.
+### XF44-0346 | mmio_config_readl (47-52) | clean
+  callers: pci_mmcfg_read (mmconfig_64.c:81) <- pci_conf_read32 (x86_64/pci.c:46, seg!=0 or reg>255) <- pci_find_next_ext_capability (drivers/pci/pci.c:122,138, reg>=0x100 even on seg 0) and msi.c (msi_set_mask_bit, msi/msix_capability_init, read_pci_mem_bar) <- stubdom PHYSDEVOP_map_pirq/XEN_DOMCTL_{bind,unbind}_pt_irq and HVM driver-domain msixtbl_write/PHYSDEVOP_eoi
+  untrusted: stubdom-supplied msi->sbdf and entry_nr for assigned device; HVM driver-domain MSI-X table write/EOI; extended capability chain offsets from passed-through device
+  checks: XSM_DM_PRIV and pci_get_pdev(d, msi->sbdf); pci_find_next_ext_capability bounds ttl=480 and masks PCI_EXT_CAP_NEXT &0xffcU (<=4092); pci_mmcfg_read checks bus<=255, devfn<=255, reg<=4095 and pci_dev_base!=NULL; all G callers pass 4-byte-aligned in-device offsets
+  reason: G-class (BOOT->G): single movl (%1),%%eax accessor from validated MMCFG mapping; all G callers pass 4-byte-aligned in-device offsets.
+### XF44-0346 | mmio_config_writel (64-67) | clean
+  callers: pci_mmcfg_write (mmconfig_64.c:109) <- pci_conf_write32 (x86_64/pci.c:72, seg!=0 or reg>255) <- msi.c (write_msi_msg, msi_set_mask_bit, msi_capability_init) <- stubdom PHYSDEVOP_map_pirq, XEN_DOMCTL_{bind,unbind}_pt_irq, HVM driver-domain PHYSDEVOP_eoi/msixtbl_write
+  untrusted: stubdom-supplied msi->sbdf for assigned device; 1-bit guest mask flag toggled in msi_set_mask_bit (msi.c:335)
+  checks: XSM_DM_PRIV and pci_get_pdev(d, msi->sbdf); write_msi_msg writes Xen-computed host APIC address; msi_set_mask_bit modifies only entry_nr bit; pci_mmcfg_write checks bus<=255, devfn<=255, reg<=4095 and pci_dev_base!=NULL
+  reason: G-class (BOOT->G): single movl %%eax,(%1) accessor with memory clobber to validated MMCFG mapping; callers write Xen-computed MSI address or single-bit mask updates at 4-byte-aligned in-device offsets.
+### XF44-0346 | mmio_config_readb (33-38) | clean
+  callers: pci_mmcfg_read (mmconfig_64.c:75) <- pci_conf_read8 (x86_64/pci.c:20, seg!=0 or reg>255) <- pci_find_cap_offset (drivers/pci/pci.c:24,29) / read_pci_mem_bar (msi.c:708) <- pci_enable_msi <- map_domain_pirq <- physdev_map_pirq (XSM_DM_PRIV) <- stubdom PHYSDEVOP_map_pirq
+  untrusted: stubdom-supplied msi->sbdf (seg, bus, devfn) for assigned PCI device and PCI capability pointer bytes from passed-through device
+  checks: xsm_map_domain_pirq(XSM_DM_PRIV, d) at physdev.c:112; pci_get_pdev(d, msi->sbdf) at irq.c:2260; pci_find_cap_offset caps max_cap=48 and u8 pos; pci_mmcfg_read checks bus<=255, devfn<=255, reg<=4095 and pci_dev_base!=NULL at mmconfig_64.c:64-71
+  reason: G-class (BOOT->G): single movb (%1),%%al accessor from validated MMCFG mapping; all G callers pass bounded in-device byte offsets.
+### XF44-0346 | mmio_config_readw (40-45) | clean
+  callers: pci_mmcfg_read (mmconfig_64.c:78) <- pci_conf_read16 (x86_64/pci.c:33, seg!=0 or reg>255) <- msi.c (msi_set_mask_bit, msi/msix_capability_init, read_pci_mem_bar SR-IOV ext cap even on seg 0, __pci_disable_msix) / drivers/pci/pci.c:18 <- stubdom PHYSDEVOP_{map,unmap}_pirq, XEN_DOMCTL_{bind,unbind}_pt_irq, HVM driver-domain msixtbl_write/PHYSDEVOP_eoi
+  untrusted: stubdom-supplied msi->sbdf and entry_nr for assigned device; HVM driver-domain MSI-X table write/EOI; SR-IOV extended capability offset from passed-through device
+  checks: XSM_DM_PRIV and pci_get_pdev(d, msi->sbdf); PCI_EXT_CAP_NEXT masks &0xffcU (<=4092); pci_mmcfg_read checks bus<=255, devfn<=255, reg<=4095 and pci_dev_base!=NULL; all G callers pass 2-byte-aligned in-device offsets
+  reason: G-class (BOOT->G): single movw (%1),%%ax accessor from validated MMCFG mapping; all G callers pass naturally aligned in-device 16-bit offsets.
+### XF44-0344 | tboot_gen_domain_integrity (197-235) | unreachable
+  callers: tboot_shutdown (tboot.c:355 on TB_SHUTDOWN_S3), tboot_s3_resume (tboot.c:492 on S3 wakeup)
+  untrusted: none (dom0-only S3 via XENPF_enter_acpi_sleep gated by xsm_platform_op(XSM_PRIV); only domains with XEN_DOMCTL_CDF_s3_integrity, set by default only on dom0 in create_dom0)
+  checks: skips domains without XEN_DOMCTL_CDF_s3_integrity, takes page_alloc_lock around page_list walk with PAGE_SIZE chunks, checks is_iommu_enabled(d) && is_vtd before update_iommu_mac(), wipes ctx
+  reason: Dom0 only (S3 suspend/resume under tboot via enter_state); VT-d superpage walking defect lives in callee update_iommu_mac().
+### XF44-0344 | tboot_probe (97-145) | unreachable
+  callers: __start_xen (arch/x86/setup.c:1952 during boot)
+  untrusted: none (boot-only __init parser of Xen cmdline tboot= physical address, tboot shared page, and TXT public config registers)
+  checks: checks !opt_tboot_pa || (opt_tboot_pa & ~PAGE_MASK), validates tboot_shared_uuid via memcmp, checks tboot_shared->version >= 4, clears FIX_TBOOT_MAP_ADDRESS
+  reason: Boot/firmware only (__init), called once from __start_xen() on trusted boot command line and tboot shared page.
+### XF44-0345 | parse_tsx (28-38) | unreachable
+  callers: custom_param("tsx", parse_tsx) at tsx.c:39 -> __start_xen() (xen/arch/x86/setup.c:1217) -> cmdline_parse() (xen/common/kernel.c:218) -> parse_params() (kernel.c:70,174)
+  untrusted: none (trusted Xen boot command line only; static __init in .init.setup freed in init_done() before dom0 runs)
+  checks: parse_params() passes NUL-terminated opt[MAX_PARAM_SIZE] (kernel.c:74-96,174); parse_bool(s, NULL) (kernel.c:235) returns 0, 1, or -1; assigns opt_tsx = val only when val >= 0 (tsx.c:32-33) else returns -EINVAL (tsx.c:35)
+  reason: boot only: static __init command-line parser registered solely via custom_param("tsx") (not a runtime/hypfs param), invoked once by __start_xen() -> cmdline_parse() before dom0 creation and freed in init_done(), with no memory-safety defects.
+### XF44-0345 | tsx_init (41-310) | unreachable
+  callers: __start_xen() (setup.c:2046); init_speculation_mitigations() (spec_ctrl.c:2382 <- setup.c:2088); start_secondary() (smpboot.c:383 <- x86_64.S:98 <- cpu_up() from setup.c:2150, enable_nonboot_cpus/enter_state via XENPF_enter_acpi_sleep, cpu_up_helper via XENPF_cpu_online/XEN_SYSCTL_cpu_hotplug, core_parking_helper via XENPF_core_parking); enter_state() (acpi/power.c:268 <- XENPF_enter_acpi_sleep)
+  untrusted: none (void parameter; reads only boot-time opt_tsx, boot_cpu_data, this_cpu(cpu_sig).rev, and hardware MSRs; guest MSR_TSX_CTRL/MSR_TSX_FORCE_ABORT/MSR_MCU_OPT_CTRL accesses inject #GP at arch/x86/msr.c:136-138,438-440)
+  checks: static once guard (tsx.c:43,53-57) ensures __init callees (set_in_mcu_opt_ctrl, setup_clear_cpu_cap, setup_force_cpu_cap) run only during BSP __start_xen() before init_done() frees .init; every MSR access is guarded by cpu_has_{tsx_ctrl,srbds_ctrl,tsx_force_abort} (tsx.c:61,119,236,263) with read-modify-write preserving reserved bits; post-boot S3/hotplug callers gated by xsm_platform_op(XSM_PRIV) (platform_hypercall.c:254) or xsm_sysctl(XSM_PRIV) (common/sysctl.c:45)
+  reason: boot/dom0-only CPU init: runs at BSP/AP boot and on XSM_PRIV-gated dom0 S3 resume or CPU hotplug/core-parking with zero guest-controlled inputs, complete XSA-305 handling, and no memory-safety defects.
+### XF44-0348 | read_bunzip (518-614) | unreachable
+  callers: bunzip2 (xen/common/bunzip2.c:703); boot-only via __start_xen -> create_dom0 -> construct_dom0 -> dom0_construct_pv/pvh_load_kernel -> bzimage_parse -> decompress -> bunzip2
+  untrusted: none (boot only: dom0 kernel boot module; .init unmapped in init_done)
+  checks: bounds outbuf writes with gotcount >= len (line 543); crc32Table index masked to 0..255 (line 552); writeCount checked for <0 (line 524) and decremented before dbuf[pos] (line 561); assumes valid dbuf from get_next_block and caller-sized outbuf
+  reason: boot only: called solely from bunzip2 during dom0 kernel decompression in construct_dom0 (__init unmapped in init_done); no memory-safety defect of its own beyond its caller API contract and get_next_block invariants
+### XF44-0348 | error (6-9) | unreachable
+  callers: callback passed by decompress (xen/common/decompress.c:20-35) to bunzip2/unxz/unlzma/unlzo/unlz4/unzstd; boot-only via __start_xen -> create_dom0 -> construct_dom0 -> dom0_construct_pv/pvh_load_kernel -> bzimage_parse
+  untrusted: none (boot only: constant internal error strings from boot decompressors; .init unmapped in init_done)
+  checks: uses constant format string "\n" in printk (line 8)
+  reason: boot only: trivial __init cf_check printk wrapper used solely as the error callback during dom0 kernel decompression; no defect
+### XF44-0348 | bunzip2 (674-738) | unreachable
+  callers: decompress (xen/common/decompress.c:20); boot-only via __start_xen -> create_dom0 -> construct_dom0 -> dom0_construct_pv/pvh_load_kernel -> bzimage_parse (xen/arch/x86/bzimage.c:130); tools/libs/guest/xg_dom_decompress_unsafe_bzip2.c is only built for CONFIG_LIBXC_MINIOS=y which Qubes disables (build_stubdom 0)
+  untrusted: none (boot only: dom0 kernel boot module; .init unmapped in init_done)
+  checks: checks outbuf/inbuf allocation NULL (lines 687, 695), checks start_bunzip error before loop (line 701), verifies totalCRC == headerCRC on RETVAL_LAST_BLOCK (line 717), frees dbuf/bd/inbuf/outbuf cleanly on all paths (lines 724-736)
+  reason: boot only: called solely from decompress() during dom0 kernel loading in construct_dom0 (__init unmapped in init_done); no memory-safety bug of its own (lack of outlen with flush==NULL is the documented decompress_fn API contract in xen/include/xen/decompress.h)
+### XF44-0349 | w2s (275-287) | unreachable
+  callers: efi_start (boot.c:1576), efi_arch_handle_cmdline/efi_arch_handle_module (x86/efi/efi-boot.h:328,728) via efi_start
+  untrusted: none
+  checks: none
+  reason: boot only: __init in-place CHAR16-to-ASCII converter called only during efi_start(); rejects code points > 0x7f without out-of-bounds access.
+### XF44-0349 | ensure_dir_handle (551-560) | unreachable
+  callers: efi_start (boot.c:1551,1589,1608,1623,1634), efi_arch_cfg_file_late (x86/efi/efi-boot.h:313) via efi_start
+  untrusted: none
+  checks: none
+  reason: boot only: __init lazy wrapper around get_parent_handle() invoked only during efi_start(); halts via blexit() if no filesystem handle.
+### XF44-0349 | PrintStr (177-180) | unreachable
+  callers: DisplayUint/get_parent_handle/blexit/handle_file_info/efi_verify_kernel/setup_efi_pci/efi_variables/efi_get_apple_properties/efi_start (boot.c), efi-boot.h via efi_start/efi_multiboot2
+  untrusted: none
+  checks: none
+  reason: boot only: __init EFI console output helper invoked only during UEFI boot via efi_start()/efi_multiboot2() before ExitBootServices.
+### XF44-0350 | rt_range_valid (1830-1833) | unreachable
+  callers: static __init callback passed only to copy_mapping(..., rt_range_valid, efi_l4t) in efi_init_memory() (boot.c:2015) <- arch_init_memory() (mm.c:339) <- __start_xen() (setup.c:2102)
+  untrusted: none
+  checks: Unconditionally returns true with no memory accesses (boot.c:1832)
+  reason: boot only: trivial static __init callback invoked solely via efi_init_memory() -> copy_mapping() (boot.c:2015) during __start_xen(); unconditionally returns true.
+### XF44-0350 | ram_range_valid (1819-1828) | unreachable
+  callers: static __init callback passed only to copy_mapping(0, max_page, ram_range_valid, efi_l4t) in efi_init_memory() (boot.c:1999) <- arch_init_memory() (mm.c:339) <- __start_xen() (setup.c:2102)
+  untrusted: none
+  checks: copy_mapping guarantees 0 <= smfn < emfn <= max_page (max_pdx clamped to FRAMETABLE_NR in setup_max_pdx, setup.c:731); pdx_is_region_compressible() short-circuits before find_next_bit(pdx_group_valid, sz, ...) (1825-1827)
+  reason: boot only: static __init callback invoked solely via efi_init_memory() -> copy_mapping() (boot.c:1999) during __start_xen(); pdx_group_valid lookup stays within FRAMETABLE_NR-bounded max_pdx.
+### XF44-0350 | efi_init_memory (1836-2087) | unreachable
+  callers: arch_init_memory() (xen/arch/x86/mm.c:339) <- __start_xen() (xen/arch/x86/setup.c:2102); runtime consumer efi_l4_mfn via efi_rs_enter() is dom0-only (XENPF_efi_runtime_call behind xsm_platform_op(XSM_PRIV) at platform_hypercall.c:254)
+  untrusted: none
+  checks: Checks efi_enabled(EFI_BOOT/EFI_RS) (1848,1887,1986), efi_memory_descriptor_len(desc) != 0 (1856,1877), PDX/DIRECTMAP_SIZE and VADDR_BITS-1 bounds (1957,1971), xmalloc NULL check (1972), BUG_ON on pagetable allocs and PSE entries (1997,2033,2045,2050,2060,2065), and unmaps all temp page-table mappings
+  reason: boot only: __init function called once from arch_init_memory() (mm.c:339) <- __start_xen() (setup.c:2102) on trusted UEFI memory map; resulting efi_l4_mfn is used only by dom0 XSM_PRIV EFI runtime calls and Xen shutdown/RTC, with no memory-safety defect.
+### XF44-0351 | efi_boot_mem_unused (40-53) | unreachable
+  callers: __start_xen (xen/arch/x86/setup.c:1659,:1662); remove_xen_ranges (setup.c:2292, __hwdom_init <- arch_iommu_hwdom_init at xen/drivers/passthrough/x86/iommu.c:486); free_ebmalloc_unused_mem (ebmalloc.c:59, __init <- efi_init_memory); tboot_shutdown(TB_SHUTDOWN_S3) (xen/arch/x86/tboot.c:340 <- tboot_sleep <- acpi_enter_sleep_state <- enter_state <- acpi_enter_sleep <- do_platform_op(XENPF_enter_acpi_sleep) at platform_hypercall.c:502)
+  untrusted: none (dom0 only at runtime via XENPF_enter_acpi_sleep gated by xsm_platform_op(XSM_PRIV) at platform_hypercall.c:254 -> is_control_domain; otherwise boot only; takes only internal stack pointers or NULL,NULL)
+  checks: do_platform_op enforces xsm_platform_op(XSM_PRIV, op->cmd) at platform_hypercall.c:254 (dummy.h:97-100 permits only dom0); checks !start && !end at ebmalloc.c:43; all 5 callers pass either (NULL,NULL) or two valid stack pointers; PAGE_ALIGN(ebmalloc_allocated) <= sizeof(ebmalloc_mem) == MB(1) so *start <= *end
+  reason: dom0 only at runtime via tboot_shutdown(TB_SHUTDOWN_S3) <- do_platform_op(XENPF_enter_acpi_sleep) (class moved BOOT->D0) and boot only via __start_xen/remove_xen_ranges/free_ebmalloc_unused_mem; no untrusted domain can reach it and no memory-safety defect found.
+### XF44-0351 | free_ebmalloc_unused_mem (55-74) | unreachable
+  callers: efi_init_memory (xen/common/efi/boot.c:1846, __init <- arch_init_memory at xen/arch/x86/mm.c:339 <- __start_xen at xen/arch/x86/setup.c:2102)
+  untrusted: none (boot only during __start_xen before dom0 or any guest exists)
+  checks: __init discarded after boot; calls efi_boot_mem_unused(&start, &end) at ebmalloc.c:59 and returns early if false (setup.c:1658-1659 disables it when using_2M_mapping()); page-aligned range unmapped by destroy_xen_mappings(start, end) at line 62; #ifdef CONFIG_X86 avoids double-freeing pages already left unreserved in boot_e820
+  reason: boot only via __start_xen -> arch_init_memory -> efi_init_memory (ebmalloc.c:55, __init); no untrusted domain can reach it and no memory-safety defect found.
+### XF44-0351 | efi_memory_descriptor_len (59-77) | unreachable
+  callers: efi_arch_process_memory_map (xen/arch/x86/efi/efi-boot.h:162, __init); get_esrt_size (xen/common/efi/boot.c:684, __init <- efi_relocate_esrt); efi_init_memory (boot.c:1856, __init); efi_get_info (xen/common/efi/runtime.c:269) and efi_compat_get_info (compat.c:4,:30) <- do_platform_op(XENPF_firmware_info, XEN_FW_EFI_INFO, XEN_FW_EFI_MEM_INFO) at platform_hypercall.c:469
+  untrusted: none (dom0 only at runtime via XENPF_firmware_info gated by xsm_platform_op(XSM_PRIV) at platform_hypercall.c:254 -> is_control_domain; desc comes solely from firmware-populated boot efi_memmap; zero tools/ callers forward guest data)
+  checks: do_platform_op enforces xsm_platform_op(XSM_PRIV) at platform_hypercall.c:254; BUILD_BUG_ON(PADDR_BITS >= 64 || PADDR_BITS < 32) at efi.h:63 (PADDR_BITS=52 on x86_64); rejects misaligned PhysicalStart (:65), PhysicalStart >= limit (:68), and NumberOfPages > (remaining_space >> EFI_PAGE_SHIFT) (:73) so shift and PhysicalStart + len cannot overflow
+  reason: dom0 only at runtime via efi_get_info(XEN_FW_EFI_MEM_INFO) <- do_platform_op(XENPF_firmware_info) (class moved BOOT->D0 per header rule and runtime.c D0 caller) plus boot-only callers; descriptor length arithmetic is overflow-free.
+### XF44-0352 | error (56-59) | unreachable
+  callers: gunzip.c:get_byte (65), inflate.c:inflate_dynamic (914,926), inflate.c:gunzip (1110,1116,1122,1126,1130,1168,1171,1174,1177,1180,1202,1208,1214) via perform_gunzip <- bzimage_parse <- dom0_construct/pvh_load_kernel <- __start_xen
+  untrusted: none (boot only; constant error strings during dom0 kernel decompression)
+  checks: fixed format string in panic() (gunzip.c:58); all callers pass string literals
+  reason: boot only: __init function in gunzip.init.o reached only via perform_gunzip <- bzimage_parse <- construct_dom0 <- __start_xen and freed in init_done(); no memory-safety defect.
+### XF44-0352 | huft_free (516-529) | unreachable
+  callers: inflate.c:huft_build (437), inflate_fixed (748,760,761), inflate_dynamic (836,898,915,927,929,943,944) via perform_gunzip <- bzimage_parse <- construct_dom0 <- __start_xen
+  untrusted: none (boot only; frees internal Huffman table linked list)
+  checks: NULL loop check while (p != NULL) (inflate.c:522); all callers pass valid huft_build lists or NULL
+  reason: boot only: __init function reached only via perform_gunzip <- bzimage_parse <- construct_dom0 <- __start_xen and freed in init_done(); frees linked list from t[-1] cleanly.
+### XF44-0352 | huft_build (278-507) | unreachable
+  callers: inflate.c:inflate_fixed (737,746), inflate_dynamic (833,910,922) via perform_gunzip <- bzimage_parse <- construct_dom0 <- __start_xen
+  untrusted: none (boot only; code-length arrays from dom0 kernel gzip block headers)
+  checks: NULL check on stk/table malloc (318,434), c[0]==n check (334), oversubscription check y<0 (366,370), callers bound n<=288 and b[i]<=15; incomplete trees return 1 and are rejected by inflate_dynamic
+  reason: boot only: __init function reached only via perform_gunzip <- bzimage_parse <- construct_dom0 <- __start_xen and freed in init_done(); all table writes stay in bounds for every caller input.
+### XF44-0353 | elf_xen_parse_guest_info (313-404) | unreachable
+  callers: elf_xen_parse (libelf-dominfo.c:654, when xen_elfnotes==0 && !hvm) <- __init dom0_construct (pv/dom0_build.c:439); in !__XEN__ tools only xg_dom_elfloader.c
+  untrusted: none (boot-only PV dom0 kernel ELF in Xen .init.text; dom0-owned kernels in tools under Qubes defaults)
+  checks: STAR(h) reads via elf_access_unsigned(..., 1) returning 0 on OOB; name[32] and value[128] zeroed and capped at sizeof-1 (lines 324-354); safe_strcpy for string parms; unsigned arithmetic for strtoull and virt_hypercall
+  reason: Boot only: called via elf_xen_parse only from __init dom0_construct on legacy PV __xen_guest sections, and every read and buffer copy is bounds-checked.
+### XF44-0353 | elf_xen_note_check (409-461) | unreachable
+  callers: elf_xen_parse (libelf-dominfo.c:658) <- __init pvh_load_kernel (hvm/dom0_build.c:681) and __init dom0_construct (pv/dom0_build.c:439); in !__XEN__ tools only xg_dom_elfloader.c and xg_dom_hvmloader.c
+  untrusted: none (boot-only dom0 kernel ELF in Xen .init.text; dom0-owned kernels in tools under Qubes defaults)
+  checks: parms zeroed in elf_xen_parse and string fields populated only by safe_strcpy; strncmp and %.*s with sizeof(parms->field); checks machine type, PHYS32_ENTRY, loader/guest_os, and xen_ver
+  reason: Boot only: called via elf_xen_parse only from __init pvh_load_kernel/dom0_construct on the trusted dom0 kernel, performing bounded string and header validation.
+### XF44-0353 | elf_xen_parse_notes (272-308) | unreachable
+  callers: elf_xen_parse (libelf-dominfo.c:600,627) <- __init pvh_load_kernel (hvm/dom0_build.c:681) and __init dom0_construct (pv/dom0_build.c:439); in !__XEN__ tools only xg_dom_elfloader.c and xg_dom_hvmloader.c
+  untrusted: none (boot-only dom0 kernel ELF in Xen .init.text; dom0-owned kernels in tools under Qubes defaults)
+  checks: loop checks ELF_HANDLE_PTRVAL(note) < parms->elf_note_end with elf_note_next returning ELF_MAX_PTRVAL on wrap/stuck/OOB; *total_note_count capped at ELF_MAX_TOTAL_NOTE_COUNT (65536, line 292); note_name NULL-checked (line 299); process_pending_softirqs in __XEN__
+  reason: Boot only: called via elf_xen_parse only from __init pvh_load_kernel/dom0_construct on the trusted dom0 kernel, with bounded note iteration and elf_note_next wrap protection.
+### XF44-0354 | elf_segment_start (245-249) | unreachable
+  callers: elf_xen_parse (libelf-dominfo.c:601) via __start_xen -> construct_dom0
+  untrusted: none (dom0 boot module only; .init.text freed in init_done)
+  checks: elf_uval reads p_offset via elf_access_ok (libelf-tools.c:248); returns elf_ptrval without dereferencing
+  reason: boot only: called only by elf_xen_parse via __start_xen -> construct_dom0; computes opaque elf_ptrval from bounds-checked p_offset without dereferencing, no memory-safety defect.
+### XF44-0354 | elf_segment_end (251-255) | unreachable
+  callers: elf_xen_parse (libelf-dominfo.c:602) via __start_xen -> construct_dom0
+  untrusted: none (dom0 boot module only; .init.text freed in init_done)
+  checks: elf_uval reads p_offset and p_filesz via elf_access_ok (libelf-tools.c:254); returns elf_ptrval without dereferencing
+  reason: boot only: called only by elf_xen_parse via __start_xen -> construct_dom0; computes opaque elf_ptrval from bounds-checked p_offset and p_filesz without dereferencing, no memory-safety defect.
+### XF44-0354 | elf_phdr_by_index (183-195) | unreachable
+  callers: elf_xen_parse, elf_parse_binary, elf_load_binary via __start_xen -> construct_dom0
+  untrusted: none (dom0 boot module only; .init.text freed in init_done)
+  checks: index >= elf_phdr_count(elf) returns ELF_INVALID_HANDLE (libelf-tools.c:188-189); returns opaque handle checked by elf_access_ok on dereference
+  reason: boot only: reached only via __start_xen -> construct_dom0 in .init.text; bounds-checks index against elf_phdr_count and performs no dereference itself, no memory-safety defect.

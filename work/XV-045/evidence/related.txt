@@ -1,0 +1,264 @@
+== verdicts on related leads
+XV-042/VERIFY.md:VERDICT X44-0321-01: code-note
+XV-042/VERIFY.md:VERDICT X44-0321-02: duplicate xen-devel "[PATCH v2] x86/bzimage: Check that the payload lies within the image" (Stefano Stabellini, Oct 2026, reviewed by Roger Pau Monné and Jan Beulich, not in dev-qubes 119f9b8f47; my reading: code-note)
+XV-042/VERIFY.md:VERDICT X44-0321-03: code-note
+XV-042/VERIFY.md:VERDICT X44-0321-04: code-note
+XV-043/VERIFY.md:VERDICT X44-0330-01: duplicate upstream a6bc1a68b0 (stable-4.22 29f64dfca2, in 4.22.1; tracker stable-4.22 comparison row 78; my reading: code-note)
+XV-043/VERIFY.md:VERDICT X44-0330-02: code-note
+== XV lanes listing those lanes
+XV-003/SUMMARY.md
+XV-042/SUMMARY.md
+== bunzip2 patches
+0007-bunzip2-do-not-read-past-the-end-of-the-input-after-.patch
+0008-bunzip2-bound-run-lengths-before-the-run-counters-ca.patch
+0009-bunzip2-fix-off-by-one-in-the-selector-MTF-index-che.patch
+0019-bunzip2-bail-out-on-EOF-in-Huffman-loop-and-avoid-31.patch
+== s1-xen-boot patches
+0001-amd-vi-use-requestor-ID-when-allocating-MSI-HPET-IRT.patch
+0002-x86-vmx-do-not-skip-INVEPT-in-vmx_vmenter_helper-whe.patch
+0003-VT-d-fix-primary-fault-register-bounds-in-fault-hand.patch
+0004-VT-d-check-device-count-before-reading-scope.devices.patch
+0005-iommu-x86-fix-OOM-dangling-pointer-in-init_apic_pin_.patch
+0006-x86-emul-acquire-MMX-FPU-context-and-use-stub-for-FE.patch
+0007-x86-emul-clear-VEX.W-outside-64-bit-mode-for-VPCMPES.patch
+0008-x86-svm-avoid-shift-by-64-undefined-behaviour-in-svm.patch
+0009-libelf-clear-elf-xdest_base-on-error-paths-in-elf_lo.patch
+0010-tools-libs-guest-xen-lz4-verify-LZ4-output-length-an.patch
+0011-tools-libs-guest-fix-bounds-shift-UB-and-p2m_pfns-in.patch
+0012-x86-passthrough-validate-PCI-device-intx-bounds-and-.patch
+0013-VT-d-AMD-Vi-fix-initial-fault-event-index-bounds-and.patch
+0014-libelf-xen-unlz4-fix-unaligned-loads-header-overflow.patch
+0015-tools-libs-guest-fix-PV-restore-unallocated-P2M-NULL.patch
+SHA256SUMS.txt
+grub-upstream-kern-xen-cmdline-alloc-failure.patch
+qubes-grub2-r43-1120-1121-txt-acm-processor-list.patch
+qubes-linux-pvgrub2-0301-cmdline-alloc-failure.patch
+qubes-vmm-xen-r43-1011-domctl-lock-leak.patch
+xen-4.19-domctl-createdomain-lock-leak.patch
+##### patches/verified/post-saturation/p1-xen-419/0007-bunzip2-do-not-read-past-the-end-of-the-input-after-.patch
+From 44956c807f042931dd8f916fe0aaf055827e5bac Mon Sep 17 00:00:00 2001
+From: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 23:47:42 +0000
+Subject: [PATCH 07/18] bunzip2: do not read past the end of the input after a
+ failed refill
+
+get_bits() detects that the input buffer is exhausted by comparing
+inbufPos with inbufCount.  When the refill then fails, inbufCount has
+already been overwritten with fill()'s return value (-1 from nofill()
+when the whole stream was passed in memory, or 0 at EOF), while inbufPos
+keeps pointing at the end of the old buffer.  The two are no longer
+equal, so the "exhausted" check never triggers again and both get_bits()
+and the open coded reader in get_next_block() carry on consuming bytes
+beyond the end of the input for as long as the garbage keeps decoding.
+
+A truncated (or otherwise short) bzip2 stream is all it takes.
+
+Leave the buffer looking empty after a failed refill, so that the
+io_error early return is taken by every subsequent read.
+
+Found with libFuzzer (ASan heap-buffer-overflow in get_next_block()).
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ xen/common/bunzip2.c | 7 +++++++
+ 1 file changed, 7 insertions(+)
+
+diff --git a/xen/common/bunzip2.c b/xen/common/bunzip2.c
+--- a/xen/common/bunzip2.c
++++ b/xen/common/bunzip2.c
+@@ -120,6 +120,13 @@ static unsigned int __init get_bits(struct bunzip_data *bd, char bits_wanted)
+ 			bd->inbufCount = bd->fill(bd->inbuf, BZIP2_IOBUF_SIZE);
+ 			if (bd->inbufCount <= 0) {
+ 				bd->io_error = RETVAL_UNEXPECTED_INPUT_EOF;
++				/*
++				 * Keep the buffer looking empty.  Otherwise
++				 * inbufPos no longer equals inbufCount and
++				 * every later read walks past the end of the
++				 * input.
++				 */
++				bd->inbufCount = bd->inbufPos;
+ 				return 0;
+ 			}
+ 			bd->inbufPos = 0;
+-- 
+2.43.0
+
+##### patches/verified/post-saturation/p1-xen-419/0008-bunzip2-bound-run-lengths-before-the-run-counters-ca.patch
+From f9b61ebcd0b166628ade2500465629d531df6adc Mon Sep 17 00:00:00 2001
+From: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 23:49:39 +0000
+Subject: [PATCH 08/18] bunzip2: bound run lengths before the run counters can
+ overflow
+
+Run lengths are accumulated from RUNA/RUNB symbols into the ints "t"
+and "runPos", with runPos doubling for every symbol.  Nothing limits the
+number of consecutive run symbols, so a crafted block overflows both.
+Once t has wrapped negative, "dbufCount + t >= dbufSize" no longer
+rejects it and
+
+    while (t--)
+        dbuf[dbufCount++] = uc;
+
+runs for billions of iterations, writing far beyond dbuf[].
+
+A run cannot be longer than the block, and every run symbol contributes
+at least runPos to the run length, so no valid stream has runPos exceed
+dbufSize.  Fail the block as soon as it does; this also keeps both
+values far away from INT_MAX.
+
+Found with libFuzzer (ASan heap-buffer-overflow WRITE in
+get_next_block()).
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ xen/common/bunzip2.c | 8 ++++++++
+ 1 file changed, 8 insertions(+)
+
+diff --git a/xen/common/bunzip2.c b/xen/common/bunzip2.c
+--- a/xen/common/bunzip2.c
++++ b/xen/common/bunzip2.c
+@@ -426,6 +426,14 @@ got_huff_bits:
+ 			   would use no symbols, but a run of length 0
+ 			   doesn't mean anything in this context).
+ 			   Thus space is saved. */
++			/*
++			 * No run can be longer than the block.  Bail before
++			 * runPos and t can overflow: a negative t would pass
++			 * the size check below and then be used as a loop
++			 * count writing far beyond dbuf[].
++			 */
++			if (runPos > dbufSize)
++				return RETVAL_DATA_ERROR;
+ 			t += (runPos << nextSym);
+ 			/* +runPos if RUNA; +2*runPos if RUNB */
+ 
+-- 
+2.43.0
+
+##### patches/verified/post-saturation/p1-xen-419/0009-bunzip2-fix-off-by-one-in-the-selector-MTF-index-che.patch
+From b8af6574c669eccd67b73ef6948543b3d2d6a5e4 Mon Sep 17 00:00:00 2001
+From: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 23:53:38 +0000
+Subject: [PATCH 09/18] bunzip2: fix off-by-one in the selector MTF index check
+
+The group selectors of a block are stored as unary coded positions in a
+move-to-front list holding groupCount entries.  The loop reading the
+position only fails once more than groupCount one bits were seen, so a
+position equal to groupCount is accepted.  mtfSymbol[groupCount] has not
+been written at this point (the array still holds whatever the stack, or
+the previous block, left there), and the byte found there becomes a
+selector.
+
+Selectors index bd->groups[], which has MAX_GROUPS (6) elements.  With a
+selector of up to 255 the symbol decoding loop takes minLen, maxLen,
+limit[], base[] and permute[] from as much as ~300k beyond the end of
+struct bunzip_data.
+
+Reject positions which are not below groupCount.
+
+Found with libFuzzer (non-deterministic ASan heap-buffer-overflow in
+read_bunzip(); MSan: use of uninitialised mtfSymbol[]).
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ xen/common/bunzip2.c | 7 +++++--
+ 1 file changed, 5 insertions(+), 2 deletions(-)
+
+diff --git a/xen/common/bunzip2.c b/xen/common/bunzip2.c
+--- a/xen/common/bunzip2.c
++++ b/xen/common/bunzip2.c
+@@ -213,9 +213,12 @@ static int __init get_next_block(struct bunzip_data *bd)
+ 	for (i = 0; i < groupCount; i++)
+ 		mtfSymbol[i] = i;
+ 	for (i = 0; i < nSelectors; i++) {
+-		/* Get next value */
++		/*
++		 * Get next value: a unary coded position in mtfSymbol[], of
++		 * which only the first groupCount entries are valid here.
++		 */
+ 		for (j = 0; get_bits(bd, 1); j++)
+-			if (j >= groupCount)
++			if (j + 1 >= groupCount)
+ 				return RETVAL_DATA_ERROR;
+ 		/* Decode MTF to get the next selector */
+ 		uc = mtfSymbol[j];
+-- 
+2.43.0
+
+##### patches/verified/saturation/s1-xen-boot/0009-libelf-clear-elf-xdest_base-on-error-paths-in-elf_lo.patch
+From 8632946b14766cdc2c4ced7d99ef61d2a2a4ffc5 Mon Sep 17 00:00:00 2001
+From: Qubes Security Lab <qubes-security-lab@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 15:05:46 +0000
+Subject: [PATCH 09/15] libelf: clear elf->xdest_base on error paths in
+ elf_load_bsdsyms()
+
+elf_load_bsdsyms() registers its stack-local `struct elf_sym_header
+header` via `elf_set_xdest(elf, &header, sizeof(header))`, but all five
+early error returns exit without calling `elf_set_xdest(elf, NULL, 0)`.
+Because elf_load_binary() still returns 0 after elf_load_bsdsyms() marks
+the ELF broken (for example when e_shentsize < sizeof(Elf_Shdr)),
+`elf->xdest_base` is left pointing to a dead stack frame in the calling
+function's `struct elf_binary`.
+
+Route all error exits through `out:` so `elf_set_xdest(elf, NULL, 0)`
+always runs.
+
+Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>
+---
+ xen/common/libelf/libelf-loader.c | 11 ++++++-----
+ 1 file changed, 6 insertions(+), 5 deletions(-)
+
+diff --git a/xen/common/libelf/libelf-loader.c b/xen/common/libelf/libelf-loader.c
+--- a/xen/common/libelf/libelf-loader.c
++++ b/xen/common/libelf/libelf-loader.c
+@@ -383,7 +383,7 @@ do {                                                                \
+     if ( rc != 0 )
+     {
+         elf_mark_broken(elf, "unable to load symtab into guest memory");
+-        return;
++        goto out;
+     }
+ 
+     /* Adjust the sh_offset and sh_link of the copied section header. */
+@@ -406,7 +406,7 @@ do {                                                                \
+     if ( elf_uval(elf, section_handle, sh_type) != SHT_STRTAB )
+     {
+         elf_mark_broken(elf, "strtab not found");
+-        return;
++        goto out;
+     }
+ 
+     /* Load strtab into guest memory. */
+@@ -417,7 +417,7 @@ do {                                                                \
+     if ( rc != 0 )
+     {
+         elf_mark_broken(elf, "unable to load strtab into guest memory");
+-        return;
++        goto out;
+     }
+ 
+     elf_store_field_bitness(elf, section_handle, sh_offset,
+@@ -434,7 +434,7 @@ do {                                                                \
+     if ( rc != 0 )
+     {
+         elf_mark_broken(elf, "unable to load ELF headers into guest memory");
+-        return;
++        goto out;
+     }
+ 
+     /*
+@@ -452,10 +452,11 @@ do {                                                                \
+         {
+             elf_mark_broken(elf,
+                         "unable to load ELF section header into guest memory");
+-            return;
++            goto out;
+         }
+     }
+ 
++ out:
+     /* Remove permissions from elf_memcpy_safe. */
+     elf_set_xdest(elf, NULL, 0);
+ 
+-- 
+2.43.0

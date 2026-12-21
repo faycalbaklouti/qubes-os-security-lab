@@ -1,0 +1,409 @@
+diff -ru ORIG/briefs/XEN-LAB.template.md ledger/briefs/XEN-LAB.template.md
+--- ORIG/briefs/XEN-LAB.template.md	2026-12-21 07:56:53.000000000 +0000
++++ ledger/briefs/XEN-LAB.template.md	2026-12-21 08:47:44.978231099 +0000
+@@ -6,7 +6,7 @@
+ - an example of XTF tests on Qubes bare metal: R/ENTRY-XEN-20261217/scripts/xtf/ and logs/perf3bm/;
+ - the lab hosts listed in the lane header: nested labs on `aws` (after lab-capacity.sh), and the KSM-free bare-metal Qubes OS 4.3.2 hosts perf3bm and perf2bm (Intel) and amd1bm (AMD).
+ 
+-SHARED LAB KIT: check first whether /srv/qubes-lab/xenlab/README.md exists on aws. If it does, use its `xenlab` script: `xenlab start <your lane>-<n> xen44|xen43 release|debug` boots a Xen of that tree, with XTF, in a few minutes. Prefer it to installing a nested Qubes OS. A full nested Qubes OS is needed only when the test needs Qubes itself (qubesd, qrexec, or stub domains as Qubes creates them). If the kit isn't there yet, go on as below.
++SHARED LAB KIT: check first whether /srv/qubes-lab/xenlab/README.md exists on aws. If it does, use its `xenlab` script: `xenlab start {LANE}-<n> xen44|xen43 release|debug` boots a Xen of that tree, with XTF, in a few minutes. Prefer it to installing a nested Qubes OS. A full nested Qubes OS is needed only when the test needs Qubes itself (qubesd, qrexec, or stub domains as Qubes creates them). If the kit isn't there yet, go on as below.
+ 
+ WORK
+ 1. Plan the smallest test that shows the verifier's decisive observation on the tree the lead is in.
+@@ -16,10 +16,10 @@
+    - If the test needs a platform none of these hosts has (a CPU feature such as FRED, another CPU vendor or generation, a particular IOMMU or device), don't swap in a weaker test. First do every part that doesn't need that platform. Then write `HARDWARE-NEEDED <lead id>: <exact platform and why>` in LAB.md and end with STATUS `blocked: hardware <platform>`. The orchestrator orders the platform and resumes you.
+ 2. Run the test before any fix. Record:
+    - the commands;
+-   - the versions (`xl info`, `rpm -q xen-hypervisor`);
++   - the versions (`xl info`, and `rpm -q xen-hypervisor` on Qubes);
+    - the KSM state of every host involved (`cat /sys/kernel/mm/ksm/run`, nested host included);
+    - the decisive lines, verbatim (Xen console through `xl dmesg` or serial, and the test's output).
+-3. Write no fix. If the test shows the defect, run it three times. Record the exact commands that another lane needs to test a fix against it. Also run a normal-use check on the same setup: boot a qube and run the test's normal path, so a broken setup can't explain the observation.
++3. Write no fix. If the test shows the defect, run it three times. Record the exact commands that another lane needs to test a fix against it. Also run a normal-use check on the same setup: boot a qube (or a normal test or XTF domain when you use xenlab) and run the test's normal path, so a broken setup can't explain the observation.
+ 4. If the test doesn't show the defect, try the variations the verifier listed (another domain type or configuration). If it still doesn't show, say so plainly with everything you tried.
+ 5. Remove every lab resource you created.
+ 
+diff -ru ORIG/briefs/XEN-VERIFIER-CC.template.md ledger/briefs/XEN-VERIFIER-CC.template.md
+--- ORIG/briefs/XEN-VERIFIER-CC.template.md	2026-12-21 07:50:55.000000000 +0000
++++ ledger/briefs/XEN-VERIFIER-CC.template.md	2026-12-21 08:47:44.978231099 +0000
+@@ -22,8 +22,8 @@
+    - needs-lab: a real defect that a guest-supplied value can reach, and that could affect Xen, the host or another domain. Only a test can show its effect. Describe what a test should observe, for example an assertion message or a wrong value. Describe it only, and write no test code.
+    - confirmed-source: the code alone shows the defect, its reach and its effect beyond doubt. Say why no test is needed. Prefer needs-lab when in doubt.
+ 2. Similar code: for every lead you did not refute, run `xenidx.py similar` and two `query` runs that describe the code pattern, and check the top hits. Write each new location in VARIANTS.md as `## LEAD V-{GROUP}-<nn> | <path>:<line> | <summary>`, followed by its own VERDICT line.
+-3. Sample of clean rows: from each reviewer's LEDGER.tsv, pick 3 rows with the verdict clean, chosen reproducibly with `shuf -n 3 --random-source=<(yes {GROUP})`. Re-review those functions yourself, and record each in SPOTCHECK.tsv: lane | function | reviewer verdict | your verdict | reason. If a clean row should have been a lead, or misses a guest-supplied value, add that lane to REDO.tsv with the function and the reason.
+-4. Run ledger_check.py again on each reviewer's LEDGER.tsv, and add any failure to REDO.tsv. Then check each reviewer's LEDGER.times: its lines should be spread over the session, one per function. If the file is missing, or all its times fall within a few minutes, the ledger was written in one go. Then sample 3 more of that lane's clean rows (6 in all), the same way as in step 3, and write `ledger written in one go` in their reason column in SPOTCHECK.tsv. Add the lane to REDO.tsv only if one of its sampled rows is wrong.
++3. Sample of clean rows: from each reviewer's LEDGER.tsv, pick 3 rows with the verdict clean, chosen reproducibly with `shuf -n 3 --random-source=<(yes {GROUP})`. Re-review those functions yourself, and record each in SPOTCHECK.tsv: lane | function | reviewer verdict | your verdict | reason. If a clean row should have been a lead, or misses a guest-supplied value, add that lane to REDO.tsv, tab-separated: lane | function | reason, one row per function.
++4. Run ledger_check.py again on each reviewer's LEDGER.tsv, and add any failure to REDO.tsv, with `(whole ledger)` as the function. Then check each reviewer's LEDGER.times: its lines should be spread over the session, one per function. If the file is missing, or all its times fall within a few minutes, the ledger was written in one go. Then sample 3 more of that lane's clean rows (6 in all): run the command of step 3 with `shuf -n 6` instead of `shuf -n 3`, and take the first 3 of its rows that step 3 didn't pick. Re-review them, and write `ledger written in one go` in their reason column in SPOTCHECK.tsv. If the lane has no clean rows, write one SPOTCHECK.tsv row for it instead, with `(none)` as the function, `-` for both verdicts and `ledger written in one go, no clean rows` as the reason. Add the lane to REDO.tsv only if one of its sampled rows is wrong, with that row's function.
+ 
+ DELIVERABLE (your lane dir R/{LANE}/ on aws):
+ - VERIFY.md (the verdict lines first), VARIANTS.md, SPOTCHECK.tsv, and REDO.tsv (only its header when no lane needs a redo);
+@@ -32,4 +32,4 @@
+ 
+ CONSTRAINTS: Review the code and reason from it only: no tests, and no test or demonstration code. You have no credentials, so never push, post or mail. Don't start subagents, and never post on Matrix. Don't edit the reviewers' files. Print `WORKING: {LANE} - <phase>` before long passes.
+ 
+-STOP WHEN: every LEAD line of these lanes has a VERDICT line, every reviewer has 3 sampled clean rows (fewer only when it has fewer clean rows), and SUMMARY.md and STATUS exist.
++STOP WHEN: every LEAD line of these lanes has a VERDICT line, every reviewer has 3 sampled clean rows (6 when its ledger was written in one go; fewer only when it has fewer clean rows), and SUMMARY.md and STATUS exist.
+diff -ru ORIG/xenwave_prompts.py ledger/xenwave_prompts.py
+--- ORIG/xenwave_prompts.py	2026-12-21 08:07:29.000000000 +0000
++++ ledger/xenwave_prompts.py	2026-12-21 08:54:00.349643415 +0000
+@@ -4,24 +4,35 @@
+   python3 xenwave_prompts.py finders CHUNKS_TSV [--ids ID,ID,...]   write finder prompts, print their queue lines
+   python3 xenwave_prompts.py verifier GROUP LANE,LANE,...           write a verifier prompt, print its queue line
+   python3 xenwave_prompts.py lab N VERIFIER_LANE LEAD,LEAD,...      write a lab prompt, print its queue line
+-  python3 xenwave_prompts.py followups CHUNKS_TSV LAB_QUEUE WAVE_QUEUE
++  python3 xenwave_prompts.py followups CHUNKS_TSV LAB_QUEUE WAVE_QUEUE [--dry-run]
+       for every finished verifier, queue lab lanes for needs-lab leads that have none yet, redo finders for chunks with a
+       wrongly clean row (and one verifier for them), a Claude-only second pass when Gemini made some of its turns, and
+-      record chunks whose ledger was only written in one go
++      record chunks whose ledger was only written in one go; with --dry-run, print what it would queue and write nothing
+ 
+ Each prompt is REMOTE-LANE-HEADER.md followed by the filled template, in briefs/<lane>.prompt.md. Finders run on
+ Gemini 4 Neon; verifiers and lab lanes run on Claude Opus 5.5 without the writer marker, so a refused turn falls back to
+ Gemini 4 Neon (user, 21 Dec). Lab lanes write no fix code, and are queued once their verifier is done.
++
++For tests, XENWAVE_LAB_HOST (aws), XENWAVE_RUNNER_HOST (aws2), XENWAVE_RUNS (the runs directory on the lab host) and
++XENWAVE_LANES (the lane directories on the runner host) change where followups reads; the host `local` is this machine.
+ """
++import fcntl
+ import json
++import os
+ import pathlib
+ import re
++import shutil
+ import subprocess
+ import sys
+ 
+ BRIEFS = pathlib.Path(__file__).with_name('briefs')
+ FINDER = ('ai-gateway/gemini/gemini-4-neon', 'xhigh')
+ CLAUDE = ('anthropic/claude-opus-5-5', 'max')
++LAB_HOST = os.environ.get('XENWAVE_LAB_HOST', 'aws')
++RUNNER_HOST = os.environ.get('XENWAVE_RUNNER_HOST', 'aws2')
++RUNS = os.environ.get('XENWAVE_RUNS', '/srv/qubes-lab/runs/completion-20261212')
++LANES = os.environ.get('XENWAVE_LANES', '/srv/lanes')
++SSH = ['ssh', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=15', '-o', 'ControlMaster=no', '-o', 'ControlPath=none']
+ 
+ DATA_ONLY = {
+     **{f'X44-{n:04d}': 'font bitmap data, no functions' for n in range(376, 385)},
+@@ -96,9 +107,24 @@
+     return text
+ 
+ 
+-def write(lane, body):
++def replace_file(path, text):
++    # a new file renamed over the old one, so that a reader such as lane_queue.py never sees part of a file
++    if path.exists() and path.read_text(encoding='utf-8') == text:
++        return
++    tmp = path.with_name(f'.{path.name}.{os.getpid()}.tmp')
++    tmp.write_text(text, encoding='utf-8')
++    if path.exists():
++        shutil.copymode(path, tmp)
++    os.replace(tmp, path)
++
++
++def write(lane, body, prompts=None):
++    # followups passes prompts to keep its files until every remote read and check has worked
+     path = BRIEFS / f'{lane}.prompt.md'
+-    path.write_text(header() + body)
++    if prompts is None:
++        replace_file(path, header() + body)
++    else:
++        prompts[path] = header() + body
+     return path
+ 
+ 
+@@ -115,6 +141,13 @@
+     return f'XF{m.group(1)}-{m.group(2)}'
+ 
+ 
++def chunk_id(lane):
++    m = re.fullmatch(r'XF(44|43|C)-(\d{4})(?:-R\d*)?', lane)
++    if not m:
++        return None
++    return f'C-{m.group(2)}' if m.group(1) == 'C' else f'X{m.group(1)}-{m.group(2)}'
++
++
+ def finder_body(row, lane=None):
+     chunk, tree, cls, span, funcs, lines = row[:6]
+     lane = lane or finder_lane(chunk)
+@@ -141,54 +174,62 @@
+     return f'{lane} {FINDER[0]} {FINDER[1]} {path}'
+ 
+ 
+-def redo(row, first_lane, functions):
++def redo_lane(first_lane):
+     base = re.sub(r'-R\d*$', '', first_lane)
+     rounds = re.search(r'-R(\d*)$', first_lane)
+-    lane = f'{base}-R' if not rounds else f'{base}-R{int(rounds.group(1) or 1) + 1}'
+-    lane, body = finder_body(row, lane)
+-    body = body.replace(f'## LEAD {row[0]}-<nn>', f'## LEAD {row[0]}R-<nn>')
++    return f'{base}-R' if not rounds else f'{base}-R{int(rounds.group(1) or 1) + 1}'
++
++
++def redo(row, first_lane, functions, prompts=None):
++    lane, body = finder_body(row, redo_lane(first_lane))
++    body = body.replace(f'## LEAD {row[0]}-<nn>', f'## LEAD {row[0]}{lane.rsplit("-", 1)[1]}-<nn>')
+     body = insert_before_inputs(body, (
+         f"\nREDO: this is a second, fresh review of the whole chunk. A second reviewer found that the earlier finder lane "
+         f"{first_lane} marked these functions clean although they are not: {', '.join(functions)}. Don't open the earlier "
+         "lane's files. Review every function again from the start, with the same care, and these in particular.\n"))
+-    path = write(lane, body)
++    path = write(lane, body, prompts)
+     return f'{lane} {FINDER[0]} {FINDER[1]} {path}'
+ 
+ 
+-def verifier(group, lanes):
++def verifier(group, lanes, note=None, prompts=None):
+     lane = f'XV-{group}'
+-    chunks = [('C-' if name.startswith('XFC-') else f'X{name[2:4]}-') + name.split('-')[1] for name in lanes]
+-    path = write(lane, fill('XEN-VERIFIER-CC.template.md', LANES=', '.join(lanes), CHUNKS=', '.join(chunks),
+-                            GROUP=group, LANE=lane))
++    chunks = [chunk_id(name) for name in lanes]
++    if None in chunks:
++        raise SystemExit(f'not a finder lane: {lanes[chunks.index(None)]}')
++    body = fill('XEN-VERIFIER-CC.template.md', LANES=', '.join(lanes), CHUNKS=', '.join(chunks), GROUP=group, LANE=lane)
++    path = write(lane, insert_before_inputs(body, note) if note else body, prompts)
+     return f'{lane} {CLAUDE[0]} {CLAUDE[1]} {path} after={",".join(lanes)}'
+ 
+ 
+-def lab(number, verifier_lane, leads):
++def lab(number, verifier_lane, leads, prompts=None):
+     lane = f'XL-{int(number):03d}'
+-    path = write(lane, fill('XEN-LAB.template.md', LEADS=', '.join(leads), VLANE=verifier_lane, LANE=lane))
++    path = write(lane, fill('XEN-LAB.template.md', LEADS=', '.join(leads), VLANE=verifier_lane, LANE=lane), prompts)
+     return f'{lane} {CLAUDE[0]} {CLAUDE[1]} {path}'
+ 
+ 
+ LAB_LEADS_RE = re.compile(r'recorded as (.+?)\. For each one')
+-ONE_GO_RE = re.compile(r'(?i)one go|LEDGER\.times|whole ledger')
+-FOLLOWUP_SCRIPT = r'''cd /srv/qubes-lab/runs/completion-20261212 || exit 1
++ONE_GO_RE = re.compile(r'(?i)\bone go\b')
++FOLLOWUP_SCRIPT = r'''cd "$1" || exit 1
++needs_lab='^VERDICT [^[:space:]:]+[[:space:]]*:[[:space:]]*needs-lab([^[:alnum:]_-]|$)'
+ for d in XV-*; do
+   case "$d" in XV-PILOT*) continue;; esac
+-  [ "$(head -c 5 "$d/STATUS" 2>/dev/null)" = "done:" ] || continue
++  # done as lane_queue.py reads STATUS (its first word, colons dropped, any case), and only once the files are there
++  awk 'NR == 1 {gsub(/:/, "", $1); done = tolower($1) == "done"} END {exit !done}' "$d/STATUS" 2>/dev/null || continue
++  [ -f "$d/VERIFY.md" ] && [ -f "$d/REDO.tsv" ] && [ -s "$d/SUMMARY.md" ] || continue
+   printf 'DONE\t%s\n' "$d"
+-  cat "$d/VERIFY.md" "$d/VARIANTS.md" 2>/dev/null | grep -E '^VERDICT [^:]+: needs-lab' | while read -r _ id _; do
+-    printf 'LAB\t%s\t%s\n' "$d" "${id%:}"
+-  done
+-  tail -n +2 "$d/REDO.tsv" 2>/dev/null | awk -F'\t' -v v="$d" 'NF > 1 {print "REDO\t" v "\t" $1 "\t" $2 "\t" $3}'
++  grep -h -E "$needs_lab" "$d/VERIFY.md" "$d/VARIANTS.md" 2>/dev/null |
++    awk -v v="$d" '{id = $2; sub(/:.*/, "", id); print "LAB\t" v "\t" id}'
++  tail -n +2 "$d/REDO.tsv" | awk -F'\t' -v v="$d" 'NF > 1 && $1 != "" {print "REDO\t" v "\t" $1 "\t" $2 "\t" $3}'
+ done
++printf 'END\n'
+ '''
+ 
+ 
+ MODEL_SCRIPT = r'''python3 - "$@" <<'PY'
+ import glob, json, sys
+-for lane in sys.argv[1:]:
++for lane in sys.argv[2:]:
+     gemini = other = 0
+-    for path in glob.glob(f'/srv/lanes/{lane}/out.jsonl') + glob.glob(f'/srv/lanes/{lane}/attempt-*/out.jsonl'):
++    for path in glob.glob(f'{sys.argv[1]}/{lane}/out.jsonl') + glob.glob(f'{sys.argv[1]}/{lane}/attempt-*/out.jsonl'):
+         for line in open(path, errors='replace'):
+             if '"message_end"' not in line:
+                 continue
+@@ -197,7 +238,7 @@
+             except ValueError:
+                 continue
+             if isinstance(message, dict) and message.get('role') == 'assistant':
+-                if 'gemini' in (message.get('model') or ''):
++                if 'gemini' in (message.get('model') or '').lower():
+                     gemini += 1
+                 else:
+                     other += 1
+@@ -211,28 +252,40 @@
+     "new, because the group name in its seed differs.\n")
+ 
+ 
+-def second_passes(done, wave_queue):
+-    state_file = pathlib.Path(wave_queue).with_name('xenwave-secondpass.json')
+-    state = json.loads(state_file.read_text()) if state_file.exists() else {'second_pass': {}, 'models': {}}
++def run(host, script, *args, timeout):
++    command = ['bash', '-s', '--', *args]
++    result = subprocess.run(command if host == 'local' else SSH + [host] + command, input=script, capture_output=True,
++                            text=True, timeout=timeout)
++    if result.returncode:
++        raise SystemExit(f'followups: the script on {host} exited {result.returncode}: {result.stderr.strip()[-300:]}')
++    return result.stdout
++
++
++def second_passes(done, wave_queue, state, prompts):
++    # records the passes in state, which followups saves only after the queue
+     unknown = [lane for lane in done if lane not in state['models'] and lane not in state['second_pass'].values()]
+     if unknown:
+-        counts = subprocess.run(['ssh', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=15', 'aws2', 'bash', '-s', '--'] + unknown,
+-                                input=MODEL_SCRIPT, capture_output=True, text=True, timeout=600, check=True).stdout
++        counts = run(RUNNER_HOST, MODEL_SCRIPT, LANES, *unknown, timeout=600)
+         for lane, gemini, other in (line.split('\t') for line in counts.splitlines()):
+-            state['models'][lane] = {'gemini': int(gemini), 'other': int(other)}
+-    queue = open(wave_queue, encoding='utf-8').read().splitlines()
++            if gemini == other == '0':
++                print(f'FOLLOWUP-WARNING {lane}: no transcript under {LANES}/{lane} on {RUNNER_HOST}, '
++                      'checked again next run', file=sys.stderr)
++            else:
++                state['models'][lane] = {'gemini': int(gemini), 'other': int(other)}
++    queue = [line.split() for line in open(wave_queue, encoding='utf-8') if line.strip() and not line.startswith('#')]
+     lines = []
+     for lane in done:
+-        if state['models'].get(lane, {}).get('gemini', 0) == 0 or lane in state['second_pass']:
++        if (state['models'].get(lane, {}).get('gemini', 0) == 0 or lane in state['second_pass']
++                or lane in state['second_pass'].values() or lane + 'S' in {fields[0] for fields in queue}):
+             continue
+-        first = next(line for line in queue if line.split()[0] == lane)
+-        lanes = next(field for field in first.split() if field.startswith('after='))[6:].split(',')
+-        line = verifier(lane[3:] + 'S', lanes)
+-        path = pathlib.Path(line.split()[3])
+-        path.write_text(insert_before_inputs(path.read_text(), SECOND_PASS_NOTE.format(old=lane)))
++        after = next((field[6:] for fields in queue if fields[0] == lane for field in fields[4:]
++                      if field.startswith('after=')), '')
++        if not after:
++            print(f'FOLLOWUP-WARNING {lane}: no line with after= in {wave_queue}, so no second pass', file=sys.stderr)
++            continue
++        line = verifier(lane[3:] + 'S', after.split(','), SECOND_PASS_NOTE.format(old=lane), prompts)
+         lines.append(line.replace(' after=', ' writer after=', 1))
+         state['second_pass'][lane] = lane + 'S'
+-    state_file.write_text(json.dumps(state, indent=1, sort_keys=True) + '\n')
+     return lines
+ 
+ 
+@@ -241,54 +294,86 @@
+             if line.strip() and not line.startswith('#')}
+ 
+ 
+-def followups(chunks_tsv, lab_queue, wave_queue):
++def append_lines(queue, lines):
++    if lines:
++        path = pathlib.Path(queue)
++        text = path.read_text(encoding='utf-8')
++        text += '\n' if text and not text.endswith('\n') else ''
++        replace_file(path, text + ''.join(f'{line}\n' for line in lines))
++
++
++def followups(chunks_tsv, lab_queue, wave_queue, dry_run=False):
++    if not dry_run:
++        # one run at a time: a second run waits here, then reads the queues and the state that the first one left
++        lock = open(pathlib.Path(wave_queue).with_name('xenwave-followups.lock'), 'a')
++        try:
++            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
++        except BlockingIOError:
++            print(f'FOLLOWUP-WAIT another followups run holds {lock.name}', flush=True)
++            fcntl.flock(lock, fcntl.LOCK_EX)
+     rows = {row[0]: row for row in (line.rstrip('\n').split('\t') for line in open(chunks_tsv, encoding='utf-8'))}
+-    covered, numbers = set(), [0]
+-    for path in BRIEFS.glob('XL-[0-9][0-9][0-9].prompt.md'):
+-        numbers.append(int(path.name[3:6]))
+-        found = LAB_LEADS_RE.search(path.read_text())
+-        covered.update(lead.strip() for lead in found.group(1).split(',')) if found else None
+-    report = subprocess.run(['ssh', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=15', 'aws', 'bash', '-s'],
+-                            input=FOLLOWUP_SCRIPT, capture_output=True, text=True, timeout=300, check=True).stdout
++    queued = queued_lanes(lab_queue, wave_queue)
++    names = queued | {path.name[:-len('.prompt.md')] for path in BRIEFS.glob('*.prompt.md')}
++    numbers = [int(name[3:]) for name in names if re.fullmatch(r'XL-\d+', name)] + [0]
++    groups = [int(name[4:]) for name in names if re.fullmatch(r'XV-R\d+', name)] + [0]
++    covered = set()
++    for lane in sorted(name for name in queued if name.startswith('XL-')):
++        path = BRIEFS / f'{lane}.prompt.md'
++        found = LAB_LEADS_RE.search(path.read_text()) if path.exists() else None
++        if not found:
++            raise SystemExit(f'followups: {path} has no lead list, so the leads of {lane} would be queued again')
++        covered.update(lead.strip() for lead in found.group(1).split(','))
++    report = run(LAB_HOST, FOLLOWUP_SCRIPT, RUNS, timeout=300).split('\n')
++    if report[-2:] != ['END', '']:
++        raise SystemExit(f'followups: the report from {LAB_HOST} has no END line, so it may be cut short')
+     labs, wrong, one_go, done = {}, {}, set(), []
+-    for fields in (line.split('\t') for line in report.splitlines()):
+-        if fields[0] == 'DONE':
++    for line in report[:-2]:
++        fields = line.split('\t')
++        if fields[0] == 'DONE' and len(fields) == 2:
+             done.append(fields[1])
+-        elif fields[0] == 'LAB' and fields[2] not in covered:
+-            labs.setdefault(fields[1], []).append(fields[2])
+-            covered.add(fields[2])
+-        elif fields[0] == 'REDO':
+-            verifier_lane, first_lane, function, reason = (fields[1:] + ['', ''])[:4]
+-            if ONE_GO_RE.search(function + ' ' + reason):
+-                one_go.add((verifier_lane, first_lane))
++        elif fields[0] == 'LAB' and len(fields) == 3:
++            if fields[2] not in covered:
++                labs.setdefault(fields[1], []).append(fields[2])
++                covered.add(fields[2])
++        elif fields[0] == 'REDO' and len(fields) == 5:
++            verifier_lane, first_lane, function, reason = fields[1:]
++            if chunk_id(first_lane) not in rows:
++                print(f'FOLLOWUP-WARNING {verifier_lane}: REDO.tsv names {first_lane!r}, '
++                      'which is no finder lane of a known chunk', file=sys.stderr)
++            elif (ONE_GO_RE.search(reason) and not re.search(r'(?i)\bfail', reason)
++                  and not re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]*', function.strip())):
++                one_go.add((verifier_lane, first_lane))  # the row names no function and no failure: nothing to redo
+             else:
+                 wrong.setdefault(first_lane, []).append(function)
+-    queued = queued_lanes(lab_queue, wave_queue)
+-    lab_lines = []
++        else:
++            raise SystemExit(f'followups: unexpected line in the report from {LAB_HOST}: {line!r}')
++    prompts, lab_lines = {}, []
+     for verifier_lane in sorted(labs):
+         leads = labs[verifier_lane]
+         for start in range(0, len(leads), 4):
+             numbers.append(max(numbers) + 1)
+-            lab_lines.append(lab(numbers[-1], verifier_lane, leads[start:start + 4]))
+-    redo_lines = []
+-    for first_lane, functions in sorted(wrong.items()):
+-        base = re.sub(r'-R\d*$', '', first_lane)
+-        line = redo(rows['X' + base[2:4] + '-' + base[5:9]], first_lane, sorted(set(functions)))
+-        if line.split()[0] not in queued:
+-            redo_lines.append(line)
++            lab_lines.append(lab(numbers[-1], verifier_lane, leads[start:start + 4], prompts))
++    redo_lines = [redo(rows[chunk_id(first_lane)], first_lane, sorted(set(functions)), prompts)
++                  for first_lane, functions in sorted(wrong.items()) if redo_lane(first_lane) not in queued]
+     if redo_lines:
+-        groups = [int(p.name[4:6]) for p in BRIEFS.glob('XV-R[0-9][0-9].prompt.md')] + [0]
+-        redo_lines.append(verifier(f'R{max(groups) + 1:02d}', [line.split()[0] for line in redo_lines]))
+-    redo_lines += second_passes(done, wave_queue)
+-    with open(lab_queue, 'a', encoding='utf-8') as out:
+-        out.writelines(line + '\n' for line in lab_lines)
+-    with open(wave_queue, 'a', encoding='utf-8') as out:
+-        out.writelines(line + '\n' for line in redo_lines)
+-    one_go_file = pathlib.Path(wave_queue).with_name('xenwave-onego.tsv')
+-    one_go_file.write_text(''.join(f'{v}\t{lane}\n' for v, lane in sorted(one_go)))
+-    for line in lab_lines + redo_lines:
++        redo_lanes = [line.split()[0] for line in redo_lines]
++        redo_lines.append(verifier(f'R{max(groups) + 1:02d}', redo_lanes, prompts=prompts))
++    state_file = pathlib.Path(wave_queue).with_name('xenwave-secondpass.json')
++    state = json.loads(state_file.read_text()) if state_file.exists() else {'second_pass': {}, 'models': {}}
++    second_lines = second_passes(done, wave_queue, state, prompts)
++    if not dry_run:
++        for path, text in prompts.items():
++            replace_file(path, text)
++        append_lines(lab_queue, lab_lines)
++        append_lines(wave_queue, redo_lines + second_lines)
++        replace_file(state_file, json.dumps(state, indent=1, sort_keys=True) + '\n')
++        replace_file(pathlib.Path(wave_queue).with_name('xenwave-onego.tsv'),
++                     ''.join(f'{v}\t{lane}\n' for v, lane in sorted(one_go)))
++    for line in lab_lines + redo_lines + second_lines:
+         print('FOLLOWUP', line.split()[0], line.split()[3])
+-    print(f'FOLLOWUP-SUMMARY labs={len(lab_lines)} redo={len(redo_lines)} one-go-not-redone={len(one_go)}')
++    not_redone = [lane for _, lane in one_go if lane not in wrong and redo_lane(lane) not in queued]
++    print(f'FOLLOWUP-SUMMARY labs={len(lab_lines)} redo={len(redo_lines)} second-pass={len(second_lines)} '
++          f'one-go-not-redone={len(not_redone)}')
+ 
+ 
+ def main(argv):
+@@ -305,8 +390,8 @@
+         print(verifier(argv[1], argv[2].split(',')))
+     elif len(argv) == 4 and argv[0] == 'lab':
+         print(lab(argv[1], argv[2], argv[3].split(',')))
+-    elif len(argv) == 4 and argv[0] == 'followups':
+-        followups(argv[1], argv[2], argv[3])
++    elif argv[:1] == ['followups'] and len(argv) in (4, 5) and argv[4:] in ([], ['--dry-run']):
++        followups(argv[1], argv[2], argv[3], dry_run=len(argv) == 5)
+     else:
+         raise SystemExit(__doc__)
+ 
