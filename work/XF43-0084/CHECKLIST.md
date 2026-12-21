@@ -1,0 +1,19 @@
+# Bug-Class Checklist — X43-0084 (`xen/arch/x86/acpi/cpu_idle.c:1-1437`, tree `r43`)
+
+Checked across the 18 G-class runtime idle functions, with memory-safety pass across all 16 D0 and 2 BOOT functions.
+
+- **a. Sizes, counts, indices:** Checked `next_state` in `acpi_processor_idle:718-728` (bounded `1..power->count-1 <= 11` by `menu_select`), `irq_traced[4]` in `trace_exit_reason:586-590` (`i < 4 && curbit < 256`), `states[ACPI_PROCESSOR_MAX_POWER]` in `set_cx:1211`, `x86_acpiid_to_apicid[MAX_MADT_ENTRIES]` in `get_cpu_id:1262`, and `usage[]`/`res_tick[]` in `print_acpi_power:392-418`. Noted non-memory-safety dom0-only shift-count UB in `acpi_processor_ffh_cstate_probe:1035` (`edx >> (cstate_type * 4)` for `address >= 0x70`) and `int i` vs `uint32_t power->count` in `set_cx_pminfo:1388` (re-checked per iteration by `copy_from_guest_offset`).
+- **b. Speculative array indices (`array_index_nospec`):** No guest-controlled array indices in G-class functions; `next_state` is derived from `menu_select` over Xen's C-state table (`<= 11`).
+- **c. Guest memory access / double fetch:** Only `set_cx_pminfo` (D0) copies from dom0 (`guest_handle_okay` at `1354`, `copy_from_guest_offset` at `1390`, single private copy into `xen_cx`). No guest handles in G-class functions.
+- **d. Locking, RCU, teardown races, UAF:**
+  - **Found `X43-0084-01` (G-class security lead):** `acpi_processor_idle:759-903` calls `rcu_idle_enter(cpu)` before `process_pending_softirqs()` (`761`), `acpi_idle_do_entry()` `safe_halt()` (`549`), and `local_irq_enable()` (`770,809,886,895`), leaving `cpu` in `rcu_ctrlblk.idle_cpumask` while softirqs and waking hard IRQs run lockless RCU readers (`do_IRQ_guest`, `irq_guest_eoi_timer_fn`).
+  - **Found `X43-0084-02` (D0 `code-note`):** `set_cx_pminfo:1403-1410` (Qubes patch `0627`) loops `for_each_present_cpu` invoking `CPU_UP_PREPARE` -> `menu_enable_device` (`memset(&per_cpu(menu_devices, cpu), 0, ...)`) without `cpu_online(cpu)` guard, writing `INVALID_PERCPU_AREA` (`#GP`) for offline unallocated present CPUs.
+  - Checked `power->stat_lock` in `update_last_cx_stat`/`update_idle_stats`/`print_acpi_power` and `c3_cpu_status.lock` in `acpi_processor_idle:830-869`: no UAF or lock-order inversion.
+- **e. Reference counts:** No domain, page, or grant refcount operations in chunk `X43-0084`.
+- **f. Partial error paths:** Checked `cpuidle_init_cpu:990-1007`, `set_cx:1203-1254`, `set_cx_pminfo:1377-1435`; allocations and state counts stay bounded.
+- **g. Continuations / preemption:** None in G-class idle functions; `dump_cx:455` calls `process_pending_softirqs()`. `set_cx_pminfo:1388` loops over dom0 `power->count` without preemption (dom0-only).
+- **h. `ASSERT` / `BUG` / `panic`:** Checked `ASSERT(!local_irq_is_enabled())` in `mwait_idle_with_hints:498` and `update_last_cx_stat:676` (held by all callers). No `BUG()`/`BUG_ON()`/`panic()` in chunk.
+- **i. Uninitialized output to guests:** No copy to guest in chunk `X43-0084`; `get_hw_residencies:307` zeroes `*hw_res` before IPI collection.
+- **j. 32-bit compat / PV vs HVM vs PVH:** `compat_set_cx_pminfo` (`arch/x86/x86_64/cpu_idle.c`, outside chunk) is gated by `xsm_platform_op(XSM_PRIV)`. Idle loop paths are shared across PV/HVM/PVH domains.
+- **k. XSM checks:** Verified `xsm_platform_op(XSM_PRIV)` (`platform_hypercall.c:229`) and `xsm_sysctl(XSM_PRIV)` (`sysctl.c:45`) both resolve to `is_control_domain(current->domain)` under `CONFIG_XSM=n` (`include/xsm/dummy.h:97-100,175-180,611-615`), blocking guests, stub domains, and driver domains from all D0 paths.
+- **l. XSA history (`XSA-471`):** Checked `01429bbb0a61` in `mwait_idle_with_hints:478-518` and all `spec_ctrl_enter_idle`/`spec_ctrl_exit_idle` sites (`acpi_idle_do_entry:536-552`, `acpi_processor_idle:748-754`, `acpi_dead_idle:932,949`); VERW precedes `monitor`, and no `ret`/`call *`/`jmp *` occurs between idle enter and exit.

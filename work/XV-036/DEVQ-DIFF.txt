@@ -1,0 +1,263 @@
+# lab host boot_id 01ef7bf1-d7c3-428f-b267-d98f2b13ad88, dev-qubes 119f9b8f47a2a5288d2d83219c70ad7c9f48ebbd Sun Nov 22 19:40:57 2026 -0300
+## changed lines per file: dev-qubes vs r44, r43 vs r44
+xen/arch/x86/acpi/cpufreq/acpi.c devqubes-vs-r44=0 r43-vs-r44=missing
+xen/arch/x86/acpi/cpufreq/powernow.c devqubes-vs-r44=0 r43-vs-r44=72
+xen/drivers/cpufreq/cpufreq.c devqubes-vs-r44=25 r43-vs-r44=345
+xen/drivers/cpufreq/utility.c devqubes-vs-r44=2 r43-vs-r44=219
+xen/drivers/acpi/pmstat.c devqubes-vs-r44=2 r43-vs-r44=575
+xen/arch/x86/apic.c devqubes-vs-r44=0 r43-vs-r44=195
+xen/arch/x86/time.c devqubes-vs-r44=105 r43-vs-r44=417
+xen/arch/x86/cpu/mcheck/mcaction.c devqubes-vs-r44=0 r43-vs-r44=0
+xen/arch/x86/cpu/mcheck/mce.c devqubes-vs-r44=9 r43-vs-r44=70
+xen/arch/x86/cpu/mcheck/mctelem.c devqubes-vs-r44=0 r43-vs-r44=38
+xen/arch/x86/cpu/mcheck/mctelem.h devqubes-vs-r44=0 r43-vs-r44=2
+xen/arch/x86/cpu/mcheck/vmce.c devqubes-vs-r44=2 r43-vs-r44=2
+xen/include/public/arch-x86/xen-mca.h devqubes-vs-r44=0 r43-vs-r44=4
+xen/arch/x86/cpu/mcheck/mce_intel.c devqubes-vs-r44=0 r43-vs-r44=78
+xen/arch/x86/cpu/mcheck/mce.h devqubes-vs-r44=0 r43-vs-r44=5
+xen/common/page_alloc.c devqubes-vs-r44=67 r43-vs-r44=381
+xen/common/timer.c devqubes-vs-r44=0 r43-vs-r44=1
+xen/arch/x86/cpu/mcheck/x86_mca.h devqubes-vs-r44=0 r43-vs-r44=0
+
+## hunks of dev-qubes vs r44 in the lead files that differ (time.c: hunk headers only)
+=================== xen/drivers/cpufreq/cpufreq.c (r44 -> dev-qubes)
+--- /srv/qubes-lab/runs/completion-20261212/XEN-WAVE-SETUP-20261219/trees/r44/xen/drivers/cpufreq/cpufreq.c	2026-12-19 11:31:47.475441420 +0000
++++ /tmp/xv036.dq	2026-12-21 07:23:44.221603289 +0000
+@@ -65,8 +65,7 @@
+ /* set xen as default cpufreq */
+ enum cpufreq_controller cpufreq_controller = FREQCTL_xen;
+ 
+-enum cpufreq_xen_opt __initdata cpufreq_xen_opts[3] = { CPUFREQ_hwp,
+-                                                        CPUFREQ_xen };
++enum cpufreq_xen_opt __initdata cpufreq_xen_opts[3] = { [0] = CPUFREQ_hwp, [1] = CPUFREQ_xen };
+ unsigned int __initdata cpufreq_xen_cnt = 1;
+ 
+ static int __init cpufreq_cmdline_parse(const char *s, const char *e);
+@@ -219,7 +218,7 @@
+     struct cpufreq_policy policy;
+ 
+     if (!cpu_online(cpu) || !(data = per_cpu(cpufreq_cpu_policy, cpu)) ||
+-        !processor_pminfo[cpu])
++        !processor_pminfo || !processor_pminfo[cpu])
+         return -ENODEV;
+ 
+     perf = &processor_pminfo[cpu]->perf;
+@@ -274,7 +273,7 @@
+     unsigned int shared_type;
+ 
+     /* to protect the case when Px was not controlled by xen */
+-    if ( !processor_pminfo[cpu] || !cpu_online(cpu) )
++    if ( !processor_pminfo || !processor_pminfo[cpu] || !cpu_online(cpu) )
+         return -EINVAL;
+ 
+     if ( !(processor_pminfo[cpu]->init & (XEN_PX_INIT | XEN_CPPC_INIT)) )
+@@ -449,7 +448,7 @@
+     const struct xen_psd_package *domain_info;
+ 
+     /* to protect the case when Px was not controlled by xen */
+-    if ( !processor_pminfo[cpu] || !cpu_online(cpu) )
++    if ( !processor_pminfo || !processor_pminfo[cpu] || !cpu_online(cpu) )
+         return -EINVAL;
+ 
+     if ( !(processor_pminfo[cpu]->init & (XEN_PX_INIT | XEN_CPPC_INIT)) )
+@@ -564,6 +563,9 @@
+     struct processor_pminfo *pmpt;
+     struct processor_performance *pxpt;
+ 
++    if ( !processor_pminfo )
++        return -ENOMEM;
++
+     cpu = get_cpu_id(acpi_id);
+     if ( cpu < 0 || !perf )
+     {
+@@ -727,6 +729,9 @@
+     int ret = 0, cpu_id;
+     struct processor_pminfo *pm_info;
+ 
++    if ( !processor_pminfo )
++        return -ENOMEM;
++
+     cpu_id = get_cpu_id(acpi_id);
+     if ( cpu_id < 0 )
+     {
+@@ -948,6 +953,11 @@
+ 
+ static int __init cf_check cpufreq_presmp_init(void)
+ {
++    if ( !processor_pminfo )
++        processor_pminfo = xvzalloc_array(struct processor_pminfo *, nr_cpu_ids);
++    if ( !processor_pminfo )
++        return -ENOMEM;
++
+     register_cpu_notifier(&cpu_nfb);
+     return 0;
+ }
+@@ -955,6 +965,11 @@
+ 
+ int __init cpufreq_register_driver(const struct cpufreq_driver *driver_data)
+ {
++    if ( !processor_pminfo )
++        processor_pminfo = xvzalloc_array(struct processor_pminfo *, nr_cpu_ids);
++    if ( !processor_pminfo )
++        return -ENOMEM;
++
+    if ( !driver_data || !driver_data->init ||
+         !driver_data->verify || !driver_data->exit ||
+         (!driver_data->target == !driver_data->setpolicy) )
+=================== xen/drivers/cpufreq/utility.c (r44 -> dev-qubes)
+--- /srv/qubes-lab/runs/completion-20261212/XEN-WAVE-SETUP-20261219/trees/r44/xen/drivers/cpufreq/utility.c	2026-07-29 18:59:28.000000000 +0000
++++ /tmp/xv036.dq	2026-12-21 07:23:44.223603307 +0000
+@@ -32,7 +32,7 @@
+ #include <public/sysctl.h>
+ 
+ struct cpufreq_driver __read_mostly cpufreq_driver;
+-struct processor_pminfo *__read_mostly processor_pminfo[NR_CPUS];
++struct processor_pminfo **__read_mostly processor_pminfo;
+ DEFINE_PER_CPU_READ_MOSTLY(struct cpufreq_policy *, cpufreq_cpu_policy);
+ 
+ /*********************************************************************
+=================== xen/drivers/acpi/pmstat.c (r44 -> dev-qubes)
+--- /srv/qubes-lab/runs/completion-20261212/XEN-WAVE-SETUP-20261219/trees/r44/xen/drivers/acpi/pmstat.c	2026-07-29 18:59:28.000000000 +0000
++++ /tmp/xv036.dq	2026-12-21 07:23:44.225603324 +0000
+@@ -227,7 +227,7 @@
+ 
+     if ( !op || (op->cpuid >= nr_cpu_ids) || !cpu_online(op->cpuid) )
+         return -EINVAL;
+-    pmpt = processor_pminfo[op->cpuid];
++    pmpt = processor_pminfo ? processor_pminfo[op->cpuid] : NULL;
+ 
+     switch ( op->type & PMSTAT_CATEGORY_MASK )
+     {
+=================== xen/arch/x86/cpu/mcheck/mce.c (r44 -> dev-qubes)
+--- /srv/qubes-lab/runs/completion-20261212/XEN-WAVE-SETUP-20261219/trees/r44/xen/arch/x86/cpu/mcheck/mce.c	2026-07-29 18:59:28.000000000 +0000
++++ /tmp/xv036.dq	2026-12-21 07:23:44.227603341 +0000
+@@ -716,15 +716,8 @@
+         rc = cpu_bank_alloc(cpu);
+         break;
+ 
+-    case CPU_UP_CANCELED:
+-    case CPU_DEAD:
+-        if ( !park_offline_cpus )
+-            cpu_bank_free(cpu);
+-        break;
+-
+     case CPU_REMOVE:
+-        if ( park_offline_cpus )
+-            cpu_bank_free(cpu);
++        cpu_bank_free(cpu);
+         break;
+     }
+ 
+=================== xen/arch/x86/cpu/mcheck/vmce.c (r44 -> dev-qubes)
+--- /srv/qubes-lab/runs/completion-20261212/XEN-WAVE-SETUP-20261219/trees/r44/xen/arch/x86/cpu/mcheck/vmce.c	2026-07-29 18:59:28.000000000 +0000
++++ /tmp/xv036.dq	2026-12-21 07:23:44.230603366 +0000
+@@ -410,7 +410,7 @@
+ 
+         if ( (is_hvm_domain(d) ||
+               pv_trap_callback_registered(v, X86_EXC_MC)) &&
+-             !test_and_set_bool(v->arch.mce_pending) )
++             !test_and_set_bool(v->arch.mce_state.pending) )
+         {
+             mce_printk(MCE_VERBOSE, "MCE: inject vMCE to %pv\n", v);
+             vcpu_kick(v);
+=================== xen/arch/x86/time.c (r44 -> dev-qubes), hunks touching scale_delta/stime2tsc
+3:@@ -207,7 +207,7 @@
+12:@@ -1250,6 +1250,9 @@
+22:@@ -1257,6 +1260,7 @@
+30:@@ -1283,8 +1287,12 @@
+45:@@ -1294,8 +1302,6 @@
+54:@@ -1350,6 +1356,48 @@
+103:@@ -1599,6 +1647,9 @@
+113:@@ -1611,13 +1662,19 @@
+133:@@ -1661,6 +1718,9 @@
+137:+    /* scale_delta() degenerates when the scale wasn't set yet. */
+143:@@ -1676,6 +1736,20 @@
+164:@@ -2629,6 +2703,22 @@
+187:@@ -2646,6 +2736,9 @@
+197:@@ -2657,6 +2750,8 @@
+
+## upstream xen.git staging 4d908c5ec815, raw files fetched 2026-12-21 from raw.githubusercontent.com; changed lines vs r44
+xen/arch/x86/acpi/cpufreq/acpi.c staging-vs-r44=0
+xen/arch/x86/acpi/cpufreq/powernow.c staging-vs-r44=0
+xen/drivers/cpufreq/cpufreq.c staging-vs-r44=25
+xen/drivers/acpi/pmstat.c staging-vs-r44=2
+xen/arch/x86/apic.c staging-vs-r44=0
+xen/arch/x86/time.c staging-vs-r44=109
+xen/arch/x86/cpu/mcheck/mcaction.c staging-vs-r44=0
+xen/arch/x86/cpu/mcheck/mce.c staging-vs-r44=9
+xen/arch/x86/cpu/mcheck/mctelem.c staging-vs-r44=0
+xen/arch/x86/hpet.c staging-vs-r44=0
+
+## staging mce.c hunk
+@@ -716,15 +716,8 @@
+         rc = cpu_bank_alloc(cpu);
+         break;
+ 
+-    case CPU_UP_CANCELED:
+-    case CPU_DEAD:
+-        if ( !park_offline_cpus )
+-            cpu_bank_free(cpu);
+-        break;
+-
+     case CPU_REMOVE:
+-        if ( park_offline_cpus )
+-            cpu_bank_free(cpu);
++        cpu_bank_free(cpu);
+         break;
+     }
+ 
+
+## lead lines still present in staging
+xen_drivers_cpufreq_cpufreq.c:226:    if (perf->platform_limit >= perf->state_count)
+xen_drivers_cpufreq_cpufreq.c:232:        perf->states[perf->platform_limit].core_frequency * 1000;
+xen_drivers_cpufreq_cpufreq.c:544:static void print_PPC(unsigned int platform_limit)
+xen_drivers_cpufreq_cpufreq.c:546:    printk("\t_PPC: %d\n", platform_limit);
+xen_drivers_cpufreq_cpufreq.c:661:        pxpt->platform_limit = perf->platform_limit;
+xen_drivers_cpufreq_cpufreq.c:664:            print_PPC(pxpt->platform_limit);
+xen_arch_x86_acpi_cpufreq_acpi.c:340:        perf->states[perf->platform_limit].core_frequency * 1000);
+xen_arch_x86_acpi_cpufreq_powernow.c:196:        perf->states[perf->platform_limit].core_frequency * 1000);
+xen_arch_x86_acpi_cpufreq_powernow.c:263:        data->freq_table[valid_states].index = perf->states[i].control & HW_PSTATE_MASK;
+xen_arch_x86_acpi_cpufreq_powernow.c:284:    policy->cur = data->freq_table[i].frequency;
+xen_arch_x86_acpi_cpufreq_acpi.c:45:            return data->freq_table[i].frequency;
+xen_arch_x86_acpi_cpufreq_acpi.c:60:            return data->freq_table[i].frequency;
+1222:        wrmsrl(MSR_IA32_TSC_DEADLINE, timeout ? stime2tsc(timeout) : 0);
+143:        delta <<= scale->shift;
+85:                ASSERT(d);
+668:        mcabanks_free(xchg(&mca_allbanks, all));
+828:    end1 = (unsigned long)((uint8_t *)mic_base + sizeof(struct mc_info));
+937:        if ( (mic == NULL) || (mic->size == 0) )
+965:    xcp = &log_cpus[cindex];
+1125:    for ( i = 0; i < mci->mcinj_count; i++ )
+1232:    for ( i = 0, msr = &mci->mcinj_msr[0]; i < mci->mcinj_count; i++, msr++ )
+1446:            nlcpu = min(nlcpu, (int)mc_physcpuinfo.nat->ncpus);
+1482:        if ( mc_msrinject->mcinj_count == 0 )
+1753:    for ( ; bank_result != MCER_RESET && mic && mic->size;
+541:	if (tep == mctctl.mctc_processing_head[target])
+
+## r43 copies of the lead lines
+561:        pxpt->platform_limit = perf->platform_limit;
+xen/arch/x86/acpi/cpufreq/cpufreq.c:67:            return data->freq_table[i].frequency;
+xen/arch/x86/acpi/cpufreq/cpufreq.c:82:            return data->freq_table[i].frequency;
+xen/arch/x86/acpi/cpufreq/cpufreq.c:437:        cpufreq_statistic_update(j, perf->state, next_perf_state);
+xen/arch/x86/acpi/cpufreq/cpufreq.c:457:        perf->states[perf->platform_limit].core_frequency * 1000);
+xen/arch/x86/acpi/cpufreq/powernow.c:115:        cpufreq_statistic_update(policy->cpu, perf->state, next_perf_state);
+xen/arch/x86/acpi/cpufreq/powernow.c:130:            cpufreq_statistic_update(cpu, perf->state, next_perf_state);
+xen/arch/x86/acpi/cpufreq/powernow.c:196:        perf->states[perf->platform_limit].core_frequency * 1000);
+xen/arch/x86/acpi/cpufreq/powernow.c:274:        data->freq_table[valid_states].index = perf->states[i].control & HW_PSTATE_MASK;
+xen/arch/x86/acpi/cpufreq/powernow.c:295:    policy->cur = data->freq_table[i].frequency;
+102:        pxpt->u.usable = pmpt->perf.state_count - pmpt->perf.platform_limit;
+128:        op->u.getpx.usable = pxpt->u.usable;
+1309:        wrmsrl(MSR_IA32_TSC_DEADLINE, timeout ? stime2tsc(timeout) : 0);
+141:        delta <<= scale->shift;
+85:                ASSERT(d);
+667:        mcabanks_free(xchg(&mca_allbanks, all));
+837:    end1 = (unsigned long)((uint8_t *)mic_base + sizeof(struct mc_info));
+946:        if ( (mic == NULL) || (mic->size == 0) )
+974:    xcp = &log_cpus[cindex];
+1138:    for ( i = 0; i < mci->mcinj_count; i++ )
+1245:    for ( i = 0, msr = &mci->mcinj_msr[0]; i < mci->mcinj_count; i++, msr++ )
+1457:            nlcpu = min(nlcpu, (int)mc_physcpuinfo.nat->ncpus);
+1493:        if ( mc_msrinject->mcinj_count == 0 )
+1762:    for ( ; bank_result != MCER_RESET && mic && mic->size;
+342:	datasz = (datasz & ~0xf) + 0x10;	/* 16 byte roundup */
+543:	if (tep == mctctl.mctc_processing_head[target])

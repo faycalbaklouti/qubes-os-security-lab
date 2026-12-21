@@ -1,0 +1,27 @@
+lane	function	reviewer verdict	my verdict	reason
+XF43-0057	rtc_guest_read	clean	clean	A PV guest reads back only its own latched CMOS index on port 0x70, masked to 7 bits, and reaches port 0x71 hardware only with I/O port permission and under rtc_lock (time.c:1413-1448). Qubes qubes are PVH or HVM; this serves PV guests and a PVH hardware domain.
+XF43-0057	__read_platform_stime	clean	clean	Scales the host platform counter under platform_timer_lock (time.c:907-912). No guest input.
+XF43-0057	cstate_restore_tsc	clean	clean	Host-only TSC restore after idle on CPUs without NONSTOP_TSC (time.c:1169-1181). The stime2tsc() delta here is the idle time, not a guest deadline.
+XF43-0058	gtsc_to_gtime	clean	clean	Pure scaling of a guest TSC delta for the guest's own vLAPIC deadline (time.c:2727-2734). That a far deadline then reaches the host timer through its caller (vlapic_tdt_msr_set, create_periodic_time, set_timer) is the vLAPIC entry of the mailed stime2tsc report, not a defect here.
+XF43-0058	update_vcpu_system_time	clean	clean	One-line wrapper (time.c:1712-1715). The shared dummy vcpu_info problem is in __update_vcpu_system_time(), lead X43-0058-01.
+XF43-0058	local_time_calibration	clean	clean	Per-CPU calibration softirq on host TSC and platform stamps (time.c:1794-1933). Its only guest-facing step is update_vcpu_system_time(current).
+XF43-0059	list_splice_init	clean	clean	Splices only a non-empty list and then reinitialises it (list.h:374-381).
+XF43-0059	INIT_LIST_HEAD	clean	clean	Points both links at the head (list.h:48-52).
+XF43-0059	list_empty	clean	clean	One pointer comparison (list.h:309-312).
+XF43-0061	muldiv64	clean	clean	The x86 divq faults only when the quotient does not fit 64 bits. Every built caller keeps b below c: time.c:342 and 1147 run only when target < actual, and emul-i8254.c:64 passes PIT_FREQ over SYSTEM_TIME_HZ. So a guest-influenced a cannot make it fault. The ARM callers are not built.
+XF43-0062	restore_term_stdin	clean	clean	atexit handler that restores dom0's terminal settings (main.c:280-283).
+XF43-0062	console_unlock	clean	clean	Unlinks and closes dom0's own lock file only when it was taken (main.c:324-330).
+XF43-0062	write_sync	clean	clean	Writes until done and stops on a short or failed write (main.c:56-70). Which bytes get written is console_loop's job (X43-0062-01).
+XF43-0063	libxl__get_required_iommu_memory	clean	clean	Arithmetic on dom0's maximum memory setting (libxl_create.c:1146-1159).
+XF43-0063	libxl__domain_make	clean	clean	The guest gets read-write access only to its own control/*, data, error, drivers, feature, attr, libxl, device-model and device/suspend/event-channel nodes. /libxl/<domid> and its device dir are dom0-only, and device is read-only unless xend suspend compat is set (libxl_create.c:899-993). The guest is paused while this runs. The suspend node is the input of X43-0064-05.
+XF43-0063	libxl__domain_build_state_dispose	clean	clean	Closes dm_monitor_fd only when it is 0 or more and resets it (libxl_create.c:1039-1047). That is correct for an initialised state; the soft-reset caller that skips the init is X43-0064-01.
+XF43-0064	libxl_domain_create_new	clean	clean	Wrapper around do_domain_create() (libxl_create.c:2457-2465).
+XF43-0064	domcreate_attach_devices	clean	clean	Walks the NULL-terminated device_type_tbl one type per callback and passes errors to domcreate_complete() (libxl_create.c:2031-2088).
+XF43-0064	domcreate_destruction_cb	clean	clean	Logs a failed teardown and completes the create with ERROR_FAIL (libxl_create.c:2165-2176).
+XF43-0065	libxl__device_disk_set_backend	clean	clean	Picks the disk backend from dom0's disk configuration (libxl_device.c:455-512).
+XF43-0065	libxl__multidev_prepare	clean	clean	GCNEW plus registration (libxl_device.c:794-802).
+XF43-0065	device_hotplug_done	clean	clean	Cleans up and runs the callback (libxl_device.c:1436-1453). X43-0066-02 relies on it calling back before its caller returns, but the function itself is correct.
+XF43-0066	device_add_domain_config	clean	clean	Replaces or appends one device in dom0's saved configuration (libxl_device.c:1936-1964).
+XF43-0066	libxl__device_list	clean	clean	Lists dom0-owned device directories (libxl_device.c:2131-2198). Minor: when a from_xenstore hook fails, the half-filled item at index *num is not disposed (2178, 2193), a small dom0 leak and not a lead.
+XF43-0066	search_for_device	clean	clean	Compares all six fields of each listed device (libxl_device.c:1630-1648).
+# XF43-0060 has no clean rows (4 not-built, 4 unreachable), so nothing was sampled there. XF43-0061 has one row.

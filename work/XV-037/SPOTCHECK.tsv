@@ -1,0 +1,23 @@
+lane	function	reviewer verdict	your verdict	reason
+XF44-0275	x86_merge_dr6	clean	clean	Correct for its inputs: the breakpoint bits are replaced, the others accumulate, and x86_adj_dr6_rsvd() forces the reserved bits (debug.c:35-52). The stale physical DR6 it can be handed is the caller-side defect X44-0275-01, which the row points to.
+XF44-0275	x86_adj_dr6_rsvd	clean	clean	Pure 32-bit masking of the reserved DR6 bits by CPU policy (debug.c:54-72). Callers reject the upper 32 bits. No memory access.
+XF44-0275	x86_adj_dr7_rsvd	clean	clean	Pure masking (debug.c:74-89). The PV caller rejects GD after the call (pv/misc-hypercalls.c:114-115). The caller using the calling domain's policy is X44-0088-01 (XV-010), not this function.
+XF44-0277	hpet_broadcast_enter	clean	clean	Passes the guest-influenced timer_deadline with force=1 under ch->lock with IRQs off (hpet.c:735-764). The endless loop it can enter is inside reprogram_hpet_evt_channel() (X44-0277-01, XV-020 V-020-01). The row names that input.
+XF44-0277	handle_hpet_broadcast	clean	clean	Uses force=0, so a wrapped count of 0 returns -ETIME and 'goto again' re-reads NOW() (hpet.c:203-235). The loop ends once now leaves the one-tick window, as the row says.
+XF44-0277	hpet_broadcast_exit	clean	clean	Re-arms the LAPIC timer with reprogram_timer(deadline) and detaches the channel (hpet.c:766-787). The far-deadline overflow on that path is stime2tsc() (X44-0186-01, already reported), not this function.
+XF44-0279	end_8259A_irq	clean	clean	Re-enables only when neither IRQ_DISABLED nor IRQ_INPROGRESS is set (i8259.c:55-59). desc->irq is 0-15 for the XT-PIC type, so the shift in enable_8259A_irq() is defined.
+XF44-0279	disable_8259A_irq	clean	clean	Wrapper over _disable_8259A_irq() (i8259.c:97-115). Every caller passes a legacy IRQ (platform_legacy_irq() or the XT-PIC type), so 1 << irq and LEGACY_VECTOR(irq) stay in range.
+XF44-0279	i8259A_irq_pending	clean	clean	Reads the IRR under i8259A_lock for IRQ 0-15 (i8259.c:132-146). Its only caller, startup_edge_ioapic_irq(), checks platform_legacy_irq() first.
+XF44-0280	vm_event_is_enabled	clean	clean	Returns IS_ENABLED(CONFIG_VM_EVENT) && v->arch.vm_event (asm/vm_event.h:48-51) and reads no guest data.
+XF44-0281	eoi_IO_APIC_irq	clean	clean	Takes ioapic_lock and walks irq_2_pin[desc->irq] (io_apic.c:538-557). desc has an IO-APIC IRQ type, so its pin list is valid.
+XF44-0281	__unmask_IO_APIC_irq	clean	clean	Calls modify_IO_APIC_irq() on irq_2_pin[irq] under the callers' ioapic_lock (io_apic.c:479-506). No caller-chosen pin.
+XF44-0281	__ioapic_read_entry	clean	clean	Reads both RTE halves for (apic, pin) (io_apic.c:257-274). Xen's callers pass pins from irq_2_pin[] or loops bounded by nr_ioapic_entries. The one unbounded pin, from dom0's PHYSDEVOP_apic_read through io_apic_read_remap_rte(), is XV-017 V-017-01, and here it only selects an IO-APIC register.
+XF44-0282	ack_edge_ioapic_irq	clean	clean	Completes a pending move, masks only when IRQ_PENDING and IRQ_DISABLED are both set, then acks the LAPIC (io_apic.c:1522-1531). It uses only hypervisor-owned desc fields.
+XF44-0282	io_apic_level_ack_pending	clean	clean	Walks irq_2_pin[irq] under ioapic_lock, skips pin -1 and drops the lock on both returns (io_apic.c:1573-1596).
+XF44-0282	end_level_ioapic_irq_new	clean	clean	EOIs the old vector on a move, reads the TMR bit for desc->arch.vector, and switches the trigger mode under ioapic_lock (io_apic.c:1668-1714). The vector stays assigned while ->end can run: __pirq_guest_unbind() flushes pending EOIs before ->shutdown() (irq.c:1826-1839).
+XF44-0283	ioemul_handle_proliant_quirk	clean	clean	Acts only on an out to port 0xcd4 with bit 7 set (ioport_emulate.c:28), and copies a fixed 9-byte stub guarded by BUILD_BUG_ON (31-32). admin_io_okay() requires ioports_access_permitted() for the port, and a stub domain only gets the I/O ranges of its passed-through devices.
+# XF44-0273: no clean rows (36 unreachable, 1 lead), nothing to sample
+# XF44-0276: no clean rows (1 unreachable), nothing to sample
+# XF44-0278: no clean rows (23 unreachable, 3 lead), nothing to sample
+# XF44-0280 and XF44-0283 have one clean row each; both were sampled
+# sample command per lane: awk -F'\t' '!/^#/ && $1!="function" && $7=="clean"' LEDGER.tsv | shuf -n 3 --random-source=<(yes 037)

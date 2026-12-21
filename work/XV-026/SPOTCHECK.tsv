@@ -1,0 +1,31 @@
+lane	function	reviewer verdict	your verdict	reason
+XF44-0245	libxl__xs_rm_checked	clean	clean	Thin dom0 helper around xs_rm() (libxl_xshelp.c:236-246) that treats ENOENT as 0 and logs/returns ERROR_FAIL on other errors; callers pass dom0-formatted paths.
+XF44-0245	libxl__xs_transaction_abort	clean	clean	No-op when *t == 0 (libxl_xshelp.c:276-285), calls xs_transaction_end(..., 1) and resets *t = 0; no guest input.
+XF44-0245	libxl__xs_directory	clean	clean	Calls xs_directory() and registers the single returned pointer with libxl__ptr_add(gc, ret) (libxl_xshelp.c:161-169); NULL handled by libxl__ptr_add.
+XF44-0246	libxenvchan_fd_for_select	clean	clean	Returns xenevtchn_fd(ctrl->event) directly (tools/libs/vchan/io.c:355-358); reads local handle only.
+XF44-0246	libxenvchan_read	clean	clean	Clamps size to validated fast_get_data_ready() before do_recv(), checks libxenvchan_is_open() and ctrl->blocking, and propagates libxenvchan_wait() errors (io.c:330-345).
+XF44-0246	libxenvchan_send	clean	clean	Checks open state, requires size <= validated fast_get_buffer_space() before do_send(), rejects size > wr_ring_size() in blocking mode, and returns 0 in non-blocking mode (io.c:236-252).
+XF44-0247	listen_socket	clean	clean	Accepts only dom0 CLI argv path/fd, checks strlen(path_or_fd) >= sizeof(addr.sun_path) before strcpy(), and closes fd on bind/listen failure (vchan-socket-proxy.c:187-224).
+XF44-0247	set_nonblocking	clean	clean	Toggles O_NONBLOCK with both fcntl() return values checked (vchan-socket-proxy.c:135-149); local fd only.
+XF44-0247	connect_vchan	clean	clean	Checks xs_open/xc_interface_open/xs_watch, frees watch_ret on every iteration, exits on ESRCH/XEN_DOMINF_dying, and closes xc/xs on all exits (vchan-socket-proxy.c:226-277); the unset ctrl->blocking is already filed as X44-0247-04.
+XF44-0248	construct_node	clean	clean	Walks up to first existing ancestor and allocates missing nodes with checked talloc/add_child and unprivileged ownership set to conn->id (core.c:1429-1500).
+XF44-0248	get_node	clean	clean	Canonicalizes path, reads mutable node copy, and enforces perm via get_node_chk_perm() (core.c:1288-1302).
+XF44-0248	get_node_const	clean	clean	Canonicalizes path, reads const node view, and enforces perm via get_node_chk_perm() (core.c:1304-1318).
+XF44-0249	delnode_sub	clean	lead	Missed caller half of X44-0253-04: calls access_node(..., NODE_ACCESS_DELETE) (clearing i->ta_node) before domain_nbentry_dec(conn, get_node_owner(node)) (core.c:1700-1708). For a transaction-cached node whose owner domain died, domain_nbentry_dec() calls corrupt() and fails, delnode_sub() returns WALK_TREE_ERROR_STOP (triggering a second corrupt() in rm_node()), clean_store() deletes the transaction copy while leaving the child in parent->children, and subsequent XS_RM calls loop corrupt() unthrottled.
+XF44-0249	keys_equal_fn	clean	clean	Returns 0 == strcmp(key1, key2) on NUL-terminated canonical node paths (core.c:2324-2327).
+XF44-0249	corrupt	clean	clean	Saves/restores errno, safely handles talloc_vasprintf() OOM via str ?: "ENOMEM", logs, and invokes check_store() (core.c:2502-2521); abuse is in its callers (X44-0249-02, X44-0253-04, V-026-01).
+XF44-0250	read_state_global	clean	clean	Restores dom0-only live-update socket and evtchn fds from trusted state record (core.c:3137-3145).
+XF44-0250	dump_state_nodes	clean	clean	Dom0-only live-update walk of "/" plus @releaseDomain and @introduceDomain, propagating data.err on any failure (core.c:3118-3135).
+XF44-0250	read_state_buffered_data	clean	clean	Dom0-only live-update restore reconstructing partial/delayed input and partial/queued output records from trusted state written by the prior xenstored (core.c:3185-3260).
+XF44-0251	node_to_node_perms	clean	clean	Copies num_perms and perms pointer into struct node_perms (core.h:265-270); pure accessor.
+XF44-0251	node_perms_to_node	clean	clean	Copies perms->num (already bounded by ACC_NPERM = 5 in do_set_perms) and perms->p into node (core.h:283-288).
+XF44-0251	domain_is_unprivileged	clean	clean	Guards conn != NULL and delegates to domid_is_unprivileged(conn->id) (core.h:390-393).
+XF44-0252	alloc_domain	clean	clean	Zero-allocates struct domain, initializes quotas/features/generation, frees on hashtable_add failure, and installs destroy_domain destructor (domain.c:868-900); unintroduced pre-alloc is in caller domain_alloc_permrefs (X44-0253-01).
+XF44-0252	ignore_connection	clean	clean	Sets interface->error if supported, marks ignored, drops watches/transactions/buffers, frees and NULLs conn->in, and frees socket connections (domain.c:1087-1105); leaving conn->delayed on an ignored connection during dom0 live-update affects only that connection (H1-xenstored part 03-f, dropped).
+XF44-0252	find_domain_struct	clean	clean	Read-only domhash lookup by domid returning NULL when absent (domain.c:760-763).
+XF44-0253	domain_check_acc	clean	clean	Iterates check_store's temporary domains hashtable with domain_check_acc_cb (domain.c:2493-2496).
+XF44-0253	acc_drop	clean	clean	Unlinks and frees every staged changed_domain on conn->acc_list (domain.c:1933-1941).
+XF44-0253	domain_check_acc_init_sub	clean	clean	Allocates temporary domain_acc with -d->acc_val[ACC_NODES] (bounded <= INT_MAX) and frees on hashtable_add error (domain.c:2417-2441).
+XF44-0254	set_special_fds	clean	clean	Registers internal log-reopen pipe and listening Unix socket into poll_fds with != -1 guards (posix.c:367-375).
+XF44-0254	hashtable_search_entry	clean	clean	Standard bucket-chain walk with hashvalue == e->h guard before eqfn (hashtable.c:144-162); collision DoS comes from unkeyed hash() already filed as X44-0254-01.
+XF44-0254	list_del	clean	clean	Standard doubly-linked list unlink with LIST_POISON1/2 poisoning (list.h:110-115).

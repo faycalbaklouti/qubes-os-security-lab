@@ -1,0 +1,22 @@
+No leads
+
+## Rationale
+
+All 11 functions in `xen/include/xen/vpci.h:1-317` (tree `r43`, Xen 4.19.6 + Qubes release4.3 rel 9) were checked for attacker reachability under the Qubes OS 4.3 threat model and inspected for clear memory-safety bugs (including dom0-only `code-note` defects).
+
+### Class check (D0 confirmed, 0 class changes)
+- Six functions (`vpci_assign_device`, `vpci_deassign_device`, `vpci_dump_msi`, `vpci_read`, `vpci_write`, `vpci_process_pending`, lines 278-304) live in the `#else /* !CONFIG_HAS_VPCI */` branch and are not compiled (`not-built`) because `trees/r43/xen/.config` sets `CONFIG_HAS_VPCI=y` (via `xen/arch/x86/Kconfig:32: select HAS_VPCI if HVM`).
+- The five compiled inline functions (`vpci_add_register`, `vmsix_table_base`, `vmsix_table_addr`, `vmsix_table_size`, `vmsix_entry_nr`) are reachable only from vPCI initialization and MSI-X/BAR handlers registered by `vpci_assign_device()` (`xen/drivers/vpci/vpci.c:137`), which returns 0 immediately when `!has_vpci(pdev->domain)`.
+- `emulation_flags_ok()` (`xen/arch/x86/domain.c:750-766`) strictly rejects `X86_EMU_VPCI` for all PV domains and all non-hardware HVM/PVH domains (including HVM/PVH AppVMs, PV stub domains, and PCI-passthrough driver domains). Only `is_hvm_domain(d) && is_hardware_domain(d)` (PVH dom0, created at `xen/arch/x86/setup.c:908-915` only when `opt_dom0_pvh` is enabled) can have `has_vpci(d)` true, and `CONFIG_HAS_VPCI_GUEST_SUPPORT` is unset in `r43/xen/.config`. Under Qubes OS 4.3 defaults, `CONFIG_PV=y` and dom0 boots as PV (`opt_dom0_pvh == false`), so no domain on the system has `has_vpci(d)` enabled.
+
+### Memory-safety and bug-class audit
+- `vpci_add_register` (lines 50-58): thin 6-argument forwarding wrapper to `vpci_add_register_mask(..., 0, 0, 0, 0)` (`xen/drivers/vpci/vpci.c:232-292`), which checks size/alignment/offset/mask constraints, checks allocation failure, and inserts under `vpci->lock`.
+- `vmsix_table_base` (lines 233-237): indexes `vpci->header.bars[vpci->msix->tables[nr] & PCI_MSIX_BIRMASK].guest_addr`. Every caller passes `nr` in `{0, 1}` (`ARRAY_SIZE(msix->tables) == 2`). `init_msix()` (`xen/drivers/vpci/msix.c:731-766`, already including the fix from upstream `53859596c0`) validates `bir < ARRAY_SIZE(pdev->vpci->header.bars)` (7), checks `bars[bir].type` is `VPCI_BAR_MEM32` or `VPCI_BAR_MEM64_LO` (indices 0..5), and verifies `(uint64_t)offset + size <= bars[bir].size` before installing `pdev->vpci->msix`. `msix->tables` is never mutated after `init_msix()`. Although upstream later added `vmsix_table_host_{base,addr}` (`d98df4c531`) for domU vPCI where `guest_addr` can differ from `addr`, in `r43` only PVH dom0 can use vPCI and `bar->guest_addr == bar->addr` in every hwdom path (`init_header`, `bar_write`, `rom_write`).
+- `vmsix_table_addr` (lines 239-243): unsigned 64-bit `paddr_t` addition of `vmsix_table_base(vpci, nr)` and `(vpci->msix->tables[nr] & ~PCI_MSIX_BIRMASK)`; no undefined behavior or out-of-bounds access.
+- `vmsix_table_size` (lines 250-256): `msix->max_entries` is initialized to `(control & PCI_MSIX_FLAGS_QSIZE) + 1` (`[1, 2048]`, fitting in `uint16_t max_entries : 12`), so table size is `[16, 32768]` and PBA size is `[8, 256]`; neither overflows nor evaluates to 0.
+- `vmsix_entry_nr` (lines 258-262): returns `entry - msix->entries`. Both callers (`xen/drivers/vpci/msix.c:614` via `get_entry()` after `msix_find()` and `!adjacent_handle()` under `read_lock(&d->pci_lock)`, and `xen/arch/x86/hvm/vmsi.c:1050` via `update_entry()`) pass a pointer strictly within `msix->entries[0 .. max_entries-1]`.
+- Non-function declarations and macros (`VPCI_ECAM_BDF`, `VPCI_MAX_VIRT_DEV`, `REGISTER_VPCI_INIT`, `struct vpci`, `struct vpci_msix`, `struct vpci_msi`, `struct vpci_vcpu`): no memory-safety defects; bitfield widths and array bounds match all callers.
+
+### XSA history and upstream cross-check
+- `xsa-history.tsv` records no XSAs touching `xen/include/xen/vpci.h` (the single vPCI entry is `XSA-492` in `xen/drivers/vpci/header.c`, which split an XSM `.iomem_mapping` hook and does not affect `vpci.h`).
+- Checked upstream `/srv/qubes-lab/repos/xen` (`HEAD` `119f9b8f47`) and `trees/r44/xen/include/xen/vpci.h`: later upstream commits made `vpci_add_register` out-of-line (`62cb3c7510`), introduced `vmsix_table_host_{base,addr}` (`d98df4c531`), and moved internal helpers to `xen/drivers/vpci/private.h` (`c6f5590c93`). No unfixed memory-safety defect affects `r43/xen/include/xen/vpci.h`.

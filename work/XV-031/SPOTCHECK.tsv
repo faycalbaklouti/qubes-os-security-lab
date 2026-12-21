@@ -1,0 +1,31 @@
+lane	function	reviewer verdict	your verdict	reason
+XF43-0037	__page_to_virt	clean	clean	pointer arithmetic on frame_table entries that come from Xen's own allocator; no guest value reaches it
+XF43-0037	pte_flags_to_cacheattr	clean	clean	masks the PAT, PCD and PWT bits of the PTE flags into 0..7, so the XEN_MSR_PAT shift in get_page_from_l1e() (mm.c:955) stays below 64
+XF43-0037	invalidate_icache	clean	clean	empty on x86
+XF43-0038	put_page_from_l4e	clean	clean	skips non-present and self-referencing entries, which get_page_from_l4e() refuses with linear page tables off, so the references balance
+XF43-0038	domain_get_maximum_gpfn	clean	clean	returns a bound; the PV value is guest-written, but callers only report it back
+XF43-0038	get_page_from_l3e	clean	clean	checks l3_disallow_mask() before get_page_and_type_from_mfn(); the linear-page-table fallback returns 0 in this build
+XF43-0039	_put_page_type	clean	clean	the cmpxchg protocol is sound; its -EINTR return is mishandled only by callers (X43-0039-01, X43-0040-02)
+XF43-0039	init_xen_l4_slots	clean	clean	rewrites every Xen slot from idle_pg_table after the guest slots were validated
+XF43-0039	mod_l3_entry	clean	clean	flag check comes before the fast path; the reference taken is dropped again when UPDATE_ENTRY fails (ol3e = nl3e)
+XF43-0040	get_page_type_preemptible	clean	clean	thin wrapper; its callers handle -EINTR and -ERESTART
+XF43-0040	get_page_type	clean	clean	every caller passes a writable, seg_desc or shared type, which can't return -EINTR or -ERESTART
+XF43-0040	do_mmuext_op	clean	clean	each sub-op checks ownership, address bounds, LDT size and page types; the one index issue is in vcpumask_to_pcpumask() (X43-0040-03)
+XF43-0041	__do_update_va_mapping	clean	clean	XSM, L1 ownership, page lock and type are checked before mod_l1_entry(); the missing flush for foreign PTEs is X43-0038-02
+XF43-0041	virt_to_xen_l3e	clean	clean	Xen-internal addresses only; the allocation is re-checked under map_pgdir_lock
+XF43-0041	arch_memory_op	clean	clean	set_memory_map is bounded by E820MAX and needs XSM_TARGET; the machine map and PoD target need XSM_PRIV; the own map is clamped
+XF43-0042	paging_invlpg	clean	clean	canonical check, then a local invalidation only
+XF43-0042	ioremap	clean	clean	maps only Xen-registered physical ranges; a vmap failure is checked before the offset is added
+XF43-0042	get_upper_mfn_bound	clean	clean	reads globals only
+XF43-0043	write_p2m_entry	clean	clean	p2m_entry_modify() accounting runs under paging_lock; the branch without it only runs before the domain has a vCPU (toolstack build)
+XF43-0043	p2m_flags_to_access	clean	clean	pure flag test
+XF43-0043	p2m_pt_change_entry_type_global	clean	clean	fixed 512-entry walk under the p2m lock; a write error stops the loop; flush when anything changed
+XF43-0044	change_entry_type_global	clean	clean	wrapper that runs under the caller's p2m lock
+XF43-0044	p2m_put_gfn	clean	clean	unlock wrapper
+XF43-0044	p2m_finish_type_change	clean	clean	bounded by max_mapped_pfn; the unlocked altp2m walk (V-031-03) is recorded in the row itself and is inactive under Qubes defaults
+XF43-0045	map_mmio_regions	clean	clean	64 iterations per call, behind the domctl's I/O permission checks on both domains
+XF43-0045	np2m_schedule	clean	clean	returns early without nested HVM
+XF43-0045	relinquish_p2m_mapping	clean	clean	dom0 teardown only and preemptible; r43 lacks ac607edc2e, so the refusal of X44-0108-03 can't happen here
+XF43-0046	_acquire_resource	clean	clean	dispatches on the type that acquire_resource() already validated
+XF43-0046	xenmem_add_to_physmap_batch	clean	clean	handle subranges, continuation index, res0 and INVALID_GFN are checked; gmfn_range is refused before this function
+XF43-0046	__copy_mfn_to_guest_offset	clean	clean	every caller checks the handle subrange first
