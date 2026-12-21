@@ -1,4 +1,4 @@
-# Status of the 12 December completion pass (regenerated 2026-12-21 04:29 UTC)
+# Status of the 12 December completion pass (regenerated 2026-12-21 04:31 UTC)
 Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main lab host and writes `SUMMARY.md` when it finishes. Lanes without a SUMMARY.md were still running (or stopped) at this time; read their newest files to see where they were.
 
 | Lane dir | Last change (UTC) | SUMMARY.md | Status file | First line of SUMMARY.md |
@@ -42,7 +42,7 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `COMMENTS-20261214` | 2026-12-16 16:54 | yes |  | COMMENTS-20261214: comments by others on GitHub threads we contributed to |
 | `COMMUNITY-SEC-DRAFT` | 2026-12-17 03:16 | yes |  | COMMUNITY-SEC-DRAFT: reports of six security findings in three community projects |
 | `CORRECTIONS-20261217` | 2026-12-17 02:09 | yes |  | CORRECTIONS-20261217: four texts behind the facts |
-| `COUNCIL` | 2026-12-21 02:18 | no |  |  |
+| `COUNCIL` | 2026-12-21 04:30 | no |  |  |
 | `COVERAGE-A1-UNLISTED-20261217` | 2026-12-17 22:56 | yes |  | COVERAGE-A1-UNLISTED-20261217: the three repositories without a PLAN.md line |
 | `COVERAGE-A1-UNLISTED-20261217-ver` | 2026-12-17 23:07 | yes |  | COVERAGE-A1-UNLISTED-20261217-ver: independent verification of COVERAGE-A1-UNLISTED-20261217 |
 | `COVERAGE-GAPS-20261214` | 2026-12-16 16:54 | no |  |  |
@@ -104,7 +104,7 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `DOCS-REFRESH-20261220-0933` | 2026-12-20 10:29 | yes |  | DOCS-REFRESH-20261220-0933: summary |
 | `DOCS-REFRESH-20261220-1536` | 2026-12-20 16:28 | yes |  | DOCS-REFRESH-20261220-1536: summary |
 | `DOCS-REFRESH-20261220-2140` | 2026-12-20 22:41 | yes |  | DOCS-REFRESH-20261220-2140: summary |
-| `DOCS-REFRESH-20261221-0343` | 2026-12-21 03:49 | no |  |  |
+| `DOCS-REFRESH-20261221-0343` | 2026-12-21 04:12 | no |  |  |
 | `DOCS-UPSTREAM-STATUS-20261217-1430` | 2026-12-18 16:16 | yes |  | DOCS-UPSTREAM-STATUS-20261217-1430: summary |
 | `DOCS-WORKAROUNDS` | 2026-12-16 16:54 | yes |  | DOCS-WORKAROUNDS: rewrite of `advisories/WORKAROUNDS.md` |
 | `DRIVER-SMOKE-20261215` | 2026-12-16 16:54 | no |  |  |
@@ -1477,6 +1477,7 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `XF44-0223` | 2026-12-21 04:27 | yes |  | Summary: XF44-0223 (`X44-0223`, `tools/libs/light/libxl_dm.c:2392-3838`) |
 | `XF44-0224` | 2026-12-21 04:26 | yes |  | Summary — XF44-0224 (`X44-0224`, `tools/libs/light/libxl_dom.c:1-1465`, tree `r44`) |
 | `XF44-0225` | 2026-12-21 04:18 | yes |  | Summary: XF44-0225 (Chunk X44-0225) |
+| `XF44-0226` | 2026-12-21 04:31 | no |  |  |
 | `XF44-0227` | 2026-12-21 04:17 | no |  |  |
 | `XF44-0228` | 2026-12-21 04:17 | no |  |  |
 | `XF44-0229` | 2026-12-21 04:16 | no |  |  |
@@ -1516,7 +1517,7 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `XV-011` | 2026-12-21 04:12 | yes |  | XV-011 summary |
 | `XV-012` | 2026-12-21 03:59 | yes |  | XV-012 summary |
 | `XV-013` | 2026-12-21 03:30 | no |  |  |
-| `XV-014` | 2026-12-21 04:28 | no |  |  |
+| `XV-014` | 2026-12-21 04:30 | yes |  | XV-014: summary |
 | `XV-015` | 2026-12-21 03:28 | no |  |  |
 | `XV-016` | 2026-12-21 04:15 | yes |  | XV-016 summary |
 | `XV-017` | 2026-12-21 03:38 | no |  |  |
