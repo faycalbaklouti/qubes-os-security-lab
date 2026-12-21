@@ -75,13 +75,6 @@ machines is published once, and its entry lists the other places it goes. See `o
 ## ops/hosts/aws2/root/.omo/agent/
 
 - `AGENTS.md`: aws2 `/root/.omo/agent/AGENTS.md`
-
-## ops/hosts/aws2/root/.omo/agent/extensions/
-
-- `refusal-fallback.ts`: aws2 `/root/.omo/agent/extensions/refusal-fallback.ts`
-
-## ops/hosts/aws2/root/.omo/agent/
-
 - `refusal-fallback.json`: aws2 `/root/.omo/agent/refusal-fallback.json`
 - `settings.json`: aws2 `/root/.omo/agent/settings.json`
 
@@ -213,7 +206,7 @@ machines is published once, and its entry lists the other places it goes. See `o
 ## ops/omo/extensions/
 
 - `goal-refusal-guard.ts`: workstation `~/.omo/agent/extensions/goal-refusal-guard.ts`
-- `refusal-fallback.ts`: workstation `~/.omo/agent/extensions/refusal-fallback.ts`
+- `refusal-fallback.ts`: workstation `~/.omo/agent/extensions/refusal-fallback.ts`; also aws2 `/root/.omo/agent/extensions/refusal-fallback.ts`
 
 ## ops/omo/
 
