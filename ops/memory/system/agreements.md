@@ -2,7 +2,7 @@
 description: Agreements - standing working agreements with my person, with how often each was broken
 ---
 - [global] Post Matrix status notes in the earlier style: one flowing paragraph per lane or event, starting with a bold label (Finished/Unconfirmed lead/Started), with concrete counts and proof links; no headings or bullet lists. <!-- id: fbbb624581; by: agent; n: 1; since: 2026-12-12; last: 2026-12-12; status: active -->
-- [global] Ensure the omo goal can never be interrupted or blocked by provider policy refusals; a policy-blocked goal must be reopened automatically. <!-- id: 02db676de3; by: agent; n: 1; since: 2026-12-14; last: 2026-12-14; status: active -->
+- [global] The user complained that the goal keeps pausing, which repeats the existing agreement that the omo goal must never be interrupted or blocked. <!-- id: 02db676de3; by: agent; n: 2; since: 2026-12-14; last: 2026-12-21; status: active -->
 - [project] Have Fable rewrite the user-facing documents in the lab repo (qubes-os-security-lab) and keep them up to date in general. The goal is better prose and visual design, so the rendered markdown reads clearly. <!-- id: 09bac07a6b; by: agent; n: 1; since: 2026-12-14; last: 2026-12-14; status: active -->
 - [global] Always disclose fully which models were used for all steps in every issue and PR; PR bodies must name the models in the closing disclosure sentence, not only on the proof page. <!-- id: 09ec23e95a; by: agent; n: 2; since: 2026-12-14; last: 2026-12-16; status: active -->
 - [global] Do not judge text by word count; judge it in linguistic terms. <!-- id: 1e18848ca2; by: agent; n: 1; since: 2026-12-14; last: 2026-12-14; status: active -->
@@ -52,11 +52,14 @@ description: Agreements - standing working agreements with my person, with how o
 - [global] Bestelle jede fehlende Hardware-Plattform ohne Zögern, wenn ein Test sie braucht (nur über vorhandene Konten). <!-- id: 91970b85c8; by: agent; n: 1; since: 2026-12-19; last: 2026-12-19; status: active -->
 - [global] Bei einer Claude-Ablehnung (Safeguard) dieselbe Anfrage auf Claude wiederholen, bis sie durchgeht, zusätzlich zum Fallback auf Neon. <!-- id: 0d5eea5d6e; by: agent; n: 1; since: 2026-12-21; last: 2026-12-21; status: active -->
 - [global] Wenn Claude als Verifier/Reviewer ablehnt (Cyber-Safeguards), darf Gemini 4 Neon als Reviewer einspringen; nur bei Ablehnung. <!-- id: 1cfb084cc6; by: agent; n: 1; since: 2026-12-21; last: 2026-12-21; status: active -->
+- [global] Report all normal (non-security) Xen bugs to xen-devel in public, with proposed fixes; security-graded findings still go to security@xenproject.org. <!-- id: 7234382a42; by: agent; n: 1; since: 2026-12-21; last: 2026-12-21; status: active -->
 - [project] Öffne für jedes verifizierte, ungepatchte Xen-Problem ein qubes-issues-Ticket mit verifizierter Auswirkung/Risiko, Severity und Proofs, damit das Qubes-Team es richtig einstufen kann. <!-- id: b578f87feb; by: agent; n: 1; since: 2026-12-21; last: 2026-12-21; status: active -->
 <!-- agreement-event: 01908325b2871d51d18f664bcbbcffe5cd49493c968f9545f3677c62a88cbaf4 -->
 <!-- agreement-event: 0237a4a56a9eac88d7ae3c6648db3df564e7d79cb701390576d38cc4934b34fc -->
 <!-- agreement-event: 055142eb905e642bf809c01957d9f833d33052cf9d342a3cece9655d5822b65a -->
 <!-- agreement-event: 0ca08cf47020d60d1482429d92d939fab5cedd19f94829e7ee0305088c1533c6 -->
+<!-- agreement-event: 0ebe574e283b6498eee6f03db4a5f654c8e01743f50fba05baca9a4c7419239d -->
+<!-- agreement-event: 11dc6b9b1c83306bf0b89cf8d2a8b18626af5ae61f6991827533680e5f0861f7 -->
 <!-- agreement-event: 1222f2fa3211be34fadd02efad14b632dbba7106b977d0cd242422fe52ae8d01 -->
 <!-- agreement-event: 185db8bcf3e8042d5e9065d6b34e326c87d52e9b38ecd670f7632abb4808051f -->
 <!-- agreement-event: 18e47e3063372941b3fad57c159e4caf5e878360cc2ef9fb7ebf60fb1faa9a64 -->

@@ -1108,3 +1108,6 @@
 - 2026-12-21 10:05 UTC opened https://github.com/QubesOS/qubes-issues/issues/11436 with the Minor bug report (Markdown template) (post_apply, verdict XEN-QI-5-05-issue.json)
 - 2026-12-21 10:05 UTC set the body of https://github.com/QubesOS/qubes-issues/issues/11420 (post_apply, verdict XEN-QI-55-edit.json)
 - 2026-12-21 10:11 UTC opened https://github.com/QubesOS/qubes-issues/issues/11437 with the Bug report (Markdown template) (post_apply, verdict XEN-QI-4-issue.json)
+- 2026-12-21 11:40 UTC opened https://github.com/QubesOS/qubes-issues/issues/11438 with the Bug report (Markdown template) (post_apply, verdict XEN-QI-8-issue.json)
+- 2026-12-21 12:16 UTC set the body and title of https://github.com/QubesOS/qubes-issues/issues/11325 (post_apply, verdict XEN-QI-1-edit.json)
+- 2026-12-21 12:16 UTC opened https://github.com/QubesOS/qubes-issues/issues/11439 with the Minor bug report (Markdown template) (post_apply, verdict XEN-QI-5-03-issue.json)
