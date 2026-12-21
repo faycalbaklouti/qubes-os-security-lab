@@ -23,3 +23,7 @@ X44-0091-01 may repeat EXP-U71 finding-01 and X44-0014-01; X44-0091-02 may repea
 ## Progress 03:18Z
 
 All 11 leads have draft verdicts in draft/verify.d/ (4 duplicate, 6 code-note, 1 refuted). Index runs for the 10 kept leads: tmp/idx2/ on aws2 (query texts in queries.tsv), run 03:15-03:17Z. Spot-check sample (shuf -n 3 --random-source=<(yes 010) over the clean rows): 26 functions, XF44-0092 has no clean rows and XF44-0086 has 2. ledger_check.py: OK for all 10 lanes. LEDGER.times: present for all 10, one line per ledger row, distinct times spread over each session (largest batch 10 of 27 rows in XF44-0091); no lane written in one go.
+
+## Progress 03:31Z
+
+VERIFY.md, VARIANTS.md, SPOTCHECK.tsv, REDO.tsv and SUMMARY.md written; draft/ removed from the lab host; STATUS written last.

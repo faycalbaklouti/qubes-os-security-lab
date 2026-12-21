@@ -1,0 +1,57 @@
+# XV-010 variants of the kept leads
+
+VERDICT V-010-01: duplicate XSA-551
+VERDICT V-010-02: duplicate XSA-551
+VERDICT V-010-03: needs-lab
+
+Method: each lead that was not refuted got one `xenidx.py similar` run and two `xenidx.py query --tree r44` runs, with `-k 15`, on aws2 between 03:15 and 03:17Z. That is 10 of the 11 leads; X44-0090-01 was refuted. The exact query texts are in `idx/queries.tsv` and the raw output is in `idx/<lead>.{similar,query1,query2}.tsv` in this lane dir. I read the top hits, then grepped r44 for the exact code pattern of each lead. Only locations that no lead already names get a `V-010` entry; the hits I checked are listed per lead after the entries.
+
+## LEAD V-010-01 | xen/arch/x86/pv/emul-priv-op.c:1374 | pv_emulate_privileged_op() takes the address size from a CS descriptor that may have both L and DB set
+
+VERDICT V-010-01: duplicate XSA-551
+
+The function reads the descriptor behind `regs->cs` with `pv_emul_read_descriptor()` and checks only S, P and CODE (1374-1379). It then sets `addr_size = ar & _SEGMENT_L ? 64 : ar & _SEGMENT_DB ? 32 : 16` (1391). The descriptor comes from the guest's own GDT or LDT, not from the hidden CS state, and a 64-bit PV guest can store a descriptor with both L and DB set. Hardware refuses to load such a descriptor into CS, so the address size Xen picks can differ from the mode the guest code is really running in. Reached by 64-bit PV vCPUs: dom0 and the PV stub domains. The effect stays inside the calling vCPU, because the emulator decodes the guest's own instruction bytes in the wrong mode and only the priv-op hooks act on them. Unlike X44-0087-01, `cpu_policy` is set here (1372), so there is no NULL read. The XSA-551 commit message lists this location ("both pv_emulate_privileged_op() and pv_ro_page_fault() set it up incorrectly"), and the fix adds `(lma && (ar & _SEGMENT_L) && (ar & _SEGMENT_DB))` to the check. Not fixed in r44, r43, dev-qubes or the Qubes queues, for the same reason as X44-0087-01.
+
+## LEAD V-010-02 | xen/arch/x86/pv/ro-page-fault.c:419 | pv_ro_page_fault() assumes every 64-bit PV vCPU runs 64-bit code
+
+VERDICT V-010-02: duplicate XSA-551
+
+`pv_ro_page_fault()` sets `addr_size = is_pv_32bit_domain(currd) ? 32 : BITS_PER_LONG` and uses it for `.addr_size`, `.sp_size` and `.lma` (419-425), without looking at the current CS descriptor. A 64-bit PV guest can run 32-bit code segments, and a write from such code to a read-only page-table page (ptwr) or to an `mmio_ro` page is then decoded as 64-bit code. The effect stays inside the calling vCPU: the write is emulated wrongly, and `ptwr_emulated_update()` still validates whatever PTE results. `cpu_policy` is set (430). The XSA-551 fix reads the CS descriptor here and derives `addr_size` from it, as in V-010-01. Not fixed in the Qubes trees.
+
+## LEAD V-010-03 | xen/arch/x86/pv/misc-hypercalls.c:68 | set_debugreg() stores to v->arch.dr[reg] with a guest-chosen 32-bit index and no array_access_nospec()
+
+VERDICT V-010-03: needs-lab
+
+Code (r44): `do_set_debugreg(int reg, unsigned long value)` (16-19) passes the guest's `reg` unchanged to `set_debugreg(current, reg, value)`, whose parameter is `unsigned int reg`. In `case 0 ... 3:` (64) the only condition is `breakpoint_addr_ok(value)`, which is `__addr_ok()` on the value (debugreg.h:96), and the store `v->arch.dr[reg] = value` (68) is not hardened. `v->arch.dr` has four entries. The read side does what the write side doesn't: `x86emul_read_dr()` uses `array_access_nospec(curr->arch.dr, reg)` (x86_emulate/util-xen.c:174), and Xen hardens other guest-indexed stores the same way (hypercall.c:47, lib/cpu-policy/copy-from-buffer.c:87-138, p2m-ept.c:1588-1589). The build has `CONFIG_SPECULATIVE_HARDEN_ARRAY=y` and `CONFIG_SPECULATIVE_HARDEN_BRANCH=y` (xen/.config:70-71). Both options only harden accesses that carry an explicit annotation (common/Kconfig:245-272), and with `-fno-jump-tables` (arch.mk:41, 60) the `reg <= 3` test is a plain conditional branch.
+
+Reach: the `set_debugreg` hypercall from any 64-bit PV guest kernel: the PV stub domains under Qubes defaults, and dom0. The guest chooses all 32 bits of `reg` and the whole value. HVM and PVH guests don't have this hypercall. The emulator path (`x86emul_write_dr()`, util-xen.c:206-227) passes a decoded register number of at most 15.
+
+Defect: no architectural defect, because `case 0 ... 3` bounds the index. It is a speculation gap. If the bounds branch is mispredicted, the store can run transiently with an index up to 2^32-1, at an offset of up to 32 GiB from `v->arch.dr`, with a guest-chosen value. Unlike X44-0087-04 and X44-0032-02, whose transient range stays inside the calling vCPU's own structure, this one is not confined to the calling domain's state, and it is a store.
+
+What a lab check should observe: first, in the shipped r44 and r43 `xen-syms`, the disassembly of `set_debugreg()` between the `reg <= 3` comparison and the store `mov %value, off(%vcpu,%reg,8)`. The gap is present if that stretch has no index masking (the `cmp`/`sbb`/`and` sequence that `array_index_nospec()` produces, as in `x86emul_read_dr()`) and no LFENCE. Only if it is present, a transient-execution check that a mispredicted call with an out-of-range `reg` brings the cache line of the computed target address into the cache. Such a check observes only cache state and reads no data, in line with the no-PoC rule.
+
+Newer code: unchanged in dev-qubes 119f9b8f47 (line 69) and upstream staging 4d908c5ec8 (line 69). r43 has the same line (misc-hypercalls.c:67). No XSA.
+
+Earlier reports: none as a finding. The X44-0088 reviewer saw the store and judged it harmless because it "is a write (not a secret-dependent load)" (XF44-0088/CHECKLIST.md:25). That reasoning leaves out transient stores, which Xen hardens elsewhere.
+
+## Hits checked per lead
+
+X44-0087-01 (decoder run with no CPU policy and no address size): the similar run named `pv_emulate_privileged_op()` (V-010-01), `pv_inject_sw_interrupt()`, `svm_emul_swint_injection()`, `emulate_forced_invalid_op()` and `pv_emulate_invalid_op()`; the last four don't use the decoder. The queries named `x86_decode_insn()`, `x86emul_decode()`, `hvm_emulate_init_once()` and `hvm_emulate_init_per_insn()`, which set both fields (hvm/emulate.c:2944, 2959-2962), and their users `hvm_emulate_one_insn()` and the two SVM length helpers (hvm/svm/emulate.c:74-76, 119-121). I also grepped every decoder and emulator call in r44: `pv_ro_page_fault()` (V-010-02), `mm/shadow/` (sets both, and `CONFIG_SHADOW_PAGING` is off), and `pv_emulate_gate_op()` (no `cpu_policy`, but it is built only with `CONFIG_PV32`, which is off, pv/Makefile:5; XSA-551 fixes it too).
+
+X44-0087-02 (GS base read from the live register under FRED): `hvmemul_read_segment()`, the VMX/SVM segment getters and the emulator's own segment loaders work on saved VMCS/VMCB or descriptor state, not on the live MSR. I grepped every live GS-base read in r44. The register dump at traps.c:136-147 reads both MSRs raw under FRED, which affects diagnostic output only. vmx.c:725, 2765 and 3474 handle the HVM guest's shadow GS, which FRED events from ring 0 don't swap. domain.c:1983/1988, pv/domain.c:526-537, misc-hypercalls.c:216 and 253-256, and emul-priv-op.c:930 handle FRED; emul-priv-op.c:936 returns the cached `gs_base_user`. No new location.
+
+X44-0087-03 (fault address computed from a different length than the copy): the similar hits (`read_io()`, `write_io()`, `admin_io_okay()`, `iopl_ok()`, `guest_io_read/write()`, `check_guest_io_breakpoint()`, the HVM I/O bitmap helpers) don't copy from the guest with fault reporting. Every `... - rc` fault-address computation in xen/arch/x86 uses the copied length: emul-inv-op.c:27 and 38, emul-priv-op.c:664-665 (`rep_ins()`), 732 (`rep_outs()`) and 1332 (`insn_fetch()`), ro-page-fault.c:44 and 59. emul-gate-op.c:150, 299 and 366 are not built. No new location.
+
+X44-0087-04 (register array indexed by a guest number without array_access_nospec()): `hvmemul_read_cr()` is the known X44-0032-02. `hvm_mov_from_cr()` and `x86emul_read_dr()` are hardened. The XCR readers switch on constant cases without an array (util-xen.c:120-124). The other variable-index register-array accesses found by grep take Xen-chosen indexes (hvm.c:2260, vvmx.c:2804-2810) or bounded loop counters (domctl.c:1544/1601, domain.c:1158-1426, emul-priv-op.c:351). The one guest-indexed store without hardening is misc-hypercalls.c:68 (V-010-03).
+
+X44-0088-01 (target vCPU checked against the caller's CPU policy): the similar hits (`do_set_debugreg()`, `do_get_debugreg()`, `x86emul_write_dr()`, `activate_debugregs()`, the VMX/SVM debug-register restore paths) all act on the current vCPU or use its own domain. Grep for `curr->domain->arch.cpu_policy` and `current->domain->arch.cpu_policy` gives four sites: shadow/hvm.c:323 (not built), hvm/emulate.c:2944 and pv/traps.c:73, which act on the current vCPU, and the lead. No new location.
+
+X44-0089-01 (trap_bounce flags left set when no callback is registered): `set_guest_machinecheck_trapbounce()` has the same shape and is covered in the X44-0089-01 verdict; only hardware or dom0 can make a vMCE pending for a PV domain. `pv_inject_event()` and `pv_inject_callback()` write fresh flags. The assembly consumers (`process_nmi`, `process_mce`, `test_all_events`, `create_bounce_frame`) are checked in that verdict. No new location.
+
+X44-0091-01 (IF cleared in a PV guest frame and not set again on the FRED exit): the IDT entry and exit paths force IF (entry.S:234-236, 267-269), and `do_iret()` sets it (pv/iret.c:83-85). Grep for code that clears `X86_EFLAGS_IF` in a guest frame finds emul-priv-op.c:1384 (restored at 1405), iret.c:193 (`compat_iret()`, PV32, not built) and the lead. No new location.
+
+X44-0091-02 (FRED event data copied in the wrong direction): `cpu_regs_fred_info()` is used at traps.c:2277 and 2593, which read the current frame, and at 2578, the only copy from one frame to another (the lead). The other hits (`fixup_exception_return()`, `swap_ex()`, the context-switch and IRET paths, the VMX event code) copy no FRED event data. No new location.
+
+X44-0092-01 (p2m write that fails part-way while the caller drops the grant references): `p2m_add_foreign()` (p2m.c:1968-1983) has the same shape, but a foreign entry takes its own page reference when it is written (`p2m_entry_modify()`, p2m.h:1065-1075). An entry left by a partial failure therefore still holds its reference. `xenmem_add_to_physmap_one()` (p2m.c:2092) maps the domain's own RAM or its own grant-table frame. The MMIO and identity helpers (`set_typed_p2m_entry()`, `set_identity_p2m_entry()`, `p2m_add_identity_entry()`) map no reference-counted RAM, and `set_shared_p2m_entry()` is not built (`CONFIG_MEM_SHARING` is off). The PV grant path doesn't use the p2m. No new location: the missing reference is specific to grant entries, which `p2m_entry_modify()` does not count.
+
+X44-0092-02 (grant unmap that does not check read-only against writable): `replace_grant_pv_mapping()` rejects a PTE whose PRESENT or RW flags differ from the handle's (pv/grant_table.c:279-281). The other hits are the callers (`unmap_common()`, `unmap_and_replace()`), the p2m removal helpers, altp2m (not active), and Xen's own mapping helpers (`hvmemul_unmap_linear_addr()`, `hvm_unmap_guest_frame()`). No new location: the HVM unmap path is the one XSA-543 fixed.

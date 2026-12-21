@@ -1,0 +1,388 @@
+=== dev-qubes branch and tags ===
+* dev-qubes 119f9b8f47 [origin/dev-qubes] tools: combine_two_binaries: expand error message
+4.23-dev-636-g119f9b8f47
+=== diff r44 vs dev-qubes for the 5 files ===
+--- DIFF xen/common/compat/grant_table.c ---
+--- DIFF xen/common/grant_table.c ---
+--- /srv/qubes-lab/runs/completion-20261212/XEN-WAVE-SETUP-20261219/trees/r44/xen/common/grant_table.c	2026-12-19 11:31:47.420299489 +0000
++++ /srv/qubes-lab/repos/xen/xen/common/grant_table.c	2026-12-17 00:16:02.330886439 +0000
+@@ -740,7 +740,7 @@
+     return 0;
+ }
+ 
+-static int _set_status_v1(const grant_entry_header_t *shah,
++static int _set_status_v1(grant_entry_header_t *shah,
+                           struct domain *rd,
+                           struct active_grant_entry *act,
+                           int readonly,
+@@ -832,7 +832,7 @@
+                           domid_t  ldomid)
+ {
+     int      rc    = GNTST_okay;
+-    uint32_t *raw_shah = (uint32_t *)shah;
++    const uint32_t *raw_shah = (const uint32_t *)shah;
+     union grant_combo scombo;
+     uint16_t mask  = GTF_type_mask;
+ 
+@@ -909,7 +909,7 @@
+ }
+ 
+ 
+-static int _set_status(const grant_entry_header_t *shah,
++static int _set_status(grant_entry_header_t *shah,
+                        grant_status_t *status,
+                        struct domain *rd,
+                        unsigned int rgt_version,
+@@ -983,6 +983,13 @@
+ 
+     return ERR_PTR(-EINVAL);
+ }
++
++static bool grant_map_is_ro(struct active_grant_entry *act)
++{
++    ASSERT(spin_is_locked(&act->lock));
++
++    return (act->pin & (GNTPIN_hstw_mask | GNTPIN_devw_mask)) == 0;
++}
+ #endif /* CONFIG_HAS_GRANT_CACHE_FLUSH */
+ 
+ union maptrack_node {
+@@ -1350,13 +1357,19 @@
+ 
+     grant_read_lock(rgt);
+ 
+-    if ( unlikely(evaluate_nospec((rgt->gt_version == 1) !=
+-                                  (status == &shah->flags))) )
++    /*
++     * After a v1 -> v2 change behind our backs "ref" may now be out of
++     * bounds.  While after a v2 -> v1 -> v2 change "ref" would still be
++     * suitably bounded, the underlying status page may have moved.
++     */
++    if ( evaluate_nospec(rgt->gt_version == 1
++                         ? status != &shah->flags
++                         : (ref >= nr_grant_entries(rgt) ||
++                            status != &status_entry(rgt, ref))) )
+     {
+         /*
+-         * After a v1 -> v2 change behind our backs "ref" may now be out of
+-         * bounds.  Recalculate it, but only for reserved entries.  Others
+-         * will have been cleared anyway by the version change.
++         * Recalculate status, but only for reserved entries.  Others will
++         * have been cleared anyway by the version change(s).
+          */
+         if ( ref < GNTTAB_NR_RESERVED_ENTRIES )
+             status = evaluate_nospec(rgt->gt_version == 1)
+@@ -3587,7 +3600,7 @@
+ }
+ 
+ #ifdef CONFIG_HAS_GRANT_CACHE_FLUSH
+-static int _cache_flush(const gnttab_cache_flush_t *cflush, grant_ref_t *cur_ref)
++static int _cache_flush(gnttab_cache_flush_t *cflush, grant_ref_t *cur_ref)
+ {
+     struct domain *d, *owner;
+     struct page_info *page;
+@@ -3622,6 +3635,8 @@
+     owner = page_get_owner_and_reference(page);
+     if ( !owner || !owner->grant_table )
+     {
++        if ( owner )
++            put_page(page);
+         rcu_unlock_domain(d);
+         return -EPERM;
+     }
+@@ -3638,6 +3653,24 @@
+             put_page(page);
+             return act ? PTR_ERR(act) : 1;
+         }
++
++        /*
++         * If the grant mapping is read-only, it must be cleaned as well as
++         * invalidated.  Invalidation without cleaning may modify memory the
++         * granter is expecting not to change.
++         *
++         * It is highly unlikely but legal to have multiple grant mappings of
++         * differing read-only-ness.  If a read-write grant mapping is found
++         * first, then it's fine to invalidate without clean.
++         *
++         * If a read-only grant mapping is found first, a later read-write
++         * mapping could be missed.  Assume that the read-only mapping is the
++         * only mapping.  The cost is a clean of up to 4k, while the saving is
++         * not requiring the search of grant maps to be exhaustive in order to
++         * spot a corner-case expected not to exist in practice.
++         */
++        if ( grant_map_is_ro(act) )
++            cflush->op |= GNTTAB_CACHE_CLEAN;
+     }
+ 
+     v = map_domain_page(mfn);
+--- DIFF xen/common/event_2l.c ---
+--- DIFF xen/common/event_channel.c ---
+--- /srv/qubes-lab/runs/completion-20261212/XEN-WAVE-SETUP-20261219/trees/r44/xen/common/event_channel.c	2026-07-29 18:59:28.000000000 +0000
++++ /srv/qubes-lab/repos/xen/xen/common/event_channel.c	2026-12-17 00:16:02.330886439 +0000
+@@ -40,6 +40,54 @@
+ 
+ #define consumer_is_xen(e) (!!(e)->xen_consumer)
+ 
++#if !defined(CONFIG_HAS_SHARED_INFO) && !defined(CONFIG_EVTCHN_FIFO)
++/*
++ * Placeholder ops for domains with neither a shared_info page nor a FIFO
++ * control block. Such a domain has no ABI to record event state in, so these
++ * are reachable whenever an event is delivered to (or queried on) one of its
++ * ports; they just discard/no-op it. They exist to keep d->evtchn_port_ops
++ * non-NULL.
++ */
++static void cf_check evtchn_none_set_pending(
++    struct vcpu *v, struct evtchn *evtchn) {}
++static void cf_check evtchn_none_noop(
++    struct domain *d, struct evtchn *evtchn) {}
++static bool cf_check evtchn_none_false(
++    const struct domain *d, const struct evtchn *evtchn) { return false; }
++static void cf_check evtchn_none_print_state(
++    struct domain *d, const struct evtchn *evtchn) {}
++
++static const struct evtchn_port_ops evtchn_port_ops_none = {
++    .set_pending   = evtchn_none_set_pending,
++    .clear_pending = evtchn_none_noop,
++    .unmask        = evtchn_none_noop,
++    .is_pending    = evtchn_none_false,
++    .is_masked     = evtchn_none_false,
++    .print_state   = evtchn_none_print_state,
++};
++
++static void evtchn_none_init(struct domain *d)
++{
++    d->evtchn_port_ops = &evtchn_port_ops_none;
++}
++#else /* CONFIG_HAS_SHARED_INFO || CONFIG_EVTCHN_FIFO */
++/*
++ * Declaration only; the call in evtchn_preinit() is DCE'd unless both
++ * configs are off.
++ */
++void evtchn_none_init(struct domain *d);
++#endif /* !CONFIG_HAS_SHARED_INFO && !CONFIG_EVTCHN_FIFO */
++
++static void evtchn_preinit(struct domain *d)
++{
++    if ( IS_ENABLED(CONFIG_HAS_SHARED_INFO) )
++        evtchn_2l_init(d);
++    else if ( IS_ENABLED(CONFIG_EVTCHN_FIFO) )
++        evtchn_fifo_init_ops(d);
++    else
++        evtchn_none_init(d);
++}
++
+ /*
+  * Lock an event channel exclusively. This is allowed only when the channel is
+  * free or unbound either when taking or when releasing the lock, as any
+@@ -633,6 +681,9 @@
+     int            port = 0, rc;
+     unsigned int   pirq = bind->pirq;
+ 
++    if ( is_hvm_domain(d) && !has_pirq(d) )
++        return -EOPNOTSUPP;
++
+     if ( pirq >= d->nr_pirqs )
+         return -EINVAL;
+ 
+@@ -1324,9 +1375,9 @@
+         rc = -EAGAIN;
+     else if ( d->evtchn_fifo )
+     {
+-        /* Switching back to 2-level ABI. */
++        /* Switching back to the default ABI. */
+         evtchn_fifo_destroy(d);
+-        evtchn_2l_init(d);
++        evtchn_preinit(d);
+     }
+ 
+     write_unlock(&d->event_lock);
+@@ -1625,7 +1676,8 @@
+ 
+ int evtchn_init(struct domain *d, unsigned int max_port)
+ {
+-    evtchn_2l_init(d);
++    evtchn_preinit(d);
++
+     d->max_evtchn_port = min_t(unsigned int, max_port, INT_MAX);
+ 
+     d->evtchn = alloc_evtchn_bucket(d, 0);
+--- DIFF xen/common/event_fifo.c ---
+--- /srv/qubes-lab/runs/completion-20261212/XEN-WAVE-SETUP-20261219/trees/r44/xen/common/event_fifo.c	2026-07-29 18:59:28.000000000 +0000
++++ /srv/qubes-lab/repos/xen/xen/common/event_fifo.c	2026-12-17 00:16:02.330886439 +0000
+@@ -62,6 +62,9 @@
+      */
+     smp_rmb();
+ 
++    if ( unlikely(!d->evtchn_fifo) )
++        return NULL;
++
+     if ( unlikely(port >= d->evtchn_fifo->num_evtchns) )
+         return NULL;
+ 
+@@ -71,11 +74,10 @@
+      */
+     smp_rmb();
+ 
+-    p = array_index_nospec(port / EVTCHN_FIFO_EVENT_WORDS_PER_PAGE,
+-                           d->evtchn_fifo->num_evtchns);
++    p = array_index_nospec(port, d->evtchn_fifo->num_evtchns);
+     w = port % EVTCHN_FIFO_EVENT_WORDS_PER_PAGE;
+ 
+-    return d->evtchn_fifo->event_array[p] + w;
++    return d->evtchn_fifo->event_array[p / EVTCHN_FIFO_EVENT_WORDS_PER_PAGE] + w;
+ }
+ 
+ static void cf_check evtchn_fifo_init(struct domain *d, struct evtchn *evtchn)
+@@ -420,6 +422,18 @@
+     .print_state   = evtchn_fifo_print_state,
+ };
+ 
++/*
++ * evtchn_fifo_init_ops()'s only call site is the
++ * IS_ENABLED(CONFIG_EVTCHN_FIFO) branch of evtchn_preinit(), which is never
++ * reached on HAS_SHARED_INFO=y builds because of DCE.
++ */
++#ifndef CONFIG_HAS_SHARED_INFO
++void evtchn_fifo_init_ops(struct domain *d)
++{
++    d->evtchn_port_ops = &evtchn_port_ops_fifo;
++}
++#endif
++
+ static int map_guest_page(struct domain *d, uint64_t gfn, void **virt)
+ {
+     struct page_info *p;
+@@ -562,7 +576,8 @@
+ 
+         evtchn = evtchn_from_port(d, port);
+ 
+-        if ( guest_test_bit(d, port, &shared_info(d, evtchn_pending)) )
++        if ( IS_ENABLED(CONFIG_HAS_SHARED_INFO) &&
++             guest_test_bit(d, port, &shared_info(d, evtchn_pending)) )
+             evtchn->pending = true;
+ 
+         evtchn_fifo_set_priority(d, evtchn, EVTCHN_FIFO_PRIORITY_DEFAULT);
+=== earlier tracker/lane matches ===
+--- EXP-U67-02-teardown-order.md (head 40) ---
+# EXP-U67-02: domain teardown releases foreign grant references before it detaches passed-through devices
+
+Verdict of the verifier lane EXP-U67-ver (Claude Opus 5.5): downgraded from a `sec:low` candidate to `bug:low`, hardening without a demonstrated security impact. Tracker note only: no issue, PR or mail, because non-security submissions are stopped (user decision, 14 Dec).
+
+## What holds
+
+Read on the R4.3 tree (RELEASE-4.19.6 plus the 84 `release4.3` patches), `stable-4.22` 59e7e3917930 and `staging` bc0508cfb96d. `domain_kill()` runs `domain_teardown()` first, and its first step, `gnttab_release_mappings()`, drops the references that the dying domain holds on pages other domains granted to it and clears their `GTF_reading` and `GTF_writing` bits. `pci_release_devices()` and `iommu_free_pgtables()` run later, in `domain_relinquish_resources()`. In between, a device that is still assigned to the dying domain keeps DMA access to those pages: through the shared EPT or the synced IOMMU tables for HVM and PVH, and through the IOMMU entries that the grant map added for PV.
+
+## Why it isn't a security issue as reported
+
+- The window needs a device that is still assigned when `XEN_DOMCTL_destroydomain` runs. libxl, which Qubes OS uses through libvirt, deassigns every PCI device first (`libxl__destroy_domid()` calls `libxl__device_pci_destroy_all()`), and `destroy_domid_pci_done()` stops the destroy when PCI removal reports an error.
+- The one gap is in `pci_remove_detached()`: it logs a failed `xc_deassign_device()` and still reports success (`rc = 0`, `libxl_pci.c:2352` in the R4.3 tree, the same in `staging`). But `deassign_device()` in Xen fails only when the IOMMU is off, the device isn't found, the quarantine set-up runs out of memory or the IOMMU driver returns an error. None of these is under a guest's control in a default install: ATS is off by default, and a VT-d queued-invalidation timeout panics instead of returning an error.
+- Under the Xen threat model the toolstack is trusted. A toolstack that destroys a domain while it still has a device assigned is outside that model.
+
+## Corrections to the finder's report
+
+- XSA-380 (b1ee10be5625) didn't create this order. Xen 4.14 already released grant mappings before `domain_relinquish_resources()`, and the order dates from d884b10778 (2006), before Xen had PCI passthrough. XSA-380 only made the release preemptible and moved it into `domain_teardown()`.
+
+## What a hardening change would do (not written, not sent)
+
+Release the grant mappings after `pci_release_devices()`, or remove their IOMMU entries first. Separately, `pci_remove_detached()` could pass a failed deassign up, so that libxl stops the destroy.
+
+## Evidence
+
+Source extracts with line numbers: `logs/04-directmap-teardown-libxl.log`, `logs/05-directmap-tail-libxl-destroy.log` and `logs/06-deassign-failures-and-dup-search.log` in the EXP-U67-ver lane directory. No live run: the verdict rests on the absence of an attacker-controlled path, which a run can't show.
+
+Models used: finding by Gemini 4 Neon and Gemini 4 Carbon, verification by Claude Opus 5.5.
+--- EXP-U67/SUMMARY.md (head 60) ---
+# EXP-U67 SUMMARY: Xen vCPU Guest-Registered Areas, Remote Updates, and `grant_table.c` Line-by-Line Audit (`4.19.6-9` and `4.22`)
+
+Audited Qubes OS R4.3 `xen-hypervisor-4.19.6-9` (`RELEASE-4.19.6` `54ee7c511a` + all 84 `qubes-vmm-xen` `release4.3` `60777e8` patches), upstream `stable-4.19` (`f671f965a5`), `stable-4.20` (`fd2ecf4e2b`), `RELEASE-4.22.0` (`d45d5687f1`), `stable-4.22` (`59e7e39179`), and `staging` (`bc0508cfb9`).
+
+Every post-XSA-552 guest-registered area path (`vcpu_info`, `runstate`, `time`, `event_fifo`, `XENMAPSPACE_shared_info`, viridian) held up cleanly on `4.19.6-9`, `stable-4.22`, and `staging`. Line-by-line review of `xen/common/grant_table.c` (4,442 lines in `4.19.6-9`), `xen/common/compat/grant_table.c`, `xen/arch/x86/hvm/grant_table.c`, and domain teardown identified **two new candidate findings** (`EXP-U67-01` and `EXP-U67-02`), zero duplicates across Xen XSA 1..552 or our tracker/queue, confirmed `11327-02` is identical to published `XSA-552` (QSB-131), confirmed every grant v2 path is unreachable under Qubes Patch 1015 (`max_grant_version=1`), and documented the grant-to-IOMMU call order for `EXP-U68`.
+
+---
+
+## Ranked Findings
+
+| ID | Kind / Severity (Xen / Qubes) | Component | Boundary Crossed | Config / Precondition | Evidence Tier | Verification Result | Routing |
+|---|---|---|---|---|---|---|---|
+| `EXP-U67-01` | `sec:mid` (Xen host crash) / `bug:low-mid` (Qubes DoS-only) | `xen/common/grant_table.c:3639-3647` (`_cache_flush`) + `xen/arch/x86/include/asm/flushtlb.h:188-199` + `xen/arch/x86/flushtlb.c:238-297` | Unprivileged PV guest (or compromised PV stubdomain) -> Xen Ring 0 virtual address space | Xen 4.18-4.20 (including Qubes R4.3 `4.19.6-9`, `stable-4.19`, `stable-4.20`); release build requires MFN at unmapped directmap boundary (non-2MiB-aligned E820 RAM end, present on real UEFI hosts); debug build hits unmapped adjacent mapcache slot. Not affected: 4.21+/4.22/staging (`5642a6055c`). | Source analysis + live benign nested-KVM reachability (`aws`, `ksm=0`) + read-only `perf2bm` E820 check (no crash payload executed) | Live benign PV64 `GNTTABOP_cache_flush` returned `rc=0` on `4.19.6-9` release/debug vs `rc=-38` (`-ENOSYS`) on `stable-4.22` & `staging` | Hold for `EXP-U67-ver` (Opus 5.5); then Claude writer drafts patchless bug report to `security@xenproject.org` alone (no embargo, public repo) |
+| `EXP-U67-02` | `sec:low` candidate (Xen & Qubes) | `xen/common/domain.c:459-462,1027-1035` (`domain_kill` -> `gnttab_release_mappings`) vs `xen/arch/x86/domain.c:2417-2425` (`pci_release_devices`, `iommu_free_pgtables`) + `tools/libs/light/libxl_pci.c:2328-2352` | Dying PCI-passthrough domain -> granting domain / Xen heap (DMA UAF window across preemptible teardown) | All Xen versions (`4.19.6-9`, `4.22.0`, `stable-4.22`, `staging`, x86 & Arm). Requires `domain_kill()` while a PCI device is still assigned (direct `xc_domain_destroy()`, non-libxl toolstack, or `libxl` after failed `xc_deassign_device()`, whose error `libxl_pci.c:2352` overwrites with `rc=0`). Normal Qubes/libxl shutdown deassigns first. | Source analysis + git history (`b1ee10be5625` / XSA-380 vs `db74dfce1649`) + nested VT-d config check (no DMA UAF exploit executed) | Confirmed identical teardown ordering across all 4 trees and `iommu_hap_pt_share` active on nested `4.19.6-9` | Hold for `EXP-U67-ver` (Opus 5.5); if confirmed security, Claude writer drafts patchless report to `security@xenproject.org` alone (no embargo, public repo); else tracker note |
+
+### Non-Security & Duplicate Dispositions
+- `EXP-U67-N01` (tracker note only): Qubes R4.4 `qubes-vmm-xen` `main` (`4.22.0-1`, `9b0525d`) does not yet apply XSA-552 (`stable-4.22` `59e7e39179` has it); aligns with `EXP-U56-N02`.
+- `EXP-U67-D01` (duplicate): `11327-02` (`vcpu-time-area-race`) is confirmed identical to published `XSA-552` (QSB-131, 2026-12-15 19:21 UTC). Already marked superseded/withdrawn in `JUDGE-QUEUE/held/XKe2e2-xen-02-vcpu-time-remote-update.md` and must not be mailed.
+- `EXP-U67-D02` (duplicate): `XSA-520` refcount leak in `_cache_flush()` (`grant_table.c:3619`) is absent from R4.3 `4.19.6-9` (fixed on `stable-4.19` `3fce8895d9`), already rated `No` by Qubes (`qubes-xsa-tracker-verdicts.txt`) and recorded in `EXP-U24-03`. Backporting `5642a6055c` for `EXP-U67-01` would eliminate it as well.
+- `EXP-U67-D03` (duplicate): `get_paged_frame()` debug-only `ASSERT_UNREACHABLE()` on `p2m_mmio_direct` (`11327-09`; release returns `GNTST_bad_page`).
+- `EXP-U67-D04` (duplicate): PV `GNTTABOP_transfer` M2P race (`h10-02` / Advisory 22; blocked for HVM/PVH callers).
+
+---
+
+## QSB-131 / XSA-552 Verification & Clean Surfaces Summary
+
+- **Byte-for-byte patch match:** `qubes-vmm-xen` `release4.3` `0513-xsa552-4.19-1.patch` (SHA-256 `5f913fa2ab3f810f6da42c75988c8360c5bc6c36b3067567d919b296a32a800a`) and `0514-xsa552-4.19-2.patch` (SHA-256 `0b5fec45236ed7e848be5dddf4462c5f48a31a903651aea05fc4d99f243d9a17`) match `xenbits.xen.org/xsa/xsa552/xsa552-4.19-{1,2}.patch` byte-for-byte and are functionally identical to `stable-4.19` (`b9ac2a990a`, `f671f965a5`), `stable-4.22` (`a00279bc19`, `59e7e39179`), and `staging` (`0f55dac2b9`, `63ff34b475`).
+- **Guest areas & remote writers:** Every function in Scope 2 (`map_guest_area`, `unmap_guest_area`, `vcpu_info`, `runstate`, `time`, `compat_vcpu_op`, `event_fifo.c`, `XENMAPSPACE_shared_info`, `viridian`) audited with per-function verdicts in `covered-clean.md` section 2.
+- **Grant tables & compat paths:** All `GNTTABOP_*` handlers in `xen/common/grant_table.c`, `xen/common/compat/grant_table.c`, `xen/arch/x86/hvm/grant_table.c`, and `hvm_grant_table_op` audited line-by-line in `covered-clean.md` section 3.1.
+- **Grant v2 unreachability:** Confirmed all 7 v2-only paths are unreachable under Qubes Patch 1015 (`max_grant_version=1`) in `covered-clean.md` section 3.2 and verified live (`set_version(2)` -> `-38/-ENOSYS`, `add_to_physmap(status)` -> `-22/-EINVAL`, `get_status_frames(1)` -> `status=-1`).
+- **EXP-U68 IOMMU handoff:** Full PV and HVM/PVH grant map/unmap/teardown IOMMU call order documented in `covered-clean.md` section 3.3 (including an extra note for `EXP-U68`: on PV `unmap_common` line 1577/1579, an `iommu_legacy_unmap()` error sets `GNTST_general_error` while leaving `op->done` non-zero, so `unmap_common_complete()` still drops `put_page_type`/`put_page`).
+
+---
+
+## Live Benign Nested Xen Verification (`aws`, `boot_id=01ef7bf1-d7c3-428f-b267-d98f2b13ad88`, `ksm=0`)
+
+| Xen Build | Build ID | Mode | XSA-552 Remote (`vcpu=1`) | Grant v2 | `GNTTABOP_cache_flush` (aligned) | Log |
+|---|---|---|---|---|---|---|
+| R4.3 `4.19.6-9` release (`debug=n`) | `975d0bc1a5cf6fcf154a5e4967a019885444b1f6` | PV dom0 (`boot_id=3dea96fc...`) + `hvm64`/`hvm32`/`pv64` + direct PV64 | `-18` (`-EXDEV`) | blocked (`-38`/`-22`/`-1`) | **`rc=0`** (reachable) | `nested/run-4.19.6-9-release/serial.log` |
+| R4.3 `4.19.6-9` debug (`debug=y`) | `0170220af689a388f8f5a3fc6ccf0414268597dd` | PV dom0 (`boot_id=66a2e1a9...`) + `hvm64`/`hvm32`/`pv64` | `-18` (`-EXDEV`) | blocked (`-38`/`-22`/`-1`) | **`rc=0`** (reachable) | `nested/run-4.19.6-9-debug/serial.log` |
+| `stable-4.22` (`59e7e39179`, `debug=n`) | `890ef68729800276824aa0cb203a67a0c35b1cdd` | Direct PV64 | `-18` (`-EXDEV`) | upstream default (`v2`) | **`rc=-38`** (`-ENOSYS`) | `nested/run-stable-4.22-release-directpv64/serial.log` |
+| `staging` (`bc0508cfb9`, `debug=n`) | `19242c398c6482f316e147334e8ea3f01ee7ff01` | Direct PV64 | `-18` (`-EXDEV`) | upstream default (`v2`) | **`rc=-38`** (`-ENOSYS`) | `nested/run-staging-release-directpv64/serial.log` |
+
+Bare-metal hosts `perf2bm` (`boot_id=2b9452b8-8c8e-474c-81a2-e988c10e27da`, `ksm=0`) and `perf3bm` (`boot_id=7824a2b8-eb42-41a8-83e8-a7c58072aefd`, `ksm=0`) were checked read-only and still run `xen-hypervisor-4.19.6-7.fc41.x86_64` while `LAB-HOST-UPDATE-20261217` waits for a quiet window. No bare-metal locks were taken and no state was modified; all `4.19.6-9` and `4.22` live invariant runs ran cleanly on nested KVM on `aws` (`ksm=0`).
+
+---
+
+## Duplicate Checks, Skills, Style-Check & Verifier Handoff
+
+- **Duplicates:** Checked live `https://xenbits.xen.org/xsa/` (550 advisories through `XSA-552`, 2026-12-17), `/srv/qubes-lab/tracker/docs/submissions.md`, `advisories/`, `verification/xen-recheck-2026-12-12/`, `JUDGE-QUEUE/{items,claimed,done,held}`, and `GITHUB-SNAPSHOT/INDEX.json`. Zero duplicates for `EXP-U67-01` or `EXP-U67-02`.
+- **Skills & guides loaded:** `qubes-code-quality`, `qubes-description-quality`, `clear-human-communication`, `qubes-vmm-xen`, `xen` (initial 01:58Z, reloaded post-compaction 03:09Z; recorded in `NOTES.md`).
+- **Gemini writer restriction (14 & 16 Dec):** No submitted patches, no user-facing `proof-for-publish/` README, no upstream mail prose, and no `JUDGE-QUEUE` items were written in this lane. Internal specs (`PATCH-SPEC.md`, `PROSE-SPEC.md`, `UPSTREAM-REPORT-SPEC.md`) are prepared for the independent Claude Opus 5.5 verifier (`EXP-U67-ver`) and a subsequent Claude writer lane.
+- **`style-check` note:** Checked internal lane reports with `~/.omo/agent/skills/qubes-description-quality/tools/style-check --kind issue`; results recorded in `NOTES.md` (any internal-lane flags are required `EXP-RULES.md` provenance fields such as lane IDs, hostnames, KSM state, and model records; public text will be authored by a Claude writer lane and style-checked clean before queueing).
+- **For `EXP-U67-ver` (Claude Opus 5.5, 100% independent):**
+  - Prebuilt Xen binaries (`builds/xen-{4.19.6-9,stable-4.22,staging}-{release,debug}/xen.gz`), source worktrees (`src/wt-*`), dom0 kernel/toolstack (`dom0-bundle/`), XTF (`src/xtf/`), and nested run logs (`nested/run-*/serial.log`) are preserved in `/srv/qubes-lab/runs/completion-20261212/EXP-U67/` on `aws` so every check can be re-run directly.
+  - Key questions for independent verification: (1) confirm `EXP-U67-01` release/debug behavior and whether to route to `security@xenproject.org` (Xen 4.19/4.20 still supported); (2) adjudicate `EXP-U67-02` reachability and security classification under Xen's threat model (`domain_kill` with assigned PCI device + `libxl_pci.c:2352` swallowed error).
+
+## Models Used (measured from session transcript)
+- Source audit, Xen/XTF builds, benign nested-KVM runs, duplicate/XSA checks, and internal reports/specs: `ai-gateway/gemini/gemini-4-neon` (primary; 60+ completed assistant turns, 1 errored) and `ai-gateway/gemini/gemini-4-carbon` (18 completed assistant turns, 1 errored during transient retry fallback). One retry attempt on `ai-gateway-anthropic/claude-opus-5-5` failed immediately with HTTP 404 (`NOT_FOUND`, 0 tokens generated).
+- Submitted patches / user-facing proof README / upstream mail prose: none authored in this lane (handed off to Claude Opus 5.5 verifier + Claude writer lane).
+--- XV-004/VERIFY.md VERDICT lines ---
+--- XV-001B/VERIFY.md VERDICT lines ---
+--- XV-PILOT-C/VERIFY.md VERDICT lines ---
+--- Other XF44 lanes hitting same symbols ---
+  [XF44-0003]
+3:## LEAD X44-0003-01 | xen/arch/x86/domain.c:1509 | PV64 arch_set_info_guest reuses partially-demoted old_guest_table as active CR3
+114:## LEAD X44-0003-02 | xen/arch/x86/domain.c:1543 | PV64 arch_set_info_guest leaks v->arch.guest_table refcounts when ctrlreg[1] validation fails
+215:## LEAD X44-0003-03 | xen/arch/x86/domain.c:1705 | Unpatched XSA-552 in r44: remote VCPUOP_register_vcpu_time_memory_area races with time_guest_area unmap
+  [XF44-0004]
+3:## LEAD X44-0004-01 | xen/arch/x86/domain.c:2646 | vcpu_mark_events_pending mutates global dummy_vcpu_info across domains for vCPUs >= 32
+  [XF44-0016]
+3:## LEAD X44-0016-01 | xen/common/domain.c:1281 | Unprivileged foreign domain existence oracle via `rcu_lock_remote_domain_by_id()` returning `-ESRCH` before XSM checks
+61:## LEAD X44-0016-02 | xen/common/domain.c:1298 | Unprivileged foreign domain `is_dying` state oracle via `rcu_lock_live_remote_domain_by_id()` before XSM check
+  [XF44-0017]
+3:## LEAD X44-0017-01 | xen/common/domain.c:1944 | Remote vCPU guest-area replacement and unlocked time-area update race (XSA-552 unpatched in r44)
+115:## LEAD X44-0017-02 | xen/common/domain.c:2275 | Unbounded `timeout_abs_ns` in `VCPUOP_set_singleshot_timer` overflows `stime2tsc()` and stalls a host pCPU
+  [XF44-0092]
+3:## LEAD X44-0092-01 | xen/arch/x86/hvm/grant_table.c:29 | create_grant_p2m_mapping leaves P2M entry installed on partial p2m_add_page failure
+147:## LEAD X44-0092-02 | xen/arch/x86/hvm/grant_table.c:49 | replace_grant_p2m_mapping omits read-only vs read-write grant type check (unpatched XSA-543 in r44)
+  [XF44-0096]
+3:## LEAD X44-0096-01 | xen/common/grant_table.c:1362 | Stale v2 shah pointer in map_grant_ref() undo_out corrupts shared_v1[2 * ref].flags after v2->v1 switch
+40:## LEAD X44-0096-02 | xen/common/grant_table.c:1341 | map_grant_ref() undo_out ignores replace_grant_host_mapping() error before dropping page references
+79:## LEAD X44-0096-03 | xen/common/grant_table.c:1353 | Unpatched XSA-517 v2->v1->v2 status frame use-after-free write in map_grant_ref() undo_out
+108:## LEAD X44-0096-04 | xen/common/grant_table.c:506 | get_paged_frame() omits writable p2m_ram_ro/p2m_ioreq_server check and -EPERM case before ASSERT_UNREACHABLE
+  [XF44-0105]
+  [XF44-0116]
+10:## LEAD X44-0116-01 | xen/arch/x86/mm/altp2m.c:337 | p2m_reset_altp2m frees and reallocates ept->invalidate without synchronizing with lockless vmx_vmenter_helper, ignores ept_p2m_init ENOMEM, and frees EPT pages without synchronous TLB shootdown
+155:## LEAD X44-0116-02 | xen/arch/x86/mm/altp2m.c:543 | p2m_change_altp2m_gfn calls host-p2m p2m_remove_entry on an altp2m, wiping the global M2P while hostp2m retains the mapping (Xen heap UAF via grant v2 status frames)
+266:## LEAD X44-0116-03 | xen/arch/x86/mm/altp2m.c:714 | p2m_set_suppress_ve_multi wraps uint64_t start from UINT64_MAX to 0 via p2m_set_suppress_ve(gfn=~0ULL), causing an infinite hypercall continuation loop
+360:## LEAD X44-0116-04 | xen/arch/x86/mm/altp2m.c:626 | p2m_altp2m_propagate_change probes only the first 4 KiB GFN of a superpage and only resets remapped views on INVALID_MFN, leaving stale altp2m EPT mappings
+446:## LEAD X44-0116-05 | xen/arch/x86/mm/altp2m.c:225 | p2m_switch_vcpu_altp2m_by_id checks altp2m_eptp instead of altp2m_visible_eptp (and omits array_index_nospec), letting emulated VMFUNC switch to hidden altp2m views
+530:## LEAD X44-0116-06 | xen/arch/x86/mm/altp2m.c:558 | p2m_change_altp2m_gfn ignores non-zero error return from ap2m->set_entry and silently returns 0
+600:## LEAD X44-0116-07 | xen/arch/x86/mm/altp2m.c:177 | altp2m_get_effective_entry skips mfn_valid check on host_p2m (view 0) and skips p2m_ram_rw check on pre-populated altp2m entries
+672:## LEAD X44-0116-08 | xen/arch/x86/mm/guest_walk.c:225 | guest_walk_tables in 3-level PAE mode indexes top_map with 9-bit l3_table_offset (0..511) instead of 2-bit PAE mask (0..3), causing OOB host read past top_mfn when va >= 4 GiB

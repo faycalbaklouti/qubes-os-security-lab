@@ -1,0 +1,25 @@
+lane	function	reviewer verdict	your verdict	reason
+XF44-0049	vmcb_set_lastintfromip	clean	clean	VMCB_ACCESSORS setter (vmcb.h:623): stores one save-area field and clears its clean bit; no index, no size, values come from Xen's LBR and nested code.
+XF44-0049	vmcb_get_cpl	clean	clean	VMCB_ACCESSORS getter (vmcb.h:618): returns vmcb->_cpl; no input.
+XF44-0049	vmcb_set_dr7	clean	clean	VMCB_ACCESSORS setter (vmcb.h:617): plain field store; the caller passes v->arch.dr7 after Xen's own DR7 handling (svm.c:337).
+XF44-0050	gsi_vioapic	clean	clean	Loop bounded by nr_vioapics with a base_gsi/nr_pins range check (vioapic.c:64-88); architecturally correct. The missing speculation mask on its result is already lead X44-0050-04.
+XF44-0050	ioapic_inj_irq	clean	clean	Asserts Fixed or LowestPrio and calls vlapic_set_irq() (vioapic.c:396-410); its only caller, vioapic_deliver(), passes only those two modes.
+XF44-0050	vioapic_get_mask	clean	clean	gsi_vioapic() lookup then the mask bit, -EINVAL if none (vioapic.c:564-573); the only caller, pt_irq_masked() (vpt.c:125), passes GSIs of Xen's own emulated timers.
+XF44-0051	viridian_time_domain_deinit	clean	clean	Unmaps the reference TSC page at domain teardown (time.c:549-552); no guest input and no concurrent user by then.
+XF44-0051	viridian_time_domain_init	clean	clean	Returns 0 (time.c:528-531).
+XF44-0051	viridian_time_wrmsr	clean	clean	Reference TSC remap is done under vd->lock and both stimer indexes use array_access_nospec() (time.c:340-409); the arithmetic in start_stimer() it calls is leads X44-0051-01 and -02. Not reachable by a guest alone under Qubes defaults (HVM_PARAM_VIRIDIAN is 0).
+XF44-0052	viridian_hypercall	clean	clean	Dispatch on the call code to the hvcall_* helpers, which take the parameter GPAs; unknown codes are logged with gprintk(), which is rate-limited for guests (viridian.c:904-1035). Behind is_viridian_domain(), off by default in Qubes.
+XF44-0052	dump_guest_os_id	clean	clean	Prints the guest's own OS id with XENLOG_G_INFO, rate-limited for guests (viridian.c:249-259).
+XF44-0052	viridian_domain_deinit	clean	clean	Teardown: per-vCPU deinit, then frees the domain block once (viridian.c:526-540).
+XF44-0053	vlapic_adjust_i8259_target	clean	lead	Called from vioapic_write_redirent() with irq_lock held (vioapic.c:233, 258) and takes the vPIT, vRTC and vHPET locks through pt_adjust_global_vcpu_target() (vpt.c:622-635), while the RTC and HPET code take those locks before irq_lock (rtc.c:478, 553, 76-78; hpet.c:369, 431): half of the deadlock in X44-0050-02. The row lists that caller but not the lock it holds.
+XF44-0053	set_x2apic_id	clean	clean	Derives the x2APIC ID and LDR from vcpu_id (vlapic.c:1092-1107); no guest input.
+XF44-0053	vlapic_reg_write	clean	clean	Switch on fixed register offsets; the ICR case leads to vlapic_ipi(), whose WARN() is lead X44-0053-01, and the LVT0 case calls vlapic_adjust_i8259_target() without irq_lock (vlapic.c:883), so this path is not part of the X44-0050-02 inversion.
+XF44-0055	vmx_asm_do_vmentry	clean	clean	The label loads %rbx with GET_CURRENT() before jumping to .Lvmx_do_vmentry (entry.S:187-189); the cleared %rbx arrives only through .Lvmx_vmentry_fail, which is lead X44-0055-01.
+XF44-0055	vmx_sync_exit_bitmap	clean	clean	Loop bounded by ARRAY_SIZE() of the EOI exit bitmap, writing Xen's own copy into the VMCS (intr.c:213-223).
+XF44-0055	vmx_realmode_emulate_one	clean	clean	Runs hvm_emulate_one() and reflects the exception or crashes the domain (realmode.c:98-150); used only without unrestricted guest support; no index or size from the guest.
+XF44-0056	vmx_set_host_env	clean	clean	Writes Xen's own per-CPU host state into the VMCS (vmcs.c:912-931); no guest input.
+XF44-0056	__vmx_clear_vmcs	clean	clean	IPI callback that VMCLEARs a VMCS loaded on this CPU with interrupts off (vmcs.c:623-645); no guest input.
+XF44-0056	vmx_vmcs_try_enter	clean	clean	Pauses the vCPU and takes its vmcs_lock (vmcs.c:844-878); correct on its own; the order of that lock against p2m_lock is lead X44-0057-01.
+XF44-0057	vmx_dump_sel2	clean	clean	Debug print of a VMCS limit and base (vmcs.c:1957-1964).
+XF44-0057	vmx_vcpu_enable_pml	clean	clean	Allocates the PML page and programs the VMCS (vmcs.c:1657-1679); it runs under p2m_lock from ept_enable_pml(), the same order as X44-0057-01, but takes no guest input.
+XF44-0057	vmx_del_msr	clean	clean	Same end bound as vmx_find_msr() (X44-0056-03); its callers pass only MSR_SPEC_CTRL, MSR_EFER and MSR_RTIT_CTL (vmx.c:861, 1945-1946, 2677-2678), none of which can match a load-only entry for the guest list.

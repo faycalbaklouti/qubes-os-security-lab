@@ -1,0 +1,259 @@
+--- /srv/lanes/xenwave/trees/r43/xen/common/grant_table.c	2026-12-19 11:31:45.159468763 +0000
++++ /srv/lanes/xenwave/trees/r44/xen/common/grant_table.c	2026-12-19 11:31:47.420299489 +0000
+@@ -39,7 +39,7 @@
+ #include <xen/paging.h>
+ #include <xen/keyhandler.h>
+ #include <xen/radix-tree.h>
+-#include <xen/vmap.h>
++#include <xen/xvmalloc.h>
+ #include <xen/nospec.h>
+ #include <xsm/xsm.h>
+ #include <asm/flushtlb.h>
+@@ -947,6 +947,7 @@
+         gnttab_clear_flags(rd, clear_flags, status);
+ }
+ 
++#ifdef CONFIG_HAS_GRANT_CACHE_FLUSH
+ static struct active_grant_entry *grant_map_exists(const struct domain *ld,
+                                                    struct grant_table *rgt,
+                                                    mfn_t mfn,
+@@ -982,6 +983,7 @@
+ 
+     return ERR_PTR(-EINVAL);
+ }
++#endif /* CONFIG_HAS_GRANT_CACHE_FLUSH */
+ 
+ union maptrack_node {
+     struct {
+@@ -1413,7 +1415,7 @@
+     struct grant_table *lgt, *rgt;
+     grant_ref_t ref;
+     struct active_grant_entry *act;
+-    s16              rc = 0;
++    int16_t          rc;
+     struct grant_mapping *map;
+     unsigned int flags;
+     bool put_handle = false;
+@@ -1863,8 +1865,7 @@
+         {
+             int rc = gfn_eq(gfn, INVALID_GFN)
+                      ? 0
+-                     : gnttab_set_frame_gfn(gt, true, i, INVALID_GFN,
+-                                            page_to_mfn(pg));
++                     : guest_physmap_remove_page(d, gfn, page_to_mfn(pg), 0);
+ 
+             if ( rc )
+             {
+@@ -2016,7 +2017,7 @@
+         return -EINVAL;
+     }
+ 
+-    if ( (gt = xzalloc(struct grant_table)) == NULL )
++    if ( (gt = xvzalloc(struct grant_table)) == NULL )
+         return -ENOMEM;
+ 
+     /* Simple stuff. */
+@@ -2033,15 +2034,16 @@
+     d->grant_table = gt;
+ 
+     /* Active grant table. */
+-    gt->active = xzalloc_array(struct active_grant_entry *,
+-                               max_nr_active_grant_frames(gt));
++    gt->active = xvzalloc_array(struct active_grant_entry *,
++                                max_nr_active_grant_frames(gt));
+     if ( gt->active == NULL )
+         goto out;
+ 
+     /* Tracking of mapped foreign frames table */
+     if ( gt->max_maptrack_frames )
+     {
+-        gt->maptrack = vzalloc(gt->max_maptrack_frames * sizeof(*gt->maptrack));
++        gt->maptrack = xvzalloc_array(struct grant_mapping *,
++                                      gt->max_maptrack_frames);
+         if ( gt->maptrack == NULL )
+             goto out;
+ 
+@@ -2049,13 +2051,13 @@
+     }
+ 
+     /* Shared grant table. */
+-    gt->shared_raw = xzalloc_array(void *, gt->max_grant_frames);
++    gt->shared_raw = xvzalloc_array(void *, gt->max_grant_frames);
+     if ( gt->shared_raw == NULL )
+         goto out;
+ 
+     /* Status pages for grant table - for version 2 */
+-    gt->status = xzalloc_array(grant_status_t *,
+-                               grant_to_status_frames(gt->max_grant_frames));
++    gt->status = xvzalloc_array(grant_status_t *,
++                                grant_to_status_frames(gt->max_grant_frames));
+     if ( gt->status == NULL )
+         goto out;
+ 
+@@ -2612,7 +2614,7 @@
+     uint16_t trans_page_off;
+     uint16_t trans_length;
+     bool is_sub_page;
+-    s16 rc = GNTST_okay;
++    int16_t rc = GNTST_okay;
+     unsigned int pin_incr = readonly ? GNTPIN_hstr_inc : GNTPIN_hstw_inc;
+ 
+     *page = NULL;
+@@ -3236,11 +3238,12 @@
+     if ( op.version == 2 && gt->max_version == 1 )
+         goto out; /* Behave as before set_version was introduced. */
+ 
++    grant_write_lock(gt);
++
+     res = 0;
+     if ( gt->gt_version == op.version )
+-        goto out;
++        goto out_unlock;
+ 
+-    grant_write_lock(gt);
+     /*
+      * Make sure that the grant table isn't currently in use when we
+      * change the version number, except for the first 8 entries which
+@@ -3479,14 +3482,14 @@
+     return 0;
+ }
+ 
+-static s16
++static int16_t
+ swap_grant_ref(grant_ref_t ref_a, grant_ref_t ref_b)
+ {
+     struct domain *d = rcu_lock_current_domain();
+     struct grant_table *gt = d->grant_table;
+     struct active_grant_entry *act_a = NULL;
+     struct active_grant_entry *act_b = NULL;
+-    s16 rc = GNTST_okay;
++    int16_t rc = GNTST_okay;
+ 
+     grant_write_lock(gt);
+ 
+@@ -3583,6 +3586,7 @@
+     return 0;
+ }
+ 
++#ifdef CONFIG_HAS_GRANT_CACHE_FLUSH
+ static int _cache_flush(const gnttab_cache_flush_t *cflush, grant_ref_t *cur_ref)
+ {
+     struct domain *d, *owner;
+@@ -3694,6 +3698,7 @@
+ 
+     return 0;
+ }
++#endif /* CONFIG_HAS_GRANT_CACHE_FLUSH */
+ 
+ long do_grant_table_op(
+     unsigned int cmd, XEN_GUEST_HANDLE_PARAM(void) uop, unsigned int count)
+@@ -3836,6 +3841,7 @@
+         break;
+     }
+ 
++#ifdef CONFIG_HAS_GRANT_CACHE_FLUSH
+     case GNTTABOP_cache_flush:
+     {
+         XEN_GUEST_HANDLE_PARAM(gnttab_cache_flush_t) cflush =
+@@ -3852,6 +3858,7 @@
+         }
+         break;
+     }
++#endif /* CONFIG_HAS_GRANT_CACHE_FLUSH */
+ 
+     default:
+         rc = -ENOSYS;
+@@ -4019,6 +4026,7 @@
+     return 0;
+ }
+ 
++#ifdef CONFIG_HAS_SOFT_RESET
+ void grant_table_warn_active_grants(struct domain *d)
+ {
+     struct grant_table *gt = d->grant_table;
+@@ -4063,6 +4071,7 @@
+ 
+ #undef WARN_GRANT_MAX
+ }
++#endif /* CONFIG_HAS_SOFT_RESET */
+ 
+ void
+ grant_table_destroy(
+@@ -4074,23 +4083,24 @@
+     if ( t == NULL )
+         return;
+ 
++    d->grant_table = NULL;
++
+     for ( i = 0; i < nr_grant_frames(t); i++ )
+         free_xenheap_page(t->shared_raw[i]);
+-    xfree(t->shared_raw);
++    xvfree(t->shared_raw);
+ 
+     ASSERT(!t->maptrack_limit);
+-    vfree(t->maptrack);
++    xvfree(t->maptrack);
+ 
+     for ( i = 0; i < nr_active_grant_frames(t); i++ )
+         free_xenheap_page(t->active[i]);
+-    xfree(t->active);
++    xvfree(t->active);
+ 
+     for ( i = 0; i < nr_status_frames(t); i++ )
+         free_xenheap_page(t->status[i]);
+-    xfree(t->status);
++    xvfree(t->status);
+ 
+-    xfree(t);
+-    d->grant_table = NULL;
++    xvfree(t);
+ }
+ 
+ void grant_table_init_vcpu(struct vcpu *v)
+@@ -4309,7 +4319,6 @@
+ {
+     int rc = 0;
+     struct grant_table *gt = d->grant_table;
+-    bool status = false;
+ 
+     if ( gfn_eq(gfn, INVALID_GFN) )
+     {
+@@ -4322,8 +4331,6 @@
+     if ( evaluate_nospec(gt->gt_version == 2) && (idx & XENMAPIDX_grant_table_status) )
+     {
+         idx &= ~XENMAPIDX_grant_table_status;
+-        status = true;
+-
+         rc = gnttab_get_status_frame_mfn(d, idx, mfn);
+     }
+     else
+@@ -4339,8 +4346,6 @@
+          */
+         if ( !get_page(pg, d) )
+             rc = -EBUSY;
+-        else if ( (rc = gnttab_set_frame_gfn(gt, status, idx, gfn, *mfn)) )
+-            put_page(pg);
+     }
+ 
+     if ( rc )
+@@ -4417,6 +4422,20 @@
+         printk("no active grant table entries\n");
+ }
+ 
++#ifdef CONFIG_DOM0LESS_BOOT
++void __init gnttab_seed_entry(const struct domain *d, unsigned int idx,
++                              domid_t be_domid, uint32_t frame)
++{
++    const struct grant_table *gt = d->grant_table;
++
++    ASSERT(!d->creation_finished);
++    ASSERT(gt->gt_version == 1);
++    shared_entry_v1(gt, idx).flags = GTF_permit_access;
++    shared_entry_v1(gt, idx).domid = be_domid;
++    shared_entry_v1(gt, idx).frame = frame;
++}
++#endif
++
+ static void cf_check gnttab_usage_print_all(unsigned char key)
+ {
+     struct domain *d;

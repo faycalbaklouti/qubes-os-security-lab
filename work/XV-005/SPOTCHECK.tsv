@@ -1,0 +1,28 @@
+lane	function	reviewer verdict	your verdict	reason
+XF44-0038	hvm_get_segment_register	clean	clean	Reads segment state through hvm_funcs and normalises attribute bits for an internal enum value; no guest-chosen index or size (hvm.c:5268-5336).
+XF44-0038	hvmop_get_param	clean	clean	Checks index < HVM_NR_PARAMS before the RCU lookup (hvm.c:4506); hvm_get_param() checks again, calls block_speculation() and filters through hvm_allow_get_param(); the copy-out is the caller's own struct (4516).
+XF44-0038	hvm_set_segment_register	clean	clean	The checks are debug-only ASSERTs of invariants that the emulator, task switch and VCPUOP_initialise paths establish; release builds pass the value to hvm_funcs unchanged (hvm.c:5338-5419).
+XF44-0039	register_vpci_portio_handler	clean	clean	Returns unless has_vpci(d), which only PVH dom0 has, and runs while the domain is built (io.c:359-372).
+XF44-0039	hvm_mmio_write	clean	clean	Dispatcher only; the out-of-window calls of XSA-549 come from hvm_mmio_accept(), which is lead X44-0039-01 (intercept.c:51-58).
+XF44-0039	g2m_portio_accept	clean	clean	Takes and drops g2m_ioport_lock correctly (io.c:168-181); the gap it leaves before the read is the XSA-510 trigger, already lead X44-0039-03, and upstream fixed it in hvmemul_do_io().
+XF44-0040	deassert_irq	clean	clean	Called with irq_lock held; does a pirq lookup and a vPIC edge only (irq.c:81-88).
+XF44-0040	assert_gsi	clean	clean	Callers bound the GSI; the send_guest_pirq() re-entry path through it is lead X44-0040-03, which needs HVM PIRQs (off for new domains) (irq.c:26-37).
+XF44-0040	hvm_vcpu_ack_pending_irq	clean	clean	Switch over Xen's own interrupt sources with test-and-clear for NMI and MCE and a default case (irq.c:545-578).
+XF44-0041	hvm_vcpu_cacheattr_destroy	clean	clean	Frees the vCPU's var_ranges once (mtrr.c:168-171).
+XF44-0041	hvm_destroy_cacheattr_region_list	clean	clean	Called only from the hvm_domain_initialise() failure path (hvm.c:732) and from hvm_domain_destroy() (hvm.c:782), which runs from arch_domain_destroy() after the RCU grace period, so no dm_op can still add ranges.
+XF44-0041	pmtimer_init	clean	clean	One-time init on vCPU 0 while the domain is built; registers the V0 handlers with size 4, which relocate_portio_handler() later matches (pmtimer.c:339-360).
+XF44-0042	stdvga_init	clean	clean	Registers the VGA memory handler while the domain is built, behind has_vvga() (stdvga.c:90-104).
+XF44-0042	rtc_pf_callback	clean	clean	Constant index RTC_REG_C under s->lock (rtc.c:83-102).
+XF44-0042	handle_rtc_io	clean	clean	Only 1-byte accesses reach the CMOS code, whose index checks are in rtc_ioport_read() and rtc_ioport_write(); the missing array_index_nospec() there is lead X44-0042-01 (rtc.c:709-735).
+XF44-0043	svm_inject_nmi	clean	clean	The direct vnmi_pending write (intr.c:38) skips the TPR clean bit, but svm_vmexit_handler() writes VINTR through vmcb_set_vintr() at its end (svm.c:3059-3063), so the bit is dirty on the normal path; only its early return (L2 guest mode or a hardware-disabled LAPIC) could delay a guest's own NMI.
+XF44-0043	svm_intr_assist	clean	clean	Bounded loop over Xen's own interrupt sources; the panic() covers only values nestedsvm_vcpu_interrupt() doesn't return (intr.c:131-236).
+XF44-0043	svm_nextrip_insn_length	clean	clean	Returns nextrip - rip when NRIPS is present; the debug-only switch is an assertion and callers check the length (emulate.c:19-45).
+XF44-0044	nsvm_vcpu_destroy	clean	lead (code-note)	The virtual VMCB is unmapped only at vCPU destroy (nestedsvm.c:113-114), which comes too late: the mapped frame keeps a domain that ran VMRUN from being fully destroyed. Upstream 4d069a84ee ("nestedsvm: Allow destroying the domain fully", 30 Jun 2026) moved the unmap to domain relinquish; r44 and r43 lack it, dev-qubes has it. Needs nested HVM on AMD.
+XF44-0045	svm_vmexit_do_clgi	clean	lead (code-note)	No CPL check before clearing ns_gif (nestedsvm.c:1494-1520), as the row's own reason says; X44-0044-10 is a lead for the same gap in STGI, and XV-005 records CLGI with VMRUN, VMLOAD and VMSAVE as V-005-02. Needs nested HVM.
+XF44-0045	svm_nested_features_on_efer_update	clean	clean	Turns VMLOAD/VMSAVE and vGIF virtualisation on or off for the calling vCPU only, through accessors except virt_ext; not reachable without nested HVM (nestedsvm.c:1526-1586).
+XF44-0046	svm_set_guest_pat	clean	clean	Writes through vmcb_set_g_pat(), and hvm_set_guest_pat() validates the value first (svm.c:722-731).
+XF44-0046	svm_do_resume	clean	clean	Uses accessors for the intercepts and VINTR, and migrates timers and flushes the ASID when the pCPU changes (svm.c:926-973).
+XF44-0046	svm_event_pending	clean	clean	Reads one bit (svm.c:1362-1365).
+XF44-0047	svm_invlpg_intercept	clean	clean	Traces and calls paging_invlpg(), which checks for a canonical address (svm.c:2296-2300).
+XF44-0047	svm_do_nested_pgfault	clean	clean	Hands the fault to hvm_hap_nested_page_fault(); its unlocked lookups only feed a trace record and an error message before domain_crash() (svm.c:1565-1636).
+XF44-0047	svm_get_pending_event	clean	clean	Copies event_inj fields that Xen wrote (svm.c:2318-2331).

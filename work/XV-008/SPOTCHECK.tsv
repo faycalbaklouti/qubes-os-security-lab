@@ -1,0 +1,24 @@
+lane	function	reviewer verdict	your verdict	reason
+XF44-0068	vlapic_get_reg	clean	clean	32-bit load from vlapic->regs->data[reg] (vlapic.h:87-91); guest-derived offsets are bounded and aligned by the callers before use (vlapic_mmio_read: offset <= APIC_TDCR+3 and &~0xf, vlapic.c:636-638; guest_rdmsr_x2apic maps the MSR through a readable-register bitmap, vlapic.c:655-671)
+XF44-0068	vlapic_set_reg	clean	clean	32-bit store into the 4 KiB register page (vlapic.h:93-97); writers pass constant APIC_* offsets or offsets already bounded by the MMIO and x2APIC entry points, so no guest value picks an offset outside the page
+XF44-0069	vmread_safe	clean	clean	VMREAD with both failure flags captured (vmx.h:364-370); CF and ZF map to error codes and callers use *value only on success; field numbers come from Xen except under nested VMX, which Qubes doesn't enable
+XF44-0069	vmx_read_guest_msr	clean	clean	looks the MSR up in the vCPU's own sorted MSR area via vmx_find_msr() and zeroes *val on a miss (vmcs.h:673-687); a guest-chosen MSR number can only select an existing entry
+XF44-0069	__invvpid	clean	clean	primitive with a correct descriptor (reserved bits zero) and a #UD fixup; BUG() on VMfail is the intended contract (vmx.h:425-446); the zero-VPID input comes from vpid_sync_vcpu_gva() and is covered by X44-0069-01 / X44-0060-02
+XF44-0070	vpmu_do_rdmsr	clean	clean	one-line forwarder to vpmu_do_msr(); with vPMU off (Qubes default) the callee zeroes the output and returns
+XF44-0070	wrmsr	clean	clean	splits the 64-bit value into EAX/EDX for WRMSR (msr.h:50-55); callers pick the MSR number and validate values before using this variant, which has no fault handling (wrmsr_safe is the guarded one)
+XF44-0070	vpmu_is_set	clean	clean	bitmask test on Xen-internal vpmu->flags with constant masks; no guest input
+XF44-0071	guest_rdmsr	clean	clean	every handled MSR is gated by policy/vendor/domain checks or routed to bounded helpers (vmce_rdmsr, guest_rdmsr_x2apic, guest_rdmsr_viridian, guest_rdmsr_xen); unknown MSRs take gp_fault; the only array index by MSR number (dr_mask) uses array_index_nospec (msr.c:359-362)
+XF44-0071	guest_rdmsr_xen	clean	clean	accepts only offset 0 of the hypercall-page MSR window, shifted for Viridian domains (msr.c:45-59); everything else raises #GP
+XF44-0071	guest_wrmsr	clean	clean	per-MSR reserved-bit, canonical and policy checks before every wrmsrl(); dr_mask index under array_index_nospec (msr.c:673-679); unknown MSRs take gp_fault
+XF44-0073	decode_disp8scale	clean	clean	pure arithmetic on EVEX bit-fields and table scale values; every table entry is in range, so the shift amounts stay small and the unreachable default stays unreachable
+XF44-0073	decode_onebyte	clean	clean	immediate and offset fetches are length-limited by insn_fetch_bytes(); its two amd_like() uses (decode.c:707, 715) sit behind mode_64bit() or op_bytes==8, which the zero addr_size of the XSA-551 path cannot produce, so no NULL policy read happens here
+XF44-0073	decode_0f3a	clean	clean	only merges the legacy prefix into the opcode and sets descriptor and size metadata; no fetches or pointer dereferences
+XF44-0075	mkec	clean	clean	maps vector and error code to an event error code with the shift guarded by e < 32 (private.h:476-479)
+XF44-0075	amd_like	clean	clean	wrapper is correct, but the row's reason (every emulation path sets a non-NULL cpu_policy) is wrong: pv_emulate_sw_interrupt() leaves it NULL (XSA-551, X44-0073-01); the decoder's amd_like() uses are behind mode_64bit() checks (decode.c:707, 715, 848, 1757), so the NULL read happens elsewhere (vcpu_has_cr8_legacy); not a redo because the defect is recorded as X44-0073-01/X44-0074-01
+XF44-0075	umip_active	clean	clean	checks CPL > 0, a present read_cr hook, a successful CR4 read and the UMIP bit before reporting UMIP active (private.h:835-844)
+XF44-0076	x86_insn_length	clean	clean	returns s->ip minus the start IP after check_state() (util.c:11-17); insn_fetch_bytes() keeps the difference within 15
+XF44-0076	x86_insn_is_portio	clean	clean	allow-list of the INS/OUTS and IN/OUT opcodes only (util-xen.c:63-75)
+XF44-0076	x86emul_read_dr	clean	clean	PV-only helper: DR0-3 through array_access_nospec, DR4/5 alias only without CR4.DE, everything else #UD with a NULL-ctxt check (util-xen.c:163-204)
+XF44-0077	load_seg	clean	clean	refuses without a write_segment hook and commits the segment only after protmode/realmode loading succeeded (x86_emulate.c:1070-1095)
+XF44-0077	x86emul_get_fpu	clean	clean	the XCR0/CR4/CR0 checks are right; its early fail_if(!ops->get_fpu) (x86_emulate.c:353) running before the put_fpu guard (390) is one half of the NULL call in X44-0075-01, which the lane recorded on put_fpu (X44-0077-01), so the row is acceptable
+XF44-0077	decode_vex_gpr	clean	clean	masks the inverted vvvv field to 4 or 3 bits before decode_gpr() (x86_emulate.c:1148-1153)

@@ -1,0 +1,14 @@
+# Findings — X44-0171 (`xen/drivers/pci/pci.c:1-204`, tree `r44`)
+
+No leads.
+
+## Why the bug-class pass found nothing
+
+Every function in `xen/drivers/pci/pci.c` (lines 1–204, 8 functions) was reviewed in source order, with full caller tracing across `r44`, a 12-class bug-class pass (`a`–`l`), inspection of `XSA-59` (`d061d200eb92`), and comparison against `r43` and latest upstream `QubesOS/xen` `HEAD` (identical to `r44`):
+
+1. **Limited attack surface under Qubes OS defaults:** Only two of the eight functions are reachable by any untrusted domain in the threat model, both via a PV stub domain (`sys-net-dm` / `sys-usb-dm`, `XSM_DM_PRIV`):
+   - `pci_find_cap_offset()` (`pci.c:11-40`), reached on Intel VT-d via `PHYSDEVOP_map_pirq` / `XEN_DOMCTL_bind_pt_irq` -> `iommu_update_ire_from_msi` -> `msi_msg_to_remap_entry` -> `set_msi_source_id` -> `pdev_type` for legacy PCI devices behind an upstream bridge; and
+   - `pci_intx()` (`pci.c:143-152`), reached via `PHYSDEVOP_unmap_pirq` or `PHYSDEVOP_map_pirq` (error or MSI->MSI-X switch paths) -> `__pci_disable_msi` when `IRQ_GUEST` is clear.
+   The other six functions (`pci_find_next_cap_ttl`, `pci_find_next_cap`, `pci_find_ext_capability`, `pci_find_next_ext_capability`, `parse_pci`, `parse_pci_seg`) are unreachable by any guest, stub domain, or driver domain under Qubes defaults (unused, restricted to PVH-dom0 vPCI by `emulation_flags_ok` in `xen/arch/x86/domain.c:775-794`, gated behind `XSM_PRIV` / `is_hardware_domain`, gated behind `ats_enabled = false`, or placed in `.init.text` via `__init` and freed after boot).
+2. **No guest-controlled data enters the file:** Neither reachable function accepts guest-controlled offsets, indices, counts, or arbitrary SBDFs. `pci_find_cap_offset()` operates on a Xen-resolved host upstream bridge SBDF with a hardcoded `PCI_CAP_ID_EXP` constant and bounds its walk strictly (`max_cap = 48`, `pos < 0x40`, `pos &= ~3` keeping offsets in `0x40..0xfd`, `id == 0xff` stop). `pci_intx()` operates only on a `pdev` validated as belonging to the target domain `d` under `write_lock(&d->event_lock)` and `d->pci_lock` / `pcidevs_lock()`, toggling only `PCI_COMMAND_INTX_DISABLE` with `pci_config_lock`-serialized legacy CF8/CFC writes or ECAM MMIO writes.
+3. **No memory-safety, locking, refcount, `ASSERT`-only, or XSM defects:** The file performs no heap allocations, no guest memory copies, no reference counting, no `BUG()`/`panic()` calls, and no guest-indexed array lookups. Two minor non-security quirks were noted in unreachable functions (`while ( (*ttl)-- )` wrapping `*ttl` to `UINT_MAX` upon returning `0` in `pci_find_next_cap_ttl`, ignored by its only caller `vpci_init_capability_list`; and `pci_find_next_ext_capability` not checking `header == -1` inside the bounded 480-iteration loop), neither of which causes a security defect or is reachable under Qubes OS defaults.

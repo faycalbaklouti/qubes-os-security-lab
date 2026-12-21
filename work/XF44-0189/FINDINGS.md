@@ -1,0 +1,23 @@
+No leads
+
+The bug-class pass across all 54 functions in chunk X44-0189 (`xen/common/bitmap.c`, `xen/common/bug.c`, `xen/common/notifier.c`, `xen/common/preempt.c`, `xen/common/radix-tree.c`, and `xen/common/random.c`) found no defect triggerable by an untrusted HVM or PVH qube, a PV64 stub domain, or a driver domain under Qubes OS defaults:
+
+- Guest-reachable bitmap helpers (`__bitmap_empty`, `__bitmap_equal`, `__bitmap_and`, `__bitmap_or`, `__bitmap_andnot`, `__bitmap_intersects`, `__bitmap_subset`, `__bitmap_weight`) operate only on hypervisor-sized bitmaps (`nr_cpu_ids <= 256`, `d->max_vcpus`, `HVM_MAX_VCPUS = 128`) with bounded word loops and valid tail masking. All `xenctl_bitmap` guest-copy helpers (`bitmap.c:351-474`) are gated by `XSM_PRIV` (dom0 only), and the remaining bitmap helpers are uncalled or compiled out (`#ifdef __BIG_ENDIAN`).
+- `do_bug_frame` (`bug.c:14-93`) is only entered from `do_invalid_op` on ring-0 `#UD` (`0xd6`) inside active Xen `.text`, validates region and string pointers, and runs with `CONFIG_LIVEPATCH` and `CONFIG_DEBUG` disabled.
+- All functions in `notifier.c` (3 functions) and `preempt.c` (2 functions) are unreachable or not built in the Qubes release hypervisor.
+- All 18 reachable functions in `radix-tree.c` maintain bounded height (`<= RADIX_TREE_MAX_PATH = 11`, verified even with `IRQ_MSI_EMU = -3` -> `0xfffffffffffffffdUL` via `XEN_DMOP_inject_msi`), mask slot indices with `& RADIX_TREE_MAP_MASK`, free nodes via `call_rcu` after unlinking, and tag `to_free->slots[0]` with `RADIX_TREE_INDIRECT_PTR` in `radix_tree_shrink` only at height 0 (where lookups strip the tag). The remaining 5 functions are uncalled or `__init`.
+- `get_random` (`random.c:11-32`) is a non-cryptographic per-CPU RDRAND/LCG helper with well-defined unsigned shifts and no guest inputs; `init_boot_random` is `__init`.
+
+## Dom0-only clear bug noted (outside threat model)
+
+Per the threat-model rule ("dom0 and the toolstack are trusted: a bug only dom0 can trigger is not a security issue. Note it only when it's a clear bug"):
+
+- `xen/common/bitmap.c:402-409` (`bitmap_to_xenctl_bitmap`): when a dom0 caller (`do_domctl`, `do_sysctl`, or `do_platform_op`, all gated by `XSM_PRIV`) supplies a smaller buffer than Xen's bitmap (`0 < guest_bytes < xen_bytes`), line 402 reads `last = bytemap[(nbits - 1) / 8]` (Xen's final byte) and masks it by `nbits % 8`, then line 409 writes `last` to guest offset `copy_bytes - 1` instead of copying `bytemap[copy_bytes - 1]`. For example, with `nr_cpu_ids = 16` (`xen_bytes = 2`) and caller `nr_bits = 8` (`guest_bytes = 1`, `copy_bytes = 1`), byte 0 of the caller's bitmap receives `bytemap[1]` (CPUs 8..15) instead of `bytemap[0]` (CPUs 0..7).
+  - Provenance: regression introduced by upstream commit `288c4641c8` ("xen: simplify bitmap_to_xenctl_bitmap for little endian") and untouched by follow-up `cba90ddee0` ("xen: fix buffer over-read in bitmap_to_xenctl_bitmap()"). Present in `r44` (Xen 4.22.0) and newest upstream `dev-qubes` (4.23-unstable); **not** present in `r43` (Xen 4.19.6), which copied `bytemap[0 .. copy_bytes - 1]` from a clamped temporary buffer.
+  - Related dom0-only edge cases in `bitmap_to_xenctl_bitmap` / `xenctl_bitmap_to_bitmap`: `DIV_ROUND_UP(xenctl_bitmap->nr_bits, BITS_PER_BYTE)` (`bitmap.c:388,431`) wraps 32-bit `uint32_t` to `0` for `nr_bits >= 0xfffffff9U`, and the zero-fill loop at `bitmap.c:412-414` runs up to `0x20000000` single-byte guest copies without preemption.
+  - Duplicate / variant check: not reported in `/srv/qubes-lab/tracker`; `xenidx.py similar r44:xen/common/bitmap.c:bitmap_to_xenctl_bitmap` and query checks found no other copies of this pattern (`xenctl_bitmap_to_bitmap` copies the guest prefix into `bytemap[0..copy_bytes-1]` and only masks when `guest_bytes == copy_bytes`).
+
+## Corrections to scope.tsv reachability notes
+
+- `xen/common/notifier.c` is listed as class `G` in `scope.tsv`, but none of its 3 functions are guest-reachable under Qubes defaults (`notifier_chain_register` and `notifier_chain_unregister` are `__init`; `notifier_call_chain` is called only via `cpu_notifier_call_chain` during boot, physical CPU hotplug, ACPI S3, and dom0-only `XSM_PRIV` core parking). It belongs in class `D0`/`BOOT`.
+- `xen/common/preempt.c` is listed as class `G` in `scope.tsv`, but neither function is executed in the Qubes release build (`in_atomic` has only a disabled `#if 0` reference at `xen/arch/x86/hvm/hvm.c:3346`; `ASSERT_NOT_IN_ATOMIC` is not compiled when `CONFIG_DEBUG` is unset). Only the per-CPU variable `__preempt_count` defined in `preempt.c:26` is used at runtime via inline macros in `xen/include/xen/preempt.h`.
