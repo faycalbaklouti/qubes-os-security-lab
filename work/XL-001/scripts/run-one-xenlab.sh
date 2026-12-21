@@ -8,13 +8,15 @@ R="/srv/qubes-lab/runs/completion-20261212/XL-001"
 DST="$R/logs/$TAG"
 mkdir -p "$DST"
 
+exec > >(tee "$DST/host-run.log") 2>&1
+
 echo "=== HOST ENV ($TAG) ==="
 echo "utc=$(date -u +%FT%TZ) aws_host=$(hostname) aws_boot_id=$(cat /proc/sys/kernel/random/boot_id) aws_ksm_run=$(cat /sys/kernel/mm/ksm/run)"
 
 xenlab start "$VM" "$IMAGE" "$BUILD"
 trap 'xenlab stop "$VM" || true' EXIT
 
-for t in xl001-oldgt xl001-gtleak xl001-dummy-a xl001-dummy-b; do
+for t in xl001-oldgt xl001-gtleak xl001-dummy-a xl001-dummy-b xl001-dummy-ctrl xl001-pvnorm; do
     xenlab copy "$VM" "$R/scripts/xtf-tests/$t" "/opt/xtf/tests/$t" < /dev/null
 done
 xenlab copy "$VM" "$R/scripts/xenlab-dom0-suite.sh" "/root/xenlab-dom0-suite.sh" < /dev/null
@@ -33,3 +35,4 @@ tail -n 90 "$DST/serial.log"
 
 xenlab stop "$VM"
 trap - EXIT
+echo "=== RUN COMPLETE ($TAG) ==="

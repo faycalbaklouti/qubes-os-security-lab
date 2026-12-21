@@ -56,7 +56,7 @@ exec > >(tee "$OUT/suite.log") 2>&1
 echo "=== ENV HEADER ($TAG) ==="
 echo "utc=$(date -u +%FT%TZ) host=$(hostname) boot_id=$(cat /proc/sys/kernel/random/boot_id) dom0_ksm_run=$(cat /sys/kernel/mm/ksm/run 2>/dev/null || echo absent)"
 uname -a
-xl info | grep -E '^(xen_version|xen_extra|xen_commandline|cc_compiler|virt_caps|nr_cpus|total_memory|free_memory|build_id)'
+xl info | grep -E '^(xen_version|xen_extra|xen_commandline|xen_scheduler|cc_compiler|virt_caps|nr_cpus|total_memory|free_memory|build_id)'
 xl list
 
 echo ""
@@ -84,6 +84,29 @@ wait_log /var/log/xen/console/guest-xl001-pvh-example.log 'Test result:' 30
 wait_gone xl001-pvh-example 10 || xl destroy xl001-pvh-example
 cat /var/log/xen/console/guest-xl001-pvh-example.log
 cp /var/log/xen/console/guest-xl001-pvh-example.log "$OUT/"
+
+cat > "$CFG/xl001-pvnorm.cfg" <<'EOF'
+name = "xl001-pvnorm"
+type = "pv"
+kernel = "/opt/xtf/tests/xl001-pvnorm/test-pv64-xl001-pvnorm"
+memory = 32
+vcpus = 2
+on_poweroff = "destroy"
+on_reboot = "destroy"
+on_crash = "destroy"
+EOF
+echo "--- pv64 normal VCPUOP_initialise(1) ---"
+xl create -p "$CFG/xl001-pvnorm.cfg"
+pvnorm_id=$(xl domid xl001-pvnorm)
+echo "xl001-pvnorm domid=$pvnorm_id"
+xl unpause xl001-pvnorm
+wait_log /var/log/xen/console/guest-xl001-pvnorm.log 'Test result:' 30
+wait_gone xl001-pvnorm 10 || xl destroy xl001-pvnorm
+sleep 1
+cat /var/log/xen/console/guest-xl001-pvnorm.log
+cp /var/log/xen/console/guest-xl001-pvnorm.log "$OUT/"
+dump_key q "$OUT/pvnorm.q"
+show_dom "$pvnorm_id" "$OUT/pvnorm.q" | grep -E 'General information|refcnt=|nr_pages=|DomPage|dying' || echo "(domain $pvnorm_id not in q dump)"
 
 echo ""
 echo "=== 2. X44-0003-02: xl001-gtleak CONTROL (n=1) ==="
@@ -203,6 +226,27 @@ wait_gone xl001-dummy-b 10 || xl destroy xl001-dummy-b
 cat /var/log/xen/console/guest-xl001-dummy-b.log
 cp /var/log/xen/console/guest-xl001-dummy-b.log "$OUT/"
 xl list
+
+echo ""
+echo "=== 4b. X44-0004-01 & V-001B-04 NORMAL-USE CONTROL: xl001-dummy-ctrl (33 vCPUs PVH, registered vcpu_info, after A poisoned dummy_vcpu_info) ==="
+cat > "$CFG/xl001-dummy-ctrl.cfg" <<'EOF'
+name = "xl001-dummy-ctrl"
+type = "pvh"
+kernel = "/opt/xtf/tests/xl001-dummy-ctrl/test-hvm32-xl001-dummy-ctrl"
+memory = 32
+vcpus = 33
+on_poweroff = "destroy"
+on_reboot = "destroy"
+on_crash = "destroy"
+EOF
+xl create -p "$CFG/xl001-dummy-ctrl.cfg"
+c=$(xl domid xl001-dummy-ctrl)
+echo "CTRL domid=$c"
+xl unpause xl001-dummy-ctrl
+wait_log /var/log/xen/console/guest-xl001-dummy-ctrl.log 'Test result:' 60 || true
+wait_gone xl001-dummy-ctrl 10 || xl destroy xl001-dummy-ctrl
+cat /var/log/xen/console/guest-xl001-dummy-ctrl.log
+cp /var/log/xen/console/guest-xl001-dummy-ctrl.log "$OUT/"
 
 echo ""
 echo "=== 5a. X44-0003-01: xl001-oldgt CONTROL ==="

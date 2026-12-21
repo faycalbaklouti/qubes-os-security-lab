@@ -189,3 +189,344 @@ The plain Ubuntu entries now end in `... nvme_core.io_timeout=4294967295 quiet` 
 Services and toolstack: `xenstored`, `xenconsoled`, `xen-init-dom0` and `xen-qemu-dom0-disk-backend` are enabled, `xendomains` and `xen-watchdog` disabled, and `xl.conf` has `autoballoon="off"`. All four units carry `ConditionPathExists=/proc/xen/capabilities`, so a plain Ubuntu boot skips them.
 
 Baseline just before the Xen boot, at 11:10:34: boot_id `6ea1d673-64d1-486e-a85a-6f07dbeaf8c5`, no failed systemd units, `xenlab list` showed `running 0/8`, no `qemu-system` process, and no apt or dpkg run (only the idle `unattended-upgrade-shutdown --wait-for-signal`).
+
+## Step 2: the first one-time Xen boot (11:12 to 11:42)
+
+```
+$ /srv/qubes-lab/xenlab/bin/xenlab list | tail -1; pgrep -a qemu-system || echo no-qemu
+running 0/8; MemAvailable 185 GB
+no-qemu
+$ sudo grub-reboot xenbm-release && sudo grub-editenv list
+next_entry=xenbm-release
+$ date -u +%FT%TZ; (sleep 3; sudo systemctl reboot) &
+2026-12-21T11:12:05Z
+```
+
+The host booted Xen, but my wait loop on aws2 reported no SSH after 1512 s (11:37:17). sshd was in fact answering: the ssh client refused to connect because all three host keys had changed, and the loop threw that error away.
+
+```
+$ ssh intlab true
+@    WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED!     @
+The fingerprint for the ED25519 key sent by the remote host is
+SHA256:4rf6WFPxWU5rmKoq/+UsirLY5ejyNX3gdCWxbAMyzgc.
+Host key verification failed.
+$ ssh-keygen -l -F <intlab> -f /root/.ssh/known_hosts      (aws2, entries written 10:18:04)
+<intlab> ED25519 SHA256:ooN+j4qfYInZgblwISI39hdaySEP9psr9h4mE9KoYOA
+<intlab> RSA SHA256:A2o5k0eIVlFKZWX7vqt12IRj64mJUN36qzgAQN4ur0U
+<intlab> ECDSA SHA256:nsOAPMWCiMReTqUWLrOI1fJeDZzhM1a89f+d4EGapGM
+$ ssh-keyscan -t rsa,ecdsa,ed25519 <intlab> | ssh-keygen -lf -
+3072 SHA256:03ibax1J5TTpIqugbuI5SHfjxlcci1jsan6DEJpoy9M <intlab> (RSA)
+256 SHA256:t2ANlkcVsXW/eqvxc1YL5VVZFmcQuI5X3fR8j4gIxiQ <intlab> (ECDSA)
+256 SHA256:4rf6WFPxWU5rmKoq/+UsirLY5ejyNX3gdCWxbAMyzgc <intlab> (ED25519)
+```
+
+I didn't accept the new keys into the shared `/root/.ssh/known_hosts` on aws2, which the brief puts outside this lane's scope. I pinned the scanned keys in a lane-local file (`/srv/lanes/XEN-BAREMETAL-20261221/tmp/intlab_known_hosts`, used with `-o UserKnownHostsFile=... -o StrictHostKeyChecking=yes`). Then I checked that this was the real intlab, using data that only intlab has:
+
+```
+boot_id b8706a14-97f7-43c4-b238-a32e73571f10
+hypervisor xen
+up since 2026-12-21 11:25:58
+$ journalctl --list-boots | tail -3
+ -2 e8995c1937db40f68bb53c166a11d71e Mon 2026-12-21 09:53:50 UTC Mon 2026-12-21 09:57:04 UTC
+ -1 6ea1d67364d1486ea85a6f07dbeaf8c5 Mon 2026-12-21 10:13:29 UTC Mon 2026-12-21 11:12:15 UTC
+  0 b8706a1497f743c4b238a32e73571f10 Mon 2026-12-21 11:26:08 UTC Mon 2026-12-21 11:42:11 UTC
+$ sudo sha256sum /boot/xen-4.22.0.gz
+857de622811bce86d4824dabc616f3027cb2c16e714a23d9105af16ea4502032  /boot/xen-4.22.0.gz
+$ ls -la --time-style=full-iso /etc/ssh/ssh_host_*_key.pub; for f in ...; do ssh-keygen -lf $f; done
+... 2026-12-21 11:30:13.127134119 +0000 /etc/ssh/ssh_host_ecdsa_key.pub
+... 2026-12-21 11:30:13.146366817 +0000 /etc/ssh/ssh_host_ed25519_key.pub
+... 2026-12-21 11:30:13.105706215 +0000 /etc/ssh/ssh_host_rsa_key.pub
+256 SHA256:t2ANlkcVsXW/eqvxc1YL5VVZFmcQuI5X3fR8j4gIxiQ root@<hostname> (ECDSA)
+256 SHA256:4rf6WFPxWU5rmKoq/+UsirLY5ejyNX3gdCWxbAMyzgc root@<hostname> (ED25519)
+3072 SHA256:03ibax1J5TTpIqugbuI5SHfjxlcci1jsan6DEJpoy9M root@<hostname> (RSA)
+```
+
+The previous boot in the journal is my pre-reboot boot, and the hypervisor hash is my build. So the host is intlab, and the new keys are its own.
+
+Timeline of this boot: the old boot's last journal entry is at 11:12:15, and the new kernel started at 11:25:58, so a reboot of this c5.metal takes about 14 minutes until the kernel starts. cloud-init then held SSH back until 11:30:15.
+
+### Why the host keys changed
+
+Under Xen, cloud-init didn't recognise the EC2 platform, sent its metadata requests without an IMDSv2 token, got `401 Unauthorized` for 235 s, and fell back to `DataSourceNone`. Its instance-id then changed from the real one to `iid-datasource-none`, so it took the boot for a new instance and ran its once-per-instance modules, which delete and regenerate the SSH host keys. From `/var/log/cloud-init.log` (IMDS address and instance id masked):
+
+```
+2026-12-21 10:13:31,766 - DataSourceEc2.py[DEBUG]: strict_mode: warn, cloud_name=aws cloud_platform=ec2
+2026-12-21 10:13:32,385 - url_helper.py[DEBUG]: Read from http://<imds>/latest/api/token (200, 56b) after 1 attempts
+2026-12-21 11:26:15,906 - DataSourceEc2.py[DEBUG]: strict_mode: warn, cloud_name=unknown cloud_platform=ec2
+2026-12-21 11:26:15,928 - url_helper.py[WARNING]: Calling 'http://<imds>/2009-04-04/meta-data/instance-id' failed [0/240s]: 401 Client Error: Unauthorized
+2026-12-21 11:30:11,217 - DataSourceEc2.py[CRITICAL]: Giving up on md from [...] after 235 seconds
+2026-12-21 11:30:11,218 - sources[DEBUG]: Detected DataSourceNone
+2026-12-21 11:30:11,246 - stages.py[DEBUG]: previous iid found to be <instance-id>
+2026-12-21 11:30:11,248 - main.py[DEBUG]: [net] init will now be targeting instance id: iid-datasource-none. new=True
+```
+
+The platform check fails because cloud-init takes the machine UUID from `/sys/hypervisor/uuid` before DMI (`cloudinit/sources/DataSourceEc2.py`, line 881), and it fetches the token only when the platform is AWS (line 309). Xen gives dom0 an all-zero UUID, while the DMI UUID starts with `ec2`:
+
+```
+$ cat /sys/hypervisor/uuid
+00000000-0000-0000-0000-000000000000
+$ sudo cut -c1-3 /sys/class/dmi/id/product_uuid
+ec2
+881:        uuid = util.load_text_file("/sys/hypervisor/uuid").strip()
+883:    uuid = uuid or dmi.read_dmi_data("system-uuid") or ""
+309:        if self.cloud_name not in IDMSV2_SUPPORTED_CLOUD_PLATFORMS:
+310:            return
+```
+
+Each later switch between Xen and plain Ubuntu would flip the instance-id again and regenerate the keys again, after another 4-minute wait under Xen. Files under `/etc` that changed after the build (`find /etc -newer logs/build-system.log`): the six SSH host key files, `/etc/hostname` (same content), `/etc/shadow` (no change in any account's lock state or change date), `/etc/netplan/50-cloud-init.yaml` (`dhcp6: false` became `dhcp6: true`) and `/etc/apt/sources.list.d/ubuntu.sources` (the main suites moved from `http://us-east-1.ec2.archive.ubuntu.com/ubuntu/` to `http://archive.ubuntu.com/ubuntu`; the apt list files from the 10:50 `apt-get update` show the old mirror).
+
+Fix, applied at 11:52 under Xen and added to the `system` step of `build-xen.sh` for rebuilds:
+
+```
+$ sudo touch /etc/cloud/cloud-init.disabled
+$ sudo sed -i 's/^      dhcp6: true$/      dhcp6: false/' /etc/netplan/50-cloud-init.yaml
+$ sudo sed -i 's#^URIs: http://archive.ubuntu.com/ubuntu$#URIs: http://us-east-1.ec2.archive.ubuntu.com/ubuntu/#' /etc/apt/sources.list.d/ubuntu.sources
+$ sudo grep -n dhcp6 /etc/netplan/50-cloud-init.yaml; grep -n '^URIs' /etc/apt/sources.list.d/ubuntu.sources; sudo netplan generate && echo netplan-generate-ok
+8:      dhcp6: false
+44:URIs: http://us-east-1.ec2.archive.ubuntu.com/ubuntu/
+52:URIs: http://security.ubuntu.com/ubuntu
+netplan-generate-ok
+```
+
+The kit images disable cloud-init the same way. The keys generated at 11:30:13 stay, since cloud-init deleted the old private keys. The orchestrator has to replace intlab's three entries in aws2's `/root/.ssh/known_hosts` once (see SUMMARY.md). The new fingerprints were also printed to the serial console at 11:30:14 by cloud-init's `keys_to_console`, between `-----BEGIN SSH HOST KEY FINGERPRINTS-----` lines, which gives an independent check through the AWS console output.
+
+## Step 3: state under Xen (first Xen boot, 11:43)
+
+The full report is `logs/check-20261221T114307Z-b8706a14-97f7-43c4-b238-a32e73571f10.log` (from `bin/xen-check.sh`), with `xl-dmesg-<boot_id>.log` and `dmesg-<boot_id>.log` next to it on intlab. Decisive lines:
+
+```
+$ cat /sys/hypervisor/type; uname -r
+xen
+7.0.0-1021-aws
+$ sudo xl info | grep -E 'nr_cpus|nr_nodes|threads_per_core|virt_caps|total_memory|xen_version|xen_scheduler|xen_commandline'
+nr_cpus                : 48
+nr_nodes               : 2
+threads_per_core       : 1
+virt_caps              : pv hvm hvm_directio pv_directio hap iommu_hap_pt_share vmtrace gnttab-v1
+total_memory           : 196240
+xen_version            : 4.22.0
+xen_scheduler          : credit2
+xen_commandline        : placeholder console=com1 com1=115200,8n1,0xe9c00000,0,8f:00.0 console_timestamps=boot loglvl=all guest_loglvl=all dom0_mem=16384M,max:16384M ucode=scan smt=off gnttab_max_frames=2048 gnttab_max_maptrack_frames=4096
+$ sudo xl list
+Domain-0                                     0 16384    48     r-----      94.9
+$ sudo xl dmesg | grep -m2 -E 'Xen version|BSP microcode'
+(XEN) [000001013bcb0514] Xen version 4.22.0 (<email>) (gcc (Ubuntu 14.2.0-4ubuntu2~24.04.2) 14.2.0) debug=n Mon Dec 21 11:07:33 UTC 2026
+(XEN) [000001013d00c11e] BSP microcode revision: 0x05003901
+```
+
+VMX: Xen lists the features below. It reads IA32_VMX_MISC but prints no line for it, so bit 30 doesn't appear in `xl dmesg`. Under plain Ubuntu the MSR reads `0x7004c1e7` on all 96 threads, so bit 30 is set on this CPU (step 0). Under Xen, dom0 is a PV guest and can't read it:
+
+```
+(XEN) [    1.578566] VMX: Supported advanced features:
+(XEN) [    1.579572]  - APIC MMIO access virtualisation
+(XEN) [    1.580595]  - APIC TPR shadow
+(XEN) [    1.581331]  - Extended Page Tables (EPT)
+(XEN) [    1.582266]  - Virtual-Processor Identifiers (VPID)
+(XEN) [    1.583379]  - Virtual NMI
+(XEN) [    1.584045]  - MSR direct-access bitmap
+(XEN) [    1.584944]  - Unrestricted Guest
+(XEN) [    1.585735]  - APIC Register Virtualization
+(XEN) [    1.586707]  - Virtual Interrupt Delivery
+(XEN) [    1.587640]  - Posted Interrupt Processing
+(XEN) [    1.588593]  - VMCS shadowing
+(XEN) [    1.589311]  - VM Functions
+(XEN) [    1.589993]  - Virtualisation Exceptions
+(XEN) [    1.590909]  - Page Modification Logging
+(XEN) [    1.591826]  - TSC Scaling
+(XEN) [    1.592489] HVM: ASIDs enabled
+$ sudo rdmsr 0x485; sudo rdmsr 0x122
+rdmsr: CPU 0 cannot read MSR 0x00000485
+rdmsr: CPU 0 cannot read MSR 0x00000122
+```
+
+TSX and TAA: the CPU has `TSX_CTRL` and lacks `TAA_NO`, so it is TAA-affected, and Xen keeps TSX on (`TSX+`) with VERW flushing:
+
+```
+(XEN) [0000010217784c10]   Hardware features: IBPB IBRS STIBP SSBD L1D_FLUSH MD_CLEAR TSX_CTRL GDS_CTRL
+(XEN) [00000102183f95e0]   Xen settings: BTI-Thunk: JMP, BHB-Seq: SHORT, SPEC_CTRL: IBRS+ STIBP+ SSBD- TSX+, Other: IBPB-ctxt VERW BRANCH_HARDEN
+```
+
+This follows Xen's rule in `xen/arch/x86/spec_ctrl.c` (lines 2356 to 2384). Xen disables TSX by default on TAA-affected parts only while SMT is on or VERW isn't in use, and here `smt=off`:
+
+```
+    cpu_has_bug_taa =
+        (cpu_has_rtm || cpu_has_tsx_ctrl) && cpu_has_mds_no && !cpu_has_taa_no;
+    if ( opt_tsx == -1 && cpu_has_bug_taa && cpu_has_tsx_ctrl &&
+         ((hw_smt_enabled && opt_smt) ||
+          !boot_cpu_has(X86_FEATURE_SC_VERW_IDLE)) )
+```
+
+What guests get, from `sudo xen-cpuid -v` (CPUID 7.0 EBX and MSR_ARCH_CAPS, shortened): the host and both HVM policies have `rtm`, `hle` is only in the max policies, and the raw MSR_ARCH_CAPS has `tsx-ctrl` without `taa-no`.
+
+```
+Raw              [05] CPUID 0x00000007:0.ebx  ... hle ... rtm ...
+Raw              [16] MSR_ARCH_CAPS.lo        rdcl-no eibrs skip-l1dfl mds-no tsx-ctrl misc-pkg-ctrl energy-filtering sbdr-ssdp-no psdp-no fb-clear rrsba gds-ctrl rfds-no
+Host             [05] CPUID 0x00000007:0.ebx  ... hle ... rtm ...
+HVM Hap Default  [05] CPUID 0x00000007:0.ebx  fsgsbase tsc-adjust bmi1 avx2 smep bmi2 erms invpcid rtm ...
+HVM Hap Max      [05] CPUID 0x00000007:0.ebx  fsgsbase tsc-adjust bmi1 hle avx2 smep bmi2 erms invpcid rtm mpx ...
+```
+
+IOMMU: VT-d is on with interrupt remapping, queued invalidation and shared EPT tables (`Intel VT-d Interrupt Remapping enabled.`, `Intel VT-d Shared EPT tables enabled.`).
+
+Serial console: Xen registered it (`*** Serial input to DOM0 (type 'CTRL-a' three times to switch input)`), dom0 reported the UART to Xen (`PCI add device 0000:8f:00.0`), and Xen printed no error about it. dom0's console is `hvc0` and dom0 has no 8250 port (`/proc/tty/driver/serial` doesn't exist). I can't read the serial port from inside the host, so whether Xen's output reaches the AWS console output is not verified here. The orchestrator's next console read will show it: the `Xen version 4.22.0` banner and the `SSH HOST KEY FINGERPRINTS` block of 11:30:14 should both be there.
+
+Network, SSH, services and KSM:
+
+```
+enp125s0         UP             <mac> <BROADCAST,MULTICAST,UP,LOWER_UP>
+default via <ip> dev enp125s0 proto dhcp src <ip> metric 100
+$ systemctl is-active xenstored xenconsoled xen-init-dom0 xen-qemu-dom0-disk-backend
+active
+active
+active
+active
+$ cat /sys/kernel/mm/ksm/run
+0
+$ systemctl --failed --no-legend      (no output)
+```
+
+`ena 0000:7d:00.0` probed at 7.2 s, and networkd had a DHCPv4 lease at 15.4 s, so the NIC works under Xen from the start. SSH works with the pinned keys.
+
+## Step 4: XTF example tests under Xen (11:49)
+
+XTF `453490df6f65` was built in `/opt/xtf` by the `xtf` step. xenconsoled runs with `--log=all --log-dir=/var/log/xen/console` (Qubes patch 1004), so the runner's logfile mode works as on the kit.
+
+```
+$ cd /opt/xtf && sudo ./xtf-runner --results-mode=logfile test-hvm64-example; echo "exit=$?"
+Using logfile '/var/log/xen/console/guest-test-hvm64-example.log'
+Executing 'xl create -F tests/example/test-hvm64-example.cfg'
+[2026-12-21 11:49:44] --- Xen Test Framework ---
+[2026-12-21 11:49:44] Environment: HVM 64bit (Long mode 4 levels)
+[2026-12-21 11:49:44] Hello World
+[2026-12-21 11:49:44] Test result: SUCCESS
+
+Combined test results:
+test-hvm64-example                       SUCCESS
+exit=0
+$ sudo ./xtf-runner --results-mode=logfile test-pv64-example; echo "exit=$?"
+[2026-12-21 11:49:44] Environment: PV 64bit (Long mode 4 levels)
+[2026-12-21 11:49:44] Test result: SUCCESS
+test-pv64-example                        SUCCESS
+exit=0
+```
+
+The guest logs are saved as `logs/guest-test-hvm64-example-<boot_id>.log` and `logs/guest-test-pv64-example-<boot_id>.log` on intlab, next to `hypervisor-<boot_id>.log` and `cloud-init-<boot_id>.log`.
+
+## Step 4b: a second one-time Xen boot with a one-boot option (11:53 to 12:10)
+
+This boot checked three things the first one couldn't: the one-boot option mechanism of the Xen entry (`xenbm_next_args`), that the host keys stay with cloud-init disabled, and how soon SSH answers without the cloud-init wait. I used `tsx=0` as the option, because its effect is visible in the Xen log and it is harmless.
+
+```
+$ /srv/qubes-lab/xenlab/bin/xenlab list | tail -1; echo "kit qemu: $(ps -eo args | grep -c '[p]rocess=xenlab-')"
+running 0/8; MemAvailable 14 GB
+kit qemu: 0
+$ sudo grub-editenv /boot/grub/grubenv set xenbm_next_args=tsx=0 && sudo grub-reboot xenbm-release && sudo grub-editenv list
+next_entry=xenbm-release
+xenbm_next_args=tsx=0
+$ date -u +%FT%TZ; (sleep 3; sudo systemctl reboot) &
+2026-12-21T11:53:52Z
+```
+
+The wait loop on aws2 used the pinned keys with `StrictHostKeyChecking=yes` and reported `BOOTED after 860s at 2026-12-21T12:08:16Z: ca01c48c-e690-434f-8921-53353de3e869 xen`. So the host keys stayed the same.
+
+```
+$ journalctl --list-boots | tail -2
+ -1 b8706a1497f743c4b238a32e73571f10 Mon 2026-12-21 11:26:08 UTC Mon 2026-12-21 11:54:02 UTC
+  0 ca01c48ce690434f892153353de3e869 Mon 2026-12-21 12:08:02 UTC Mon 2026-12-21 12:08:58 UTC
+$ uptime -s
+2026-12-21 12:07:49
+$ sudo xl info | grep xen_commandline
+xen_commandline        : placeholder console=com1 com1=115200,8n1,0xe9c00000,0,8f:00.0 console_timestamps=boot loglvl=all guest_loglvl=all dom0_mem=16384M,max:16384M ucode=scan smt=off gnttab_max_frames=2048 gnttab_max_maptrack_frames=4096 tsx=0
+$ sudo xl dmesg | grep 'Xen settings'
+(XEN) [00000106c916ae24]   Xen settings: BTI-Thunk: JMP, BHB-Seq: SHORT, SPEC_CTRL: IBRS+ STIBP+ SSBD- TSX-, Other: IBPB-ctxt VERW BRANCH_HARDEN
+$ sudo grub-editenv list
+next_entry=
+xenbm_next_args=
+$ cloud-init status
+status: disabled
+$ ls -la --time-style=full-iso /etc/ssh/ssh_host_ed25519_key.pub
+-rw-r--r-- 1 root root 101 2026-12-21 11:30:13.146366817 +0000 /etc/ssh/ssh_host_ed25519_key.pub
+$ systemctl show ssh.socket ssh.service -p Id -p ActiveEnterTimestamp
+Id=ssh.socket
+ActiveEnterTimestamp=Mon 2026-12-21 12:08:04 UTC
+Id=ssh.service
+ActiveEnterTimestamp=Mon 2026-12-21 12:08:12 UTC
+$ systemd-analyze | head -1
+Startup finished in 11.173s (kernel) + 5.217s (userspace) = 16.391s
+```
+
+So the option reached Xen's command line, Xen turned TSX off for that boot (`TSX-`, against `TSX+` in the first boot), and the entry cleared the option, so the next Xen boot gets the plain line again. The reboot took 13 min 47 s from the last entry of the old boot to the kernel start, and sshd listened 15 s later. The CPUID policies still list `rtm` in the host and HVM default policies with `tsx=0`, as in the first boot. Xen's documentation says that with TSX disabled, "transactions unconditionally abort".
+
+The XTF example tests passed again (`test-hvm64-example SUCCESS`, `test-pv64-example SUCCESS`, both exit 0), and no systemd unit failed. The report is `logs/check-20261221T120858Z-ca01c48c-e690-434f-8921-53353de3e869.log`.
+
+Stock copies of both hypervisors for lanes that test a patch, made under this boot:
+
+```
+$ mkdir -p stock && sudo cp /boot/xen-4.22.0.gz /boot/xen-4.22.0~debug.gz /boot/xen-4.22.0.config /boot/xen-4.22.0~debug.config stock/ && sha256sum stock/*.gz
+857de622811bce86d4824dabc616f3027cb2c16e714a23d9105af16ea4502032  /srv/qubes-lab/xenbm/stock/xen-4.22.0.gz
+7ed7f5bb588419e78280a355cdebbd43bd7a3a51b515e7e6b4292c52a8515a53  /srv/qubes-lab/xenbm/stock/xen-4.22.0~debug.gz
+```
+
+The logs of both Xen boots, the build logs and an excerpt of the cloud-init log are in `logs/` of this record folder, with IP addresses, the host name, the instance id and MAC addresses masked (the IMDS token appears only as `REDACTED`).
+
+## Step 5: back to plain Ubuntu (12:11 to 12:26)
+
+A normal reboot from the second Xen boot:
+
+```
+$ /srv/qubes-lab/xenlab/bin/xenlab list | tail -1; echo "kit qemu: $(ps -eo args | grep -c '[p]rocess=xenlab-')"
+running 0/8; MemAvailable 14 GB
+kit qemu: 0
+$ sudo grub-editenv list
+next_entry=
+xenbm_next_args=
+$ date -u +%FT%TZ; (sleep 3; sudo systemctl reboot) &
+2026-12-21T12:11:33Z
+```
+
+The wait loop (pinned keys, `StrictHostKeyChecking=yes`) reported `BOOTED after 826s at 2026-12-21T12:25:21Z: e6dbaa81-8842-416d-a864-4c5f98251cb3 no-hypervisor`. So SSH returned with the same host keys.
+
+```
+$ ls /sys/hypervisor/type
+ls: cannot access '/sys/hypervisor/type': No such file or directory
+$ uname -r; cat /proc/cmdline
+7.0.0-1021-aws
+BOOT_IMAGE=/vmlinuz-7.0.0-1021-aws root=PARTUUID=53101aaa-cdeb-4910-80e9-919fa6e502f6 ro console=tty1 console=ttyS0 nvme_core.io_timeout=4294967295 quiet panic=-1
+$ uptime -s; journalctl --list-boots | tail -2
+2026-12-21 12:25:01
+ -1 ca01c48ce690434f892153353de3e869 Mon 2026-12-21 12:08:02 UTC Mon 2026-12-21 12:11:44 UTC
+  0 e6dbaa818842416da8644c5f98251cb3 Mon 2026-12-21 12:25:04 UTC Mon 2026-12-21 12:25:54 UTC
+$ sudo grub-editenv list
+next_entry=
+xenbm_next_args=
+$ cloud-init status
+status: disabled
+$ ls -la --time-style=full-iso /etc/ssh/ssh_host_ed25519_key.pub
+-rw-r--r-- 1 root root 101 2026-12-21 11:30:13.146366817 +0000 /etc/ssh/ssh_host_ed25519_key.pub
+$ systemctl is-active xenstored xenconsoled
+inactive
+inactive
+$ systemctl --failed --no-legend      (no output)
+$ ip -br -4 addr show enp125s0
+enp125s0         UP             <ip>/24 metric 100
+$ cat /sys/kernel/mm/ksm/run; cat /proc/sys/kernel/printk
+0
+4	4	1	7
+$ sudo dmesg --level=emerg,alert,crit,err | wc -c
+211
+```
+
+The plain boot is the default `Ubuntu` entry on its initrd-less path, now with `quiet`. The Xen services are skipped by their `ConditionPathExists=/proc/xen/capabilities`. With `quiet` the kernel writes only messages of level `err` and above to the console, which were 211 bytes in this boot (three lines), against about 190 KB before. The reboot took 13 min 17 s from the last entry of the Xen boot to the kernel start, and `ssh.socket` listened 4 s later. The report is `logs/check-20261221T122555Z-e6dbaa81-8842-416d-a864-4c5f98251cb3.log`.
+
+## Step 6: the README for lanes
+
+`/srv/qubes-lab/xenbm/README.md` on intlab, with a copy in this folder. It covers the one-time Xen boot and the wait for SSH, how to check that you are under Xen, XTF HVM and PV runs, the Xen and dom0 command lines with the reason for each option, the one-boot option (`xenbm_next_args`) and permanent changes, the crash procedure with `CONSOLE-REQUEST`, testing a patched hypervisor and putting the stock one back, the host key fingerprints, how the host differs from a Qubes OS machine, and a `LOCK` convention for lanes that share the host. I ran its commands in this lane, with these limits:
+
+- The wait loop ran once with a stale boot_id and exited after 1 s, so its 25-minute branch didn't run.
+- The incremental debug rebuild ran as written (`make exit=0`, 5.7 s, GCC 14.2.0). It only relinked `build/debug/xen.gz`, and `/boot/xen-4.22.0~debug.gz` kept its stock hash `7ed7f5bb...`.
+- `make-new-test.sh` ran with its answers on stdin for a throwaway test, which built for hvm64 and pv64. I removed it afterwards and restored `docs/all-tests.dox`, and `git status` in `/opt/xtf` is clean.
+- I didn't run a real patch with `patch` and `patch -R`, the stock restore, the tool rebuild or the `LOCK` file.
+
+## State at the end
+
+intlab runs plain Ubuntu (boot `e6dbaa81-8842-416d-a864-4c5f98251cb3`). The GRUB default is still entry 0 (`Ubuntu`), and the Xen entries `xenbm-release` and `xenbm-debug` are ready for one-time boots. cloud-init is disabled. No kit VM runs, and there is no `LOCK` file.

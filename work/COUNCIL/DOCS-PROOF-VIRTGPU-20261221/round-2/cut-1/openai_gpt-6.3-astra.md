@@ -1,0 +1,20 @@
+REPLACE "ring replies can go through a guest mapping that is already gone" WITH "ring replies can use an unmapped guest page" because the shorter title describes the same failure.
+REPLACE "Until upstream commit `20d5660e3291`, this happened to every ring page as soon as it was attached." WITH "Before `20d5660e3291`, this happened on every ring attachment." because the commit and timing are enough.
+REPLACE "On main at `5b5ebc7c0740`, checked on 21 December, a harness shows that" WITH "On 21 December, a harness showed that on `5b5ebc7c0740`" because the project table identifies this revision as main.
+REPLACE "bug, `[bug:low]`, tracker only. Not a security issue today, because no Qubes OS package ships the server (see below)." WITH "`[bug:low]`, tracker only. No Qubes OS package ships the server." because the preceding paragraph and security section explain the classification.
+REPLACE "Not sent. The prototype in `prototype-fix/` was written for `b81683f9b12d`." WITH "Not sent. `prototype-fix/` targets `b81683f9b12d`." because the directory name identifies the prototype.
+DELETE "The frontend is no longer part of the reason." because the following sentences explain exactly what changed.
+REPLACE "That holds for the audited `890f0694` and, by a search of its source, for its newer head `2df70bc8` on 18 December." WITH "This held at `890f0694` and, by source inspection, at `2df70bc8` on 18 December." because both revisions and the evidence type remain explicit.
+REPLACE "So the kind will be judged again then." WITH "Reassess the classification then." because the preceding sentence establishes why.
+REPLACE "The first row shows that `20d5660e3291` fixed the case of the 14 December runs." WITH "The control confirms that `20d5660e3291` fixed the original case." because the table labels the control and the next heading dates the original runs.
+REPLACE "The last row is the order the Linux driver uses." WITH "The last row follows the Linux driver’s order." because the driver behaviour is already explained above.
+REPLACE "The mapping qube runs the server's real `Renderer` over `/dev/xen/gntdev`, set up as qubes-vhost-frontend sets it up." WITH "The mapping qube runs the server's real `Renderer` over `/dev/xen/gntdev` with the qubes-vhost-frontend setup." because the original repeats “set up”.
+REPLACE "The harness ran ten times: five steps, each with and without reuse" WITH "Ten runs covered five steps with and without reuse" because the shorter wording keeps the full test count.
+REPLACE "The prototype no longer applies to main, and it isn't a proposed patch." WITH "The prototype no longer applies to main and isn't proposed for merging." because both limitations fit in one clause.
+REPLACE "The 21 December results come from the harness only." WITH "The 21 December results are harness-only." because the results section already explains the harness.
+REPLACE "It is known from the source only." WITH "Source inspection only." because the preceding sentence identifies the untested case.
+REPLACE "## Two code notes from the same review" WITH "## Two other findings" because the review history adds nothing to the heading.
+REPLACE "Both defects found on main on 21 December affect only availability. No security impact was shown." WITH "Both defects on main affect only availability. No security impact was shown." because the surrounding sections already date the review.
+REPLACE "The logs of 14 December are unchanged apart from these replacements:" WITH "The only changes to the 14 December logs were:" because the shorter introduction preserves the scope of the replacements.
+REPLACE "The two qubes of each run are named `granter` and `mapper` by their role, and the qube name of the dropped attempt is `test-qube`." WITH "The qubes are named `granter` and `mapper` by role, and `test-qube` in the dropped attempt." because the original repeats “qube name”.
+DELETE "## Models used for each step" because the immediately following disclosure fold already says “Models by step”.

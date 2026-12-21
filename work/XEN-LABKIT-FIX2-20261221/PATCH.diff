@@ -1,0 +1,254 @@
+diff -ru -x ORIG ORIG/README.md ./README.md
+--- ORIG/README.md	2026-12-21 11:15:16.053805811 +0000
++++ ./README.md	2026-12-21 12:12:26.000000000 +0000
+@@ -27,13 +27,13 @@
+ | `xenlab ssh NAME [CMD...]` | Runs CMD as root in dom0, or opens a shell when there is no CMD. |
+ | `xenlab copy NAME LOCAL REMOTE` | Copies a file or directory from the lab host into the VM (`scp -r`). As with scp, an existing REMOTE directory gets LOCAL inside it. So copy a test directory to `/opt/xtf/tests/`: copying it to `/opt/xtf/tests/mytest` a second time puts the new copy in `mytest/mytest`. |
+ | `xenlab xtf NAME TEST [ARGS...]` | Runs `/opt/xtf/xtf-runner --results-mode=logfile TEST ARGS` in dom0. The exit code is the runner's (0 to 6). Exit 255 means ssh failed, and stderr then says why: QEMU exited, Xen or dom0 crashed (with the crash line from the serial log), the VM booted again, or none of these. |
+-| `xenlab dmesg NAME` | Prints `run/NAME/info` and the host's KSM state now, `xl dmesg` over ssh (given up after 15 seconds), then `run/NAME/serial.log` from 100 lines before its first crash line since the boot that `start` or `reboot` saw answer (even if the VM booted again later), or else its last 120 lines. Exits 1 when it couldn't read `xl dmesg`. |
++| `xenlab dmesg NAME` | Prints `run/NAME/info` and the host's KSM state now, `xl dmesg` over ssh (given up after 15 seconds), then `run/NAME/serial.log` from 100 lines before its first crash line since the last `start` or `reboot` (even if the VM booted again later), or else its last 120 lines. Exits 1 when it couldn't read `xl dmesg`. |
+ | `xenlab console NAME` | Connects to the VM's serial console (see below). |
+ | `xenlab reboot NAME [release\|debug]` | Reboots dom0 and waits until ssh answers from the new boot. Without a build it boots the build chosen at start again; `release` or `debug` boots that build for this one boot only. The disk is kept. |
+ | `xenlab stop NAME` | Stops QEMU and deletes the VM's disk. The serial logs stay in `run/NAME/`. |
+ | `xenlab list [--running]` | Lists every VM, or only the running ones, with its image, the build it runs, state, port and start time. The last line has the host's free memory, free disk and KSM state. |
+ 
+-`start` refuses a name that is already running, a ninth VM while eight kit VMs run, and any start while `MemAvailable` on the host is under 12 GB or the file system of `run/` has less than 10 GB free. Two environment variables change a start, also when root runs `xenlab`. `XEN_ARGS` appends options to the Xen command line, for example `XEN_ARGS='dom0_max_vcpus=2' xenlab start ...`. It must not contain a quote or a newline. Options for features the Qubes config leaves out have no effect: `hvm_fep` needs a hypervisor rebuilt with `CONFIG_HVM_FEP=y` (see below). `BOOT_TIMEOUT` is how many seconds `start` and `reboot` wait for ssh (600 by default, a whole number). If ssh doesn't answer in time, `start` prints the end of the serial log and leaves the VM running so you can look at it. If the serial log shows a Xen panic or a dom0 crash first (`Panic on CPU`, `Hardware Dom0 crashed`), `start` and `reboot` stop waiting at once, print that line and also leave the VM running.
++`start` refuses a name that is already running, a ninth VM while eight kit VMs run, and any start while `MemAvailable` on the host is under 12 GB or the file system of `run/` has less than 10 GB free. Two environment variables change a start, also when root runs `xenlab`. `XEN_ARGS` appends options to the Xen command line, for example `XEN_ARGS='dom0_max_vcpus=2' xenlab start ...`. It must not contain a quote or a newline. Options for features the Qubes config leaves out have no effect: `hvm_fep` needs a hypervisor rebuilt with `CONFIG_HVM_FEP=y` (see below). `BOOT_TIMEOUT` is how many seconds `start` and `reboot` wait for ssh (600 by default, a whole number). If ssh doesn't answer in time, `start` prints the end of the serial log and leaves the VM running so you can look at it. If the serial log shows a Xen panic or a dom0 crash first (`Panic on CPU` or `Hardware Dom0 crashed` from Xen, or dom0's `Kernel panic - not syncing`), `start` and `reboot` stop waiting at once, print that line and also leave the VM running. They do the same when GRUB loads Xen a second time while they wait: the VM was reset, and the boot under test is gone. After a reset, GRUB boots the build chosen at start, not the one that `reboot` asked for.
+ 
+ `ssh`, `copy`, `xtf`, `console` and `reboot` refuse a VM whose QEMU no longer runs, for example after a poweroff in dom0 or after QEMU was killed. Its old port may belong to another lane's VM by then, and all kit VMs take the same ssh key, so a command could reach that VM instead. `xenlab dmesg` still shows such a VM's serial log, and `xenlab stop` cleans it up.
+ 
+@@ -41,7 +41,7 @@
+ 
+ `xenlab ssh NAME CMD` passes stdin to CMD, as plain `ssh` does. In a script that you feed through stdin, for example `ssh aws bash -s <<EOF`, give every `xenlab ssh` a `< /dev/null`, or the first one swallows the rest of the script. The other commands leave stdin alone.
+ 
+-Xen boots with `noreboot`, and `start` sets QEMU's `ICH9-LPC.noreboot`, so a hypervisor or dom0 crash leaves the VM halted with the panic in `serial.log`. Without that setting, the chipset's watchdog resets the VM about a minute after a crash, because dom0's kernel keeps the `iTCO_wdt` timer running until it crashes. On 21 Dec that reset three crashed test VMs 45 to 75 seconds after the crash, and they booted again as if nothing had happened. A triple fault still resets the VM at once. `dmesg` finds the crash in both cases: it prints the serial log from 100 lines before the first crash line since the boot that `start` or `reboot` saw answer. `dmesg` and `xtf` also say when the serial log shows a later boot (GRUB's `Loading Xen` line). Read the log, then `xenlab stop` the VM.
++Xen boots with `noreboot`, and `start` sets QEMU's `ICH9-LPC.noreboot`, so a hypervisor or dom0 crash leaves the VM halted with the panic in `serial.log`. Without that setting, the chipset's watchdog resets the VM about a minute after a crash, because dom0's kernel keeps the `iTCO_wdt` timer running until it crashes. On 21 Dec that reset three crashed test VMs 45 to 75 seconds after the crash, and they booted again as if nothing had happened. A triple fault still resets the VM at once. `dmesg` finds the crash in both cases: it prints the serial log from 100 lines before the first crash line since the boot that `start` or `reboot` saw answer. `dmesg` and `xtf` also say when the serial log shows a later boot (GRUB's `Loading Xen` line). `dmesg` also says so when `xl dmesg` answers although the serial log has a crash line since the last `start` or `reboot`. That covers VMs started before `start` set `ICH9-LPC.noreboot`, which the watchdog still resets. Read the log, then `xenlab stop` the VM.
+ 
+ ## What the images contain
+ 
+@@ -146,10 +146,10 @@
+ |---|---|
+ | `bin/xenlab` | The script |
+ | `images/xen44.qcow2`, `images/xen43.qcow2` | The read-only base images |
+-| `images/XENLAB.SHA512SUMS` | Their sha512, written by `mkimage.sh finalize`. `start` records an image's sum in `run/NAME/info`, or `unknown` when the file is older than the image. |
++| `images/XENLAB.SHA512SUMS` | Their sha512, written by `mkimage.sh finalize` under the lock `images/.XENLAB.SHA512SUMS.lock`. `start` records an image's sum in `run/NAME/info`, or `unknown` when the file is older than the image. |
+ | `run/NAME/` | One VM: `disk.qcow2` (its overlay), `cfg.img` and `xenlab.cfg` (the GRUB choice and `XEN_ARGS`), `info`, `boot`, `port`, `serial.log` (older ones as `serial-<UTC>.log`), `serial.sock`, `qmp.sock`, `qemu.pid` |
+ | `run/NAME/info` | What `start` chose and saw: image, build, port, start time, `XEN_ARGS`, the image's sha512, the host's `boot_id` and `ksm/run`, `mem_merge=off` |
+-| `run/NAME/boot` | The running boot: dom0's `boot_id`, the build, when `start` or `reboot` saw it answer, and the size of `serial.log` then |
++| `run/NAME/boot` | The running boot: dom0's `boot_id`, the build, when `start` or `reboot` saw it answer, and the size of `serial.log` then. After a `reboot` whose new boot didn't answer, `boot_id` and the time are empty, and the size is that of `serial.log` before the reboot. |
+ | `run/.lock` | The lock that `start` and `stop` take |
+ | `keys/` | The ssh key for root in the VMs |
+ | `build/` | `mkimage.sh`, `provision.sh`, `08_xenlab` (the GRUB entries) and the builder logs |
+diff -ru -x ORIG ORIG/bin/xenlab ./bin/xenlab
+--- ORIG/bin/xenlab	2026-12-21 11:08:01.086060314 +0000
++++ ./bin/xenlab	2026-12-21 12:42:40.000000000 +0000
+@@ -14,8 +14,10 @@
+ MIN_FREE_GB=10
+ PORTS=$(seq 22400 22499)
+ BOOT_TIMEOUT=${BOOT_TIMEOUT:-600}
+-# serial.log lines after which Xen or dom0 stays down until a reset (Xen runs with noreboot).
+-CRASH_RE='Panic on CPU|Hardware Dom[0-9]+ crashed'
++# serial.log lines after which Xen or dom0 stays down until a reset (Xen runs with noreboot):
++# Xen's own lines, after "(XEN) " and a timestamp, and dom0's kernel panic.  Lines that
++# Xen prints for a guest start with "(dN) " and never match.
++CRASH_RE='^([(]XEN[)] )?([[][^]]*[]] )?(Panic on CPU|Hardware Dom[0-9]+ crashed|Kernel panic - not syncing:)'
+ SSH_OPTS=(-i "$KEY" -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR
+ 	-o BatchMode=yes -o ConnectTimeout=5 -o ServerAliveInterval=15 -o ServerAliveCountMax=4)
+ 
+@@ -122,7 +124,8 @@
+ }
+ 
+ # Print the size serial.log of VM $1 had when start or reboot saw the recorded
+-# boot answer; 0 for a VM that an older xenlab started (no run/NAME/boot).
++# boot answer, or before a reboot whose new boot hasn't answered; 0 for a VM
++# that an older xenlab started (no run/NAME/boot).
+ boot_offset() {
+ 	if [ -f "$RUN/$1/boot" ]; then
+ 		sed -n 's/^serial_size=//p' "$RUN/$1/boot"
+@@ -140,11 +143,19 @@
+ 		END { if (c) print crash }'
+ }
+ 
++# Print how often GRUB loaded Xen in serial log $1 after its first $2 bytes.
++xen_loads() {
++	tail -c +"$(($2 + 1))" "$1" | tr -d '\r' | grep -ac '^Loading Xen ' || true
++}
++
+ # Succeed if serial.log shows a boot of VM $1 after the recorded one (a reset,
+-# or a reboot that xenlab didn't make).
++# or a reboot that xenlab didn't make).  Until a reboot's new boot answers, the
++# record has no boot_id, and that boot's own start follows the recorded offset.
+ booted_again() {
+-	[ -f "$RUN/$1/boot" ] &&
+-		[ "$(tail -c +"$(($(boot_offset "$1") + 1))" "$RUN/$1/serial.log" | grep -ac 'Loading Xen ')" != 0 ]
++	local d=$RUN/$1 own=0
++	[ -f "$d/boot" ] || return 1
++	grep -q '^boot_id=.' "$d/boot" || own=1
++	[ "$(xen_loads "$d/serial.log" "$(boot_offset "$1")")" -gt "$own" ]
+ }
+ 
+ # Print serial log $1 from 100 lines before its first crash line after byte
+@@ -179,13 +190,20 @@
+ # Wait until VM $1 answers ssh from a boot other than $2, record that boot
+ # as build $4 in run/NAME/boot, with the size serial.log has then, and print
+ # the seconds waited.  Right after "systemctl reboot" the old boot may still
+-# answer.  A crash line in serial.log after its first $3 bytes ends the wait.
++# answer.  After its first $3 bytes, a crash line in serial.log or a second
++# load of Xen (a reset) ends the wait.
+ wait_boot() {
+-	local name=$1 old=$2 from=$3 build=$4 d=$RUN/$1 t0=$SECONDS id crash
+-	until id=$(boot_id "$name") && [ -n "$id" ] && [ "$id" != "$old" ]; do
+-		vm_pid "$name" > /dev/null || die "$name: QEMU exited; see $d/serial.log"
++	local name=$1 old=$2 from=$3 build=$4 d=$RUN/$1 t0=$SECONDS pid id crash
++	pid=$(vm_pid "$name") || die "$name: QEMU exited; see $d/serial.log"
++	while :; do
++		id=$(boot_id "$name") || id=
++		# A stop and a new start of this name meanwhile give another QEMU, which may answer too.
++		[ "$(vm_pid "$name")" = "$pid" ] || die "$name: QEMU exited; see $d/serial.log"
++		[ -n "$id" ] && [ "$id" != "$old" ] && break
+ 		crash=$(crash_after "$d/serial.log" "$from")
+ 		[ -z "$crash" ] || die "$name: crashed while booting: $crash; the VM still runs (xenlab dmesg $name, xenlab stop $name)"
++		[ "$(xen_loads "$d/serial.log" "$from")" -le 1 ] ||
++			die "$name: GRUB loaded Xen again while booting (a reset?); the VM still runs (xenlab dmesg $name, xenlab stop $name)"
+ 		if [ $((SECONDS - t0)) -ge "$BOOT_TIMEOUT" ]; then
+ 			tail -n 30 "$d/serial.log" | tr -d '\r' >&2
+ 			die "$name: no ssh after $BOOT_TIMEOUT s; the VM still runs (xenlab stop $name)"
+@@ -257,7 +275,13 @@
+ 	exec 9>&-
+ 
+ 	local secs
+-	secs=$(wait_boot "$name" "" 0 "$build") || { vm_pid "$name" > /dev/null || remove_vm_files "$d"; exit 1; }
++	secs=$(wait_boot "$name" "" 0 "$build") || {
++		# A new start of this name may own the files by now, and it holds the lock until its QEMU runs.
++		exec 9>> "$LOCK"
++		flock 9
++		vm_pid "$name" > /dev/null || remove_vm_files "$d"
++		exit 1
++	}
+ 	echo "xenlab: $name ($image $build) answers ssh on port $port after $secs s" >&2
+ 	echo "$port"
+ }
+@@ -276,8 +300,13 @@
+ 	fi
+ 	from=$(stat -c %s "$d/serial.log")
+ 	# ssh exits with 255 when the reboot cuts the connection before systemctl returns.
+-	vm_ssh "$name" systemctl reboot < /dev/null || rc=$?
++	# The shorter keepalive (ssh takes the first value) ends a connection that the
++	# reboot dropped without closing it after 10 s instead of 60 s.
++	ssh -o ServerAliveInterval=5 -o ServerAliveCountMax=2 "${SSH_OPTS[@]}" -p "$(cat "$d/port")" <email> \
++		systemctl reboot < /dev/null || rc=$?
+ 	[ "$rc" = 0 ] || [ "$rc" = 255 ] || die "systemctl reboot failed in $name (exit $rc)"
++	# Until the new boot answers, its record has only the build and where its serial output starts.
++	printf 'boot_id=\nbuild=%q\nbooted=\nserial_size=%q\n' "$boot_build" "$from" > "$d/boot"
+ 	secs=$(wait_boot "$name" "$old" "$from" "$boot_build")
+ 	echo "xenlab: $name rebooted${build:+ into $build} and answers ssh after $secs s" >&2
+ }
+@@ -314,7 +343,7 @@
+ cmd_dmesg() {
+ 	[ $# -eq 1 ] || usage
+ 	check_name "$1"
+-	local name=$1 d=$RUN/$1 rc=0
++	local name=$1 d=$RUN/$1 rc=0 crash
+ 	[ -f "$d/info" ] || die "no VM named '$1' (xenlab list)"
+ 	echo "--- $d/info (the host's ksm/run is $(cat /sys/kernel/mm/ksm/run) now)"
+ 	cat "$d/info"
+@@ -328,12 +357,18 @@
+ 			rc=1
+ 			echo "xenlab: xl dmesg over ssh failed or took over 15 s" >&2
+ 		fi
+-	else
++	elif [ -f "$d/serial.log" ]; then
+ 		rc=1
+ 		echo "xenlab: $name is not running; only its serial log is left" >&2
++	else
++		echo "xenlab: $name is not running, and its QEMU left no serial log" >&2
++		return 1
+ 	fi
+ 	if booted_again "$name"; then
+ 		echo "xenlab: $name booted again after xenlab started or rebooted it (a reset?); the earlier boot is in $d/serial.log" >&2
++	elif [ "$rc" = 0 ] && crash=$(crash_after "$d/serial.log" "$(boot_offset "$name")") && [ -n "$crash" ]; then
++		# Xen and dom0 stay down after a crash line, so xl dmesg answered from a later boot.
++		echo "xenlab: $name: serial.log has a crash, so this xl dmesg is from a later boot (a reset?): $crash" >&2
+ 	fi
+ 	echo "--- end of $d/serial.log"
+ 	serial_tail "$d/serial.log" "$(boot_offset "$name")"
+@@ -354,12 +389,13 @@
+ 	exec 9>> "$LOCK"
+ 	flock 9
+ 	if pid=$(vm_pid "$1"); then
+-		kill "$pid"
++		# QEMU may exit between any two of these kills.
++		kill "$pid" 2> /dev/null || true
+ 		for _ in $(seq 1 20); do
+ 			kill -0 "$pid" 2> /dev/null || break
+ 			sleep 0.5
+ 		done
+-		kill -0 "$pid" 2> /dev/null && kill -9 "$pid"
++		kill -0 "$pid" 2> /dev/null && kill -9 "$pid" 2> /dev/null || true
+ 	fi
+ 	remove_vm_files "$d"
+ 	echo "xenlab: $1 stopped, overlay deleted; serial log kept in $d"
+@@ -367,7 +403,7 @@
+ 
+ cmd_list() {
+ 	[ $# -eq 0 ] || [ "$*" = --running ] || usage
+-	local d n state
++	local d n state disk=$RUN
+ 	printf '%-24s %-6s %-8s %-8s %-6s %s\n' NAME IMAGE BUILD STATE PORT STARTED
+ 	for d in "$RUN"/*/; do
+ 		[ -f "$d/info" ] || continue
+@@ -389,8 +425,10 @@
+ 				"${xen_args:+  XEN_ARGS=$xen_args}" "$([ "$build" = "$default" ] || echo "  (plain reboot: $default)")"
+ 		)
+ 	done
++	# XENLAB_RUN doesn't exist before its first start.
++	[ -d "$disk" ] || disk=$K
+ 	echo "running $(running_vms | wc -l)/$MAX_VMS; MemAvailable $(awk '/^MemAvailable:/ { print int($2 / 1048576) }' /proc/meminfo) GB;" \
+-		"$(df -BG --output=avail "$RUN" | awk 'NR == 2 { print int($1) }') GB free disk; ksm/run $(cat /sys/kernel/mm/ksm/run)"
++		"$(df -BG --output=avail "$disk" | awk 'NR == 2 { print int($1) }') GB free disk; ksm/run $(cat /sys/kernel/mm/ksm/run)"
+ }
+ 
+ [ $# -ge 1 ] || usage
+diff -ru -x ORIG ORIG/build/mkimage.sh ./build/mkimage.sh
+--- ORIG/build/mkimage.sh	2026-12-21 10:36:36.797489305 +0000
++++ ./build/mkimage.sh	2026-12-21 12:33:29.000000000 +0000
+@@ -67,10 +67,15 @@
+ provision)
+ 	shift 2
+ 	# Start provision.sh unless it runs already, so running this step again only waits.
+-	"${SSH[@]}" "pgrep -f '^bash /root/provision.sh' > /dev/null ||
+-		{ setsid nohup bash /root/provision.sh $NAME $XENVER $QEMUTAG $* >> /root/provision.log 2>&1 < /dev/null & }"
+-	"${SSH[@]}" 'while pgrep -f "^bash /root/provision.sh" > /dev/null; do sleep 5; done; tail -n 1 /root/provision.log' |
+-		grep "provision $NAME finished" || {
++	# One started here is waited for as this shell's job, because pgrep doesn't
++	# see it until setsid and nohup have run bash.
++	"${SSH[@]}" "if pgrep -f '^bash /root/provision.sh' > /dev/null; then
++			while pgrep -f '^bash /root/provision.sh' > /dev/null; do sleep 5; done
++		else
++			setsid nohup bash /root/provision.sh $NAME $XENVER $QEMUTAG $* >> /root/provision.log 2>&1 < /dev/null &
++			wait \$!
++		fi
++		tail -n 1 /root/provision.log" | grep "provision $NAME finished" || {
+ 		echo "provision.sh did not finish; see /root/provision.log in the VM (if ssh dropped, run this step again to go on waiting)" >&2
+ 		exit 1
+ 	}
+@@ -103,12 +108,18 @@
+ 	qemu-img convert -O qcow2 "$B/work.qcow2" "$K/images/$NAME.qcow2.new"
+ 	chmod 0444 "$K/images/$NAME.qcow2.new"
+ 	sum=$(sha512sum < "$K/images/$NAME.qcow2.new")
+-	mv -f "$K/images/$NAME.qcow2.new" "$K/images/$NAME.qcow2"
+ 	# xenlab start records this checksum, and ignores the file once it is older than the image.
++	# Under the lock, the finalize of the other image can't rewrite the file meanwhile, and
++	# the touched image stays newer than the file until its own line is in.
+ 	sums=$K/images/XENLAB.SHA512SUMS
++	exec 9>> "$K/images/.XENLAB.SHA512SUMS.lock"
++	flock 9
++	touch "$K/images/$NAME.qcow2.new"
++	mv -f "$K/images/$NAME.qcow2.new" "$K/images/$NAME.qcow2"
+ 	touch "$sums"
+ 	{ grep -v "  $NAME.qcow2\$" "$sums" || true; echo "${sum%% *}  $NAME.qcow2"; } > "$sums.new"
+ 	mv -f "$sums.new" "$sums"
++	exec 9>&-
+ 	rm -f "$B/work.qcow2"
+ 	qemu-img info "$K/images/$NAME.qcow2"
+ 	;;

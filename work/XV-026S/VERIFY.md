@@ -312,7 +312,7 @@ This is the same defect as X44-0256-03, which XV-027 matched to tracker patch `p
 
 **Effect.** The same as X44-0249-02, with two `check_store()` runs per XS_RM.
 
-**Newer code and earlier reports.** The same in r43 (the "Missing domain" `corrupt()` at domain.c:1439), dev-qubes and staging. The redo lane's X44-0249R-05 is the same chain seen from `delnode_sub()`.
+**Newer code and earlier reports.** The same in r43 (the "Missing domain" `corrupt()` at domain.c:1439), dev-qubes and staging. The redo lane's X44-0249R-05 is the same chain seen from `delnode_sub()`. Tracker patch 06 names the same root, that `domain_tree_remove_sub()` doesn't visit in-flight transaction copies, but it only marks stale non-owner entries at commit, so this path is unchanged by it. Under default options the dead owner's global nodes are deleted (domain.c:575-586), which doesn't help here, because the XS_RM works on the transaction's own copies.
 
 **What a test should observe.** Domain B is destroyed while domain A has B's node open in a transaction. Each XS_RM of that node from A in the transaction then logs "corruption detected by connection <A>: ... Missing domain <B>" and "... error when deleting sub-nodes of <path>". Each message is followed by a store check ("Checking store ..." / "Checking store complete."), and A gets EIO. Repeating the request repeats both.
 
