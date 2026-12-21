@@ -1,0 +1,52 @@
+lane	function	reviewer verdict	your verdict	reason
+XF44-0245	libxl__xs_get_dompath	clean	clean	Wraps xs_get_domain_path() for a domid from dom0's own toolstack; the NULL result is checked and logged (libxl_xshelp.c:152-156). No guest-chosen value.
+XF44-0245	libxl__xs_directory	clean	clean	Thin wrapper. Entry names can be guest-chosen, but xs_directory() checks the reply framing, and nothing here indexes or copies them; callers decide what to trust.
+XF44-0245	libxl__xs_transaction_abort	clean	clean	Skips an idle transaction, logs a failed abort and always clears *t (libxl_xshelp.c:278-284). No input from domains.
+XF44-0247	listen_socket	clean	clean	The socket path comes from libxl's argv, and its length is checked before strcpy() (vchan-socket-proxy.c:197-201); every call is checked.
+XF44-0247	set_nonblocking	clean	clean	Both fcntl() calls are checked; the descriptors are local.
+XF44-0247	connect_vchan	clean	clean	The stub domain can only make the proxy retry client init once per xenstore event, and xenstored's write rate limit paces those events; watch_ret is freed and both handles closed on every path (vchan-socket-proxy.c:255-275). The unset blocking flag is this lane's own lead X44-0247-04.
+XF44-0246	request_notify	clean	clean	Atomic OR on the notify byte in the shared page plus a barrier (io.c:98-100); the peer can only change when notifications are sent.
+XF44-0246	libxenvchan_read	clean	clean	Copies at most the ready count, which raw_get_data_ready() caps at the ring size (io.c:123-127, 333-337). The unset blocking flag it reads is this lane's lead X44-0246-02.
+XF44-0246	fast_get_data_ready	clean	clean	The ready count is between 0 and the ring size, so the int-to-size_t comparison is safe, and the second read covers the notification race (io.c:135-145).
+XF44-0246	wr_ring	clean	clean	Returns the private ring pointer set at init.; ledger written in one go
+XF44-0246	fast_get_buffer_space	clean	clean	Same shape as fast_get_data_ready(); raw_get_buffer_space() returns 0 when the peer's index is out of range (io.c:175-188).; ledger written in one go
+XF44-0246	do_recv	clean	clean	One read of rd_cons gives the offset for both copies, the offset is masked to the ring, and every caller passes a size no larger than the ready count (io.c:291-300, 317-318, 333-337).; ledger written in one go
+XF44-0250	dump_state_nodes	clean	clean	Runs only for a dom0 live update; walk errors and both special-node dumps are checked (core.c:3126-3132).
+XF44-0250	read_state_buffered_data	clean	clean	Parses xenstored's own dump file. Message lengths were checked when they first arrived (handle_input), and only the last, incomplete message becomes conn->in (core.c:3231-3233).
+XF44-0250	read_state_global	clean	clean	Restores dom0's own socket and event-channel descriptors from the dump; no domain input.
+XF44-0248	get_node_const	clean	clean	Canonicalizes the path, reads the node and checks the permission bits; every failure leaves an errno (core.c:1311-1317).
+XF44-0248	get_string	clean	clean	Checks the offset against the request length and bounds memchr() by the rest of it (core.c:1027-1034).
+XF44-0248	send_event	clean	lead (duplicate tracker patch 05, advisory 60)	Not clean. It scans the watcher's whole out_list for a duplicate before it charges the event (core.c:1160-1172), each queued event is charged only its payload and 16-byte header, and watch events don't count as outstanding requests. A guest that stops reading its ring can queue tens of thousands of events from one request, and each new event repeats the scan in dom0's single-threaded xenstored. Tracker patch 05 measured a 30 s stall and fixes it.
+XF44-0248	get_node_chk_perm	clean	clean	Needs every requested permission bit, and hides the error behind the parents' permissions unless it is ENOMEM or ENOSPC (core.c:997-1003).; ledger written in one go
+XF44-0248	do_read	clean	clean	Replies with the node's data, whose length send_reply() caps again (core.c:1086, 1399); errors come from get_node_const() with errno set.; ledger written in one go
+XF44-0248	send_reply	clean	clean	Caps the length, charges large replies to the domain's quota, and clears conn->in on success or through send_error() (core.c:1086-1113).; ledger written in one go
+XF44-0249	delnode_sub	clean	lead (same chain as X44-0253-04; XF44-0249-R lists it as X44-0249R-05)	Not clean. access_node(DELETE) marks the transaction entry deleted (ta_node false) before domain_nbentry_dec() can fail (core.c:1700-1705, transaction.c:311-312). On that failure the walk stops without deleting the copy or failing the transaction, and rm_node() calls corrupt(). A guest reaches it with a transaction copy of a node whose owner has died (X44-0253-04).
+XF44-0249	handle_output	clean	clean	Thin wrapper; a ring index error from write_messages() ignores the connection (core.c:2240-2241).
+XF44-0249	remember_string	clean	clean	Copies the key and adds it to the check table; the only flaw is a leaked copy when hashtable_add() fails, which needs an allocation failure or an existing duplicate.
+XF44-0249	main	clean	clean	Options come from dom0's command line. The loop serves each connection at most once per poll round and holds references to the current and next connection across the calls (core.c:2856-2880).; ledger written in one go
+XF44-0249	handle_input	clean	clean	Rejects payloads above XENSTORE_PAYLOAD_MAX before allocating and reads at most the announced length (core.c:2200-2227). The partial header it can leave behind is this lane's lead X44-0249-06.; ledger written in one go
+XF44-0249	process_message	clean	clean	Checks the type range, the privilege flag and the transaction id before dispatch (core.c:2074-2091). The handlers that return 0 without a reply are this lane's lead X44-0249-01.; ledger written in one go
+XF44-0251	node_to_node_perms	clean	clean	Copies the count and pointer into a struct node_perms; no bounds involved.
+XF44-0251	node_perms_to_node	clean	clean	The count it stores in the 16-bit header field is at most 4, because do_set_perms() checks it against the quota of 5 first (core.c:1833).
+XF44-0251	domain_is_unprivileged	clean	clean	conn->id comes from xenstored itself (introduce or socket accept), never from a request.
+XF44-0251	get_node_owner	clean	clean	Every node has at least one permission entry: do_set_perms() needs one (core.c:1829-1832), and created nodes copy their parent's list (core.c:1477-1484).; ledger written in one go
+XF44-0251	perm_for_conn_from_node	clean	clean	Wraps perm_for_conn(); every caller passes a node it has checked for NULL.; ledger written in one go
+XF44-0251	domid_is_unprivileged	clean	clean	Compares a daemon-owned domid with priv_domid, which is set at start-up.; ledger written in one go
+XF44-0252	ignore_connection	clean	clean	Drops watches, transactions and output, then frees conn->in and clears it (domain.c:1095-1101); the error field is written only when that feature was negotiated.
+XF44-0252	do_get_domain_path	clean	clean	Parses the domid with its range check and formats the path; no lookup that could reveal anything.
+XF44-0252	acc_find_changed_domain	clean	clean	Linear search of a short per-request list; no index or length.
+XF44-0252	do_get_feature	clean	clean	A guest may read only its own features; queries for another domid are dom0-only (domain.c:1367-1372).; ledger written in one go
+XF44-0252	do_set_target	clean	clean	dom0-only (XS_FLAG_PRIV). The reference it takes is the one do_release() mishandles, which is this lane's lead X44-0252-01.; ledger written in one go
+XF44-0252	destroy_domain	clean	clean	Removes the domain's nodes, hash entry, event channel and mapping in order (domain.c:670-687). The @releaseDomain/<domid> event it fires is this lane's lead X44-0252-03.; ledger written in one go
+XF44-0253	domain_check_acc_init	clean	clean	Builds check_store()'s temporary table from domhash and destroys it on error (domain.c:2447-2455); no request input.
+XF44-0253	domain_transaction_inc	clean	clean	Adds 1 for the caller's own domain after do_transaction_start() checked the quota.
+XF44-0253	acc_drop	clean	clean	Frees every entry of the per-request list; handles an empty list.
+XF44-0253	chk_domain_generation	clean	clean	NULL-checked lookup and a 64-bit comparison; the commit path that skips it is this lane's lead X44-0253-03.; ledger written in one go
+XF44-0253	domhash_fn	clean	clean	Identity hash of a domid. Entries exist only for live domains, so a guest-chosen domid can't lengthen a chain; it is only looked up.; ledger written in one go
+XF44-0253	domain_watch_dec	clean	clean	Subtracts 1 for the caller's own domain after a watch was found; the result can't go below 0 (domain.c:1856).; ledger written in one go
+XF44-0254	list_empty	clean	clean	Pointer comparison on an initialized list head.
+XF44-0254	list_add_tail	clean	clean	Inline list insertion; no input of its own.
+XF44-0254	hashtable_search_entry	clean	clean	Memory-safe bucket walk. Its cost with colliding keys comes from the unkeyed hash, which is this lane's lead X44-0254-01.
+XF44-0254	domain_memory_add_nochk	clean	clean	Wrapper that passes no_quota_check. What happens when the owner is gone depends on the caller (X44-0253-04, V-R03-01), not on this wrapper.; ledger written in one go
+XF44-0254	hashtable_remove	clean	clean	Unlinks and frees the matching entry and returns at once; the count drops only when an entry was found (hashtable.c:241-253).; ledger written in one go
+XF44-0254	hashtable_destroy	clean	clean	One talloc_free() of the table, which owns its buckets and entries.; ledger written in one go

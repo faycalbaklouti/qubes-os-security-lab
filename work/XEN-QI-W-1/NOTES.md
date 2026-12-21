@@ -48,3 +48,25 @@ Length: 503 visible words against the human median of 144 is information only. T
 
 D3.7 trace fold: the body has no fold with observed trace lines. The fact sheet holds no verbatim lines, and the brief forbids opening the traces, so the body links traces 23 and 33 and names their commands. A judge who wants the decisive lines can add one fold from trace 23, as a reviewed edit.
 After run: the fact sheet gives no observable for the patched run (trace 33), only "checked from dom0, sys-usb-dm and sys-net-dm". So the body links trace 33 and claims no result for it.
+
+
+## Hold fix, 21 Dec (fresh Claude Opus 5.5 session)
+skills loaded: qubes-description-quality, qubes-code-quality, clear-human-communication (from the earlier session's records; this session edited only the issue text, no repository code)
+Hold (08:37Z): the edit dropped the live body's trace folds and after-run result (D3.7, AGENTS.md 6a).
+Fix: the live #11325 body came from GITHUB-SNAPSHOT (taken 10:52Z), and its sha256 0a94212c... equals the judge's old_body_sha256. A script copied 7 lines from its trace 23 fold (the M501_MEM read of the sys-net marker 0x13572468deadbeef, the write of 0xfeedfacecafebeef with readback, and dom0's read of the new value in sys-net) and 10 lines from its trace 33 fold (xen_version 4.19.6, PROBE_MAPPED=0 and NO_STALE_P2M_ALIAS_PASS from inside sys-usb-dm and sys-net-dm, the alive-check header, "2 packets transmitted, 2 received, 0% packet loss", 11325-VERIFICATION-PASS). It put them in two folds in Steps to reproduce, with one sentence on the after-run result and regression check. The script also checked that every fold line appears verbatim in the live body (17 of 17). The rest of the judged body (f2116934...) is unchanged apart from the round-2 cuts.
+Council round 2 (--context live-body.md): clean, critic openai/gpt-6.3-astra for all four runs; 5 body cuts taken, title cut not taken (see round-2 RESPONSES.md).
+Style check (final/body.md): 0 failures, 3 warnings.
+WARN W12 possessive ("`sys-net`'s"): kept, for the same reason as in round 1 (a qube name, the fact sheet's own wording).
+WARN W11 identifier_density (line 20): kept, because the three identifiers are the qube names whose survival is the regression result, and no plain word names them.
+WARN S6 long_sentence (the disclosure): kept, because the disclosure must be one sentence.
+Final body sha256 3ce02405dde87136502740cb1d4db8d0769dca08f8408ed2787aa6fc72533cee; title unchanged (title.txt 783d84aa...).
+
+
+## Hold fix 2, 21 Dec (fresh Claude Opus 5.5 session)
+skills loaded: qubes-description-quality 2026-12-21T12:09Z (read after the two-sentence edit and checked against it: related issues go under Additional information, D3.8 current state). clear-human-communication and qubes-code-quality were not re-read this session. No repository code was touched.
+Hold (11:51Z): the report history predated the 21 Dec follow-up, and the Related: #11435 line was missing. Orchestrator decision (11:59 UTC, ORCHESTRATOR-DECISIONS.md): no reply to the 2 Dec report or the 10 and 21 Dec follow-ups; add Related: #11435; change nothing else; one round past the cap granted. FACTS.md was not edited (it stays an unchanged copy of FACTS-1.final.md). The decision record stands in for its report-status line.
+Changes (diff against the judged body 3ce02405, checked by script): line 69, the report-history paragraph, now gives the 2 Dec report, the 10 Dec follow-up with the boot-tested patch, the 21 Dec follow-up, "As of 21 Dec, there was no reply to the report or either follow-up.", and the 11 Dec xen-devel post. A new line, "Related: #11435, a second ioreq path that the Xen 4.19.6 patch doesn't fix.", sits after the workaround line. Nothing else changed.
+Council round 3 (kind plan, critic openai/gpt-6.3-astra): blocking 1. The old wording "neither the security team nor xen-devel has replied" went past the mailbox check, which covers only the report thread. Fixed by narrowing the claim; the two wording suggestions were also taken. RESPONSES.md is in round-3.
+Council round 4 (kind issue, granted past the cap, live body as context, critic openai/gpt-6.3-astra for all four runs): clean, 0 open reader points. Cuts outside the changed spots were not taken (orchestrator: change nothing else). The cut of the history paragraph was not taken either, because it adds S11 and S6 warnings. The title cut was not taken, as in round 2. RESPONSES.md is in round-4.
+Style check (work/style-final3.txt): 0 failures, 3 warnings, the same as the judged body. W12 possessive (`sys-net`'s) is kept: a qube name, in the fact sheet's wording. W11 identifier density in the regression sentence is kept: the qube names are the result. S6 on the disclosure is kept: the disclosure must be one sentence.
+Final body sha256 85ebf20e8236e5619f93cfe327762b98ac7b4c6c3b039c2dfb7ccb1cfe5986da; title unchanged (title.txt 783d84aa...).

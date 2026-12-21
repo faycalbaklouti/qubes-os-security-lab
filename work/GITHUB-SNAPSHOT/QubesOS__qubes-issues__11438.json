@@ -1,0 +1,29 @@
+{
+ "__typename": "Issue",
+ "number": 11438,
+ "title": "HVM qube with two vCPUs can crash the host through the emulated PIC [bug:mid]",
+ "body": "### Qubes OS release\n\nR4.3 (`xen-hypervisor 4.19.6-9.fc41`), and R4.4 in development with Xen 4.22.0-1\n\n### Brief summary\n\nAn HVM qube's kernel can race its emulated 8259A PIC from two vCPUs and crash the host. The default `sys-net` and `sys-usb` are two-vCPU HVMs, as are Windows qubes. Tests ran on upstream Xen under KVM. Qubes OS checks were source-only.\n\nNo security impact demonstrated: Qubes OS doesn't classify denial of service as a security issue.\n\n### Steps to reproduce\n\nFull commands and logs: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/583df300cd011b8445a5e78475debf73ca7a2725/proofs/xenproject__xen__kits-2026-12-15/README.md\n\nThe runs use `scripts/vpic_run2.sh` and the XTF test `xke2e-vpic-race2` on release builds of upstream Xen staging.\n\n### Expected behavior\n\nThe host keeps running however a qube's kernel uses its emulated PIC.\n\n### Actual behavior\n\nXen hits `BUG_ON(irq < 0)` in `vpic_intack()` and the host panics:\n\n```\nXen BUG at arch/x86/hvm/vpic.c:169\nPanic on CPU 3\n```\n\nStaging fd1959f8f6 panicked within a minute in both runs, and e1b61f9f54 about 20 seconds after the race started.\n\n### Additional information\n\nThe PIC poll read, `vpic_ioport_read()`, clears the poll flag without the vPIC lock before calling `vpic_intack()`, and its caller takes no lock either. A Xen build that tests and clears the poll flag under the vPIC lock survived 1,000,000 race iterations.\n\nThe same unlocked code is in xen.git staging 4d908c5ec8 (18 Dec), stable-4.19 f671f965a5, stable-4.20 fd2ecf4e2b and stable-4.22 59e7e39179, and no Qubes patch changes it. The Xen security team received and acknowledged the public report without a patch on 16 Dec. As of 21 Dec, no advisory or fix is public (latest: XSA-552, 15 Dec). Xen treats host crashes triggered by unprivileged guests as security issues, so an XSA is possible.\n\nThe test used IRQ4 of an emulated serial port (`serial = \"pty\"` in the guest configuration). Other interrupt sources weren't tested. That port is unconfirmed on Qubes HVMs.\n\nNo workaround known.\n\nWritten with AI assistance: AI agents ran the tests on the proof page and checked the Xen source, Claude Opus 5.5 wrote this text, and GPT 6.3 Astra reviewed it.\n",
+ "state": "OPEN",
+ "createdAt": "2026-12-21T11:40:34Z",
+ "updatedAt": "2026-12-21T11:40:34Z",
+ "url": "https://github.com/QubesOS/qubes-issues/issues/11438",
+ "author": {
+  "login": "faycalbaklouti"
+ },
+ "labels": {
+  "nodes": [
+   {
+    "name": "P: default"
+   },
+   {
+    "name": "needs diagnosis"
+   }
+  ]
+ },
+ "comments": {
+  "nodes": []
+ },
+ "timelineItems": {
+  "nodes": []
+ }
+}

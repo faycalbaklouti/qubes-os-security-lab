@@ -1,0 +1,282 @@
+--- /dev/null
++++ b/xen/common/xl014_diag.h
+@@ -0,0 +1,34 @@
++/* Read-only diagnostic instrumentation for Xen lead X44-0134-01 (no fix). */
++#ifndef __XL014_DIAG_H__
++#define __XL014_DIAG_H__
++
++#include <xen/types.h>
++
++struct xl014_diag_stats {
++    unsigned long noflush_pages;
++    unsigned long noflush_pre_need;
++    unsigned long noflush_pre_pending;
++    unsigned long noflush_post_need;
++    unsigned long normal_pages;
++    unsigned long normal_pre_need;
++    unsigned long normal_flushes;
++    unsigned long normal_flushes_active;
++    unsigned long pop_deferred_calls;
++    unsigned long pop_deferred_pages;
++    unsigned long pop_deferred_saw_need;
++    unsigned long pop_deferred_flushes;
++    unsigned long pop_normal_calls;
++    unsigned long pop_normal_pages;
++};
++
++extern struct xl014_diag_stats xl014_stats;
++extern domid_t xl014_sample_domid;
++extern unsigned long xl014_sample_mfn;
++extern uint32_t xl014_sample_ts;
++extern uint32_t xl014_sample_now;
++extern unsigned long xl014_sample_cpumask;
++extern unsigned int xl014_sample_pre_need;
++extern unsigned int xl014_sample_post_need;
++extern unsigned int xl014_sample_has_pending;
++
++#endif /* __XL014_DIAG_H__ */
+--- a/xen/common/page_alloc.c
++++ b/xen/common/page_alloc.c
+@@ -153,6 +153,19 @@
+ #include <asm/p2m.h>
+ #include <asm/setup.h> /* for highmem_start only */
+ #include <asm/paging.h>
++
++#include "xl014_diag.h"
++
++struct xl014_diag_stats xl014_stats;
++domid_t xl014_sample_domid = DOMID_INVALID;
++unsigned long xl014_sample_mfn;
++uint32_t xl014_sample_ts;
++uint32_t xl014_sample_now;
++unsigned long xl014_sample_cpumask;
++unsigned int xl014_sample_pre_need;
++unsigned int xl014_sample_post_need;
++unsigned int xl014_sample_has_pending;
++
+ #else
+ #define p2m_pod_offline_or_broken_hit(pg) 0
+ #define p2m_pod_offline_or_broken_replace(pg) BUG_ON(pg)
+@@ -1099,11 +1112,66 @@
+         /* Preserve PGC_need_scrub so we can check it after lock is dropped. */
+         pg[i].count_info = PGC_state_inuse | (pg[i].count_info & PGC_need_scrub);
+ 
+-        if ( !(memflags & MEMF_no_tlbflush) )
+-            accumulate_tlbflush(&need_tlbflush, &pg[i],
+-                                &tlbflush_timestamp);
+-
+-        init_free_page_fields(&pg[i]);
++        if ( d && d->domain_id > 0 )
++        {
++            if ( memflags & MEMF_no_tlbflush )
++            {
++                bool pre_need = pg[i].u.free.need_tlbflush;
++                uint32_t pre_ts = pg[i].tlbflush_timestamp;
++                uint32_t pre_now = tlbflush_current_time();
++                cpumask_t pre_mask;
++                bool pre_pending = false;
++                bool record_sample = false;
++
++                xl014_stats.noflush_pages++;
++                if ( pre_need )
++                {
++                    xl014_stats.noflush_pre_need++;
++                    cpumask_copy(&pre_mask, &cpu_online_map);
++                    tlbflush_filter(&pre_mask, pre_ts);
++                    pre_pending = !cpumask_empty(&pre_mask) &&
++                                  (pre_ts <= pre_now);
++                    if ( pre_pending )
++                        xl014_stats.noflush_pre_pending++;
++                    if ( xl014_sample_domid != d->domain_id ||
++                         (pre_pending && !xl014_sample_has_pending) )
++                    {
++                        record_sample = true;
++                        xl014_sample_domid = d->domain_id;
++                        xl014_sample_mfn = mfn_x(page_to_mfn(&pg[i]));
++                        xl014_sample_ts = pre_ts;
++                        xl014_sample_now = pre_now;
++                        xl014_sample_cpumask = *cpumask_bits(&pre_mask);
++                        xl014_sample_pre_need = 1;
++                        xl014_sample_has_pending = pre_pending ? 1 : 0;
++                    }
++                }
++
++                init_free_page_fields(&pg[i]);
++
++                if ( pg[i].u.free.need_tlbflush )
++                    xl014_stats.noflush_post_need++;
++                if ( record_sample )
++                    xl014_sample_post_need = pg[i].u.free.need_tlbflush ? 1 : 0;
++            }
++            else
++            {
++                xl014_stats.normal_pages++;
++                if ( pg[i].u.free.need_tlbflush )
++                    xl014_stats.normal_pre_need++;
++                accumulate_tlbflush(&need_tlbflush, &pg[i],
++                                    &tlbflush_timestamp);
++                init_free_page_fields(&pg[i]);
++            }
++        }
++        else
++        {
++            if ( !(memflags & MEMF_no_tlbflush) )
++                accumulate_tlbflush(&need_tlbflush, &pg[i],
++                                    &tlbflush_timestamp);
++
++            init_free_page_fields(&pg[i]);
++        }
+     }
+ 
+     spin_unlock(&heap_lock);
+@@ -1144,7 +1212,19 @@
+     }
+ 
+     if ( need_tlbflush )
++    {
++        if ( d && d->domain_id > 0 )
++        {
++            cpumask_t xl_m;
++
++            __sync_fetch_and_add(&xl014_stats.normal_flushes, 1);
++            cpumask_copy(&xl_m, &cpu_online_map);
++            tlbflush_filter(&xl_m, tlbflush_timestamp);
++            if ( !cpumask_empty(&xl_m) )
++                __sync_fetch_and_add(&xl014_stats.normal_flushes_active, 1);
++        }
+         filtered_flush_tlb_mask(tlbflush_timestamp);
++    }
+ 
+     /*
+      * Ensure cache and RAM are consistent for platforms where the guest
+@@ -2906,9 +2986,26 @@
+         dump_color_heap();
+ }
+ 
++static void cf_check dump_xl014_stats(unsigned char key)
++{
++    printk("XL014 SUMMARY: "
++           "noflush_pages=%lu noflush_pre_need=%lu noflush_pre_pending=%lu noflush_post_need=%lu | "
++           "pop_deferred_calls=%lu pop_deferred_pages=%lu pop_deferred_saw_need=%lu pop_deferred_flushes=%lu | "
++           "normal_pages=%lu normal_pre_need=%lu normal_flushes=%lu normal_flushes_active=%lu | "
++           "pop_normal_calls=%lu pop_normal_pages=%lu\n",
++           xl014_stats.noflush_pages, xl014_stats.noflush_pre_need,
++           xl014_stats.noflush_pre_pending, xl014_stats.noflush_post_need,
++           xl014_stats.pop_deferred_calls, xl014_stats.pop_deferred_pages,
++           xl014_stats.pop_deferred_saw_need, xl014_stats.pop_deferred_flushes,
++           xl014_stats.normal_pages, xl014_stats.normal_pre_need,
++           xl014_stats.normal_flushes, xl014_stats.normal_flushes_active,
++           xl014_stats.pop_normal_calls, xl014_stats.pop_normal_pages);
++}
++
+ static __init int cf_check register_heap_trigger(void)
+ {
+     register_keyhandler('H', dump_heap, "dump heap info", 1);
++    register_keyhandler('L', dump_xl014_stats, "dump XL014 TLB flush diag", 1);
+     return 0;
+ }
+ __initcall(register_heap_trigger);
+--- a/xen/common/memory.c
++++ b/xen/common/memory.c
+@@ -35,6 +35,7 @@
+ #include <asm/page.h>
+ #include <public/memory.h>
+ #include <xsm/xsm.h>
++#include "xl014_diag.h"
+ 
+ #ifdef CONFIG_X86
+ #include <asm/guest.h>
+@@ -234,6 +235,9 @@
+     struct domain *d = a->domain, *curr_d = current->domain;
+     bool need_tlbflush = false;
+     uint32_t tlbflush_timestamp = 0;
++    unsigned long xl_pages = 0, xl_saw_need = 0;
++    unsigned long xl_sample_mfn = 0;
++    int xl_sample_pop_need = -1;
+ 
+     if ( !guest_handle_subrange_okay(a->extent_list, a->nr_done,
+                                      a->nr_extents-1) )
+@@ -399,8 +403,28 @@
+                 if ( unlikely(a->memflags & MEMF_no_tlbflush) )
+                 {
+                     for ( j = 0; j < (1U << a->extent_order); j++ )
++                    {
++                        if ( d->domain_id > 0 )
++                        {
++                            xl_pages++;
++                            if ( page[j].u.free.need_tlbflush )
++                                xl_saw_need++;
++                            if ( xl_sample_pop_need < 0 &&
++                                 xl014_sample_domid == d->domain_id &&
++                                 mfn_x(page_to_mfn(&page[j])) == xl014_sample_mfn )
++                            {
++                                xl_sample_mfn = xl014_sample_mfn;
++                                xl_sample_pop_need =
++                                    page[j].u.free.need_tlbflush ? 1 : 0;
++                            }
++                        }
+                         accumulate_tlbflush(&need_tlbflush, &page[j],
+                                             &tlbflush_timestamp);
++                    }
++                }
++                else if ( d->domain_id > 0 )
++                {
++                    xl_pages += (1UL << a->extent_order);
+                 }
+ 
+                 mfn = page_to_mfn(page);
+@@ -418,7 +442,54 @@
+ 
+ out:
+     if ( need_tlbflush )
++    {
++        if ( d->domain_id > 0 )
++            __sync_fetch_and_add(&xl014_stats.pop_deferred_flushes, 1);
+         filtered_flush_tlb_mask(tlbflush_timestamp);
++    }
++
++    if ( d->domain_id > 0 && xl_pages > 0 )
++    {
++        if ( a->memflags & MEMF_no_tlbflush )
++        {
++            __sync_fetch_and_add(&xl014_stats.pop_deferred_calls, 1);
++            __sync_fetch_and_add(&xl014_stats.pop_deferred_pages, xl_pages);
++            __sync_fetch_and_add(&xl014_stats.pop_deferred_saw_need, xl_saw_need);
++            if ( xl_sample_pop_need >= 0 )
++                printk(XENLOG_INFO
++                       "XL014 pop_deferred d%d order=%u pages=%lu saw_need=%lu flush=%u "
++                       "sample_mfn=%#lx pre_need=%u post_need=%u pop_need=%d "
++                       "ts=%#x now=%#x filter_mask=%#lx\n",
++                       d->domain_id, a->extent_order, xl_pages, xl_saw_need,
++                       need_tlbflush ? 1 : 0,
++                       xl_sample_mfn, xl014_sample_pre_need,
++                       xl014_sample_post_need, xl_sample_pop_need,
++                       xl014_sample_ts, xl014_sample_now,
++                       xl014_sample_cpumask);
++            else
++                printk(XENLOG_INFO
++                       "XL014 pop_deferred d%d order=%u pages=%lu saw_need=%lu flush=%u\n",
++                       d->domain_id, a->extent_order, xl_pages, xl_saw_need,
++                       need_tlbflush ? 1 : 0);
++            if ( xl014_sample_domid == d->domain_id )
++            {
++                xl014_sample_domid = DOMID_INVALID;
++                xl014_sample_has_pending = 0;
++            }
++        }
++        else
++        {
++            __sync_fetch_and_add(&xl014_stats.pop_normal_calls, 1);
++            __sync_fetch_and_add(&xl014_stats.pop_normal_pages, xl_pages);
++            printk(XENLOG_INFO
++                   "XL014 pop_normal d%d order=%u pages=%lu creation_finished=%u "
++                   "cum_normal_pre_need=%lu cum_normal_flushes=%lu cum_normal_active=%lu\n",
++                   d->domain_id, a->extent_order, xl_pages,
++                   d->creation_finished ? 1 : 0,
++                   xl014_stats.normal_pre_need, xl014_stats.normal_flushes,
++                   xl014_stats.normal_flushes_active);
++        }
++    }
+ 
+     if ( a->memflags & MEMF_no_icache_flush )
+         invalidate_icache();

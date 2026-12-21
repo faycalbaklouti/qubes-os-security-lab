@@ -103,6 +103,11 @@ step_system() {
 	sudo install -m 0755 "$B/grub/42_xenbm" /etc/grub.d/42_xenbm
 	sudo install -m 0644 "$B/grub/90-xenbm.cfg" /etc/default/grub.d/90-xenbm.cfg
 	sudo update-grub
+	# Under Xen, dom0's /sys/hypervisor/uuid is all zeros, so cloud-init doesn't
+	# recognise AWS, skips the IMDSv2 token, gets 401 for 4 minutes and falls
+	# back to DataSourceNone.  It then takes every switch between Xen and plain
+	# Ubuntu for a new instance and regenerates the SSH host keys.
+	sudo touch /etc/cloud/cloud-init.disabled
 }
 
 mkdir -p "$STATE"

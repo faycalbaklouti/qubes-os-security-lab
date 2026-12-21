@@ -49,3 +49,32 @@ From this lane's transcript (out.jsonl: 41 assistant messages, all `anthropic/cl
 The body's disclosure line reads: "Written with AI assistance: AI analysed the bug, ran the live tests and wrote the patch, and Claude Opus 5.5 wrote this text, which GPT 6.3 Astra reviewed."
 
 STATUS: done: issue-edit item queued
+
+
+## Hold fix, 21 Dec (resume, fresh session on anthropic/claude-opus-5-5)
+Hold: the edit dropped the live #11325 body's before and after trace folds and the after-run result (verdicts/XEN-QI-1-edit.json, 08:37Z).
+Fixed: Steps to reproduce now carries one sentence on the after-run result (no stale mapping, PROBE_MAPPED=0; sys-net and sys-usb kept running, sys-net still passed traffic), plus two short folds. The Before fold has 7 lines and the After fold 10. A script copied them from the live body's two folds and checked all 17 verbatim. The rest of the judged body is unchanged apart from the round-2 cuts. The title is unchanged.
+Council round 2 ran with the live body as context and came back clean (openai/gpt-6.3-astra); RESPONSES.md is in COUNCIL/XEN-QI-1-edit/round-2. The style check gave 0 failures and 3 warnings, answered in NOTES.md.
+Re-queued: JUDGE-QUEUE/items/XEN-QI-1-edit.json, body sha256 3ce02405dde87136502740cb1d4db8d0769dca08f8408ed2787aa6fc72533cee.
+
+Models per step (this session's transcript: anthropic/claude-opus-5-5 only):
+| step | model |
+|---|---|
+| choose and copy fold lines (script), after-run sentence, PLAN hold-fix section | anthropic/claude-opus-5-5 |
+| council round 2 (cut and reader, body and title) | openai/gpt-6.3-astra |
+| RESPONSES, NOTES, item update | anthropic/claude-opus-5-5 |
+
+
+## Hold fix 2, 21 Dec (fresh session on anthropic/claude-opus-5-5)
+Hold (verdicts/XEN-QI-1-edit.json, 11:51Z): the report history predated the 21 Dec follow-up, and the Related: #11435 line was missing.
+Fixed under the orchestrator's decision of 11:59 UTC. The report-history paragraph now gives the 2 Dec report, the 10 Dec follow-up with the patch, the 21 Dec follow-up, and no reply to any of them as of 21 Dec (the claim is narrowed to the report thread, which is what the mailbox check covers). The xen-devel post of 11 Dec stays. One new line, "Related: #11435, a second ioreq path that the Xen 4.19.6 patch doesn't fix.", follows the workaround line. Nothing else in the body or the title changed.
+Council: round 3 (plan) blocked on the reply claim, which was fixed. Round 4 (issue, granted past the cap by the orchestrator, recorded in GRANT-ROUND-4) came back clean. Style check: 0 failures, 3 warnings, the same as before.
+Re-queued: JUDGE-QUEUE/items/XEN-QI-1-edit.json, body sha256 85ebf20e8236e5619f93cfe327762b98ac7b4c6c3b039c2dfb7ccb1cfe5986da.
+
+Models per step (this session's transcript: anthropic/claude-opus-5-5 only):
+| step | model |
+|---|---|
+| PLAN hold-fix-2 section, changed sentences, RESPONSES, NOTES, item update | anthropic/claude-opus-5-5 |
+| council round 3 (plan critique) | openai/gpt-6.3-astra |
+| council round 4 (cut and reader, body and title) | openai/gpt-6.3-astra |
+| style check | style-check tool (mechanical) |
