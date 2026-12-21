@@ -1,4 +1,4 @@
-# Status of the 12 December completion pass (regenerated 2026-12-21 12:57 UTC)
+# Status of the 12 December completion pass (regenerated 2026-12-21 15:03 UTC)
 Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main lab host and writes `SUMMARY.md` when it finishes. Lanes without a SUMMARY.md were still running (or stopped) at this time; read their newest files to see where they were.
 
 | Lane dir | Last change (UTC) | SUMMARY.md | Status file | First line of SUMMARY.md |
@@ -39,10 +39,12 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `CLOSE-11414` | 2026-12-16 16:54 | yes |  | CLOSE-11414: summary |
 | `CLOSE-11425-20261220` | 2026-12-20 20:49 | yes |  | CLOSE-11425-20261220 summary |
 | `CLOSE-PRIVLEAP11-20261218` | 2026-12-18 21:08 | yes |  | CLOSE-PRIVLEAP11-20261218 |
+| `CLOSE-XEN-DOS-20261221` | 2026-12-21 13:36 | yes |  | SUMMARY, CLOSE-XEN-DOS-20261221 |
+| `CLOSE-XEN-REGULAR-20261221` | 2026-12-21 13:44 | yes |  | CLOSE-XEN-REGULAR-20261221: summary |
 | `COMMENTS-20261214` | 2026-12-16 16:54 | yes |  | COMMENTS-20261214: comments by others on GitHub threads we contributed to |
 | `COMMUNITY-SEC-DRAFT` | 2026-12-17 03:16 | yes |  | COMMUNITY-SEC-DRAFT: reports of six security findings in three community projects |
 | `CORRECTIONS-20261217` | 2026-12-17 02:09 | yes |  | CORRECTIONS-20261217: four texts behind the facts |
-| `COUNCIL` | 2026-12-21 12:49 | no |  |  |
+| `COUNCIL` | 2026-12-21 15:00 | no |  |  |
 | `COVERAGE-A1-UNLISTED-20261217` | 2026-12-17 22:56 | yes |  | COVERAGE-A1-UNLISTED-20261217: the three repositories without a PLAN.md line |
 | `COVERAGE-A1-UNLISTED-20261217-ver` | 2026-12-17 23:07 | yes |  | COVERAGE-A1-UNLISTED-20261217-ver: independent verification of COVERAGE-A1-UNLISTED-20261217 |
 | `COVERAGE-GAPS-20261214` | 2026-12-16 16:54 | no |  |  |
@@ -77,6 +79,7 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `DOCS-PATCHES-1-A2` | 2026-12-18 08:55 | yes |  | DOCS-PATCHES-1-A2: rewrite of the 23 patch-note pages |
 | `DOCS-PATCHES-2-A2` | 2026-12-18 09:17 | yes |  | DOCS-PATCHES-2-A2: rewrite of 23 patch-folder READMEs |
 | `DOCS-PROOF-QI4-20261221` | 2026-12-21 09:54 | yes |  | DOCS-PROOF-QI4-20261221: proof page for the unchecked interrupt bind in Xen |
+| `DOCS-PROOF-VIRTGPU-20261221` | 2026-12-21 14:15 | yes |  | DOCS-PROOF-VIRTGPU-20261221: summary |
 | `DOCS-PROOF-X0020-20261221` | 2026-12-21 11:43 | yes |  | DOCS-PROOF-X0020-20261221: proof page for the Xen PAE PDPT read |
 | `DOCS-PROOFS-01` | 2026-12-16 16:54 | no |  |  |
 | `DOCS-PROOFS-01-A2` | 2026-12-18 03:01 | yes |  | DOCS-PROOFS-01-A2: 26 proof READMEs rewritten |
@@ -425,7 +428,7 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `G-e2e-usbip2` | 2026-12-16 16:54 | yes | verdicts.json | SUMMARY: usbip 4-patch series, end-to-end run |
 | `G-linux-rfc` | 2026-12-16 16:54 | yes | verdicts.json | Lane G: unsent Linux fixes, verified against current mainline |
 | `G-review-carbon` | 2026-12-16 16:54 | yes | verdicts.json | Lane G-review-carbon: Hostile Review of 6 Linux Kernel RFC Patch Series |
-| `GITHUB-SNAPSHOT` | 2026-12-21 11:56 | no |  |  |
+| `GITHUB-SNAPSHOT` | 2026-12-21 14:03 | no |  |  |
 | `GOAL-AUDIT-20261217` | 2026-12-17 21:57 | yes |  | GOAL-AUDIT-20261217: summary |
 | `GOAL-AUDIT-20261218` | 2026-12-18 02:44 | no |  |  |
 | `GR-e2e` | 2026-12-16 16:54 | yes | verdicts.json | Lane GR-e2e2: Booted End-to-End Verification of Two Mailed GRUB Fixes |
@@ -521,7 +524,8 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `JQ-MAIL-XEN-U69-20261217` | 2026-12-17 19:37 | yes |  | JQ-MAIL-XEN-U69-20261217: mail judge for EXP-U69-netback-zc-mail |
 | `JQ-MAIL-XEN-U69-ADD-20261217` | 2026-12-17 22:30 | yes |  | JQ-MAIL-XEN-U69-ADD-20261217: mail judge for EXP-U69-netback-zc-addendum |
 | `JQ-MAIL-XEN-U71-20261217` | 2026-12-17 18:50 | yes |  | JQ-MAIL-XEN-U71-20261217 (re-judge after revision) |
-| `JQ-MAIL-XEN-X0020-20261221` | 2026-12-21 12:39 | no |  |  |
+| `JQ-MAIL-XEN-X0020-20261221` | 2026-12-21 14:26 | yes |  | SUMMARY: JQ-MAIL-XEN-X0020-20261221 (mail judge for XEN-X0020-mail) |
+| `JQ-MAIL-XEN-X0020-20261221-R2` | 2026-12-21 14:56 | yes | verdict.json | SUMMARY: JQ-MAIL-XEN-X0020-20261221-R2 |
 | `JQ-MV2` | 2026-12-16 16:54 | yes |  | JQ-MV2: judge for lane MV2's smaller revisions of four Mirage PRs (2026-12-13T15:27Z) |
 | `JQ-MV2-T` | 2026-12-16 16:54 | yes |  | JQ-MV2-T: judge for lane MV2-T's test-result comments on palainp's Mirage fixes (2026-12-13T16:57Z) |
 | `JQ-R1` | 2026-12-16 16:54 | yes |  | JQ-R1: judge for R1-254-keyring-revision (QubesOS/qubes-core-admin-linux#254) |
@@ -554,7 +558,7 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `JQ7-QIfix` | 2026-12-16 16:54 | no |  |  |
 | `JQ8-1006` | 2026-12-16 16:54 | no |  |  |
 | `JQ9-T6live` | 2026-12-16 16:54 | yes |  | JQ9-T6live |
-| `JUDGE-QUEUE` | 2026-12-21 12:32 | no |  |  |
+| `JUDGE-QUEUE` | 2026-12-21 14:23 | no |  |  |
 | `K-tracker` | 2026-12-16 16:54 | yes |  | Lane K: tracker calibration (12 December 2026) |
 | `K1a-e2e-qubes-kits` | 2026-12-16 16:54 | yes | results.json | K1a: end-to-end tests for four submission kits (12 Dec 2026) |
 | `K1a-sub` | 2026-12-16 16:54 | no |  |  |
@@ -826,6 +830,9 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `POSTJUDGE-20261221-1140-1` | 2026-12-21 12:16 | yes |  | POSTJUDGE-20261221-1140-1 |
 | `POSTJUDGE-20261221-1146-1` | 2026-12-21 11:51 | yes | verdict.json | POSTJUDGE-20261221-1146-1 |
 | `POSTJUDGE-20261221-1213-1` | 2026-12-21 12:16 | yes |  | SUMMARY: POSTJUDGE-20261221-1213-1 |
+| `POSTJUDGE-20261221-1337-1` | 2026-12-21 13:57 | yes |  | SUMMARY, POSTJUDGE-20261221-1337-1 |
+| `POSTJUDGE-20261221-1346-1` | 2026-12-21 14:11 | yes |  | POSTJUDGE-20261221-1346-1: summary |
+| `POSTJUDGE-20261221-1404-1` | 2026-12-21 14:23 | yes | verdict.json | POSTJUDGE-20261221-1404-1 summary |
 | `PREJUDGE-20261215-1053-1` | 2026-12-16 16:54 | yes | verdict.json | PREJUDGE-20261215-1053-1 |
 | `PREJUDGE-20261215-1058-1` | 2026-12-16 16:54 | yes |  | PREJUDGE-20261215-1058-1 |
 | `PREJUDGE-20261215-1104-1` | 2026-12-16 16:54 | yes |  | PREJUDGE-20261215-1104-1: summary |
@@ -1170,12 +1177,14 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `RESUBMIT-V3-vmm-xen-2` | 2026-12-16 16:54 | yes |  | SUMMARY: RESUBMIT-V3-vmm-xen-2 (16 Dec 2026) |
 | `RESUBMIT-V3-windows-utils` | 2026-12-16 16:54 | yes |  | RESUBMIT-V3-windows-utils: summary (16 Dec 2026) |
 | `RETITLE-11369-20261217` | 2026-12-17 20:04 | yes |  | RETITLE-11369-20261217 |
+| `REV-1030-BEN-20261221` | 2026-12-21 14:03 | yes |  | REV-1030-BEN-20261221 summary |
 | `REV-1041-BEN` | 2026-12-16 16:54 | yes |  | REV-1041-BEN: answer to ben-grande's review of QubesOS/qubes-core-admin#1041 |
 | `REV-1045-BEN-20261218` | 2026-12-18 12:27 | yes |  | REV-1045-BEN-20261218: ben-grande's review of QubesOS/qubes-core-admin#1045 |
 | `REV-1046-BEN-20261218` | 2026-12-18 14:07 | yes |  | REV-1046-BEN-20261218: summary |
 | `REV-1047-BEN-20261218` | 2026-12-18 12:34 | yes |  | SUMMARY: REV-1047-BEN-20261218 (ben-grande's review of QubesOS/qubes-core-admin#1047, 18 Dec 2026) |
 | `REV-1047-BEN-R2-20261219` | 2026-12-19 04:35 | yes |  | SUMMARY: REV-1047-BEN-R2-20261219 (ben-grande's "Cache the result." on QubesOS/qubes-core-admin#1047, 19 Dec 2026) |
 | `REV-1047-BEN-R3-20261219` | 2026-12-19 07:35 | yes |  | SUMMARY: REV-1047-BEN-R3-20261219 (ben-grande's three comments on QubesOS/qubes-core-admin#1047, 19 Dec 2026) |
+| `REV-1047-BEN-R4-BENCH-20261221` | 2026-12-21 14:58 | no |  |  |
 | `REV-11378-MARMAREK-20261218` | 2026-12-18 22:45 | yes |  | REV-11378-MARMAREK-20261218, phase 1: facts for the reply to marmarek on QubesOS/qubes-issues#11378 |
 | `REV-11617-HUGHSIE-20261219` | 2026-12-20 21:33 | yes |  | REV-11617-HUGHSIE-20261219: summary |
 | `REV-1438-FIXCHECK-20261217` | 2026-12-17 22:38 | yes |  | REV-1438-FIXCHECK-20261217 — Independent Round-5 Fix Check for QubesOS/qubes-linux-kernel#1438 |
@@ -1296,9 +1305,10 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `XEN-KITS-PUBLIC` | 2026-12-16 16:54 | yes |  | XEN-KITS-PUBLIC: summary |
 | `XEN-LABKIT-20261221` | 2026-12-21 09:29 | yes |  | XEN-LABKIT-20261221 summary |
 | `XEN-LABKIT-FIX-20261221` | 2026-12-21 11:19 | yes |  | XEN-LABKIT-FIX-20261221 summary |
-| `XEN-LABKIT-FIX2-20261221` | 2026-12-21 12:48 | no |  |  |
+| `XEN-LABKIT-FIX2-20261221` | 2026-12-21 13:51 | yes |  | XEN-LABKIT-FIX2-20261221 summary |
 | `XEN-LABKIT-REV-20261221` | 2026-12-21 09:46 | yes |  | XEN-LABKIT-REV-20261221 summary |
 | `XEN-LABKIT-REV2-20261221` | 2026-12-21 11:40 | yes |  | XEN-LABKIT-REV2-20261221 summary |
+| `XEN-LABKIT-REV3-20261221` | 2026-12-21 14:13 | yes |  | XEN-LABKIT-REV3-20261221 summary |
 | `XEN-QI-PLAN-20261221` | 2026-12-21 03:12 | yes |  | XEN-QI-PLAN-20261221 — Summary |
 | `XEN-QI-PRIO-20261221` | 2026-12-21 05:45 | yes |  | XEN-QI-PRIO-20261221: summary |
 | `XEN-QI-W-1` | 2026-12-21 12:10 | yes |  | SUMMARY: XEN-QI-W-1 |
@@ -1331,7 +1341,9 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `XEN-WAVE-TRIAGE-B3-20261221` | 2026-12-21 12:13 | yes |  | XEN-WAVE-TRIAGE-B3-20261221: summary |
 | `XEN-WAVE-TRIAGE-B3-REV-20261221` | 2026-12-21 11:37 | yes |  | XEN-WAVE-TRIAGE-B3-REV-20261221: summary |
 | `XEN-WAVE-TRIAGE-B3-REV2-20261221` | 2026-12-21 12:32 | yes |  | XEN-WAVE-TRIAGE-B3-REV2-20261221: summary |
-| `XEN-X0020-MAIL-20261221` | 2026-12-21 12:36 | yes |  | SUMMARY: XEN-X0020-MAIL-20261221 |
+| `XEN-WAVESTATUS-LABSTALL-20261221` | 2026-12-21 13:22 | yes |  | XEN-WAVESTATUS-LABSTALL-20261221: summary |
+| `XEN-WAVESTATUS-LABSTALL-REV-20261221` | 2026-12-21 13:35 | yes |  | XEN-WAVESTATUS-LABSTALL-REV-20261221: summary |
+| `XEN-X0020-MAIL-20261221` | 2026-12-21 14:47 | yes |  | SUMMARY: XEN-X0020-MAIL-20261221 |
 | `XF43-0001` | 2026-12-21 05:05 | yes |  | Summary — XF43-0001 (`X43-0001`: `xen/arch/x86/domain.c:1-1078`, tree `r43`) |
 | `XF43-0002` | 2026-12-21 05:06 | yes |  | Summary — XF43-0002 (Chunk X43-0002) |
 | `XF43-0003` | 2026-12-21 05:05 | yes |  | Summary: XF43-0003 (Chunk X43-0003, `r43`, `xen/arch/x86/domain.c:2577-2637`) |
@@ -1845,21 +1857,32 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `XK-e2e` | 2026-12-16 16:54 | no |  |  |
 | `XK-e2e2` | 2026-12-16 16:54 | no |  |  |
 | `XK-review-carbon` | 2026-12-16 16:54 | yes | verdicts.json | Lane XK-review-carbon: Hostile Review of Nine Anonymous Xen RFC Patch Kits |
-| `XL-001` | 2026-12-21 12:45 | no |  |  |
+| `XL-001` | 2026-12-21 14:38 | no |  |  |
 | `XL-002` | 2026-12-21 10:27 | no |  |  |
 | `XL-003` | 2026-12-21 10:29 | yes |  | XL-003 summary |
 | `XL-004` | 2026-12-21 10:27 | yes |  | XL-004 summary |
-| `XL-005` | 2026-12-21 10:29 | yes |  | XL-005 summary: live lab tests of X44-0030-02, X44-0034-01, X44-0035-01 |
-| `XL-006` | 2026-12-21 12:00 | yes |  | All six checks remain untested. No attempt started a VM or wrote a test or fix. |
-| `XL-008` | 2026-12-21 11:55 | no |  |  |
+| `XL-005` | 2026-12-21 13:11 | yes |  | XL-005 summary: live lab tests of X44-0030-02, X44-0034-01, X44-0035-01 |
+| `XL-006` | 2026-12-21 14:38 | yes |  | All six checks remain untested. No attempt started a VM or wrote a test or fix. |
+| `XL-007` | 2026-12-21 14:38 | no |  |  |
+| `XL-008` | 2026-12-21 13:15 | no |  |  |
 | `XL-009` | 2026-12-21 09:59 | yes |  | XL-009 summary: live lab test of X44-0075-01 |
 | `XL-010` | 2026-12-21 11:17 | yes |  | XL-010 summary |
 | `XL-011` | 2026-12-21 12:52 | yes |  | XL-011 summary |
-| `XL-012` | 2026-12-21 12:05 | no |  |  |
+| `XL-012` | 2026-12-21 14:38 | no |  |  |
+| `XL-013` | 2026-12-21 14:38 | no |  |  |
 | `XL-014` | 2026-12-21 11:43 | yes |  | XL-014 summary |
-| `XL-015` | 2026-12-21 12:14 | no |  |  |
-| `XL-016` | 2026-12-21 12:05 | yes |  | All three leads remain untested. None counts as a negative result. |
-| `XL-042` | 2026-12-21 09:48 | yes |  | XL-042 summary |
+| `XL-015` | 2026-12-21 13:15 | no |  |  |
+| `XL-016` | 2026-12-21 14:25 | yes |  | XL-016 summary |
+| `XL-017` | 2026-12-21 14:18 | yes |  | XL-017 summary |
+| `XL-018` | 2026-12-21 13:46 | no |  |  |
+| `XL-019` | 2026-12-21 13:46 | no |  |  |
+| `XL-020` | 2026-12-21 13:46 | no |  |  |
+| `XL-021` | 2026-12-21 14:42 | no |  |  |
+| `XL-023` | 2026-12-21 14:28 | yes |  | XL-023 summary |
+| `XL-024` | 2026-12-21 14:58 | yes |  | XL-024 Summary |
+| `XL-025` | 2026-12-21 15:02 | no |  |  |
+| `XL-026` | 2026-12-21 15:01 | yes |  | XL-026 Summary |
+| `XL-042` | 2026-12-21 14:14 | yes |  | XL-042 summary |
 | `XV-001` | 2026-12-21 00:41 | no |  |  |
 | `XV-001B` | 2026-12-21 01:30 | yes |  | XV-001B summary |
 | `XV-001C` | 2026-12-21 09:49 | yes |  | XV-001C summary |
@@ -1930,6 +1953,7 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `XV-R04` | 2026-12-21 09:34 | yes |  | XV-R04 summary: second review of XF43-0091-R (chunk X43-0091, r43 pmstat.c) |
 | `XV-R05` | 2026-12-21 09:21 | yes |  | XV-R05 summary |
 | `XV-R06` | 2026-12-21 11:49 | yes |  | XV-R06 summary |
+| `XV-R07` | 2026-12-21 14:20 | yes |  | XV-R07 summary |
 | `XV-SW01` | 2026-12-21 10:05 | yes |  | XV-SW01 summary |
 | `XV-SW02` | 2026-12-21 10:19 | yes |  | XV-SW02 summary |
 
