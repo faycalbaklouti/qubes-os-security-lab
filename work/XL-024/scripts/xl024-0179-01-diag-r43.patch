@@ -1,0 +1,144 @@
+diff -ruN a/xen/common/page_alloc.c b/xen/common/page_alloc.c
+--- a/xen/common/page_alloc.c	2026-12-21 14:38:36.180013772 +0000
++++ b/xen/common/page_alloc.c	2026-12-21 14:38:36.181013751 +0000
+@@ -911,6 +911,13 @@
+ }
+ 
+ /* Allocate 2^@order contiguous pages. */
++static atomic_t xl024_wrap_pages_skipped;
++static atomic_t xl024_alloc_skipped_total;
++static atomic_t xl024_alloc_skipped_filter_nonempty;
++static atomic_t xl024_alloc_skipped_stale_cpu;
++static atomic_t xl024_alloc_skipped_logged;
++static atomic_t xl024_normal_flushes;
++
+ static struct page_info *alloc_heap_pages(
+     unsigned int zone_lo, unsigned int zone_hi,
+     unsigned int order, unsigned int memflags,
+@@ -922,6 +929,9 @@
+     struct page_info *pg;
+     bool need_tlbflush = false;
+     uint32_t tlbflush_timestamp = 0;
++    bool xl024_saw_skip = false, xl024_saw_fmask = false, xl024_saw_stale = false;
++    uint32_t xl024_sample_ts = 0;
++    cpumask_t xl024_fmask, xl024_stale_mask;
+     unsigned int dirty_cnt = 0;
+     mfn_t mfn;
+ 
+@@ -1039,9 +1049,47 @@
+         pg[i].count_info = PGC_state_inuse | (pg[i].count_info & PGC_need_scrub);
+ 
+         if ( !(memflags & MEMF_no_tlbflush) )
++        {
++            uint32_t clk_before = tlbflush_current_time();
++            bool pg_need = pg[i].u.free.need_tlbflush;
++            uint32_t pg_ts = pg[i].tlbflush_timestamp;
++
+             accumulate_tlbflush(&need_tlbflush, &pg[i],
+                                 &tlbflush_timestamp);
+ 
++            if ( pg_need && pg_ts != 0 && clk_before == 0 && tlb_clk_enabled )
++            {
++                cpumask_t fm, sm;
++                unsigned int c;
++
++                atomic_inc(&xl024_wrap_pages_skipped);
++                xl024_saw_skip = true;
++                xl024_sample_ts = pg_ts;
++
++                cpumask_copy(&fm, &cpu_online_map);
++                tlbflush_filter(&fm, pg_ts);
++                if ( !cpumask_empty(&fm) )
++                {
++                    xl024_saw_fmask = true;
++                    cpumask_copy(&xl024_fmask, &fm);
++                }
++
++                cpumask_clear(&sm);
++                for_each_online_cpu ( c )
++                {
++                    uint32_t cts = per_cpu(tlbflush_time, c);
++
++                    if ( cts != 0 && cts <= pg_ts )
++                        __cpumask_set_cpu(c, &sm);
++                }
++                if ( !cpumask_empty(&sm) )
++                {
++                    xl024_saw_stale = true;
++                    cpumask_copy(&xl024_stale_mask, &sm);
++                }
++            }
++        }
++
+         init_free_page_fields(&pg[i]);
+     }
+ 
+@@ -1072,7 +1120,31 @@
+     }
+ 
+     if ( need_tlbflush )
++    {
++        if ( !(memflags & MEMF_no_tlbflush) )
++            atomic_inc(&xl024_normal_flushes);
+         filtered_flush_tlb_mask(tlbflush_timestamp);
++    }
++    else if ( xl024_saw_skip )
++    {
++        atomic_inc(&xl024_alloc_skipped_total);
++        if ( xl024_saw_fmask )
++            atomic_inc(&xl024_alloc_skipped_filter_nonempty);
++        if ( xl024_saw_stale )
++        {
++            atomic_inc(&xl024_alloc_skipped_stale_cpu);
++            if ( atomic_inc_return(&xl024_alloc_skipped_logged) <= 5 )
++                printk("XL024-0179-01: SKIPPED FLUSH cpu=%u dom=%d order=%u clk_now=%u pg_ts=%u "
++                       "fmask=%*pb stale_mask=%*pb cpu_stamps=[%u,%u,%u,%u]\n",
++                       smp_processor_id(), d ? d->domain_id : -1, order,
++                       tlbflush_current_time(), xl024_sample_ts,
++                       CPUMASK_PR(&xl024_fmask), CPUMASK_PR(&xl024_stale_mask),
++                       per_cpu(tlbflush_time, 0),
++                       cpu_online(1) ? per_cpu(tlbflush_time, 1) : 0,
++                       cpu_online(2) ? per_cpu(tlbflush_time, 2) : 0,
++                       cpu_online(3) ? per_cpu(tlbflush_time, 3) : 0);
++        }
++    }
+ 
+     /*
+      * Ensure cache and RAM are consistent for platforms where the guest
+@@ -2627,9 +2699,36 @@
+     printk("    Dom heap: %lukB free\n", total << (PAGE_SHIFT-10));
+ }
+ 
++static void cf_check xl024_tlbwrap_dump(unsigned char key)
++{
++    printk("XL024-0179-01 SUMMARY: tlb_clk_enabled=%d tlbflush_clock=%u "
++           "wrap_pages_skipped=%d alloc_skipped_total=%d "
++           "alloc_skipped_filter_nonempty=%d alloc_skipped_stale_cpu=%d "
++           "normal_flushes=%d\n",
++           tlb_clk_enabled, tlbflush_clock,
++           atomic_read(&xl024_wrap_pages_skipped),
++           atomic_read(&xl024_alloc_skipped_total),
++           atomic_read(&xl024_alloc_skipped_filter_nonempty),
++           atomic_read(&xl024_alloc_skipped_stale_cpu),
++           atomic_read(&xl024_normal_flushes));
++}
++
++static void cf_check xl024_tlbwrap_reset(unsigned char key)
++{
++    atomic_set(&xl024_wrap_pages_skipped, 0);
++    atomic_set(&xl024_alloc_skipped_total, 0);
++    atomic_set(&xl024_alloc_skipped_filter_nonempty, 0);
++    atomic_set(&xl024_alloc_skipped_stale_cpu, 0);
++    atomic_set(&xl024_alloc_skipped_logged, 0);
++    atomic_set(&xl024_normal_flushes, 0);
++    printk("XL024-0179-01: counters reset\n");
++}
++
+ static __init int cf_check pagealloc_keyhandler_init(void)
+ {
+     register_keyhandler('m', pagealloc_info, "memory info", 1);
++    register_keyhandler('K', xl024_tlbwrap_dump, "XL024 X44-0179-01 tlbwrap stats", 1);
++    register_keyhandler('k', xl024_tlbwrap_reset, "XL024 X44-0179-01 reset stats", 0);
+     return 0;
+ }
+ __initcall(pagealloc_keyhandler_init);

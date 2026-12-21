@@ -77,12 +77,15 @@ def main():
         sh(f"xenstore-write /local/domain/{dm}/xl021/cmd '{tag}'")
         return wait_log(dmlog, f"CMD_DONE {tag}")
 
-    for _ in range(30):
+    for _ in range(25):
         i1 = get_pirq_vec(tgt, p1)
         if i1 and i1["vec"] <= max_blocked:
             break
         out = send_cmd("map1")
-        p1 = int(re.search(rf"CMD_DONE {seq}:map1 rc=0 pirq1=(\d+)", out).group(1))
+        m_ok = re.search(rf"CMD_DONE {seq}:map1 rc=0 pirq1=(\d+)", out)
+        if not m_ok:
+            break
+        p1 = int(m_ok.group(1))
     sh("setpci -s 00:05.0 COMMAND=0x0406 0x42.w=0x0081")
     i1_before = get_pirq_vec(tgt, p1)
     print(f"TEST_LOW_VEC before fire: vec=0x{i1_before['vec']:02x} ({i1_before['vec']}) <= 0x{max_blocked:02x}: {i1_before['line']}")

@@ -1,0 +1,173 @@
+diff -ruN a/xen/arch/x86/domain.c b/xen/arch/x86/domain.c
+--- a/xen/arch/x86/domain.c	2026-12-21 14:33:52.037711508 +0000
++++ b/xen/arch/x86/domain.c	2026-12-21 14:33:52.037711508 +0000
+@@ -168,6 +168,7 @@
+                 sched_guest_idle(pm_idle, cpu);
+             else
+                 pm_idle();
++            xl024_sc_softirq_check();
+         }
+         do_softirq();
+     }
+diff -ruN a/xen/arch/x86/include/asm/spec_ctrl.h b/xen/arch/x86/include/asm/spec_ctrl.h
+--- a/xen/arch/x86/include/asm/spec_ctrl.h	2026-12-21 14:33:52.036711528 +0000
++++ b/xen/arch/x86/include/asm/spec_ctrl.h	2026-12-21 14:33:52.037711508 +0000
+@@ -52,6 +52,8 @@
+ #include <asm/msr.h>
+ 
+ void init_speculation_mitigations(void);
++void xl024_sc_idle_exit_check(const struct cpu_info *info);
++void xl024_sc_softirq_check(void);
+ void spec_ctrl_init_domain(struct domain *d);
+ 
+ /*
+@@ -190,6 +192,7 @@
+     alternative_input("", "wrmsr", X86_FEATURE_SC_MSR_IDLE,
+                       "a" (val), "c" (MSR_SPEC_CTRL), "d" (0));
+     barrier();
++    xl024_sc_idle_exit_check(info);
+ 
+     /*
+      * Microarchitectural Store Buffer Data Sampling:
+diff -ruN a/xen/arch/x86/spec_ctrl.c b/xen/arch/x86/spec_ctrl.c
+--- a/xen/arch/x86/spec_ctrl.c	2026-12-21 14:33:52.036711528 +0000
++++ b/xen/arch/x86/spec_ctrl.c	2026-12-21 14:33:52.037711508 +0000
+@@ -8,6 +8,8 @@
+ #include <xen/init.h>
+ #include <xen/lib.h>
+ #include <xen/param.h>
++#include <xen/keyhandler.h>
++#include <xen/sched.h>
+ #include <xen/warning.h>
+ 
+ #include <asm/amd.h>
+@@ -2644,6 +2646,129 @@
+         set_in_pb_opt_ctrl(PB_OPT_IBPB_ALT, opt_ibpb_alt);
+ }
+ 
++static atomic_t xl024_exit_total;
++static atomic_t xl024_exit_zero;
++static atomic_t xl024_exit_mismatch;
++static atomic_t xl024_exit_match;
++static atomic_t xl024_exit_logged;
++static atomic_t xl024_softirq_total;
++static atomic_t xl024_softirq_zero;
++static atomic_t xl024_softirq_match;
++static atomic_t xl024_softirq_logged;
++
++void xl024_sc_idle_exit_check(const struct cpu_info *info)
++{
++    uint64_t msr;
++    uint32_t expected;
++
++    if ( system_state != SYS_STATE_active )
++        return;
++    if ( !boot_cpu_has(X86_FEATURE_IBRSB) ||
++         boot_cpu_has(X86_FEATURE_SC_MSR_IDLE) )
++        return;
++    if ( !(info->scf & SCF_ist_sc_msr) )
++        return;
++    expected = info->xen_spec_ctrl;
++    if ( !expected )
++        return;
++
++    rdmsrl(MSR_SPEC_CTRL, msr);
++    atomic_inc(&xl024_exit_total);
++    if ( msr == expected )
++        atomic_inc(&xl024_exit_match);
++    else
++    {
++        atomic_inc(&xl024_exit_mismatch);
++        if ( msr == 0 )
++            atomic_inc(&xl024_exit_zero);
++        if ( atomic_inc_return(&xl024_exit_logged) <= 5 )
++            printk("XL024-0180-02: idle_exit cpu=%u msr=0x%"PRIx64" expected=0x%x scf=0x%x sc_msr_idle=%d eibrs=%d\n",
++                   smp_processor_id(), msr, expected, info->scf,
++                   boot_cpu_has(X86_FEATURE_SC_MSR_IDLE),
++                   boot_cpu_has(X86_FEATURE_EIBRS));
++    }
++}
++
++void xl024_sc_softirq_check(void)
++{
++    const struct cpu_info *info = get_cpu_info();
++    uint64_t msr;
++    uint32_t expected;
++
++    if ( system_state != SYS_STATE_active )
++        return;
++    if ( !boot_cpu_has(X86_FEATURE_IBRSB) ||
++         boot_cpu_has(X86_FEATURE_SC_MSR_IDLE) )
++        return;
++    if ( !(info->scf & SCF_ist_sc_msr) )
++        return;
++    expected = info->xen_spec_ctrl;
++    if ( !expected )
++        return;
++
++    rdmsrl(MSR_SPEC_CTRL, msr);
++    atomic_inc(&xl024_softirq_total);
++    if ( msr == expected )
++        atomic_inc(&xl024_softirq_match);
++    else if ( msr == 0 )
++    {
++        atomic_inc(&xl024_softirq_zero);
++        if ( atomic_inc_return(&xl024_softirq_logged) <= 5 )
++            printk("XL024-0180-02: pre_softirq cpu=%u msr=0x%"PRIx64" expected=0x%x scf=0x%x\n",
++                   smp_processor_id(), msr, expected, info->scf);
++    }
++}
++
++static void cf_check xl024_sc_dump(unsigned char key)
++{
++    const struct cpu_info *info = get_cpu_info();
++    uint64_t cur_msr = 0;
++
++    if ( boot_cpu_has(X86_FEATURE_IBRSB) )
++        rdmsrl(MSR_SPEC_CTRL, cur_msr);
++
++    printk("XL024-0180-02 SUMMARY: cpu=%u non_idle_msr=0x%"PRIx64" xen_spec_ctrl=0x%x "
++           "default_xen_spec_ctrl=0x%x default_scf=0x%x scf=0x%x "
++           "ibrsb=%d eibrs=%d sc_msr_idle=%d pm_idle=%ps\n",
++           smp_processor_id(), cur_msr, info->xen_spec_ctrl,
++           default_xen_spec_ctrl, default_scf, info->scf,
++           boot_cpu_has(X86_FEATURE_IBRSB),
++           boot_cpu_has(X86_FEATURE_EIBRS),
++           boot_cpu_has(X86_FEATURE_SC_MSR_IDLE),
++           pm_idle);
++    printk("XL024-0180-02 COUNTERS: exit_total=%d exit_zero=%d exit_mismatch=%d exit_match=%d "
++           "softirq_total=%d softirq_zero=%d softirq_match=%d\n",
++           atomic_read(&xl024_exit_total),
++           atomic_read(&xl024_exit_zero),
++           atomic_read(&xl024_exit_mismatch),
++           atomic_read(&xl024_exit_match),
++           atomic_read(&xl024_softirq_total),
++           atomic_read(&xl024_softirq_zero),
++           atomic_read(&xl024_softirq_match));
++}
++
++static void cf_check xl024_sc_reset(unsigned char key)
++{
++    atomic_set(&xl024_exit_total, 0);
++    atomic_set(&xl024_exit_zero, 0);
++    atomic_set(&xl024_exit_mismatch, 0);
++    atomic_set(&xl024_exit_match, 0);
++    atomic_set(&xl024_exit_logged, 0);
++    atomic_set(&xl024_softirq_total, 0);
++    atomic_set(&xl024_softirq_zero, 0);
++    atomic_set(&xl024_softirq_match, 0);
++    atomic_set(&xl024_softirq_logged, 0);
++    printk("XL024-0180-02: counters reset\n");
++}
++
++static int __init cf_check xl024_sc_init_keys(void)
++{
++    register_keyhandler('J', xl024_sc_dump, "XL024 X44-0180-02 spec_ctrl idle stats", 1);
++    register_keyhandler('j', xl024_sc_reset, "XL024 X44-0180-02 reset stats", 0);
++    return 0;
++}
++__initcall(xl024_sc_init_keys);
++
+ static void __init __maybe_unused build_assertions(void)
+ {
+     /* The optimised assembly relies on this alias. */

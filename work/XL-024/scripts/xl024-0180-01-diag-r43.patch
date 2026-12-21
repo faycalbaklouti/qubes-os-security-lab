@@ -1,0 +1,219 @@
+diff -ruN a/xen/arch/x86/flushtlb.c b/xen/arch/x86/flushtlb.c
+--- a/xen/arch/x86/flushtlb.c	2026-12-21 14:48:06.570572603 +0000
++++ b/xen/arch/x86/flushtlb.c	2026-12-21 14:48:06.571572583 +0000
+@@ -10,7 +10,10 @@
+ #include <xen/paging.h>
+ #include <xen/sched.h>
+ #include <xen/smp.h>
++#include <xen/irq.h>
++#include <xen/keyhandler.h>
+ #include <xen/softirq.h>
++#include <asm/msr.h>
+ #include <asm/cache.h>
+ #include <asm/flushtlb.h>
+ #include <asm/invpcid.h>
+@@ -84,6 +87,123 @@
+     this_cpu(tlbflush_time) = t;
+ }
+ 
++static DEFINE_PER_CPU(bool, xl024_in_emul_cr4);
++static DEFINE_PER_CPU(bool, xl024_in_window);
++static DEFINE_PER_CPU(bool, xl024_ipi_hit);
++static DEFINE_PER_CPU(bool, xl024_ipi_in_irq);
++static DEFINE_PER_CPU(bool, xl024_ipi_used_invpcid);
++static DEFINE_PER_CPU(bool, xl024_emul_irq_on);
++static DEFINE_PER_CPU(unsigned long, xl024_emul_old_cr4);
++static DEFINE_PER_CPU(unsigned long, xl024_emul_new_cr4);
++static DEFINE_PER_CPU(unsigned long, xl024_ipi_cr4_seen);
++static atomic_t xl024_cr4_transitions;
++static atomic_t xl024_cr4_ipi_hits;
++static atomic_t xl024_cr4_desyncs;
++static atomic_t xl024_cr4_matches;
++
++void xl024_cr4_emul_begin(unsigned long old_cr4, unsigned long new_cr4)
++{
++    this_cpu(xl024_in_emul_cr4) = true;
++    this_cpu(xl024_emul_old_cr4) = old_cr4;
++    this_cpu(xl024_emul_new_cr4) = new_cr4;
++    this_cpu(xl024_emul_irq_on) = local_irq_is_enabled();
++    this_cpu(xl024_ipi_hit) = false;
++    this_cpu(xl024_ipi_in_irq) = false;
++    this_cpu(xl024_ipi_used_invpcid) = false;
++    this_cpu(xl024_ipi_cr4_seen) = 0;
++}
++
++void xl024_cr4_window_hook(unsigned long old_cr4, unsigned long val)
++{
++    uint64_t t0;
++
++    if ( system_state != SYS_STATE_active || !this_cpu(xl024_in_emul_cr4) )
++        return;
++    if ( !local_irq_is_enabled() )
++        return;
++
++    this_cpu(xl024_in_window) = true;
++    barrier();
++    t0 = rdtsc();
++    while ( !ACCESS_ONCE(this_cpu(xl024_ipi_hit)) &&
++            (rdtsc() - t0) < 2000000000ULL )
++        cpu_relax();
++    barrier();
++    this_cpu(xl024_in_window) = false;
++}
++
++void xl024_cr4_emul_end(int domid, bool xpti, bool pcid)
++{
++    unsigned long flags, cached_cr4, hw_cr4, old_cr4, new_cr4, ipi_cr4;
++    bool ipi_hit, ipi_irq, ipi_invpcid, irq_on, repaired = false;
++
++    this_cpu(xl024_in_emul_cr4) = false;
++    old_cr4 = this_cpu(xl024_emul_old_cr4);
++    new_cr4 = this_cpu(xl024_emul_new_cr4);
++    if ( (old_cr4 & X86_CR4_FSGSBASE) || !(new_cr4 & X86_CR4_FSGSBASE) )
++        return;
++
++    irq_on = this_cpu(xl024_emul_irq_on);
++    ipi_hit = this_cpu(xl024_ipi_hit);
++    ipi_irq = this_cpu(xl024_ipi_in_irq);
++    ipi_invpcid = this_cpu(xl024_ipi_used_invpcid);
++    ipi_cr4 = this_cpu(xl024_ipi_cr4_seen);
++
++    local_irq_save(flags);
++    cached_cr4 = read_cr4();
++    asm volatile ( "mov %%cr4, %0" : "=r" (hw_cr4) );
++    if ( cached_cr4 != hw_cr4 )
++    {
++        asm volatile ( "mov %0, %%cr4" :: "r" (cached_cr4) );
++        repaired = true;
++    }
++    local_irq_restore(flags);
++
++    atomic_inc(&xl024_cr4_transitions);
++    if ( ipi_hit )
++        atomic_inc(&xl024_cr4_ipi_hits);
++    if ( repaired )
++        atomic_inc(&xl024_cr4_desyncs);
++    else
++        atomic_inc(&xl024_cr4_matches);
++
++    printk("XL024-0180-01: %s dom=%d cpu=%u irq_on=%d use_invpcid=%d xpti=%d pcid=%d "
++           "old_cr4=0x%lx new_cr4=0x%lx ipi_hit=%d ipi_in_irq=%d ipi_invpcid=%d ipi_cr4=0x%lx "
++           "info_cr4=0x%lx(FSGSBASE=%d) hw_cr4=0x%lx(FSGSBASE=%d) repaired=%d\n",
++           repaired ? "DESYNC" : "MATCH",
++           domid, smp_processor_id(), irq_on, use_invpcid, xpti, pcid,
++           old_cr4, new_cr4, ipi_hit, ipi_irq, ipi_invpcid, ipi_cr4,
++           cached_cr4, !!(cached_cr4 & X86_CR4_FSGSBASE),
++           hw_cr4, !!(hw_cr4 & X86_CR4_FSGSBASE), repaired);
++}
++
++static void cf_check xl024_cr4_dump(unsigned char key)
++{
++    printk("XL024-0180-01 SUMMARY: use_invpcid=%d transitions=%d ipi_hits=%d desyncs=%d matches=%d\n",
++           use_invpcid,
++           atomic_read(&xl024_cr4_transitions),
++           atomic_read(&xl024_cr4_ipi_hits),
++           atomic_read(&xl024_cr4_desyncs),
++           atomic_read(&xl024_cr4_matches));
++}
++
++static void cf_check xl024_cr4_reset(unsigned char key)
++{
++    atomic_set(&xl024_cr4_transitions, 0);
++    atomic_set(&xl024_cr4_ipi_hits, 0);
++    atomic_set(&xl024_cr4_desyncs, 0);
++    atomic_set(&xl024_cr4_matches, 0);
++    printk("XL024-0180-01: counters reset\n");
++}
++
++static int __init cf_check xl024_cr4_init_keys(void)
++{
++    register_keyhandler('L', xl024_cr4_dump, "XL024 X44-0180-01 cr4 desync stats", 1);
++    register_keyhandler('l', xl024_cr4_reset, "XL024 X44-0180-01 reset stats", 0);
++    return 0;
++}
++__initcall(xl024_cr4_init_keys);
++
+ static void do_tlb_flush(void)
+ {
+     unsigned long flags, cr4;
+@@ -96,9 +216,25 @@
+         t = pre_flush();
+ 
+     if ( use_invpcid )
++    {
++        if ( unlikely(this_cpu(xl024_in_window)) )
++        {
++            this_cpu(xl024_ipi_in_irq) = in_irq();
++            this_cpu(xl024_ipi_used_invpcid) = true;
++            this_cpu(xl024_ipi_cr4_seen) = read_cr4();
++            this_cpu(xl024_ipi_hit) = true;
++        }
+         invpcid_flush_all();
++    }
+     else if ( (cr4 = read_cr4()) & X86_CR4_PGE )
+     {
++        if ( unlikely(this_cpu(xl024_in_window)) )
++        {
++            this_cpu(xl024_ipi_in_irq) = in_irq();
++            this_cpu(xl024_ipi_used_invpcid) = false;
++            this_cpu(xl024_ipi_cr4_seen) = cr4;
++            this_cpu(xl024_ipi_hit) = true;
++        }
+         write_cr4(cr4 & ~X86_CR4_PGE);
+         write_cr4(cr4);
+     }
+diff -ruN a/xen/arch/x86/include/asm/processor.h b/xen/arch/x86/include/asm/processor.h
+--- a/xen/arch/x86/include/asm/processor.h	2026-12-21 14:48:06.570572603 +0000
++++ b/xen/arch/x86/include/asm/processor.h	2026-12-21 14:48:06.570572603 +0000
+@@ -262,9 +262,14 @@
+     return get_cpu_info()->cr4;
+ }
+ 
++void xl024_cr4_emul_begin(unsigned long old_cr4, unsigned long new_cr4);
++void xl024_cr4_window_hook(unsigned long old_cr4, unsigned long val);
++void xl024_cr4_emul_end(int domid, bool xpti, bool pcid);
++
+ static inline void write_cr4(unsigned long val)
+ {
+     struct cpu_info *info = get_cpu_info();
++    unsigned long xl024_prev_cr4 = info->cr4;
+ 
+ #ifdef CONFIG_PV
+     /* No global pages in case of PCIDs enabled! */
+@@ -292,6 +297,10 @@
+                    : "+m" (info->cr4) /* Force ordering without a barrier. */
+                    : [val] "r" (val) );
+ 
++    if ( unlikely(!(xl024_prev_cr4 & X86_CR4_FSGSBASE) &&
++                  (val & X86_CR4_FSGSBASE)) )
++        xl024_cr4_window_hook(xl024_prev_cr4, val);
++
+     info->cr4 = val;
+ }
+ 
+diff -ruN a/xen/arch/x86/pv/emul-priv-op.c b/xen/arch/x86/pv/emul-priv-op.c
+--- a/xen/arch/x86/pv/emul-priv-op.c	2026-12-21 14:48:06.570572603 +0000
++++ b/xen/arch/x86/pv/emul-priv-op.c	2026-12-21 14:48:06.570572603 +0000
+@@ -836,11 +836,21 @@
+     }
+ 
+     case 4: /* Write CR4 */
++    {
++        unsigned long xl024_old_cr4 = read_cr4();
++        unsigned long xl024_new_cr4;
++
+         curr->arch.pv.ctrlreg[4] = pv_fixup_guest_cr4(curr, val);
+-        write_cr4(pv_make_cr4(curr));
++        xl024_new_cr4 = pv_make_cr4(curr);
++        xl024_cr4_emul_begin(xl024_old_cr4, xl024_new_cr4);
++        write_cr4(xl024_new_cr4);
++        xl024_cr4_emul_end(curr->domain->domain_id,
++                           curr->domain->arch.pv.xpti,
++                           curr->domain->arch.pv.pcid);
+         ctxt_switch_levelling(curr);
+         return X86EMUL_OKAY;
+     }
++    }
+ 
+     return X86EMUL_UNHANDLEABLE;
+ }

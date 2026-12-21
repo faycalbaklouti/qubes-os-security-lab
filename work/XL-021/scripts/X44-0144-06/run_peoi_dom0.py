@@ -126,13 +126,17 @@ def main():
         sh("setpci -s 00:06.0 COMMAND=0x0406 0x42.w=0x0081")
 
     enable_msi_both()
-    for _ in range(16):
+    for _ in range(24):
         i1 = get_pirq_vec(tgt, pirq1)
         i2 = get_pirq_vec(tgt, pirq2)
         print(f"vec check: p1={i1} p2={i2}")
         assert i1 and i2
-        if (i1["vec"] >> 4) != (i2["vec"] >> 4):
+        low_v = min(i1["vec"], i2["vec"])
+        if (i1["vec"] >> 4) != (i2["vec"] >> 4) and (mode != "bug" or low_v >= 0x80):
             break
+        if low_v < 0x80 and mode == "bug":
+            out1 = send_cmd("map1")
+            pirq1 = int(re.search(rf"CMD_DONE {seq}:map1 rc=0 pirq1=(\d+)", out1).group(1))
         out = send_cmd("remap2")
         m2 = re.search(rf"CMD_DONE {seq}:remap2 rc=0 pirq1=(\d+) pirq2=(\d+)", out)
         pirq1, pirq2 = int(m2.group(1)), int(m2.group(2))
