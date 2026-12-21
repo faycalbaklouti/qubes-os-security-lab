@@ -1,0 +1,16 @@
+# Facts for this report
+
+A subset of the priority judge's fact sheet (FACTS-5-03, final, 21 Dec 2026), keeping only what the report needs.
+
+- **Report:** a minor bug report on QubesOS/qubes-issues, filed so the Qubes team can track an unpatched Xen bug at its real priority. Title: `Compromised stub domain can crash Xen with a zero-vector multi-MSI request [bug:low]`.
+- **Kind:** No security impact demonstrated. The only effect shown is a host crash, Qubes OS doesn't count denial of service as a security issue, and the crash needs a separate QEMU compromise first.
+- **Affected releases:** Qubes OS R4.3 current (`xen-hypervisor 4.19.6-9.fc41`, qubes-vmm-xen release4.3 commit 60777e8; tested on the shipped `xen-hypervisor-4.19.6-7.fc41`) and Qubes OS R4.4 development (qubes-vmm-xen main commit 9b0525d, xen 4.22.0-1, by source). No Qubes patch touches the files involved.
+- **Who can trigger it:** only code running as the device model (QEMU) in the stub domain of an HVM qube that has a PCI device with MSI attached, such as `sys-net-dm` or `sys-usb-dm`. Upstream Xen lets a device model make this request (`XSM_DM_PRIV`). The stock device model never makes it, so QEMU would have to be compromised first, which was not demonstrated.
+- **The request:** `PHYSDEVOP_map_pirq` of type `MAP_PIRQ_TYPE_MULTI_MSI` with an explicit pirq number and a vector count of 0.
+- **Cause and upstream state:** no fix upstream and no XSA. In xen.git staging 4d908c5ec8 (18 Dec), stable-4.19 f671f965a5, stable-4.20 fd2ecf4e2b and stable-4.22 59e7e39179, `allocate_pirq()` in `xen/arch/x86/irq.c` (staging lines 2924-2969) checks the `MAP_PIRQ_TYPE_MULTI_MSI` count only in the `pirq < 0` branch. Commit 3b5ad9ef (10 Dec) only changed `map_domain_pirq()` to return `-EEXIST` on already-mapped pirqs.
+- **What the test showed:** a test program run in place of QEMU in the stub domain of the default `sys-net` crashed the shipped Qubes OS 4.3.2 hypervisor with `GENERAL PROTECTION FAULT` in `pci_enable_msi`, and the whole host went down. The device was an emulated MSI-only AHCI controller assigned to `sys-net` for the test. A rebuild with a count check refused the request with `-EDOM` (`rc=-33`), and the host stayed up. An unmodified rebuild crashed the same way.
+- **Where it ran:** Qubes OS 4.3.2 inside KVM with emulated Intel VT-d. Three runs from the stub domain of the default `sys-net`: the shipped `xen-hypervisor-4.19.6-7.fc41` (`rpm -V` clean), a rebuild with test changes, and an unmodified rebuild. Debug and release source builds were also tested. Not run on real hardware.
+- **What the user sees:** Xen crashes, and every qube goes down with it.
+- **Xen Project:** not reported as of 21 Dec 2026. Xen's contributor guide (`AGENTS.md` section 5.1 in xen.git staging) treats defects that need "the privileges of a device-model or stub domain over its target domain" as ordinary bugs to fix in public.
+- **Proof page:** https://github.com/faycalbaklouti/qubes-os-security-lab/blob/583df300cd011b8445a5e78475debf73ca7a2725/proofs/xenproject__xen__multi-msi-explicit-pirq-crash/README.md . It uses the scripts `shipped-hypervisor/scripts/dm-install.sh`, `dm-run.sh`, `dmcmd.sh` and `restore-stubdom.sh`, and the test program `dmprobe`. Use a test system only, because the request crashes an affected host.
+- **Workaround:** no workaround known.

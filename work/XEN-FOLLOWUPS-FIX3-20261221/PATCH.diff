@@ -1,0 +1,45 @@
+diff -ru ORIG/xenwave_prompts.py ledger/xenwave_prompts.py
+--- ORIG/xenwave_prompts.py	2026-12-21 09:43:08.147072105 +0000
++++ ledger/xenwave_prompts.py	2026-12-21 10:31:03.638083996 +0000
+@@ -219,6 +219,8 @@
+ 
+ LAB_LEADS_RE = re.compile(r'recorded as (.+?)\. For each one')
+ ONE_GO_RE = re.compile(r'(?i)\bone go\b')
++# "not in one go", "wasn't written in one go": a negation at most three words before "one go"
++NEGATED_ONE_GO_RE = re.compile(r"(?i)\b(?:not|never|\w+n't)(?:\s+\w+){0,3}\s+one go\b")
+ FOLLOWUP_SCRIPT = r'''cd "$1" || exit 1
+ needs_lab='^VERDICT [^[:space:]:]+[[:space:]]*:[[:space:]]*needs-lab([^[:alnum:]_-]|$)'
+ for d in XV-*; do
+@@ -230,7 +232,7 @@
+   grep -h -E "$needs_lab" "$d/VERIFY.md" "$d/VARIANTS.md" 2>/dev/null |
+     awk -v v="$d" '{id = $2; sub(/:.*/, "", id); print "LAB\t" v "\t" id}'
+   tail -n +2 "$d/REDO.tsv" | awk -F'\t' -v v="$d" 'NF > 1 && $1 != "" {print "REDO\t" v "\t" $1 "\t" $2 "\t" $3}'
+-  # a one-go ledger whose sampled rows hold up is only in SPOTCHECK.tsv; followups checks the reason with ONE_GO_RE
++  # a one-go ledger whose sampled rows hold up is only in SPOTCHECK.tsv; followups checks its lane and its reason
+   tail -n +2 "$d/SPOTCHECK.tsv" 2>/dev/null |
+     awk -F'\t' -v v="$d" '$1 != "" && index(tolower($5), "one go") {print "ONEGO\t" v "\t" $1 "\t" $5}'
+ done
+@@ -369,8 +371,12 @@
+                 else:
+                     wrong.setdefault(first_lane, []).append(function)
+             elif fields[0] == 'ONEGO' and len(fields) == 4:
+-                if ONE_GO_RE.search(fields[3]):
+-                    one_go.add((fields[1], fields[2]))
++                verifier_lane, first_lane, reason = fields[1:]
++                if chunk_id(first_lane) not in rows:
++                    print(f'FOLLOWUP-WARNING {verifier_lane}: SPOTCHECK.tsv names {first_lane!r}, '
++                          'which is no finder lane of a known chunk', file=sys.stderr)
++                elif ONE_GO_RE.search(reason) and not NEGATED_ONE_GO_RE.search(reason):
++                    one_go.add((verifier_lane, first_lane))
+             else:
+                 raise SystemExit(f'followups: unexpected line in the report from {LAB_HOST}: {line!r}')
+         prompts, lab_lines = {}, []
+@@ -404,7 +410,7 @@
+ 
+ def main(argv):
+     if argv[:1] == ['finders'] and (len(argv) == 2 or (len(argv) == 4 and argv[2] == '--ids' and argv[3])):
+-        rows = [line.rstrip('\n').split('\t') for line in open(argv[1], encoding='utf-8')][1:]
++        rows = [line.split('\t') for line in pathlib.Path(argv[1]).read_text(encoding='utf-8').splitlines()[1:]]
+         wanted = set(argv[3].split(',')) if len(argv) == 4 else None
+         for row in rows:
+             if len(row) < 6 or row[0] in DATA_ONLY or (wanted is not None and row[0] not in wanted):

@@ -1,0 +1,396 @@
+diff --git a/README.md b/README.md
+index 55669a9e8..d6d3cd38f 100644
+--- a/README.md
++++ b/README.md
+@@ -14,7 +14,7 @@ Each trace lists its packages. Most runs from 4 to 10 December lacked the newer
+ 
+ | Plain-English impact, status, and how it was proven | Advisory and verified fix |
+ |---|---|
+-| **1. Xen keeps a freed memory page reachable.** _No official fix yet._ A compromised device-model stubdomain of `sys-net` or `sys-usb` left its paired HVM qube with read and write access to a host memory page after Xen freed the page and gave it to another qube. Qubes runs QEMU in these stubdomains so that a guest that takes over its QEMU still can't reach other domains. dom0 code execution was shown only with deliberate page-placement help from the lab. An unassisted guest-to-dom0 chain was not shown.<br><br> Shown live in a nested run, lab-assisted, with root in `sys-usb-dm` given by the lab: in [Trace 23][t23], `sys-usb` read and wrote a marker in the memory of `sys-net` through the freed page. The fix was checked on a booted patched Xen ([Trace 33][t33], `PROBE_MAPPED=0`). It is not part of the Xen `4.19.6-7` update of QSB-126. marmarek declined our PR [qubes-vmm-xen#227][pr-qubes-vmm-xen-227]: "we will apply the official patch when available". The bug was reported to the Xen security team on 10 Dec 2026, and the fix was posted to xen-devel on 11 Dec as an [RFC patch][xen-devel-rfc]. | [00a-HIGH][a1-00a]<br> [#11325][i11325] (open)<br> [Patch][p-11325], booted and checked live |
++| **1. Xen keeps a freed memory page reachable.** _No official fix yet._ A compromised device-model stubdomain of `sys-net` or `sys-usb` left its paired HVM qube with read and write access to a host memory page after Xen freed the page and gave it to another qube. Qubes runs QEMU in these stubdomains so that a guest that takes over its QEMU still can't reach other domains. dom0 code execution was shown only with deliberate page-placement help from the lab. An unassisted guest-to-dom0 chain was not shown.<br><br> Shown live in a nested run, lab-assisted, with root in `sys-usb-dm` given by the lab: in [Trace 23][t23], `sys-usb` read and wrote a marker in the memory of `sys-net` through the freed page. The fix was checked on a booted patched Xen ([Trace 33][t33], `PROBE_MAPPED=0`). It is not part of the Xen `4.19.6-7` update of QSB-126. marmarek declined our PR [qubes-vmm-xen#227][pr-qubes-vmm-xen-227]: "we will apply the official patch when available". The bug was reported to the Xen security team on 2 Dec 2026, with follow-ups on 10 and 21 Dec. The fix was posted to xen-devel on 11 Dec as an [RFC patch][xen-devel-rfc]. | [00a-HIGH][a1-00a]<br> [#11325][i11325] (open)<br> [Patch][p-11325], booted and checked live |
+ | **2. Named disposables lose their firewall rules (default install).** _Fix proposed, not merged._ A named disposable created from a firewalled template lost its blocking rule after `qubesd` restarted or the host rebooted, and sent outbound HTTP traffic that should have been blocked. The firewall is enforced in `sys-firewall`, outside the qube, so software in such a disposable gets full network access, and nothing warns the user.<br><br> Shown live: [Trace 10][t10] has the leak, and [Trace 28][t28] the fix (`0 drop` kept across a `qubesd` restart). | [04-HIGH][a1-04]<br> [#11318][i11318] (open)<br> PR [qubes-core-admin#1000][pr-qubes-core-admin-1000] (open)<br> Patches for [`main`][p-11318-main] and [`r43`][p-11318]<br> [Workaround §4][w-4] |
+ | **3. dom0 block backend use-after-free (default install).** _Fixed by Qubes: [QSB-129][qsb-129]._ When an untrusted qube detached a block device while disk I/O was in flight, the `xen-blkback` driver in dom0 dereferenced a freed `xenbus_device` pointer twice. The test showed neither slab reclaim nor a dom0 takeover.<br><br> Shown live with a delayed test disk: [Trace 17][t17]. The fix was checked on a booted patched kernel ([Trace 34][t34]). Qubes fixed the bug in the dom0 kernels `7.3.7-2`, `6.18.66-2` and `6.12.120-2`. Our XSA-544 backport, PR [qubes-linux-kernel#1426][pr-qubes-linux-kernel-1426], was merged for `6.18.66-2` and `7.3.7-2`. | [01-HIGH][a1-01]<br> [#11315][i11315] (closed as completed)<br> [Our patch][p-11315], booted and checked live |
+ | **4. Popup windows without the colored border (default install).** _Fixed by Qubes: [QSB-128][qsb-128]._ An untrusted qube could show an `override_redirect` popup window on the dom0 display with none of its colored border: 0/1264 red border pixels. Impersonating a dom0 dialog to trick the user was not staged.<br><br> Shown live on the dom0 display: [Trace 29][t29], before and after (`0/1264 -> 1264/1264`). [Trace 16][t16] has the earlier checks on `Xvfb`. Qubes fixed the bug on 5 Dec 2026 in `qubes-gui-daemon` `4.3.20`, and QSB-128 credits this report. That fix was checked in [Trace 43][t43] ([screenshots][shots-43]). It was lab-assisted: a test program replaced the qube's GUI agent, and the signed 4.3.20 binary ran from a temporary directory beside the installed 4.3.18 (4.3.20 was not installed). Only the popup with a `1x1` image ran live there. The popup with no image was checked only in `Xvfb`. | [02-HIGH][a1-02]<br> [#11316][i11316] (closed as completed)<br> For `4.3.18` and older: [our patch][p-11316], [workaround §2][w-2] |
+@@ -87,6 +87,26 @@ Later on 14 December more pull requests tagged `[sec:low]` went out, among them
+ 
+ ## Recent changes
+ 
++### 21 December 2026
++
++The audit filed seven Qubes issues for bugs in Xen and the Linux disk frontend. Five of them went to the Xen security team between 10 and 18 December ([upstream status][upstream-status]), and the fixes for one went to linux-block and xen-devel on 12 December.
++
++| Issue | What breaks, and its limits |
++|---|---|
++| [#11435][i11435], `sec:mid` | A compromised QEMU in the stub domain of an HVM qube can make Xen free a page that stays mapped read-write in that qube. The path differs from rank 1. Shown on upstream Xen nested in KVM, not on Qubes OS. |
++| [#11437][i11437], `sec:mid` | A compromised QEMU in the stub domain of an HVM qube with a PCI device can make Xen clear bits in its own heap memory ([37-MEDIUM][a2-37]). The host crashed on upstream Xen. Qubes OS wasn't tested. |
++| [#11433][i11433], `bug:mid` | A compromised qube kernel can keep a host CPU from running other vCPUs with a timer set far in the future. Denial of service only, shown on an upstream Xen release build under KVM. |
++| [#11431][i11431], `sec:low` | With FRED, Xen on the R4.4 development build can give a PV domain the page-fault addresses of dom0 and other PV domains ([79-LOW-UPSTREAM][a2-79]). R4.3 isn't affected, and only an emulator showed it. |
++| [#11432][i11432], `bug:low` | The kernel of a PV domain can crash Xen 4.19 with a grant-table cache flush. In Qubes OS this requires a PV qube (not the default) or a stub domain with compromised QEMU. The shipped R4.3 hypervisor crashed in KVM. Xen 4.21 and later no longer implement that operation on x86, so R4.4 isn't affected. |
++| [#11434][i11434], `bug:low` | A compromised qube that provides a block device, such as `sys-usb`, can crash the kernel of the Linux qube that uses it ([48-MEDIUM][a2-48]). Shown on bare-metal Qubes OS 4.3.2. |
++| [#11436][i11436], `bug:low` | A compromised QEMU in the stub domain of an HVM qube can crash Xen when the qube has an MSI-only PCI device and an MSI-X device. Shown on Qubes OS 4.3.2 under KVM with emulated devices. |
++
++The audit also asked the Xen security team whether anyone handles rank 1 ([#11325][i11325]) and whether an advisory is planned. The team hadn't answered the 2 December report or the 10 December follow-up.
++
++[Advisory 67-MEDIUM-OPTIN][a2-67-medium] and [#11420][i11420] now name the Qubes Windows Tools packages with the affected storage driver. The driver in 4.3.0-1 (`current-testing`) leaked memory in the test. The one in 4.2.2-1 (`current`) has the same flaw in its source but wasn't tested.
++
++The feature request [#11369][i11369] now gives the AMD results of [advisory 77][a2-77] in its description and asks for eager FPU switching by default in the R4.3 Xen build.
++
+ ### 20 December 2026
+ 
+ A normal dom0 update now installs the fixes for ranks 3 and 10. That evening, the stable R4.3 dom0 repository, `current`, got kernels 6.18.68-1, 7.3.9-1 and 6.12.122-1 and Xen 4.19.6-9 with the fixes for QSB-129, QSB-130 and QSB-131 ([section 1a](#1a-official-qubes-updates-for-issues-listed-here)).
+@@ -213,9 +233,9 @@ For advisories with several fixes, each row gives the main fix and the limits of
+ | Plain-English impact, and how it was proven | Advisory and verified fix |
+ |---|---|
+ | **Xen IO-APIC crash from HVM qubes.** If the kernel of an HVM qube is compromised, it can make Xen 4.19 follow a NULL pointer and stop the whole computer with every qube on it. By default the HVM qubes are `sys-net` and `sys-usb`, plus any Windows or other HVM qube. PVH qubes cannot reach the bug, but there is no run-time workaround for PCI or Windows qubes, and the same code is in every Xen release since 4.9. Crash only: no data was read or changed. It is rated HIGH as an upstream Xen denial of service, and it is outside the bulletin bar under the Qubes policy on denial of service. Upstream fixed it in XSA-549 (11 Dec 2026, credited to others). Prefer that fix over `0012`. The advisory holds 18 more Xen 4.19 fixes. One of them, an MSI-X use-after-free race (`0013`), is of the same bug class as XSA-491 / QSB-115. On 15 December it crashed the shipped Xen of Qubes OS 4.3.2 in 3 of 3 runs, from the default `sys-net` and `sys-usb`, on a system nested under KVM with an emulated IOMMU ([proof][proof-msix-race]). Only a crash was seen, and bare metal was not tested.<br><br>Proof: [Trace 40][t40] in an isolated nested Xen 4.19.6 machine, not on a real Qubes dom0, where the host panicked before the fix and only the guest stopped after. Also sanitizer tests, `>9.8M` libFuzzer runs and `objdump` of the release binary. Dual review passed `0001` to `0018`. The later `0019` came from one of the two review models and passed a separate review by the other, after a fix to its commit message. | [45-MEDIUM][a2-45] (file name kept)<br> [Patches][p-p1] (19), not in any Qubes package yet<br> [Workaround §18.1][w-181], not for PCI or Windows qubes |
+-| **Xen interrupt binding without bounds checks, and a lock leak in R4.3 domain creation.** In release builds, the `bind_pt_irq` domctl does not bound-check two fields that a device-model stubdomain supplies. A compromised stubdomain can therefore flip bits near `struct hvm_irq` and crash Xen in ring -1. This is the same bug class as XSA-428 / QSB-088 and XSA-506 / QSB-116. The booted proof ran on `xen.git` `staging` in QEMU with Intel VT-d, not on a live Qubes dom0. The Qubes R4.3 patch for non-reusable domain IDs also leaks `domctl_lock` when domain creation fails, which hangs all later locked domctls. Of 16 smaller fixes, the `FEMMS` fix `0006` is now merged on `staging` as `867580e850`.<br><br>Proof: [Trace 48][t48] on a booted `xen.git` `staging`, and a live nested-Xen R4.3 test of the lock hang. Also a CPU-differential test of `x86_emulate` with `4 -> 0` diffs, and 18/18 ASan suites. Reported to the Xen security team. | [37-MEDIUM][a2-37]<br> [#11354][i11354] (open)<br> PR [qubes-vmm-xen#226][pr-qubes-vmm-xen-226] (open)<br> [Patches][p-s1] (20), [`staging` diff][p-staging-03]<br> [Workaround §17][w-17] |
++| **Xen interrupt binding without bounds checks, and a lock leak in R4.3 domain creation.** In release builds, the `bind_pt_irq` domctl does not bound-check two fields that a device-model stubdomain supplies. A compromised stubdomain can therefore flip bits near `struct hvm_irq` and crash Xen in ring -1. This is the same bug class as XSA-428 / QSB-088 and XSA-506 / QSB-116. The booted proof ran on `xen.git` `staging` in QEMU with Intel VT-d, not on a live Qubes dom0. The Qubes R4.3 patch for non-reusable domain IDs also leaks `domctl_lock` when domain creation fails, which hangs all later locked domctls. Of 16 smaller fixes, the `FEMMS` fix `0006` is now merged on `staging` as `867580e850`.<br><br>Proof: [Trace 48][t48] on a booted `xen.git` `staging`, and a live nested-Xen R4.3 test of the lock hang. Also a CPU-differential test of `x86_emulate` with `4 -> 0` diffs, and 18/18 ASan suites. Reported to the Xen security team. | [37-MEDIUM][a2-37]<br> [#11354][i11354] and [#11437][i11437] (open)<br> PR [qubes-vmm-xen#226][pr-qubes-vmm-xen-226] (open)<br> [Patches][p-s1] (20), [`staging` diff][p-staging-03]<br> [Workaround §17][w-17] |
+ | **All qube windows close when a dom0 program sets a desktop number past the end of the `_NET_WORKAREA` list (dom0 only).** Every `qubes-guid` then exits. No qube can cause this, and no security impact was demonstrated. The title-bar issue that shared this advisory moved to rank 9 on 8 December 2026.<br><br>Proof, lab-assisted: the real `qubes-guid` on `Xvfb`, and on a separate `Xvnc :99` server in the lab dom0 in [Trace 43][t43], part C. The installed 4.3.18 and the signed 4.3.20 both exit. The same versions built with the fix stay alive. A test script in dom0 set the two root-window properties. [Trace 39][t39] showed the same earlier, with a "before" binary that already carried earlier patches of this project. Dual review passed this commit. | [47-MEDIUM][a2-47]<br> [#11356][i11356] (open)<br> PR [qubes-gui-daemon#196][pr-qubes-gui-daemon-196] (open)<br> [Patch set][p-p4-dir], commit 2/2 |
+-| **A qube with a USB device attached can pass DMA flags to the kernel of `sys-usb` (source-confirmed, Linux `6.18.65`).** A qube that has a USB device attached with `qvm-usb` can mark its USB/IP request as already prepared for DMA, and the USB/IP stub of `sys-usb` accepts it. In a sanitizer model the USB controller is then given bus address 0 instead of the buffer. No security impact demonstrated on hardware: this was never run on a physical controller, and any DMA effect would stay inside `sys-usb` behind the IOMMU. The advisory also covers a use-after-free read with no memory corruption shown, crashes of the Xen PV disk frontend that a misbehaving backend can trigger, and PCI error handling.<br><br>Proof: 17/17 source-bound sanitizer specs, 18.2M fuzz runs and a strict `-Werror` kernel build. The disk frontend crashes were later shown on bare-metal Qubes OS 4.3.2 with two throwaway PVH guests ([proof][proof-xen-blk]). Dual review: 13/13 PASS from each reviewer. | [48-MEDIUM][a2-48]<br> [Patches][p-p2] (13) |
++| **A qube with a USB device attached can pass DMA flags to the kernel of `sys-usb` (source-confirmed, Linux `6.18.65`).** A qube that has a USB device attached with `qvm-usb` can mark its USB/IP request as already prepared for DMA, and the USB/IP stub of `sys-usb` accepts it. In a sanitizer model the USB controller is then given bus address 0 instead of the buffer. No security impact demonstrated on hardware: this was never run on a physical controller, and any DMA effect would stay inside `sys-usb` behind the IOMMU. The advisory also covers a use-after-free read with no memory corruption shown, crashes of the Xen PV disk frontend that a misbehaving backend can trigger, and PCI error handling.<br><br>Proof: 17/17 source-bound sanitizer specs, 18.2M fuzz runs and a strict `-Werror` kernel build. The disk frontend crashes were later shown on bare-metal Qubes OS 4.3.2 with two throwaway PVH guests ([proof][proof-xen-blk]). Dual review: 13/13 PASS from each reviewer. | [48-MEDIUM][a2-48]<br> [#11434][i11434] (open)<br> [Patches][p-p2] (13) |
+ | **QEMU `9.0.2` device bugs, contained to the stubdomain of the qube itself (20 fixes).** A compromised HVM qube can crash or hang its own QEMU device-model stubdomain (`<qube>-dm`), or read and write outside buffers inside it, through devices every HVM has: standard VGA (`CVE-2026-17516` / `CVE-2026-77913`), `piix3-ide` and USB EHCI. The default `lsi53c895a` SCSI controller stays reachable on Windows and other HVMs that don't unplug it at boot, as Linux HVMs do. No test showed an effect outside the stubdomain. But a compromised `sys-net-dm` or `sys-usb-dm` is the starting point for the stubdomain-to-Xen bugs on this page (rank 1 and `bind_pt_irq`).<br><br>Proof: `qtest` on an ASan build of QEMU 9.0.2. The round-2 series passed 12/12 EHCI, 24/26 IDE, 5/5 HDA and 174/174 upstream test cases. Also 1.74M fuzz iterations, and a live check of the `dm-argv` of `sys-net`. Not run in a live Xen stubdomain. Code review: 18/18 PASS in round 2, after round 1 found 4 patches needing changes. | [46-MEDIUM][a2-46]<br> [Patches][p-p3] (20)<br> [Workaround §18.3][w-183] |
+ | **Linux `6.18.65` drivers in `sys-usb`, net qubes and dom0: usbip-host, pciback, netback, blkback and v4l2loopback.** Cancelling a `qvm-usb` transfer while it completes lets the qube that uses the device trigger a use-after-free in the kernel of `sys-usb`, a bug credited to `djnn.sh`. Negative `xen-pciback` config offsets bypass the BAR0 write filters when `permissive=True`. On PCIe hosts with several segments they also read the config space of a neighboring PCI function, even without `permissive`. Both need a compromised stubdomain or PV driver domain. The control rings of `xen-netback` can spin the CPUs of a net qube. Any qube can make `xen-blkback` in dom0 log `WARN_ON` splats, which is noise unless `panic_on_warn` is set. `v4l2loopback` v0.15.3 hits a `usercopy` kernel BUG.<br><br>Proof: a 24-patch `-Werror` kernel build, 21/21 source-bound sanitizer suites, and a booted KASAN guest for `v4l2loopback`. All 33 Xen driver files were read line by line. Later, the use-after-free was reproduced with KASAN on mainline kernels in two KVM guests with emulated USB, not in a Qubes `sys-usb` ([proof][proof-usbip]). The netback and blkback bugs were later shown, and their fixes tested, on bare-metal Qubes OS 4.3.2 with pairs of throwaway PVH guests ([netback][proof-xen-net], [blkback][proof-xen-blk]). | [39-MEDIUM][a2-39]<br> [Patches][p-s3] (20) |
+ | **QEMU `9.0.2` backports for the stubdomain, and a grant leak in the R4.3 HVM GUI.** The patches backport credited upstream QEMU fixes from after `9.0.2` for devices of Qubes HVMs. They cover xHCI reentrancy in the `-full` stubdomain (`CVE-2026-17588`/`111819`) and a loopback out-of-bounds read in `rtl8139` and the net core on networked HVMs. They also cover a `SIGFPE` on `nsector=0` in `piix3-ide`, and `host-libusb`. Another patch cleans up the surface grants of the R4.3 HVM GUI on display resize. Contained to the stubdomain of the qube itself, unless chained with a stubdomain-to-Xen or dom0 bug such as rank 1.<br><br>Proof: a `-Werror` build of `qemu-system-i386`, `qtest` `t1..t3b`, 43/43 upstream device tests, ASan suites, and [Trace 50][t50] on compiled objects of QEMU `master`. The `hw/usb/xen-usb.c` part was reported to the Xen security team on 10 Dec 2026. | [38-MEDIUM][a2-38]<br> [Patches][p-s2] (8)<br> [3 diffs for QEMU `master`][p-qemu-master] |
+@@ -616,6 +636,13 @@ On this page, "dual review" means a hostile review by `claude-fable-5-2` and `ge
+ [i11423]: https://github.com/QubesOS/qubes-issues/issues/11423
+ [i11424]: https://github.com/QubesOS/qubes-issues/issues/11424
+ [i11425]: https://github.com/QubesOS/qubes-issues/issues/11425
++[i11431]: https://github.com/QubesOS/qubes-issues/issues/11431
++[i11432]: https://github.com/QubesOS/qubes-issues/issues/11432
++[i11433]: https://github.com/QubesOS/qubes-issues/issues/11433
++[i11434]: https://github.com/QubesOS/qubes-issues/issues/11434
++[i11435]: https://github.com/QubesOS/qubes-issues/issues/11435
++[i11436]: https://github.com/QubesOS/qubes-issues/issues/11436
++[i11437]: https://github.com/QubesOS/qubes-issues/issues/11437
+ [i11354]: https://github.com/QubesOS/qubes-issues/issues/11354
+ [i11356]: https://github.com/QubesOS/qubes-issues/issues/11356
+ [i11357]: https://github.com/QubesOS/qubes-issues/issues/11357
+diff --git a/advisories/01-in-qubes-threat-model-qsb/00a-HIGH-xen-ioreq-p2m-host-page-uaf.md b/advisories/01-in-qubes-threat-model-qsb/00a-HIGH-xen-ioreq-p2m-host-page-uaf.md
+index f15e0de8e..bafe7baac 100644
+--- a/advisories/01-in-qubes-threat-model-qsb/00a-HIGH-xen-ioreq-p2m-host-page-uaf.md
++++ b/advisories/01-in-qubes-threat-model-qsb/00a-HIGH-xen-ioreq-p2m-host-page-uaf.md
+@@ -6,7 +6,7 @@ The attacker must already control a device-model stubdomain, such as that of `sy
+ 
+ ## What to do
+ 
+-There is no official fix yet, and no Xen boot flag or runtime setting avoids the bug. The 12 December 2026 Xen source check found no fix. On 21 December 2026, no Xen advisory through XSA-552 covered this bug ([upstream status](../UPSTREAM-STATUS.md)). Don't disable stubdomains: QEMU would then run in dom0, which is worse. This page has a patch for Xen 4.19.6-6, tested by booting the patched Xen in Qubes OS 4.3.2 inside a KVM virtual machine.
++There is no official fix yet, and no Xen boot flag or runtime setting avoids the bug. On 21 December 2026, Xen had no fix in `staging` or in the 4.19 and 4.22 stable branches, and no Xen advisory through XSA-552 covered this bug ([upstream status](../UPSTREAM-STATUS.md)). Don't disable stubdomains: QEMU would then run in dom0, which is worse. This page has a patch for Xen 4.19.6-6, tested by booting the patched Xen in Qubes OS 4.3.2 inside a KVM virtual machine.
+ 
+ ### Am I affected?
+ 
+@@ -33,7 +33,7 @@ No advisory in this repository is an official Qubes Security Bulletin or Xen Sec
+ | At a glance | Details |
+ |---|---|
+ | Affected | Xen `4.19.6-6` in Qubes OS 4.3.2, tested live. The later updates `4.19.6-7` to `4.19.6-9` don't change the ioreq code. Upstream `staging` and `stable-4.17..4.22` were still unpatched in a source check on 10 December 2026. |
+-| Upstream status, checked 21 December 2026 | [qubes-issues#11325][issue] is open. The [list of Xen advisories][xsalist] has none for this bug, and a source check on 12 December 2026 found no fix in Xen. The Qubes maintainers said they will apply the official Xen patch when it is available. |
++| Upstream status, checked 21 December 2026 | [qubes-issues#11325][issue] is open. No [Xen advisory][xsalist] covers this bug. A source check found no fix in Xen. The Qubes maintainers said they will apply the official Xen patch when it is available. |
+ | Tested patch | [`11325-xen-419-ioreq-p2m-uaf.patch`][patch], with the test in [Trace 33][trace33]. |
+ | Rating in this repository | HIGH |
+ 
+@@ -163,16 +163,19 @@ For upstream Xen there is a reference diff against `staging`: [`staging-01-ioreq
+ ## Upstream history
+ 
+ - 2 December 2026: upstream Xen `staging` was checked and found unpatched. The check read four of the files listed above, all except `page_alloc.c` and `dummy.h`.
+-- 10 December 2026: the bug was reported privately to the Xen security team at `security@xenproject.org`, with no embargo requested. The mail carried the boot test of the fix and the `staging` reference diff. No reply is recorded.
++- 2 December 2026: this audit opened [qubes-issues#11325][issue] and reported the bug privately to the Xen security team at `security@xenproject.org`.
++- 10 December 2026: the audit sent the Xen security team a follow-up with the boot test of the fix and the `staging` reference diff, with no embargo requested.
+ - 10 December 2026: upstream was re-checked and was still unpatched. The check covered xen.git `staging` at `0bb2cc5cde1d`. It also covered the branches `stable-4.17..4.22`.
+ - 10 December 2026: this audit opened [`qubes-vmm-xen#227`](https://github.com/QubesOS/qubes-vmm-xen/pull/227). marmarek closed it the same day: "For stuff like this, we will apply the official patch when available."
+ - 11 December 2026: this audit opened [`qubes-vmm-xen#228`](https://github.com/QubesOS/qubes-vmm-xen/pull/228) with the same fix, which repeated a submission he had declined.
+-- 11 December 2026: the fix was posted publicly to xen-devel as `[RFC PATCH] x86/ioreq: prevent mapping freed page into guest P2M` ([list archive](https://lore.kernel.org/all/<email>/)), one day after the private report. That did not follow this repository's own [Xen submission notes](../../verification/verified-patches/xen-upstream-staging-2026-12-10.md), which say unfixed vulnerabilities go to the Xen security team rather than xen-devel.
++- 11 December 2026: the fix was posted publicly to xen-devel as `[RFC PATCH] x86/ioreq: prevent mapping freed page into guest P2M` ([list archive](https://lore.kernel.org/all/<email>/)). That did not follow this repository's own [Xen submission notes](../../verification/verified-patches/xen-upstream-staging-2026-12-10.md), which say unfixed vulnerabilities go to the Xen security team rather than xen-devel.
+ - 12 December 2026: this audit closed `qubes-vmm-xen#228` with an apology ([comment](https://github.com/QubesOS/qubes-vmm-xen/pull/228#issuecomment-7646967866)).
+ - 12 December 2026: this page was renamed from `00a-CRITICAL` to `00a-HIGH`.
+ - 12 December 2026: a source check found that upstream commit `1c07278d90` does not fix the bug. That commit is "xen/mm: refuse to deal with special pages in `guest_remove_page()`". Legacy ioreq GFN pages are ordinary guest RAM, not special pages, so `guest_remove_page()` still accepts them. `staging` `fd1959f8f6` was still unfixed. See the [Xen re-check](../../verification/xen-recheck-2026-12-12/README.md).
+ - 15 December 2026: Qubes published QSB-130 with Xen `4.19.6-8`, for XSA-537 and XSA-538, and QSB-131 with Xen `4.19.6-9`, for XSA-552. Neither update changes the ioreq code.
+ - 20 December 2026: Xen `4.19.6-9` reached the stable repository of R4.3.
++- 21 December 2026: the audit asked the Xen security team whether anyone handles the report and whether an advisory is planned. The team had answered neither earlier mail.
++- 21 December 2026: this audit opened [qubes-issues#11435](https://github.com/QubesOS/qubes-issues/issues/11435) for a second ioreq bug with the same effect, through a failed `XENMEM_acquire_resource`. The patch on this page doesn't fix it.
+ 
+ ## Code execution: what was checked
+ 
+diff --git a/advisories/01-in-qubes-threat-model-qsb/README.md b/advisories/01-in-qubes-threat-model-qsb/README.md
+index 4c5c94986..d04524da5 100644
+--- a/advisories/01-in-qubes-threat-model-qsb/README.md
++++ b/advisories/01-in-qubes-threat-model-qsb/README.md
+@@ -45,7 +45,7 @@ The fix is [`11325-xen-419-ioreq-p2m-uaf.patch`][p11325]. It was booted and veri
+ 
+ Upstream:
+ 
+-- [`qubes-issues#11325`][i11325] is the issue. The finding was reported to `security@xenproject.org`.
++- [`qubes-issues#11325`][i11325] is the issue. The finding was reported to `security@xenproject.org` on 2 December 2026, with follow-ups on 10 and 21 December. The team hadn't answered the first two when the third went out.
+ - [`qubes-vmm-xen#227`][pr227] was declined: "we will apply the official patch when available".
+ - The duplicate [`qubes-vmm-xen#228`][pr228] was opened on 11 December 2026 and closed by this audit on 12 December 2026 with an apology.
+ - An [RFC patch][rfc11325] was posted publicly to xen-devel on 11 December 2026.
+diff --git a/advisories/02-outside-threat-model-worth-fixing/37-MEDIUM-xen-r43-domctl-lock-leak-pt-irq-bounds-and-boot-hardening.md b/advisories/02-outside-threat-model-worth-fixing/37-MEDIUM-xen-r43-domctl-lock-leak-pt-irq-bounds-and-boot-hardening.md
+index 199095220..f01811819 100644
+--- a/advisories/02-outside-threat-model-worth-fixing/37-MEDIUM-xen-r43-domctl-lock-leak-pt-irq-bounds-and-boot-hardening.md
++++ b/advisories/02-outside-threat-model-worth-fixing/37-MEDIUM-xen-r43-domctl-lock-leak-pt-irq-bounds-and-boot-hardening.md
+@@ -8,12 +8,12 @@ The interrupt bug is in the class of earlier Xen advisories, so this audit repor
+ 
+ All of them are still worth fixing: the lock leak turns a refused qube start into a machine that has to be powered off, and the interrupt bug corrupts the hypervisor's memory.
+ 
+-| Status | 18 December 2026 |
++| Status | 21 December 2026 |
+ |---|---|
+ | Severity | MEDIUM: a Xen toolstack deadlock, and hypervisor and boot hardening. The interrupt bug is a candidate for a Xen security advisory. |
+ | Threat model | The interrupt bug is at the boundary between a stubdomain and Xen, but no security impact was shown on Qubes. The rest is outside the QSB bar. |
+ | Shown by | The lock leak live on a throwaway nested Xen 4.19, the interrupt crash booted on upstream Xen `staging`, and the rest with builds, a CPU-differential harness and sanitizer suites |
+-| Upstream | Lock leak: issue and pull request open. Interrupt bug: reported privately and on xen-devel, no reply. |
++| Upstream | Lock leak: issue and pull request open. Interrupt bug: reported privately and on xen-devel, no reply, and [qubes-issues#11437][i11437] since 21 December. |
+ | Fix | Patches in this repository |
+ | Workaround | `ask` rules for disposables that untrusted qubes start |
+ 
+@@ -87,10 +87,10 @@ Qubes `qubes-vmm-xen` `4.19.6-7` (`0510-xsa543.patch`) now includes upstream XSA
+ 
+ ## Upstream
+ 
+-| Finding | State on 17 December 2026 |
++| Finding | State on 21 December 2026 |
+ |---|---|
+ | Lock leak | [qubes-issues#11354][i11354] and the PGP-signed pull request [qubes-vmm-xen#226][pr226] are open. Maintainers labelled the issue `P: default`. No new pull request for the next-release branch, because #226 is open. |
+-| Interrupt bug | Reported privately to the Xen security team on 10 December 2026, and as an [RFC on xen-devel][rfc] on 11 December 2026. No reply to either, and no fix in Xen `staging`. The RFC still applies to `staging` `fd1959f8f6f5`. |
++| Interrupt bug | Reported privately to the Xen security team on 10 December 2026, and as an [RFC on xen-devel][rfc] on 11 December 2026. Neither had a reply. Xen `staging` has no fix. The RFC still applies to `staging` `fd1959f8f6f5`. Filed on 21 December: [QubesOS/qubes-issues#11437][i11437] (`sec:mid`), with a [proof page][proof-qi4]. |
+ | `pvgrub2` command line | Mailed to the GRUB development list on 12 December 2026 as patch 2 of an RFC. No Qubes pull request. |
+ | The rest | No submission recorded |
+ 
+@@ -152,8 +152,10 @@ The hostile reviews are [`01-gemini-review-s1-xen-boot.md`](../../verification/v
+ 
+ [pr226]: https://github.com/QubesOS/qubes-vmm-xen/pull/226
+ [i11354]: https://github.com/QubesOS/qubes-issues/issues/11354
++[i11437]: https://github.com/QubesOS/qubes-issues/issues/11437
++[proof-qi4]: ../../proofs/xenproject__xen__pt-irq-device-intx-bounds/README.md
+ [i11325]: https://github.com/QubesOS/qubes-issues/issues/11325
+ [a00a]: ../01-in-qubes-threat-model-qsb/00a-HIGH-xen-ioreq-p2m-host-page-uaf.md
+ [rfc]: https://lore.kernel.org/all/<email>/
+ 
+-Models used: finding by a model the records don't name, review by Gemini 4 Carbon, Claude Opus 5.5 and Claude Fable 5.2, patches by a model the records don't name, text by Claude Opus 5.5, text review by GPT 6.3 Astra.
+\ No newline at end of file
++Models used: finding by a model the records don't name, review by Gemini 4 Carbon, Claude Opus 5.5 and Claude Fable 5.2, patches by a model the records don't name, text by Claude Opus 5.5, text review by GPT 6.3 Astra. The 21 December upstream state by Claude Opus 5.5, reviewed by GPT 6.3 Astra.
+\ No newline at end of file
+diff --git a/advisories/02-outside-threat-model-worth-fixing/48-MEDIUM-linux-618-usbip-dma-flag-mismatch-pciback-aer-and-pv-frontends.md b/advisories/02-outside-threat-model-worth-fixing/48-MEDIUM-linux-618-usbip-dma-flag-mismatch-pciback-aer-and-pv-frontends.md
+index 983aec653..c06dc888c 100644
+--- a/advisories/02-outside-threat-model-worth-fixing/48-MEDIUM-linux-618-usbip-dma-flag-mismatch-pciback-aer-and-pv-frontends.md
++++ b/advisories/02-outside-threat-model-worth-fixing/48-MEDIUM-linux-618-usbip-dma-flag-mismatch-pciback-aer-and-pv-frontends.md
+@@ -10,7 +10,7 @@ These are not security vulnerabilities under the Qubes OS threat model as shown.
+ | Affected | Qubes `kernel-6.18.65-1.qubes.fc41`. Mainline `v7.4-rc5` still has 12 of the 13 bugs. |
+ | Shown by | All 13 in user-space sanitizer tests. `0009`, `0010` and `0013` also on bare-metal Qubes OS 4.3.2 with a mainline kernel. |
+ | Fix | 13 patches in this repository |
+-| Upstream | `0009`, `0010` and `0013` mailed as RFCs on 12 December 2026. The USB flag fixes were declined on linux-usb. `0006` is fixed upstream. Details under [Fix and upstream](#fix-and-upstream). |
++| Upstream | `0009`, `0010` and `0013` mailed as RFCs on 12 December 2026. Both disk-driver crashes: [qubes-issues#11434][i11434] (21 December). The USB flag fixes were declined on linux-usb. `0006` is fixed upstream. Details under [Fix and upstream](#fix-and-upstream). |
+ | Workaround | Attach disks and USB devices only while you need them |
+ 
+ ## What to do
+@@ -108,7 +108,7 @@ For `0001` to `0003`, the closest official bulletins are [QSB-042](https://githu
+ 
+ The 13 patches are in [`patches/verified/post-saturation/p2-linux-618/`](../../patches/verified/post-saturation/p2-linux-618/), with checksums identical to the verified series. They apply to Qubes `kernel-6.18.65-1.qubes.fc41` on top of the 24 earlier verified kernel patches of this audit.
+ 
+-The disk-driver fixes went to xen-devel and linux-block on 12 December 2026, as the anonymous RFC "xen-blkfront: survive a misbehaving backend". `0013` went to the x86 and Xen maintainers the same day. Both RFCs link the proofs above.
++The disk-driver fixes went to xen-devel and linux-block on 12 December 2026, as the anonymous RFC "xen-blkfront: survive a misbehaving backend". `0013` went to the x86 and Xen maintainers the same day. Both RFCs link the proofs above. Nobody had replied to the disk-driver RFC by 21 December 2026, when the audit reported the two crashes to Qubes OS as [QubesOS/qubes-issues#11434][i11434] (`bug:low`). Linux v7.4 of 20 December fixes neither.
+ 
+ Part of the USB flag fixes `0001` and `0003` went to linux-usb as an anonymous RFC, [v1](https://lore.kernel.org/all/<email>/) on 11 December 2026 and [v2](https://lore.kernel.org/all/<email>/) on 12 December. Greg Kroah-Hartman declined the series because it has no sign-off from a known identity, so it won't be sent again.
+ 
+@@ -146,5 +146,6 @@ The source-bound tests are on the lab host: `p2-linux/scripts/srcbound.py` with
+ 
+ [pc-proof]: ../../verification/pc-control-proofs/proofs/lane-07-11329-linux-frontends-usbip.md
+ [pc-verdict]: ../../verification/pc-control-proofs/verdicts/lane-07-11329-linux-frontends-usbip.json
++[i11434]: https://github.com/QubesOS/qubes-issues/issues/11434
+ 
+-Models used: finding, patches and the end-to-end tests not recorded, patch review by Gemini 4 Carbon and Claude Fable 5.2, text by Claude Opus 5.5.
++Models used: finding, patches and the end-to-end tests not recorded, patch review by Gemini 4 Carbon and Claude Fable 5.2, text by Claude Opus 5.5. The 21 December upstream state by Claude Opus 5.5, reviewed by GPT 6.3 Astra.
+diff --git a/advisories/02-outside-threat-model-worth-fixing/77-LOW-xen-r43-lazy-fpu-avx-activity-between-qubes.md b/advisories/02-outside-threat-model-worth-fixing/77-LOW-xen-r43-lazy-fpu-avx-activity-between-qubes.md
+index 809b00ba5..3ce6f32b4 100644
+--- a/advisories/02-outside-threat-model-worth-fixing/77-LOW-xen-r43-lazy-fpu-avx-activity-between-qubes.md
++++ b/advisories/02-outside-threat-model-worth-fixing/77-LOW-xen-r43-lazy-fpu-avx-activity-between-qubes.md
+@@ -13,7 +13,7 @@ The Qubes OS [Data leaks][leaks] page treats side channels between qubes as a kn
+ | **How it was proven** | Bare metal: an Intel Xeon E-2386G with KSM off, two boots with `spec-ctrl=eager-fpu=0` and two stock boots with eager switching as the control. The [first record][first] agrees, including its nested Intel Family 15 boot (KSM on at the outer host). A [nested re-check on Xen 4.19.6-9][nested] with a spoofed AMD Zen 2 CPU identity agrees too (KSM off). |
+ | **Shown on AMD** | Bare metal: an AMD Ryzen 7 9700X (Zen 5) with Xen 4.19.6-9 and its default lazy switching, in PVH and HVM qubes, with KSM off ([record][amd-zen5]). |
+ | **Verified fix** | No patch. The workaround below, `spec-ctrl=eager-fpu=1`, removed the signal in that nested boot and on the AMD host. Eager switching cost nothing measurable on the Xeon, and on the AMD host no load got slower beyond the spread between boots ([cost record][amd-cost]). |
+-| **Upstream** | Part of the feature request [QubesOS/qubes-issues#11369][i11369]. Our [comment][c] there gives these results. |
++| **Upstream** | Part of the feature request [QubesOS/qubes-issues#11369][i11369]. Since 21 December 2026 its description has the AMD results and asks for eager switching by default in R4.3. Our [comment][c] has the Intel results. |
+ 
+ The [re-check record][re] lists runs, probes and source lines. The [audit notes][notes] cover all results.
+ 
+@@ -101,7 +101,7 @@ For a direct test, the [re-check record](../../proofs/QubesOS__qubes-issues__113
+ 
+ ## Fix state
+ 
+-No patch was sent. [QubesOS/qubes-issues#11369][i11369] asks which of four Xen settings Qubes OS should change, and eager switching in R4.3 is one of them. A default would belong in the R4.3 build only, in its built-in command line or its GRUB default, because Xen 4.22 doesn't accept the option. The issue has the `security` label. Our [comment of 16 December][c16] recommends eager switching as the one default to change, and no maintainer had commented by 18 December 2026.
++No patch was sent. [QubesOS/qubes-issues#11369][i11369] asks which of four Xen settings Qubes OS should change, and eager switching in R4.3 is one of them. A default would belong in the R4.3 build only, in its built-in command line or its GRUB default, because Xen 4.22 doesn't accept the option. The issue has the `security` label. Our [comment of 16 December][c16] recommends eager switching as the one default to change. On 21 December 2026 the audit added the AMD results and that proposal to the issue's description. No maintainer had commented by then.
+ 
+ The qubes-vmm-xen `release4.3` branch moved to Xen 4.19.6-9 on 15 December 2026. Its [new patches][xsa], for XSA-537, XSA-538 and XSA-552, don't change the FPU code.
+ 
+@@ -114,6 +114,6 @@ The qubes-vmm-xen `release4.3` branch moved to Xen 4.19.6-9 on 15 December 2026.
+ 
+ An earlier source review in this tracker describes the same code as finding 04 of [its report](../../audit/tcb/novel-microarchitectural-flaws-qubes-xen.md). Its statements beyond the `XINUSE` bits were not tested.
+ 
+-Models used: first measurements by Gemini 4 Neon, re-check measurements, source reading and this text by Claude Opus 5.5, a source check by Claude Fable 5.2, review by GPT 6.3 Astra. The nested re-check of 17 December and the lines about it by Claude Opus 5.5, reviewed by GPT 6.3 Astra.
++Models used: first measurements by Gemini 4 Neon, re-check measurements, source reading and this text by Claude Opus 5.5, a source check by Claude Fable 5.2, review by GPT 6.3 Astra. The nested re-check of 17 December and the lines about it by Claude Opus 5.5, reviewed by GPT 6.3 Astra. The 21 December upstream state by Claude Opus 5.5, reviewed by GPT 6.3 Astra.
+ 
+ Written with AI assistance.
+diff --git a/advisories/02-outside-threat-model-worth-fixing/79-LOW-UPSTREAM-xen-422-fred-page-fault-address-leak.md b/advisories/02-outside-threat-model-worth-fixing/79-LOW-UPSTREAM-xen-422-fred-page-fault-address-leak.md
+index c623899b4..3068474a8 100644
+--- a/advisories/02-outside-threat-model-worth-fixing/79-LOW-UPSTREAM-xen-422-fred-page-fault-address-leak.md
++++ b/advisories/02-outside-threat-model-worth-fixing/79-LOW-UPSTREAM-xen-422-fred-page-fault-address-leak.md
+@@ -52,7 +52,7 @@ sudo xl info | grep xen_commandline       # should contain: fred=0
+ 
+ No upstream fix exists as of 15 December 2026. The faulty line was still in staging at 63ff34b475b8, in `stable-4.22` at 59e7e3917930 and in `stable-4.21` at 5304bfb1577b. It is in `handle_eretu_event()` in `xen/arch/x86/traps.c`, which copies the event data in the wrong direction. A fix has to copy it from the fault frame to the guest frame, the way the four assignments after it copy the other fields.
+ 
+-The bug report went to the Xen security team on 17 December 2026, and there is no reply yet. It describes the fix in words and carries no patch, because the Xen project accepts only patches with a sign-off by a real person ([xen-devel, 15 December](https://lists.xenproject.org/archives/html/xen-devel/2026-12/msg01088.html)). No Qubes OS issue has been filed.
++The bug report went to the Xen security team on 17 December 2026, and the team hadn't replied by 21 December. It describes the fix in words and carries no patch, because the Xen project accepts only patches with a sign-off by a real person ([xen-devel, 15 December](https://lists.xenproject.org/archives/html/xen-devel/2026-12/msg01088.html)). On 21 December the audit reported it to Qubes OS as [QubesOS/qubes-issues#11431](https://github.com/QubesOS/qubes-issues/issues/11431) (`sec:low`).
+ 
+ ## What was not shown
+ 
+diff --git a/advisories/02-outside-threat-model-worth-fixing/README.md b/advisories/02-outside-threat-model-worth-fixing/README.md
+index b0e615a04..e4c220c32 100644
+--- a/advisories/02-outside-threat-model-worth-fixing/README.md
++++ b/advisories/02-outside-threat-model-worth-fixing/README.md
+@@ -21,7 +21,7 @@ Ranked by rating, then by impact: crossing a qube boundary comes first, then cra
+ | **5. dom0 decodes images that other qubes put in their text.** _Fix proposed, closed without merging._ A compromised UpdateVM, `sys-firewall` by default, or a qube that stores backups can put an image tag in text that the Template Manager and the backup tools of dom0 show as Qt rich text. dom0 then decodes the image with Qt plugins that lack published fixes for memory-safety bugs. The user has to select a template, or see a template operation, a backup or a restore fail.<br><br> Shown on Qubes OS 4.3.2 with stand-in qubes. On bare metal, an SVG from Qt's own tests crashed the Template Manager. Nobody tried to run code in dom0. | [83-MEDIUM][a83]<br> PR [qubes-manager#488][pr488] (closed) |
+ | **6. A preloaded disposable can keep the firewall rules its template had before you tightened them.** _Fix reviewed, not merged._ Preloading is on by default on new R4.3 installs with about 15 GB of RAM or more (`preload-dispvm-max` 1, or 2 from 32 GB), and an in-place upgrade from 4.2 with `qubes-dist-upgrade` turns it on too. Only the 1 or 2 waiting disposables are affected, until they are used.<br><br> Shown live before and after ([Trace 09][t09]). The newer fix ran live on stock 4.3.53, with one `firewall.py` hunk left out ([Trace 41][t41]). | [01-MEDIUM][a01]<br> [49-MEDIUM][a49]<br> [#11372][i11372] (open)<br> PR [qubes-core-admin#1015][pr1015] (open)<br> Patches: [older][p-core-admin-old], [newer][p-p6] |
+ | **7. dom0 sends a few leftover stack bytes to qubes through QubesDB.** _Fixed upstream: pull request #86 (`ec67cc96a3`), released as `qubes-db` `v4.3.4` (`ec6e82998c`) on 8 December 2026._ A qube that reads raw vchan frames received 26 to 29 unzeroed stack and padding bytes in the header of a one-shot `qubesdb-write` from dom0. No kernel KASLR leak and no secret leak was shown.<br><br> Shown live: [Trace 15][t15] before the fix, and [Trace 26][t26] before and after (`26/45 -> 0/45` leaked bytes). | [18-MEDIUM][a18]<br> [#11322][i11322] (closed)<br> [Patches][p-userspace-c] for `main` and `r43` |
+-| **8. A compromised `sys-net` or `sys-usb` can crash the whole machine through an MSI-X table race.** _No fix released; a Xen bug report is written but not sent yet._ With root in an HVM qube that holds a PCI device with MSI-X, one vCPU reads the MSI-X table of the device while another turns MSI-X off and on. Both qubes have two vCPUs by default. Xen then follows a list node that was already unlinked. Qubes OS counts this as denial of service, outside its threat model, while Xen counts it as a security issue.<br><br> Shown live on Qubes OS 4.3.2 nested under KVM with emulated VT-d: both default qubes crashed the shipped hypervisor. Bare metal wasn't tested. | [85-MEDIUM][a85] |
++| **8. A compromised `sys-net` or `sys-usb` can crash the whole machine through an MSI-X table race.** _No fix released; reported to the Xen security team on 17 December 2026._ With root in an HVM qube that holds a PCI device with MSI-X, one vCPU reads the MSI-X table of the device while another turns MSI-X off and on. Both qubes have two vCPUs by default. Xen then follows a list node that was already unlinked. Qubes OS counts this as denial of service, outside its threat model, while Xen counts it as a security issue.<br><br> Shown live on Qubes OS 4.3.2 nested under KVM with emulated VT-d: both default qubes crashed the shipped hypervisor. Bare metal wasn't tested. | [85-MEDIUM][a85] |
+ | **9. A compromised HVM qube can crash the whole machine through the emulated IO-APIC of Xen.** _Fixed upstream by XSA-549 (11 December 2026, credited to others)._ By default this includes `sys-net` and `sys-usb`, plus Windows and other HVM qubes. PVH qubes can't reach it. It is a crash only, with no data read or changed, and PCI and Windows qubes have no run-time workaround. The same code is in every Xen release since 4.9.<br><br> Shown before and after in an isolated nested Xen 4.19.6 ([Trace 40][t40]), not on a real Qubes dom0. The report has more Xen hardening fixes, such as a race in the PIC with 2 vCPUs and an unthrottled console flood. | [45-MEDIUM][a45]<br> [`p1-xen-419/`][p-p1] (18 patches) |
+ | **10. Any qube can stall xenstore for everyone, and fill the disk of dom0 with console logs.** _Not fixed: the Qubes pull requests were closed, and the RFC patches on xen-devel had no reply by 17 December._ A harness measured stalls of about 30 seconds per commit. At the calculated rate, console output fills 12 GiB of free space in dom0 in about 30 minutes. Availability only.<br><br> Shown in a harness with the real `xenstored` and `xenconsoled` sources: the stall dropped from 30,185 ms to 65 ms, and 10 of 10 log-cap checks passed. | [60-MEDIUM][a60]<br> [Patches 03 to 11][p-eco] |
+ | **11. A net qube applies old firewall rules for a few seconds when an address it served connects again.** _Fix proposed, not merged._ Software in a qube with strict firewall rules can reach blocked destinations for a few seconds after the qube connects to a net qube that still holds older, looser rules for its address. The Qubes documentation says the firewall can fully protect against such unintentional leaks.<br><br> Shown live on bare-metal Qubes OS 4.3.2: the stock package, the same version rebuilt with the fix, then stock again. | [78-LOW][a78]<br> PR [qubes-core-admin#1042][pr1042] (open)<br> [qubes-issues#6733][i6733] (reopened) |
+@@ -58,17 +58,17 @@ All 87 reports as of 18 December 2026, grouped by the software the bug is in.
+ | [08-LOW][a08] | Eight low-impact items in Xen 4.19.6-6 and its dom0 tools, most of them fixed by one patch series. |
+ | [22-MEDIUM][a22] | A race in Xen 4.19.6 can leave a stale machine-to-physical entry for a freed page. Relabelled on 12 December 2026 because no security impact was demonstrated; the file name is kept. |
+ | [26-HIGH-UPSTREAM][a26] | Two use-after-free bugs in the C `xenstored` of upstream Xen 4.19 (`domain.c:931, 1116`), [#11327][i11327]. On Qubes OS 4.3 the `libxl` patches `0612`, `1003` and `0618` block the soft-reset trigger of a guest, so only a userspace ASan harness shows them. They are not an XSA candidate by this repository's own check. The [patch][p-xen-qemu] ran on a booted patched `xenstored` ([Trace 32][t32]), and [old patch 10][p-4p-10] is withdrawn. |
+-| [37-MEDIUM][a37] | Qubes `Patch 1011` in Xen `4.19.6-7` leaks `domctl_lock` when creating a domain fails, which freezes qube start, pause and shutdown until a hard power-off. Without bounds checks in the `bind_pt_irq` domctl, a compromised `sys-net-dm` or `sys-usb-dm` can set and clear bits in bytes 0 to 159 from `struct hvm_irq`, which hold its `dpci` pointer and the header of the next Xen heap block. That is the bug class of XSA-428 and XSA-506. Smaller fixes cover VMX `vpid=0`, an AMD 3DNow! host crash on older CPUs, `x86_emulate`, VT-d, AMD-Vi, `pvgrub2` and `grub2`: [`s1-xen-boot/`][p-s1] (20 patches). `11327-01` is now upstream as XSA-543 and [QSB-126][q126]. |
+-| [45-MEDIUM][a45] | A compromised HVM qube can crash the whole machine through the emulated IO-APIC, fixed upstream by XSA-549 (ranked above). Also a PIC race, a console flood, an MSI-X table use-after-free race that was never triggered on a running hypervisor, a `d63b2c60f7` cache-pin gap, and decompressor and `xenstored` fixes. |
++| [37-MEDIUM][a37] | Qubes `Patch 1011` in Xen `4.19.6-7` leaks `domctl_lock` when creating a domain fails, which freezes qube start, pause and shutdown until a hard power-off. Without bounds checks in the `bind_pt_irq` domctl, a compromised `sys-net-dm` or `sys-usb-dm` can set and clear bits in bytes 0 to 159 from `struct hvm_irq`, which hold its `dpci` pointer and the header of the next Xen heap block. That is the bug class of XSA-428 and XSA-506, and since 21 December 2026 [qubes-issues#11437][i11437] tracks it. Smaller fixes cover VMX `vpid=0`, an AMD 3DNow! host crash on older CPUs, `x86_emulate`, VT-d, AMD-Vi, `pvgrub2` and `grub2`: [`s1-xen-boot/`][p-s1] (20 patches). `11327-01` is now upstream as XSA-543 and [QSB-126][q126]. |
++| [45-MEDIUM][a45] | A compromised HVM qube can crash the whole machine through the emulated IO-APIC, fixed upstream by XSA-549 (ranked above). Also a PIC race, a console flood, an MSI-X table use-after-free race that [85-MEDIUM][a85] later showed live, a `d63b2c60f7` cache-pin gap, and decompressor and `xenstored` fixes. |
+ | [60-MEDIUM][a60] | Any qube can stall xenstore and fill the disk of dom0 with console logs (ranked above). Also a follow-up to XSA-514 for the live-update `pad` field, which affects only Xen 4.22 and later, not Qubes 4.3. An `oxenstored` history claim was refuted. |
+ | [77-LOW][a77] | With lazy FPU switching in Xen 4.19.6, a qube can tell when the qube before it on the same core used AVX, without reading the registers. R4.3 switches lazily by default on AMD and some Intel CPUs, and `spec-ctrl=eager-fpu=1` removes the signal. |
+-| [79-LOW-UPSTREAM][a79] | Xen 4.22 with FRED can give a 64-bit PV guest the page-fault addresses of dom0 and other PV domains. This affects R4.4 development builds, and only an emulator showed it, because no test CPU has FRED. |
++| [79-LOW-UPSTREAM][a79] | Xen 4.22 with FRED can give a 64-bit PV guest the page-fault addresses of dom0 and other PV domains. This affects R4.4 development builds, and only an emulator showed it, because no test CPU has FRED. Reported to Qubes OS as [qubes-issues#11431][i11431] on 21 December 2026. |
+ | [80-HIGH-UPSTREAM][a80] | Xen XSA-537: a qube with a PCI device can keep access to memory it no longer owns. Fixed by QSB-130 (ranked above). |
+ | [81-HIGH-UPSTREAM][a81] | Xen XSA-538: on AMD hosts, a qube can make Xen's memory map and the IOMMU disagree. Fixed by QSB-130 (ranked above). |
+ | [82-LOW-OPTIN-UPSTREAM][a82] | Xen XSA-534 and XSA-540 are unfixed in Qubes OS, but they reach only Intel hosts that use XPTI and have RAM above the 5 TiB boundary, or hosts booted with `gnttab=max-ver:2`. |
+ | [85-MEDIUM][a85] | A compromised `sys-net` or `sys-usb` can crash the whole machine through an MSI-X table race (ranked above). |
+ | [86-LOW][a86] | After a forced `xl pci-detach -f`, the old guest can still mask the interrupts of the device's new owner. The Qubes OS tools don't reach this. |
+-| [87-LOW][a87l] | A compromised qube can leave its PCI device without working MSI-X for the next qube. This is denial of service, and a Xen bug report is written but not yet sent. |
++| [87-LOW][a87l] | A compromised qube can leave its PCI device without working MSI-X for the next qube. This is denial of service. The Xen security team got a bug report on 17 December 2026. |
+ 
+ ### QEMU stubdomains
+ 
+@@ -84,7 +84,7 @@ All 87 reports as of 18 December 2026, grouped by the software the bug is in.
+ |---|---|
+ | [28-LOW-LOCAL][a28] | Seven memory-safety bugs in the Linux `/dev/xen/*` core drivers `gntalloc`, `gntdev`, `evtchn` and `privcmd`. The device files are `0660 root:qubes`, so a boundary inside one qube is crossed only where passwordless root was removed. They are still worth fixing in upstream Linux. Live on a booted `6.18.65-patched` kernel ([Trace 35][t35]); [patches `11331b` to `11331e`][p-linux-kernel], and [old patch 22][p-4p-22] is withdrawn. They were first filed in [#11331][i11331], which was split on 12 December 2026. |
+ | [39-MEDIUM][a39] | Linux `6.18.65` and out-of-tree module fixes: a `usbip-host` use-after-free in `sys-usb` that a `qvm-usb` client can reach (credited to `djnn.sh`, not reproduced live), negative config offsets in `xen-pciback`, a `xen-netback` control-ring spin, a `xen-blkback` warning that any qube can trigger, `gntdev-dmabuf`, a `v4l2loopback` `usercopy` BUG, and the removal of the unused `u2mfn.ko`. Built with `-Werror`, tested in 21 of 21 sanitizer suites and on a booted KASAN kernel: [`s3-linux-kernel/`][p-s3] (20 patches). |
+-| [48-MEDIUM][a48] | A qube that serves a disk or USB device can crash the receiving qube's kernel: 13 Linux 6.18 fixes for USB pass-through, PCI error handling and the Xen PV frontends, including grant-ref `0` and `mmu_pv.c` fixes, across 100% of the Xen and USB/IP files. Two disk-driver crashes were shown live on bare metal. Patches: [`p2-linux-618/`][p-p2]. |
++| [48-MEDIUM][a48] | A qube that serves a disk or USB device can crash the receiving qube's kernel: 13 Linux 6.18 fixes for USB pass-through, PCI error handling and the Xen PV frontends, including grant-ref `0` and `mmu_pv.c` fixes, across 100% of the Xen and USB/IP files. Two disk-driver crashes were shown live on bare metal, and since 21 December 2026 [qubes-issues#11434][i11434] tracks them. Patches: [`p2-linux-618/`][p-p2]. |
+ | [69-LOW-OPTIN][a69] | An untrusted guest with an igb SR-IOV virtual function can take the unicast traffic of the host and leave MAC filters for the next guest. Qubes OS 4.3 doesn't support SR-IOV, and this was shown on an emulated Intel 82576 card. |
+ 
+ ### dom0 desktop and GUI
+@@ -362,6 +362,9 @@ Before the fixes, no `PC` control across a boundary was seen for 54 of the 56 re
+ [i11407]: https://github.com/QubesOS/qubes-issues/issues/11407
+ [i11412]: https://github.com/QubesOS/qubes-issues/issues/11412
+ [i11420]: https://github.com/QubesOS/qubes-issues/issues/11420
++[i11431]: https://github.com/QubesOS/qubes-issues/issues/11431
++[i11434]: https://github.com/QubesOS/qubes-issues/issues/11434
++[i11437]: https://github.com/QubesOS/qubes-issues/issues/11437
+ [i6733]: https://github.com/QubesOS/qubes-issues/issues/6733
+ [i6768]: https://github.com/QubesOS/qubes-issues/issues/6768
+ [p-3p-08]: ../../patches/third-pass/08-qubes-desktop-linux-common-appicons-traversal.patch
+diff --git a/advisories/UPSTREAM-STATUS.md b/advisories/UPSTREAM-STATUS.md
+index d7f9921c0..527c405b6 100644
+--- a/advisories/UPSTREAM-STATUS.md
++++ b/advisories/UPSTREAM-STATUS.md
+@@ -1,6 +1,6 @@
+ # Where the security findings stand upstream
+ 
+-This page lists the confirmed security findings of this audit that are not fixed upstream yet, highest priority first, with what each project has done about them. It was last checked on 18 December 2026 at 05:57 UTC against GitHub, the mailing lists and their archives, the mail of this audit and the code of the projects. GitHub was checked again at 20:30 UTC, on 19 December at 02:52, 09:13, 15:30 and 21:37 UTC, on 20 December at 09:53, 15:53 and 21:56 UTC, and on 21 December at 04:15 UTC. The fixed findings follow at the end.
++This page lists the confirmed security findings of this audit that are not fixed upstream yet, highest priority first, with what each project has done about them. It was last checked on 18 December 2026 at 05:57 UTC against GitHub, the mailing lists and their archives, the mail of this audit and the code of the projects. Eleven more GitHub checks followed, the last on 21 December at 10:30 UTC. The fixed findings follow at the end.
+ 
+ | State | Findings | What it means |
+ |---|---:|---|
+@@ -12,7 +12,7 @@ This page lists the confirmed security findings of this audit that are not fixed
+ | Not reported yet | 3 | Written up here but not sent to the project; the row says why. |
+ | Total | 104 | |
+ 
+-Priority is the `[kind:priority]` tag of the report, or its planned tag when the report isn't sent yet. Findings mailed as security reports on 10 to 12 December, before the tags existed, and the reports of 16 December that the Xen security team classifies itself are listed as not rated. The Qubes Forum guides are not rated either, because they get courtesy notes instead of tagged reports. The report on Xen FRED and `spec-ctrl=ibpb-entry` isn't counted. The Xen security team answered on 17 December that it is intended behaviour, not a security issue ([retracted reports][retracted]).
++Priority is the `[kind:priority]` tag of the report, or its planned tag when the report isn't sent yet. A later Qubes issue adds its tag to the row without moving it. Findings mailed as security reports on 10 to 12 December, before the tags existed, and the reports of 16 December that the Xen security team classifies itself are listed as not rated. The Qubes Forum guides are not rated either, because they get courtesy notes instead of tagged reports. The report on Xen FRED and `spec-ctrl=ibpb-entry` isn't counted. The Xen security team answered on 17 December that it is intended behaviour, not a security issue ([retracted reports][retracted]).
+ 
+ ## High (4)
+ 
+@@ -23,7 +23,7 @@ Priority is the `[kind:priority]` tag of the report, or its planned tag when the
+ 
+ ### High: maintainer reaction, no fix (1)
+ 
+-- Xen ioreq: a freed host page stays mapped in a stubdomain.<br>Qubes declined to carry our patch on 10 December (marmarek: "For stuff like this, we will apply the official patch when available."). No reply on xen-devel or from the Xen security team to the private report, and no Xen advisory yet. [QubesOS/qubes-issues#11325], [QubesOS/qubes-vmm-xen#227], [xen-devel RFC][r1], [advisory][a1-00a-high]
++- Xen ioreq: a compromised stubdomain can make Xen free a host page that its HVM qube keeps mapped.<br>Qubes declined to carry our patch on 10 December (marmarek: "For stuff like this, we will apply the official patch when available."). We reported it to the Xen security team on 2 December, followed up on 10 December and asked on 21 December if an advisory was planned. No reply from the team or on xen-devel by 21 December, and no Xen advisory yet. [QubesOS/qubes-issues#11325], [QubesOS/qubes-vmm-xen#227], [xen-devel RFC][r1], [advisory][a1-00a-high]
+ 
+ ### High: no reaction yet (1)
+ 
+@@ -71,7 +71,7 @@ Priority is the `[kind:priority]` tag of the report, or its planned tag when the
+ - The OpenBSD template ships an unpatched DNS resolver, and its update check is off.<br>[Nio692001/qubes-bsd-guests#1], [advisory][a4-01-medium]
+ - SecureDrop Workstation attaches a USB device with storage and keyboard interfaces whole to sd-devices, and the device's keyboard got root there.<br>No reply yet. Private report to the SecureDrop security team, 17 December, [advisory][a4-10-medium]
+ - An HVM guest can crash Xen by racing reads of its MSI-X table against MSI-X disable. For Qubes OS this is a denial of service.<br>No reply yet. Private report to the Xen security team, 17 December, [advisory][a2-85-medium]
+-- An x86 PV guest can crash Xen with a grant-table cache flush that runs past the end of its page. For Qubes OS this is a denial of service.<br>No reply yet. Private report to the Xen security team, 18 December, [proof][gnttab-proof]
++- An x86 PV guest can crash Xen with a grant-table cache flush that runs past the end of its page. For Qubes OS this is a denial of service.<br>No reply yet. Xen 4.21 and later no longer implement the operation on x86, but the Xen 4.19 of R4.3 still does. On 21 December we opened a Qubes issue (`bug:low`). Private report to the Xen security team, 18 December, [QubesOS/qubes-issues#11432], [proof][gnttab-proof]
+ - virglrenderer amdgpu: a blob size is not checked against its buffer, so a guest can unmap or overwrite host memory next to it. Qubes OS is not affected.<br>No reply to the RFC patch mailed on 16 December, and no related virglrenderer commit or merge request since. RFC patch mailed to the amdgpu native-context authors, Cc virglrenderer-devel, 16 December
+ 
+ ## Low (36)
+@@ -121,7 +121,7 @@ Priority is the `[kind:priority]` tag of the report, or its planned tag when the
+ - igb: an untrusted VF can take the receive-address filter of the PF and of a sibling VF, and its filters survive a VF reset. Default Qubes OS is not affected.<br>No reply to the RFC patch series mailed on 17 December. [igb RFC patch series][r25], [advisory][a2-69-low]
+ - A guest that enables MSI while an MSI-X vector is mapped leaves the device without MSI-X for the next guest.<br>No reply yet. Private report to the Xen security team, 17 December, [advisory][a2-87-low]
+ - After a forced PCI detach, the old guest can still read and set the MSI-X mask bits of the device for its new owner.<br>No reply yet. Private report to the Xen security team, 17 December, [advisory][a2-86-low]
+-- Xen FRED: a page fault on the return to a PV guest can hand that guest another domain's page-fault address.<br>No reply yet. Private report to the Xen security team, 17 December, [advisory][a2-79-low]
++- Xen FRED: a page fault on the return to a PV guest can hand that guest another domain's page-fault address.<br>No reply yet. On 21 December we opened a Qubes issue for R4.4. Private report to the Xen security team, 17 December, [QubesOS/qubes-issues#11431], [advisory][a2-79-low]
+ - xen-netback: when a guest disconnects, a pending zerocopy completion can write to the guest's freed queue, which panics the net qube. The crash was reproduced only with a test delay that holds the race window open. On Linux 6.12 the race showed up only with bridged vifs, not with the routing a Qubes net qube does.<br>No reply yet. Private report to the Xen security team, 17 December, with a follow-up on Linux 6.12 the same day, [proof][netback-proof], [6.12 proof][netback-612-proof]
+ 
+ ## Not rated (20)
+@@ -137,8 +137,8 @@ Priority is the `[kind:priority]` tag of the report, or its planned tag when the
+ ### Not rated: maintainer reaction, no fix (8)
+ 
+ - Xen vPIC: an HVM guest with two vCPUs can crash the host.<br>The Xen security team answered privately on 16 December and acknowledged the new reports. No advisory or fix is public yet. Private report to the Xen security team, 16 December
+-- Xen: a far single-shot timer can stop scheduling on a host CPU (for Qubes OS a denial of service).<br>The Xen security team answered privately on 16 December and acknowledged the new reports. No advisory or fix is public yet. Private report to the Xen security team, 16 December
+-- Xen ioreq: a device model can make Xen free a page its guest still maps.<br>The Xen security team answered privately on 16 December and acknowledged the new reports. No advisory or fix is public yet. Private report to the Xen security team, 16 December
++- Xen: a far single-shot timer can stop scheduling on a host CPU (for Qubes OS a denial of service).<br>The Xen security team answered privately on 16 December and acknowledged the new reports. No advisory or fix is public yet. On 21 December we opened a Qubes issue (`bug:mid`). Private report to the Xen security team, 16 December, [QubesOS/qubes-issues#11433]
++- Xen ioreq: a device model can make Xen free a page its guest still maps.<br>The Xen security team answered privately on 16 December and acknowledged the new reports. No advisory or fix is public yet. The High ioreq bug above takes a different path. Its patch doesn't fix this one. On 21 December we opened a Qubes issue (`sec:mid`). Private report to the Xen security team, 16 December, [QubesOS/qubes-issues#11435]
+ - libxl: a guest CD-ROM eject crashes the xl monitor, a regression of XSA-175/178. Qubes OS doesn't use this libxl path.<br>The Xen security team answered privately on 16 December and acknowledged the new reports. No advisory or fix is public yet. Private report to the Xen security team, 16 December
+ - Alpine template: `git-remote-qubes` ignores the qrexec argument.<br>The author answered privately on 12 December and won't take reports from us. No fix. [ayakael.net/forge/qports][r4], [advisory][a2-62-high]
+ - Any guest can stall xenstored watch events.<br>Qubes declined to carry the patch on 11 December: marmarek wrote that "relevant XSA (and other) patches are pulled via point releases". No reply on xen-devel. [QubesOS/qubes-vmm-xen#229], [xen-devel RFC][r5], [advisory][a2-60-medium]
+@@ -147,7 +147,7 @@ Priority is the `[kind:priority]` tag of the report, or its planned tag when the
+ 
+ ### Not rated: no reaction yet (7)
+ 
+-- Xen `bind_pt_irq` trusts bounds from a device-model stubdomain.<br>No reply on xen-devel or to the private report, and no fix in Xen staging. [xen-devel RFC][r8], [advisory][a2-37-medium]
++- Xen `bind_pt_irq` trusts bounds from a device-model stubdomain.<br>No reply on xen-devel or to the private report, and no fix in Xen staging. On 21 December we opened a Qubes issue (`sec:mid`). [QubesOS/qubes-issues#11437], [xen-devel RFC][r8], [advisory][a2-37-medium]
+ - C xenstored use-after-free after `XS_RELEASE` with a stubdomain.<br>No reply on xen-devel, and no xenstored commit in Xen staging since. [xen-devel RFC][r9], [advisory][a2-26-high]
+ - Viridian synthetic timer overflow on release Xen.<br>No reply on xen-devel, and no viridian commit in Xen staging since. [xen-devel RFC][r10]
+ - `xen-netback` trusts the control ring producer index.<br>No reply on netdev or xen-devel, and no matching fix in Linux mainline. [netdev and xen-devel RFC][r11], [advisory][a2-39-medium]
+@@ -273,6 +273,7 @@ The audit's agents never post on the Qubes Forum. Each guide below has a draft c
+ [a2-91-medium]: 02-outside-threat-model-worth-fixing/91-MEDIUM-qube-popup-hides-focused-qrexec-prompt.md
+ [a2-85-medium]: 02-outside-threat-model-worth-fixing/85-MEDIUM-xen-msix-descriptor-race-crashes-host.md
+ [gnttab-proof]: ../proofs/xenproject__xen__gnttab-cache-flush-page-overrun/README.md
++[QubesOS/qubes-issues#11432]: https://github.com/QubesOS/qubes-issues/issues/11432
+ [a4-06-medium]: 04-community-projects/06-MEDIUM-qubes-salt-config-grpc-direct-calls.md
+ [a4-10-medium]: 04-community-projects/10-MEDIUM-securedrop-workstation-usb-keyboard-root-in-sd-devices.md
+ [QubesOS/qubes-issues#11386]: https://github.com/QubesOS/qubes-issues/issues/11386
+@@ -339,6 +340,10 @@ The audit's agents never post on the Qubes Forum. Each guide below has a draft c
+ [a4-08-low]: 04-community-projects/08-LOW-fwupd-contrib-qubes-update-heads-unsigned-metadata.md
+ [a2-87-low]: 02-outside-threat-model-worth-fixing/87-LOW-xen-msi-enable-leaves-next-qube-without-msix.md
+ [a2-79-low]: 02-outside-threat-model-worth-fixing/79-LOW-UPSTREAM-xen-422-fred-page-fault-address-leak.md
++[QubesOS/qubes-issues#11431]: https://github.com/QubesOS/qubes-issues/issues/11431
++[QubesOS/qubes-issues#11433]: https://github.com/QubesOS/qubes-issues/issues/11433
++[QubesOS/qubes-issues#11435]: https://github.com/QubesOS/qubes-issues/issues/11435
++[QubesOS/qubes-issues#11437]: https://github.com/QubesOS/qubes-issues/issues/11437
+ [a2-69-low]: 02-outside-threat-model-worth-fixing/69-LOW-OPTIN-linux-igb-vf-mac-filter-takeover-and-reset-leak.md
+ [a4-02-low]: 04-community-projects/02-LOW-qubes-mcp-lead-firewall-bypass-by-clone.md
+ [a4-03-low]: 04-community-projects/03-LOW-qubes-mcp-menu-items-dom0-png-retint.md
+diff --git a/patches/verified/xen-qemu/README.md b/patches/verified/xen-qemu/README.md
+index 20dbda788..481ac1c4f 100644
+--- a/patches/verified/xen-qemu/README.md
++++ b/patches/verified/xen-qemu/README.md
+@@ -32,7 +32,7 @@ State on 18 December 2026, from the advisories and [`docs/submissions.md`](../..
+ 
+ | Patch | Upstream |
+ |---|---|
+-| `11325` | [qubes-issues#11325](https://github.com/QubesOS/qubes-issues/issues/11325) is open. Reported privately to `security@xenproject.org` on 10 December 2026, with no reply recorded. marmarek closed the Qubes pull request [qubes-vmm-xen#227](https://github.com/QubesOS/qubes-vmm-xen/pull/227) the same day: "For stuff like this, we will apply the official patch when available." The RFC went to xen-devel on 11 December. No Xen fix or XSA exists yet. |
++| `11325` | [qubes-issues#11325](https://github.com/QubesOS/qubes-issues/issues/11325) is open. Reported privately to `security@xenproject.org` on 2 December 2026 and again on 10 December, with no reply recorded. On 10 December marmarek closed [qubes-vmm-xen#227](https://github.com/QubesOS/qubes-vmm-xen/pull/227): "For stuff like this, we will apply the official patch when available." The RFC went to xen-devel on 11 December. No Xen fix or XSA exists yet. |
+ | `11327-01` | In Qubes as `0510-xsa543.patch` in `qubes-vmm-xen` `v4.19.6-7` (R4.3 `security-testing`, [QSB-126](https://github.com/QubesOS/qubes-secpack/blob/main/QSBs/qsb-126-2026.txt) / `XSA-543`), while `current` ships `4.19.6-5`. Use this file only for `<= 4.19.6-6`. The other `11327-*` fixes and `11325` are not in `4.19.6-7`. |
+ | `11327-02` | Not sent ([advisory 08](../../../advisories/02-outside-threat-model-worth-fixing/08-LOW-xen-hypervisor-and-toolstack-fixes.md)) |
+ | `11327-03` | Superseded upstream by `XSA-550` / `CVE-2026-142567` on 11 December 2026 (`staging` `5bbc5247c3`, `stable-4.19` `272fc1e923`). Keep it until `qubes-vmm-xen` rebases past `4.19.6-7`. |

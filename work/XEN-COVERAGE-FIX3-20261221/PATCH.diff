@@ -1,0 +1,327 @@
+--- a/xenwave_coverage.py
++++ b/xenwave_coverage.py
+@@ -7,13 +7,18 @@
+ queue file, the lab briefs and the second-pass state in this directory, and writes OUT_DIR/coverage.json and
+ OUT_DIR/coverage.md. Only finished lanes count:
+ - a finished second pass replaces its first pass whole: verdicts, variants, spot checks and one-go flags. A
+-  variant of the replaced pass stays only when a finished lab lane has a result for it, with the replaced pass's
+-  verdict and the pass that replaced it in replaced_by;
++  variant of the replaced pass stays only when a finished lab lane tested it (a blocked lane tested nothing) and no
++  later pass lists it again under the same id, with the replaced pass's verdict and the pass that replaced it in
++  replaced_by;
++- a lead's lab result is the newest result of its finished lab lanes other than blocked. Without one, it is blocked
++  when its newest lab lane ended blocked, and pending while that lane runs;
+ - a finished redo finder's ledger replaces the earlier ledger of its chunk in the function counts;
+-- a verifier missing from xenwave.queue covers the finder lanes of a later pass's queue line, or of the queue line of
+-  the lane it retried (XV-001B those of XV-001C, XV-PILOT-C those of XV-PILOT);
++- a verifier missing from xenwave.queue covers the finder lanes of the queue line of a later pass, of a pass it
++  replaced, or of the lane it retried (XV-001B those of XV-001C, XV-PILOT-C those of XV-PILOT). A queue line that
++  lists no finder lanes, such as a variant sweep's, covers none, so its lane counts only its own variants;
+ - a verdict counts as cross-family only when xenwave-secondpass.json records the verifier lane's transcript model
+-  counts and they show no Gemini turns, because the finders ran on Gemini 4 Neon; without counts it is 'unknown';
++  counts and they show turns, none of them by Gemini, because the finders ran on Gemini 4 Neon. Without counts it is
++  'unknown', and a record that isn't two whole numbers is also listed in summary['problems'];
+ - verdict, lab and ledger words are read as the briefs write them ('clean,' is clean, 'not reproduced' is
+   not-reproduced); any other word is counted as unrecognized and listed in summary['problems'];
+ - a chunk's ledger was written in one go when a verifier that counts wrote the briefs' words 'ledger written in one
+@@ -44,7 +49,7 @@
+ VERIFIER_VERDICTS = {'confirmed-source', 'needs-lab', 'code-note', 'duplicate', 'refuted'}  # verifier brief
+ LAB_RESULTS = {'reproduced', 'not-reproduced', 'blocked'}  # lab brief
+ SPOT_PLACEHOLDERS = {'none', 'nothing', 'not-reviewed', '-'}  # a verifier's verdict on a row with nothing to sample
+-ONE_GO = re.compile(r'(?i)\bledgers? written in one go\b')  # the words the verifier briefs prescribe
++ONE_GO = re.compile(r'(?i)(?<!\bnot )(?<!\bnot a )(?<!\bno )\bledgers? written in one go\b')  # the briefs' words
+ 
+ COLLECT = r'''python3 - "$@" <<'PY'
+ import glob, json, os, re, sys
+@@ -84,7 +89,7 @@
+                      for m in matches(r'VERDICT (\S+?): (.*)', d + '/' + name)],
+         'variants': [[m[1], m[2].strip(), m[3].strip()[:160]] for m in matches(LEAD, d + '/VARIANTS.md')],
+         'spot': [[*row[:4], '\t'.join(row[4:])] for row in rows(d + '/SPOTCHECK.tsv') if len(row) >= 4],
+-        'redo': [(row + [''])[:3] for row in rows(d + '/REDO.tsv') if len(row) >= 2]}
++        'redo': [[*row[:2], '\t'.join(row[2:])] for row in rows(d + '/REDO.tsv') if len(row) >= 2]}
+ for d in lanes('XL-*'):
+     out['labs'][os.path.basename(d)] = {
+         'status': status(d),
+@@ -139,15 +144,16 @@
+ def first_word(text):
+     """The word a verdict cell or line starts with, read as the briefs write it: 'clean,', '**clean**' and 'clean (row
+     text incomplete)' are clean, 'lead(code-note)' is lead, 'not reproduced' is not-reproduced. Text that starts with no
+-    word comes back stripped."""
+-    m = re.match(r'[\s*_`]*(not reproduced|[a-z]+(?:-[a-z]+)*)', text.lower())
+-    return m[1].replace(' ', '-') if m else text.strip().lower()
++    whole word, such as 'clean2', comes back stripped."""
++    m = re.match(r'[\s*_`]*(not\s+reproduced|[a-z]+(?:-[a-z]+)*)(?![a-z0-9_-])', text.lower())
++    return re.sub(r'\s+', '-', m[1]) if m else text.strip().lower()
+ 
+ 
+ def lab_order(lab):
+-    """Sort key of lab lanes: XL-999 before XL-1000, and XL-001 before its retry XL-001B."""
++    """Sort key of lab lanes: XL-999 before XL-1000, XL-001 before its retry XL-001B, and lanes named without a number,
++    such as XL-PILOT, after the numbered ones."""
+     m = re.fullmatch(r'XL-(\d+)(.*)', lab)
+-    return int(m[1]), m[2]
++    return (0, int(m[1]), m[2]) if m else (1, 0, lab)
+ 
+ 
+ class Wave:
+@@ -158,11 +164,18 @@
+         self.chunks = {row[0]: row for row in tsv(HERE / 'xenwave-chunks.tsv') if row[0] != 'chunk id'}
+         self.covers = {}
+         for fields in queue_lines(HERE / 'xenwave.queue'):
+-            after = next((field[6:] for field in fields if field.startswith('after=')), None)
+-            if fields[0].startswith('XV-') and after is not None:
++            if fields[0].startswith('XV-'):
++                after = next((field[6:] for field in fields if field.startswith('after=')), '')
+                 self.covers[fields[0]] = [lane for lane in after.split(',') if chunk_of(lane)]  # finder lanes only
+         state = json.loads((HERE / 'xenwave-secondpass.json').read_text(encoding='utf-8'))
+-        self.replaced_by, self.models = state['second_pass'], state['models']
++        self.replaced_by, self.models = state['second_pass'], {}
++        for lane, counts in sorted(state['models'].items()):
++            if isinstance(counts, dict) and all(type(counts.get(k)) is int and counts[k] >= 0
++                                                for k in ('gemini', 'other')):
++                self.models[lane] = counts
++            else:
++                self.problems.append(f'xenwave-secondpass.json: the model counts of {lane} are not two whole numbers, '
++                                     'gemini and other: its verdicts count as family unknown')
+         for lane in sorted(self.replaced_by):
+             chain = [lane, *self.later_passes(lane)]
+             if self.replaced_by.get(chain[-1]) == lane == min(chain):
+@@ -197,10 +210,10 @@
+         return [first for first in self.replaced_by if first != lane and lane in self.later_passes(first)]
+ 
+     def queue_line(self, lane):
+-        """The queue line that lists the finder lanes a verifier covers: its own, a later pass's, or the line of the
+-        lane it retried."""
+-        return next((name for name in (lane, *self.later_passes(lane), re.sub(r'-?[A-Z]$', '', lane))
+-                     if name in self.covers), None)
++        """The queue line that lists the finder lanes a verifier covers: its own, a later or earlier pass's, or the
++        line of the lane it retried."""
++        return next((name for name in (lane, *self.later_passes(lane), *self.earlier_passes(lane),
++                                       re.sub(r'-?[A-Z]$', '', lane)) if name in self.covers), None)
+ 
+     def verifier_groups(self):
+         """Finished verifiers that still count, each with the finder lanes it covers."""
+@@ -219,26 +232,34 @@
+         return active, outside
+ 
+     def cross_family(self, lane):
+-        counts = self.models.get(lane, {})
+-        if counts.get('gemini', 0) > 0:
+-            return False
+-        return True if counts.get('other', 0) > 0 else 'unknown'
++        counts = self.models.get(lane)
++        if not counts or counts['gemini'] + counts['other'] == 0:
++            return 'unknown'
++        return counts['gemini'] == 0
+ 
+     def verdicts(self):
+         """(finder lane, lead) or (verifier lane, variant) -> the verdict that counts for it: those of the verifiers
+-        that count, and a replaced pass's verdict on a variant that a finished lab lane has a result for."""
++        that count, and a replaced pass's verdict on a variant that a finished lab lane tested and no later pass lists
++        again. A variant that leaves with its pass takes its blocked lab entries along: those lanes tested nothing."""
+         verdict = {}
+         replaced = {lane for lane in self.superseded if self.done('verifiers', lane)}
++        listed_later = {(lane, line[0]) for lane in replaced for later in self.later_passes(lane)
++                        if self.done('verifiers', later) for line in self.data['verifiers'][later]['verdicts']}
+         for lane in sorted({*self.active, *replaced}):
+             owners = collections.defaultdict(list)
+             for finder in self.active.get(lane, []):
+                 for lead in self.data['finders'].get(finder, {}).get('leads', []):
+                     owners[lead[0]].append(finder)
+             for lead, text, source in self.data['verifiers'][lane]['verdicts']:
+-                if lead.startswith('V-') and (lane in self.active or self.lab_tested(lane, lead)):
++                if lane not in self.active:
++                    if not lead.startswith('V-') or (lane, lead) in listed_later:
++                        continue
++                    if not self.lab_tested(lane, lead):
++                        self.shown.update((lab, lead) for lab in self.lab_lanes(lane, lead))
++                        continue
++                    key = (lane, lead)
++                elif lead.startswith('V-'):
+                     key = (lane, lead)
+-                elif lane not in self.active:
+-                    continue
+                 elif len(owners[lead]) == 1 and self.done('finders', owners[lead][0]):
+                     key = (owners[lead][0], lead)
+                 else:
+@@ -307,21 +328,25 @@
+                        for lab in self.labs_for.get((name, lead), [])}, key=lab_order)
+ 
+     def lab_tested(self, verifier, lead):
+-        return any(lead in self.lab_results.get(lab, {}) for lab in self.lab_lanes(verifier, lead))
++        """Whether a finished lab lane has a result for the lead other than blocked."""
++        return any(self.lab_results.get(lab, {}).get(lead, 'blocked') != 'blocked'
++                   for lab in self.lab_lanes(verifier, lead))
+ 
+     def lab(self, verifier, lead):
+-        """The lab lane and result of a lead, from labs briefed by its verifier or by a pass that verifier replaced."""
++        """The lab lane and result of a lead, from labs briefed by its verifier or by a pass that verifier replaced: the
++        newest result other than blocked; without one, blocked when the newest lane ended blocked, pending while it
++        runs."""
+         lanes = self.lab_lanes(verifier, lead)
+         self.shown.update((lab, lead) for lab in lanes)
+         found = {lab: self.lab_results[lab][lead] for lab in lanes if lead in self.lab_results.get(lab, {})}
+-        definite = {lab: word for lab, word in found.items() if word != 'blocked'} or found
++        definite = {lab: word for lab, word in found.items() if word != 'blocked'}
+         newest = max(definite, key=lab_order, default=None)
+         if len(set(definite.values())) > 1:
+             self.problems.append(f'{lead} has different lab results: {", ".join(sorted(set(definite.values())))}')
+             return newest, 'conflicting lab results'
+         if definite:
+             return newest, definite[newest]
+-        return (lanes[-1] if lanes else None), None
++        return (lanes[-1], found.get(lanes[-1])) if lanes else (None, None)
+ 
+     def tree_class(self, finders):
+         """The tree and class of these finder lanes' chunks, '?' where they differ."""
+@@ -348,7 +373,7 @@
+ 
+     def leads(self):
+         """Every lead of a finished finder lane, every variant of a verifier that counts, and every variant of a
+-        replaced pass that a finished lab lane has a result for."""
++        replaced pass that verdicts() keeps."""
+         rows = []
+         for finder, info in sorted(self.data['finders'].items()):
+             if not self.done('finders', finder):
+@@ -462,6 +487,8 @@
+                                                                 if row['cross_family'] == 'unknown')),
+             'needs_lab': dict(collections.Counter(row['lab'] or 'pending' for row in wave
+                                                   if row['verdict'] == 'needs-lab')),
++            'lab_other_verdicts': dict(collections.Counter(row['lab'] for row in wave
++                                                           if row['lab'] and row['verdict'] != 'needs-lab')),
+             'spot_checks': dict(self.spot_checks()),
+             'second_passes_pending': sorted(lane for lane in self.replaced_by
+                                             if self.done('verifiers', lane) and lane not in self.superseded),
+@@ -491,6 +518,7 @@
+     cols = ['chunks', 'finder done', 'data only, not reviewed', 'ledger written in one go', 'redone']
+     words = sorted({w for v in summary['functions'].values() for w in v})
+     calibration = summary['calibration']
++    other = ', '.join(f'{word} {n}' for word, n in sorted(summary['lab_other_verdicts'].items()))
+     md = [table('Problems: the counts below leave these out, or count them as unrecognized', ['problem'],
+                 [[p] for p in summary['problems']])] if summary['problems'] else []
+     md += [table('Chunks per tree and class', ['tree class'] + cols,
+@@ -504,13 +532,15 @@
+                  [[w, n, summary['verdicts_cross_family'].get(w, 0), summary['verdicts_family_unknown'].get(w, 0)]
+                   for w, n in sorted(summary['verdicts'].items())]),
+            table('Needs-lab leads', ['lab result', 'leads'], sorted(summary['needs_lab'].items())),
++           *([f'Leads with another verdict also have lab results, not counted above: {other}. The findings list every '
++              'reproduced lead, whatever its verdict.\n'] if other else []),
+            table('Clean-row spot checks', ['', 'rows'], sorted(summary['spot_checks'].items())),
+            table('Findings (confirmed from the source, or reproduced in the lab)',
+                  ['lead', 'where', 'tree', 'verdict', 'lab', 'cross-family'],
+                  [[f['lead'], f['where'], f['tree'], f['verdict'], f['lab'] or '-', f['cross_family']]
+                   for f in summary['findings']])]
+     if summary['variants_of_replaced_passes']:
+-        md += [table('Variants of replaced first passes, kept because a lab lane has a result for them',
++        md += [table('Variants of replaced first passes, kept because a lab lane tested them',
+                      ['lead', 'where', 'verdict', 'found by', 'replaced by', 'lab lane', 'lab'],
+                      [[v['lead'], v['where'], v['verdict'], v['verifier'], v['replaced_by'], v['lab_lane'], v['lab']]
+                       for v in summary['variants_of_replaced_passes']]),
+--- a/tests/test_coverage.py
++++ b/tests/test_coverage.py
+@@ -502,3 +502,105 @@
+         HEADERS['REDO.tsv'], 'XF44-0002\tb1\tmarked clean although it misses the index check; not written in one go'])
+     cov, _ = world.coverage()
+     assert cov['summary']['per_class']['r44 G'].get('ledger written in one go', 0) == 0
++
++
++# Third review round: B1 and N1 to N6 of coverage-fix3/REVIEW.md, and model records that aren't two whole numbers.
++
++FILTERED = 'blocked: provider content filters on every family, no records; split into single-lead lanes'
++
++
++def test_variant_of_a_replaced_pass_leaves_when_its_only_lab_lane_was_blocked(world):
++    world.finish_second_pass()
++    world.put(world.runs / 'XL-002' / 'STATUS', [FILTERED])
++    cov, proc = world.coverage()
++    assert (proc.returncode, 'V-002-01' in lead_ids(cov), lead(cov, 'X44-0011-02')['lab'],
++            cov['summary']['needs_lab']) == (0, False, 'blocked', {'reproduced': 1, 'pending': 1, 'blocked': 1})
++
++
+<email>('replacement, result', [
++    (None, None), (('blocked: hardware AMD Zen 4', []), 'blocked'),
++    ((LAB_DONE, ['LAB X44-0011-02: reproduced']), 'reproduced')],
++    ids=['replacement running', 'replacement blocked too', 'replacement reproduced'])
++def test_lab_lane_briefed_after_a_blocked_one_decides_the_result(world, replacement, result):
++    world.finish_second_pass()
++    world.put(world.runs / 'XL-002' / 'STATUS', [FILTERED])
++    world.lab_brief('XL-050', 'XV-002B', ['X44-0011-02'])
++    if replacement:
++        world.lab('XL-050', *replacement)
++    cov, _ = world.coverage()
++    assert (lead(cov, 'X44-0011-02')['lab_lane'], lead(cov, 'X44-0011-02')['lab']) == ('XL-050', result)
++
++
+<email>('after', ['', ' after=XV-001B,XV-005'], ids=['no after list', 'after list of verifiers'])
++def test_variant_sweep_lane_counts_its_own_variants(world, after):
++    world.put(world.here / 'xenwave.queue', [*QUEUE, f'XV-SW01 anthropic/claude-opus-5-5 max p.md writer{after}'])
++    world.verifier('XV-SW01', 'done: 2 leads searched, 0 needs-lab, 0 redo',
++                   variants=[('V-SW01-01', 'xen/common/f.c:10', 'the same pattern in another file', 'code-note')])
++    cov, proc = world.coverage()
++    assert (proc.returncode, lead(cov, 'V-SW01-01')['verdict']) == (0, 'code-note')
++
++
++def test_lab_lane_named_without_a_number_is_read(world):
++    world.lab_brief('XL-PILOT', 'XV-001B', ['X44-0002-01'])
++    world.lab('XL-PILOT', 'done: 0 reproduced, 1 not reproduced, 0 blocked', ['LAB X44-0002-01: not-reproduced'])
++    cov, proc = world.coverage()
++    row = lead(cov, 'X44-0002-01')
++    assert (proc.returncode, row['lab_lane'], row['lab']) == (0, 'XL-PILOT', 'not-reproduced')
++
++
+<email>('text, status, result', [('not  reproduced', 0, 'not-reproduced'),
++                                                  ('reproduced2', 2, 'unrecognized lab result')])
++def test_lab_word_is_read_whole(world, text, status, result):
++    world.lab('XL-001', LAB_DONE, [f'## LAB X44-0001-01: {text}'])
++    cov, proc = world.coverage()
++    assert (proc.returncode, lead(cov, 'X44-0001-01')['lab']) == (status, result)
++
++
++def test_negated_one_go_words_are_no_one_go_flag(world):
++    world.put(world.runs / 'XV-001B' / 'SPOTCHECK.tsv',
++              [HEADERS['SPOTCHECK.tsv'], 'XF44-0002\tb1\tclean\tclean\trow is right; not a ledger written in one go'])
++    cov, _ = world.coverage()
++    assert cov['summary']['per_class']['r44 G'].get('ledger written in one go', 0) == 0
++
++
++def test_one_go_words_in_a_fourth_redo_column_count(world):
++    world.put(world.runs / 'XV-001B' / 'REDO.tsv',
++              [HEADERS['REDO.tsv'], 'XF44-0002\t(LEDGER.times)\t2 rows at one time\tledger written in one go'])
++    cov, _ = world.coverage()
++    assert cov['summary']['per_class']['r44 G'].get('ledger written in one go', 0) == 1
++
++
++def test_variant_id_reused_by_the_second_pass_is_one_lead(world):
++    world.finish_second_pass()
++    with open(world.runs / 'XV-002B' / 'VARIANTS.md', 'a') as f:
++        f.write('## LEAD V-002-01 | xen/common/d.c:400 | the first-pass variant, found again\n'
++                'VERDICT V-002-01: needs-lab\n')
++    world.lab('XL-002', LAB_DONE, ['## LAB X44-0011-02: reproduced', '## LAB V-002-01: reproduced'])
++    cov, proc = world.coverage()
++    row = lead(cov, 'V-002-01')
++    assert (proc.returncode, row['verifier'], row['replaced_by'], row['lab']) == (0, 'XV-002B', None, 'reproduced')
++
++
++def test_second_pass_outside_the_queue_takes_the_queue_line_of_the_pass_it_replaced(world):
++    world.state['second_pass']['XV-005'] = 'XV-005-S2'
++    world.save_state()
++    world.verifier('XV-005-S2', DONE, verdicts=[('X44-0044-01', 'code-note')])
++    cov, proc = world.coverage()
++    assert (proc.returncode, lead(cov, 'X44-0044-01')['verifier']) == (0, 'XV-005-S2')
++
++
++def test_lab_results_of_leads_with_another_verdict_are_counted_apart(world):
++    world.lab_brief('XL-006', 'XV-002', ['X44-0011-01'])
++    world.lab('XL-006', LAB_DONE, ['## LAB X44-0011-01: reproduced'])
++    cov, proc = world.coverage()
++    assert (proc.returncode, cov['summary']['needs_lab'], cov['summary'].get('lab_other_verdicts')) == (
++        0, {'reproduced': 1, 'pending': 3}, {'reproduced': 1})
++
++
+<email>('record', [{'other': 182}, {'gemini': None, 'other': 182}, 'counted'],
++                         ids=['no gemini count', 'gemini count not a number', 'not a record'])
++def test_incomplete_model_record_is_family_unknown_and_reported(world, record):
++    world.state['models']['XV-005'] = record
++    world.save_state()
++    cov, proc = world.coverage()
++    assert (proc.returncode, lead(cov, 'X44-0044-01')['cross_family']) == (2, 'unknown')

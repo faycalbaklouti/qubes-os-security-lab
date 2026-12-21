@@ -1,0 +1,52 @@
+#!/bin/sh
+# GRUB entries that boot Xen 4.22.0 (qubes-vmm-xen main patches) on this
+# bare-metal host, release and debug, with the newest Ubuntu kernel as PV dom0.
+# They come after the plain Ubuntu entries, so the GRUB default stays plain
+# Ubuntu.  See /srv/qubes-lab/xenbm/README.md.
+#
+# Boot one of them once:  sudo grub-reboot xenbm-release && sudo reboot
+# Extra Xen options for that one boot only: the entry appends xenbm_next_args
+# from the GRUB environment block to the Xen command line and clears it, e.g.
+#   sudo grub-editenv /boot/grub/grubenv set 'xenbm_next_args=tsx=1'
+set -e
+. /usr/share/grub/grub-mkconfig_lib
+
+XENVER=4.22.0
+# The serial console of a c5.metal is not the legacy COM1 at 0x3f8: ACPI SPCR
+# and Linux put it on Amazon's MMIO 16550 at PCI 8f:00.0, BAR0 0xe9c00000,
+# byte registers, 1.8432 MHz clock.  Xen polls it (irq 0); the BDF makes Xen
+# enable memory decoding and mark the device's config space read-only.
+XEN_ARGS="console=com1 com1=115200,8n1,0xe9c00000,0,8f:00.0 console_timestamps=boot loglvl=all guest_loglvl=all dom0_mem=16384M,max:16384M ucode=scan smt=off gnttab_max_frames=2048 gnttab_max_maptrack_frames=4096"
+# 8250.nr_uarts=0 keeps dom0's 8250 driver off the UART that Xen drives.
+# panic=-1: a dom0 panic, including "root not found" in the initramfs, reboots
+# at once, and Xen then resets the host into the default plain Ubuntu entry.
+LINUX_ARGS="ro console=hvc0 earlyprintk=xen nvme_core.io_timeout=4294967295 8250.nr_uarts=0 panic=-1"
+
+kernel=$(ls /boot/vmlinuz-* | sort -V | tail -n 1)
+version=${kernel#/boot/vmlinuz-}
+root_uuid=$(grub-probe --target=fs_uuid /)
+boot_device=$(grub-probe --target=device /boot)
+rel_kernel=$(make_system_path_relative_to_its_root "$kernel")
+rel_initrd=$(make_system_path_relative_to_its_root "/boot/initrd.img-$version")
+rel_boot=$(make_system_path_relative_to_its_root /boot)
+
+for build in release debug; do
+	suffix=
+	[ "$build" = debug ] && suffix='~debug'
+	echo "Found Xen $XENVER $build: $rel_boot/xen-$XENVER$suffix.gz (xenbm-$build)" >&2
+	echo "menuentry 'Xen $XENVER $build (Qubes patches), Ubuntu dom0 $version' --id xenbm-$build {"
+	echo "	insmod gzio"
+	prepare_grub_to_access_device "$boot_device" | sed -e 's/^/\t/'
+	echo "	set xenbm_args=\"\${xenbm_next_args}\""
+	echo "	if [ -n \"\${xenbm_next_args}\" ]; then"
+	echo "		set xenbm_next_args="
+	echo "		save_env xenbm_next_args"
+	echo "	fi"
+	echo "	echo 'Loading Xen $XENVER $build ...'"
+	echo "	multiboot2 $rel_boot/xen-$XENVER$suffix.gz placeholder $XEN_ARGS \${xenbm_args}"
+	echo "	echo 'Loading Linux $version ...'"
+	echo "	module2 $rel_kernel placeholder root=UUID=$root_uuid $LINUX_ARGS"
+	echo "	echo 'Loading initial ramdisk ...'"
+	echo "	module2 --nounzip $rel_initrd"
+	echo "}"
+done

@@ -1,0 +1,10 @@
+| README.md | 0/4 to 0/4 | 0/12 to 0/12 |
+| advisories/UPSTREAM-STATUS.md | 0/1 to 0/1 | 0/0 to 0/0 |
+| advisories/01-in-qubes-threat-model-qsb/00a-HIGH-xen-ioreq-p2m-host-page-uaf.md | 2/0 to 2/0 | 0/0 to 0/0 |
+| advisories/01-in-qubes-threat-model-qsb/README.md | 0/0 to 0/0 | 0/0 to 0/0 |
+| advisories/02-outside-threat-model-worth-fixing/79-LOW-UPSTREAM-xen-422-fred-page-fault-address-leak.md | 0/1 to 0/1 | 0/0 to 0/0 |
+| advisories/02-outside-threat-model-worth-fixing/77-LOW-xen-r43-lazy-fpu-avx-activity-between-qubes.md | 0/0 to 0/0 | 0/0 to 0/0 |
+| advisories/02-outside-threat-model-worth-fixing/48-MEDIUM-linux-618-usbip-dma-flag-mismatch-pciback-aer-and-pv-frontends.md | 0/8 to 0/8 | 0/1 to 0/1 |
+| advisories/02-outside-threat-model-worth-fixing/37-MEDIUM-xen-r43-domctl-lock-leak-pt-irq-bounds-and-boot-hardening.md | 0/39 to 0/39 | 0/0 to 0/0 |
+| advisories/02-outside-threat-model-worth-fixing/README.md | 0/0 to 0/0 | 0/12 to 0/12 |
+| patches/verified/xen-qemu/README.md | 0/17 to 0/17 | 0/4 to 0/4 |

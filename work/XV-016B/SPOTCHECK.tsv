@@ -1,0 +1,20 @@
+lane	function	reviewer verdict	your verdict	reason
+XF44-0147	setup_msi_irq	clean	clean	For MSI-X it turns on the capability with MASKALL only around __setup_msi_irq() and restores the old control word; for MSI `control = ~0` skips both writes. The descriptor comes from pci_enable_msi(), not from the caller.
+XF44-0147	pci_disable_msi	clean	clean	Dispatches on msi_attrib.type to __pci_disable_msi() or __pci_disable_msix() and keeps no state of its own.
+XF44-0147	ack_nonmaskable_msi_irq	clean	clean	Only irq_complete_move() and move_native_irq(). The move can end in an AMD IOMMU flush in interrupt context, but that defect sits in flush_command_buffer() (X44-0153-01), not here.
+XF44-0149	watchdog_disable	clean	clean	One atomic_inc() of watchdog_disable_count; the only clean row of this lane.
+XF44-0150	irq_actor_none	clean	clean	Empty callback that touches nothing; ledger written in one go (5 rows within 1.6 minutes, both clean rows sampled).
+XF44-0150	irq_startup_none	clean	clean	Returns 0 and touches nothing; ledger written in one go (5 rows within 1.6 minutes, both clean rows sampled).
+XF44-0151	iommu_has_cap	clean	clean	Tests one bit of the boot-time capability header; callers pass constant bit numbers below 32.
+XF44-0151	set_field_in_reg_u32	clean	clean	Masked shift-and-insert into a 32-bit value, correct for every mask and shift pair. The wrong argument at iommu_cmd.c:213-215 is the caller bug X44-0153-02.
+XF44-0151	iommu_get_devid_from_cmd	clean	clean	Extracts the 16-bit device ID field of a log entry with its own mask and shift.
+XF44-0153	amd_iommu_flush_all_pages	clean	clean	Calls _amd_iommu_flush_pages() with INV_IOMMU_ALL_PAGES_ADDRESS and order 0 and does nothing else.
+XF44-0153	amd_iommu_flush_intremap	clean	clean	Queues INVALIDATE_INTERRUPT_TABLE and waits; the re-entry problem belongs to flush_command_buffer() (X44-0153-01).
+XF44-0153	invalidate_iommu_pages	clean	clean	The S and PDE flags use their own mask and shift, and the size encoding sets the address bits below the first zero bit for orders 9 and 18 as the AMD specification describes.
+XF44-0154	iommu_msi_ack	clean	clean	Completes the move, masks the IOMMU MSI under iommu->lock with interrupts off, then moves it; every iommu->lock holder disables interrupts, so this can't nest on the lock; ledger written in one go (36 of 55 rows share four timestamps).
+XF44-0154	iommu_check_ppr_log	clean	clean	Drains the PPR log under log->lock and re-enables the interrupt under iommu->lock. No code in the tree sets a PPR bit in a device table entry, so guests can't add entries; ledger written in one go (36 of 55 rows share four timestamps).
+XF44-0154	iommu_reset_log	clean	clean	Bounded wait for the run bit, then disable, clear the overflow bit, reset head and re-enable under the caller's iommu->lock; the only reader is the same tasklet, which doesn't run in parallel with itself; ledger written in one go (36 of 55 rows share four timestamps).
+XF44-0154	iommu_interrupt_handler	clean	clean	Clears the event and PPR interrupt enables under iommu->lock and schedules the tasklet; it reads no guest data; ledger written in one go (36 of 55 rows share four timestamps).
+XF44-0154	amd_iommu_msi_enable	clean	clean	Wrapper around __msi_set_enable() for the IOMMU's own MSI capability; ledger written in one go (36 of 55 rows share four timestamps).
+XF44-0154	parse_ppr_log_entry	clean	clean	Looks up the pdev under pcidevs_lock() and does nothing with it; PPR entries can't come from guests (see iommu_check_ppr_log); ledger written in one go (36 of 55 rows share four timestamps).
+XF44-0155	amd_iommu_crash_shutdown	clean	clean	Runs disable_iommu() on every IOMMU, which is what a crash shutdown needs. Calling it from suspend is lead X44-0155-01, not a defect of this function; the only clean row of this lane.

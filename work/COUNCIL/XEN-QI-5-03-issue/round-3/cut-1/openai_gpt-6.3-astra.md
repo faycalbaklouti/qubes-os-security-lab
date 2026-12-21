@@ -1,0 +1,8 @@
+REPLACE "This affects stub domains such as `sys-net-dm` or `sys-usb-dm` when the qube has an attached MSI-capable PCI device." WITH "The qube needs an attached MSI-capable PCI device, as in `sys-net` or `sys-usb`." because the previous sentence already identifies the stub domain.
+REPLACE "The qube must first compromise QEMU, which wasn't demonstrated." WITH "Compromising QEMU first is required but wasn't demonstrated." because the opening sentence already names the compromised component.
+REPLACE "No security impact demonstrated: the only effect is a crash that takes down every qube." WITH "No security impact demonstrated: the crash takes down every qube." because the shorter wording retains the impact and its classification.
+REPLACE "The proof uses the probe `dmprobe` and the scripts" WITH "The proof uses `dmprobe` and" because the filenames already identify the scripts.
+REPLACE "The multi-MSI vector count check is in `allocate_pirq()` in `xen/arch/x86/irq.c` (staging lines 2924-2969)." WITH "`allocate_pirq()` checks the multi-MSI vector count (`xen/arch/x86/irq.c`, staging lines 2924-2969)." because the active verb makes the source reference shorter.
+REPLACE "It runs only in the `pirq < 0` branch, so a request with an explicit pirq number skips it." WITH "The check runs only when `pirq < 0`, so an explicit pirq skips it." because the branch condition already explains when the check runs.
+REPLACE "A rebuild with a count check refused the request with `-EDOM`, and the host stayed up." WITH "A rebuild with the check returned `-EDOM` and kept the host running." because the preceding sentence identifies the check.
+REPLACE "I haven't reported this to the Xen Project." WITH "I haven't reported this upstream." because the next sentence names Xen.

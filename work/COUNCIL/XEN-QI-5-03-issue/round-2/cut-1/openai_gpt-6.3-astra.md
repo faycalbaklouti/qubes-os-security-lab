@@ -1,0 +1,6 @@
+DELETE " or `sys-usb-dm`" because one example illustrates the affected configuration.
+REPLACE "The qube would first have to compromise QEMU, which wasn't demonstrated." WITH "The qube must first compromise QEMU, which wasn't demonstrated." because the prerequisite is explicit.
+REPLACE "No security impact demonstrated: the only effect is a crash. The crash takes down every qube." WITH "No security impact demonstrated: the only effect is a crash that takes down every qube." because both sentences describe the same crash.
+REPLACE "Use a test system only, because the request crashes an affected host." WITH "Use a test system only. The request crashes affected hosts." because the shorter warning retains the consequence.
+REPLACE "The proof uses the probe `dmprobe` and the scripts `shipped-hypervisor/scripts/dm-install.sh`, `dm-run.sh`, `dmcmd.sh` and `restore-stubdom.sh`." WITH "The proof uses `dmprobe` and its test scripts." because the linked proof is the place for the script inventory.
+REPLACE "Xen crashes with `GENERAL PROTECTION FAULT` in `pci_enable_msi`, and the whole host goes down." WITH "Xen crashes with `GENERAL PROTECTION FAULT` in `pci_enable_msi`." because the summary and warning already state the host-wide effect.

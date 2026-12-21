@@ -1,0 +1,9 @@
+REPLACE "Affected stub domains are those of qubes with an attached PCI device that has MSI, such as `sys-net-dm` or `sys-usb-dm`." WITH "This affects stub domains such as `sys-net-dm` when the qube has an attached MSI-capable PCI device." because one example illustrates the condition.
+REPLACE "The stock QEMU never sends it, so the qube would have to compromise QEMU first, which wasn't demonstrated." WITH "Stock QEMU never sends it. The qube would first have to compromise QEMU, which wasn't demonstrated." because the prerequisite and the limit of the evidence read more clearly apart.
+REPLACE "I ran a test program in place of QEMU in the stub domain of the default `sys-net`, and it crashed the shipped Qubes OS 4.3.2 hypervisor." WITH "A test program replacing QEMU in the default `sys-net` stub domain crashed the shipped Qubes OS 4.3.2 hypervisor." because the test result matters more than the narration.
+REPLACE "For the user, Xen goes down and takes every qube with it." WITH "The crash takes down every qube." because the preceding sentence already identifies the crash.
+DELETE "2. The proof uses the probe `dmprobe` and the scripts `shipped-hypervisor/scripts/dm-install.sh`, `dm-run.sh`, `dmcmd.sh` and `restore-stubdom.sh`." because the file inventory gives no additional action and the proof page is already linked.
+REPLACE "1. Follow the proof page:" WITH "Follow the proof page:" because only one instruction remains.
+REPLACE "Xen refuses the request with an error, and the host keeps running." WITH "Xen returns an error and the host keeps running." because returning an error already conveys refusal.
+REPLACE "There is no fix upstream and no XSA." WITH "No upstream fix or XSA exists." because both claims fit in one shorter clause.
+REPLACE "The count check is still limited to that branch in" WITH "The same restriction remains in" because the preceding paragraph already explains which branch contains the check.

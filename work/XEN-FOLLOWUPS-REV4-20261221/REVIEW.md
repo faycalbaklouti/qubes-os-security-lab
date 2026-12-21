@@ -1,0 +1,62 @@
+VERDICT: accept
+
+Re-review of `XEN-FOLLOWUPS-FIX3-20261221` (`/srv/lanes/xenwave/orchestrator/followups-fix3/ledger/xenwave_prompts.py` and `tests/test_followups.py`, plus unchanged `ledger/briefs/{XEN-VERIFIER-CC,XEN-LAB}.template.md`) against `REVIEW.md`, `ORIG/`, `R/XEN-FOLLOWUPS-FIX3-20261221/{CHANGES.md,TESTS.md,PATCH.diff,test_followups.diff,SUMMARY.md}`, `/srv/qubes-lab/xenlab/README.md`, and live `XV-*` / `XL-*` records on `aws`.
+
+All three points from `REVIEW.md` (1 blocking, 2 non-blocking) are fixed, the Gemini 4 Neon lab-model change and all earlier Round 1 and Round 2 fixes are intact, all 38 unit tests and the read-only dry run match `TESTS.md`, no new regressions were found, and both templates align with the follow-up code and live lane steps.
+
+## Blocking points
+
+None.
+
+## Non-blocking points
+
+1. **`ledger/xenwave_prompts.py:368-370` (pre-existing) - `REDO` branch checks `ONE_GO_RE.search(reason)` without `not NEGATED_ONE_GO_RE.search(reason)`**
+   - Failing case: a `REDO.tsv` row that names no function and no failure word while negating one-go (for example `XF44-0003\t(LEDGER.times)\tnot in one go; checked manually`) would be placed in `one_go` instead of `wrong`. Zero of the 93 live one-go `REDO.tsv` rows on `aws` do this, and `XEN-VERIFIER-CC.template.md` no longer directs one-go notes into `REDO.tsv`. Already noted in `FIX3`'s `CHANGES.md` and `SUMMARY.md` as an intentional out-of-scope follow-up.
+   - Proposed fix: add `and not NEGATED_ONE_GO_RE.search(reason)` to line 368 if this branch is edited again.
+
+2. **`ledger/xenwave_prompts.py:248` (pre-existing) - `MODEL_SCRIPT` iterates `open(path, errors='replace')` without a `with` block**
+   - Failing case (reproduced directly on `XV-R03`): invoking `MODEL_SCRIPT` under `PYTHONWARNINGS=error::ResourceWarning` prints `Exception ignored ... ResourceWarning: unclosed file` on `MODEL_SCRIPT`'s stderr. `run()` discards stderr on exit `0`, so this has no operational effect.
+   - Proposed fix: change line 248 to open the transcript file with a `with open(path, errors='replace') as fh:` block.
+
+## Check of the three `REVIEW.md` points, lab model change, and earlier fixes
+
+- **Blocking point (`ONEGO` matches negated `"not in one go"` in `SPOTCHECK.tsv`, falsely marking three live `XV-R03` redo lanes as one-go) - fixed** (`ledger/xenwave_prompts.py:222-223, 235, 373-379`). `NEGATED_ONE_GO_RE` (`(?i)\b(?:not|never|\w+n't)(?:\s+\w+){0,3}\s+one go\b`) excludes all 9 live negated `XV-R03` rows (`XF43-0010-R`, `XF44-0217-R`, `XF44-0249-R`), bringing `xenwave-onego.tsv` from 172 rows (`ORIG`) down to 169 rows (93 from `REDO.tsv`, 76 from `SPOTCHECK.tsv`) and `one-go-not-redone` from `168` to `165`. Across all 254 live `ONEGO` rows from the 61 finished verifiers on `aws`, it keeps all 245 true one-go rows and rejects the same 9 rows as both `coverage-fix2/xenwave_coverage.py` (`\bledgers? written in one go\b`) and `REVIEW.md`'s example regex (`0` diffs against either on live data). Unlike the review's example regex, the 3-word window also keeps true one-go notes with an earlier unpunctuated `"not"` (such as `"The index is not guest-controlled (ledger written in one go)"`). As `CHANGES.md` notes, distant or punctuated negations (`"not, by the brief's test, in one go"`) or forms outside `not|never|\w+n't` (`"cannot"`, `"without"`) would not match; none occur in the 254 live `ONEGO` rows or 93 live `REDO` one-go rows. Covered by `test_negated_one_go_in_spotcheck_is_not_recorded`.
+- **Non-blocking point 1 (`ONEGO` adds `(fields[1], fields[2])` without checking `chunk_id(fields[2]) in rows`) - fixed** (`ledger/xenwave_prompts.py:235, 373-377`). Guards `ONEGO` with `if chunk_id(first_lane) not in rows:` and prints `FOLLOWUP-WARNING {verifier_lane}: SPOTCHECK.tsv names {first_lane!r}, which is no finder lane of a known chunk` on stderr, matching `REDO` at lines 365-367. Leaves out 5-column `#` comment lines, non-lane strings, and lane IDs of unknown chunks. Zero live rows are affected today. Covered by `test_spotcheck_row_of_no_known_finder_lane_is_left_out_with_a_warning`.
+- **Non-blocking point 2 (`main()`'s `finders` subcommand reads `chunks_tsv` with bare `open()`) - fixed** (`ledger/xenwave_prompts.py:413`). Replaced with `pathlib.Path(argv[1]).read_text(encoding='utf-8').splitlines()[1:]`. Verified across all 508 chunk rows of `ledger/xenwave-chunks.tsv` against `ORIG`: exit `0`, identical 497 stdout lines, identical 497 generated prompt files byte-for-byte, and empty stderr under `PYTHONWARNINGS=error::ResourceWarning` (where `ORIG` prints a 473-byte `ResourceWarning` traceback). Covered by `test_finders_closes_the_chunks_file`.
+- **Lab model change (`LAB = FINDER` on `ai-gateway/gemini/gemini-4-neon xhigh`; other lanes keep their models) - intact** (`ledger/xenwave_prompts.py:32-34, 181-184, 193-201, 204-211, 214-217, 309-312`). Verified via `lab 7 XV-001 X44-0001-01,V-001-02`, the unit test `test_lab_lanes_run_on_neon_and_the_other_follow_ups_keep_their_models`, and a real run on a `/tmp` sandbox copy (`XL-043`..`XL-047` and `XF44-0117-R2` queued on `ai-gateway/gemini/gemini-4-neon xhigh`; `XV-R06` queued on `anthropic/claude-opus-5-5 max` with `after=XF44-0117-R2`; existing `XL-001`..`XL-042` untouched).
+- **Earlier Round 1 and Round 2 fixes - intact:** `followups-fix3/ORIG` matches `followups-fix2/ledger` byte-for-byte, and `PATCH.diff` touches only lines 222-223, 235, 373-379, and 413. Preserved: `replace_file()` temp cleanup (`:116-128`), `SSH` keepalives `-o ServerAliveInterval=30 -o ServerAliveCountMax=3` (`:40-41`), `MODEL_SCRIPT` `END` sentinel and `run()` `lines[-2:] == ['END', '']` (`:261, 271-281`), `second_passes()` `lane + 'S' in queued` backfill (`:303-305`), `ExitStack` lock scoping (`:331-339`), `Path.read_text().splitlines()` reads (`:295, 318, 340, 413`), `REDO` `path:func` / `func()` / failure-word check (`:368-370`), `not_redone` set deduplication (`:406`), and `--dry-run` (`:330, 332, 396, 425-426`).
+
+## Tests and dry run compared with `TESTS.md`
+
+All runs executed on copies of `/srv/lanes/xenwave/orchestrator/followups-fix3/` under `/tmp/rev4-*` on `aws2` (`boot_id` `e8ad5338-df7d-4ce8-b79d-67546ebeb636`), leaving the sandbox untouched and removing all `/tmp/rev4-*` directories afterwards.
+
+- **Artifact parity:** `diff -ru ORIG ledger` in the sandbox touches only `xenwave_prompts.py` (+10/-4 lines) and matches `R/XEN-FOLLOWUPS-FIX3-20261221/PATCH.diff` (differing only in relative vs absolute header paths). `tests/test_followups.py` (`21941` bytes) is byte-identical to `R/XEN-FOLLOWUPS-FIX3-20261221/test_followups.py`, and its diff against `followups-fix2/tests/test_followups.py` matches `test_followups.diff` (+41 lines, 0 removed). No stray cache, lock, or temporary files exist in the sandbox.
+- **Unit tests (`python3 -B -m pytest -p no:cacheprovider -q tests/`):** exited `0`, `38 passed in 5.40s` (`-v`: `38 passed in 5.49s`), matching `TESTS.md`'s `38 passed in 5.12s`. On a `/tmp` `ORIG` arm (the second round's `xenwave_prompts.py` with the new test file), pytest exited `1` with `3 failed, 35 passed in 5.49s` (failing only the 3 new tests), matching `TESTS.md`'s `3 failed, 35 passed in 5.31s`.
+- **Read-only dry run (`XENWAVE_RUNNER_HOST=local python3 ledger/xenwave_prompts.py followups ledger/xenwave-chunks.tsv ledger/xenlab.queue ledger/xenwave.queue --dry-run`):** ran at `2026-12-21 10:51:09 UTC`, exited `0` in `2.38s`, empty stderr (also clean under `PYTHONWARNINGS=error::ResourceWarning`), all 137 files in `ledger/` kept identical inode, mtime, size, and SHA-256, and no `xenwave-followups.lock` file appeared. Output matches `TESTS.md` line-for-line:
+  ```
+  FOLLOWUP XL-043 /tmp/rev4-sandbox/ledger/briefs/XL-043.prompt.md
+  FOLLOWUP XL-044 /tmp/rev4-sandbox/ledger/briefs/XL-044.prompt.md
+  FOLLOWUP XL-045 /tmp/rev4-sandbox/ledger/briefs/XL-045.prompt.md
+  FOLLOWUP XL-046 /tmp/rev4-sandbox/ledger/briefs/XL-046.prompt.md
+  FOLLOWUP XL-047 /tmp/rev4-sandbox/ledger/briefs/XL-047.prompt.md
+  FOLLOWUP XF44-0117-R2 /tmp/rev4-sandbox/ledger/briefs/XF44-0117-R2.prompt.md
+  FOLLOWUP XV-R06 /tmp/rev4-sandbox/ledger/briefs/XV-R06.prompt.md
+  FOLLOWUP-SUMMARY labs=5 redo=2 second-pass=0 one-go-not-redone=165
+  ```
+- **Live `aws` cross-check:** `FOLLOWUP_SCRIPT` returned 557 data lines plus `END` (558 lines total: 61 `DONE`, 137 `LAB`, 254 `ONEGO`, 105 `REDO`), the same state observed in `TESTS.md` at `10:35:38 UTC`. Independently computed counts match every number in `TESTS.md`: 245 true `ONEGO` rows (76 pairs), 9 negated `XV-R03` rows (3 pairs), 93 `REDO` one-go pairs, 169 `xenwave-onego.tsv` rows vs 172 on `ORIG`, `one-go-not-redone=165` (89 REDO-only, 75 SPOTCHECK-only, 1 both `XF43-0050`; excluding 3 redone `XF43-0010`, `XF43-0091`, `XF44-0319`) vs `168` on `ORIG`, and 6 newly counted verifiers (`XV-049`: 0/66, `XV-R02`: 0/74, `XV-R03`: 0/64, `XV-R04`: 0/53, `XV-SW01`: 0/124, `XV-SW02`: 0/185).
+
+## Regression and new-problem checks
+
+- **Default hosts and paths:** With `XENWAVE_*` unset, defaults match `ORIG` identically: `LAB_HOST='aws'`, `RUNNER_HOST='aws2'`, `RUNS='/srv/qubes-lab/runs/completion-20261212'`, `LANES='/srv/lanes'`, and `SSH` options verified via `ssh -G` (`batchmode yes`, `controlmaster false`, `connecttimeout 15`, `serveraliveinterval 30`, `serveralivecountmax 3`).
+- **Command-line compatibility:** `finders`, `verifier`, `lab`, `followups [--dry-run]`, and invalid-argument handling (`rc=1` with usage) match `ORIG`. All four subcommands exit `0` with empty stderr under `PYTHONWARNINGS=error::ResourceWarning`.
+- **Lost or duplicated queue lines:** None across a real `/tmp` run against live `aws`, an immediate idempotent rerun (`labs=0 redo=0 second-pass=0 one-go-not-redone=165`, `unchanged=True`), missing trailing newlines, concurrent runs, and `second_pass` state recovery.
+- **Prompt files rewritten for already-queued lanes:** Zero existing prompts touched in the real `/tmp` run (`touched_existing_prompts: []`, only the 7 new prompts added) and zero touched in a synthetic probe that added a second wrong function to already-queued `XF44-0004-R` (`changed_existing_prompts: []`).
+- **State file written before its queue line:** Verified by tracing `replace_file()` calls in order: `briefs/XL-002.prompt.md`, `briefs/XL-003.prompt.md`, `briefs/XF44-0003-R.prompt.md`, `briefs/XV-R02.prompt.md`, `briefs/XV-002S.prompt.md` -> `xenlab.queue` -> `xenwave.queue` -> `xenwave-secondpass.json` -> `xenwave-onego.tsv` (`:396-403`).
+- **Lock duration and release:** `xenwave-followups.lock` is held only inside `with contextlib.ExitStack() as stack:` (`:331-403`), released immediately on normal return (verified via non-blocking `flock`) and on exception while the caller holds the traceback (`test_lock_is_released_when_a_run_stops_while_its_error_is_kept`), skipped on `--dry-run`, and bounded to ~90 s on silent SSH drops by `ServerAliveInterval=30` / `ServerAliveCountMax=3`.
+
+## Template checks against follow-up code and lane steps
+
+Neither template changed between `ORIG` and `ledger` in `followups-fix3` (both byte-identical to `ORIG`); both keep the Round 1 updates.
+
+- **`XEN-VERIFIER-CC.template.md`:** Rendered `XV-R06.prompt.md` has 0 unfilled placeholders. Step 3's `SPOTCHECK.tsv` layout (`lane | function | reviewer verdict | your verdict | reason`) and step 4's `ledger written in one go` wording (including `(none)` for 0-clean-row lanes) match `FOLLOWUP_SCRIPT`'s `$1`/`$5` extraction and `ONEGO`'s `chunk_id` + `ONE_GO_RE` + `not NEGATED_ONE_GO_RE` handling, and align with live `XV-002B`, `XV-007B`, `XV-R02`, and `XV-R03` records on `aws`. Step 3's `REDO.tsv` layout (`lane | function | reason, one row per function`) and step 4's `(whole ledger)` for `ledger_check.py` failures match lines 364-372.
+- **`XEN-LAB.template.md`:** Rendered `XL-043.prompt.md`..`XL-047.prompt.md` have 0 unfilled placeholders. Line 1 matches `LAB_LEADS_RE`. Lines 1 and 22 ("This lane writes no fix", "Write only the test code that the observation needs") name no model and comply with `REMOTE-LANE-HEADER.md`'s rule allowing Gemini lanes to write test code while forbidding fix code. Lines 9, 19, and 22 (`xenlab start {LANE}-<n> xen44|xen43 release|debug`, `xl info` and `rpm -q xen-hypervisor` on Qubes, and normal-use check booting a qube or normal test/XTF domain on `xenlab`) match `/srv/qubes-lab/xenlab/README.md` and live `XL-003`, `XL-004`, `XL-005`, `XL-009`, and `XL-042` `LAB.md` records.

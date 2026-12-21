@@ -1,0 +1,47 @@
+--- R/XEN-FOLLOWUPS-FIX2-20261221/test_followups.py	2026-12-21 10:39:54.184398174 +0000
++++ tests/test_followups.py	2026-12-21 10:31:25.197649761 +0000
+@@ -389,3 +389,44 @@
+     with pytest.raises(UnicodeEncodeError):
+         load_script(world).replace_file(world / 'ledger' / 'xenwave.queue', 'XV-001 \udc80\n')
+     assert snapshot(world) == before
++
++
++def test_negated_one_go_in_spotcheck_is_not_recorded(world):
++    reasons = [
++        ("extra sample (LEDGER.times written in 8 batches, not one row per function; not in one go by the brief's test): "
++         'the caller bounds the index', False),
++        ("LEDGER.times spreads over 40 minutes, so the ledger wasn't written in one go", False),
++        ('ledger written in one go, no clean rows', True),
++        ('No clean rows to sample (0 of 12), so every row was re-checked; ledger written in one go.', True),
++        ('The index is not guest-controlled (ledger written in one go)', True),
++    ]
++    lanes = GROUP1[:len(reasons)]
++    (world / 'runs' / 'XV-001' / 'SPOTCHECK.tsv').write_text(
++        'lane\tfunction\treviewer verdict\tyour verdict\treason\n'
++        + ''.join(f'{lane}\tdo_thing\tclean\tclean\t{reason}\n' for lane, (reason, _) in zip(lanes, reasons)))
++    result = followups(world)
++    assert result.returncode == 0, result.stderr
++    assert (world / 'ledger' / 'xenwave-onego.tsv').read_text() == ''.join(
++        f'XV-001\t{lane}\n' for lane, (_, one_go) in zip(lanes, reasons) if one_go)
++
++
++def test_spotcheck_row_of_no_known_finder_lane_is_left_out_with_a_warning(world):
++    (world / 'runs' / 'XV-001' / 'SPOTCHECK.tsv').write_text(
++        'lane\tfunction\treviewer verdict\tyour verdict\treason\n'
++        '# note\tcol2\tcol3\tcol4\ta comment about ledgers written in one go\n'
++        'NOT-A-LANE\tdo_thing\tclean\tclean\tledger written in one go\n'
++        'XF44-0099\tdo_thing\tclean\tclean\tledger written in one go\n'
++        'XF44-0005\tdo_thing\tclean\tclean\tledger written in one go\n')
++    result = followups(world)
++    assert result.returncode == 0, result.stderr
++    assert (world / 'ledger' / 'xenwave-onego.tsv').read_text() == 'XV-001\tXF44-0005\n'
++    assert [line.split(':')[0] for line in result.stderr.splitlines()] == ['FOLLOWUP-WARNING XV-001'] * 3
++
++
++def test_finders_closes_the_chunks_file(world):
++    ledger = world / 'ledger'
++    result = subprocess.run([sys.executable, ledger / 'xenwave_prompts.py', 'finders', ledger / 'xenwave-chunks.tsv',
++                             '--ids', 'X44-0001'], capture_output=True, text=True,
++                            env={**os.environ, 'PYTHONWARNINGS': 'error::ResourceWarning'})
++    assert (result.returncode, result.stderr) == (0, '')
++    assert result.stdout == f'XF44-0001 {GEMINI} {ledger / "briefs" / "XF44-0001.prompt.md"}\n'
