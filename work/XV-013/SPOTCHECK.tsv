@@ -1,0 +1,24 @@
+lane	function	reviewer verdict	your verdict	reason
+XF44-0115	perdomain_l1e_needs_freeing	clean	clean	pure flag test on Xen-built per-domain L1 entries (mm.c:6273-6277); no guest input
+XF44-0115	free_perdomain_mappings	clean	clean	domain destruction only; frees L3/L2/L1 pages that Xen allocated, chooses xenheap or domheap free by page type, and clears the pointer (mm.c:6453-6500)
+XF44-0115	get_upper_mfn_bound	clean	clean	returns a clamp of host-global limits with no guest input (mm.c:6605-6614)
+XF44-0116	set_ad_bits	clean	clean	sets A/D bits with cmpxchg and leaves the guest entry alone if it changed (guest_walk.c:27-45)
+XF44-0116	map_domain_gfn	clean	clean	checks the GFN width, takes a page reference and drops it on the paging and shared exits (guest_walk.c:534-577); the nested-p2m lock mismatch it can reach belongs to the callee (X44-0124-01)
+XF44-0117	hap_make_monitor_table	clean	clean	allocates from the domain's HAP pool and only crashes that domain on OOM (hap.c:395-424)
+XF44-0117	hap_gva_to_gfn_real_mode	clean	clean	identity shift of the address (hap.c:846-850)
+XF44-0117	hap_update_paging_modes	clean	lead	locks the CR3 frame from the full 64-bit guest_cr[3] (hap.c:783,790), but vmx_load_pdptrs() populates the 32-bit-truncated frame under paging_lock (vmx.c:1641,1650); a PAE guest with CR3 bits 63:32 set thus gets a PoD populate under paging_lock, the lock-order BUG() chain XV-007 rated needs-lab as X44-0059-01; the row names CR3 as input but calls the lock order correct
+XF44-0119	mm_lock_paging	clean	clean	macro-generated lock at the highest order (mm-locks.h:389-391)
+XF44-0119	arch_acquire_resource_check	clean	clean	read-only predicate refusing foreign mappings into altp2m or nested-HVM domains (p2m-basic.c:213-227)
+XF44-0119	mm_write_unlock	clean	clean	balances the recursion count and restores the saved lock level (mm-locks.h:145-153)
+XF44-0120	ept_memory_type_changed	clean	clean	tests the root MFN, then invalidates EMT and syncs under the caller's lock (p2m-ept.c:1228-1237)
+XF44-0120	ept_p2m_init	clean	clean	sets the ops, the walk length and the invalidate mask, and returns -ENOMEM on failure (p2m-ept.c:1444-1482)
+XF44-0120	ept_p2m_uninit	clean	clean	verdict right but the reason is not: free_cpumask_var() is a plain xfree() and does not clear the pointer (cpumask.h:344-347); both callers free the struct or re-init straight away, and the race is the one in X44-0116-01
+XF44-0122	pod_eager_reclaim	clean	clean	bounded by the 32-entry history (asm/p2m.h:332) with the 512-page fallback from the XSA-150 design (101ce53266); with an empty cache and nothing reclaimable the domain runs out of PoD memory and is crashed, so the worst case is about one fault
+XF44-0122	pod_eager_record	clean	clean	ring buffer with a modulo index under pod_lock (p2m-pod.c:1145-1155)
+XF44-0122	pod_unlock_and_flush	clean	clean	drops pod_lock, clears the deferred nested flush under the caller's p2m lock (p2m-pod.c:492-498)
+XF44-0123	p2m_pt_init	clean	clean	domain-creation wiring of the ops (p2m-pt.c:1167-1184)
+XF44-0123	p2m_flags_to_access	clean	clean	converts stored PTE bits for the IOMMU comparison (p2m-pt.c:539-546)
+XF44-0123	p2m_pt_change_entry_type_range	clean	clean	splits the range into aligned head and tail per level (p2m-pt.c:976-1014); a range aligned at every level would only be the full 48-bit space, which callers clip below
+XF44-0124	set_typed_p2m_entry	clean	clean	refuses to replace special entries unless identical, and fixes M2P and PoD counts only for the entries it changed, on full and partial success (p2m.c:1059-1172)
+XF44-0124	p2m_put_gfn	clean	clean	unlocks the p2m it was given (p2m.c:339-344)
+XF44-0124	set_foreign_p2m_entry	clean	clean	4 KiB wrapper; callers run arch_acquire_resource_check() first (p2m.c:1175-1182)

@@ -1,0 +1,537 @@
+# r44 against QubesOS/xen dev-qubes 119f9b8f47 (22 Nov 2026), function by function
+# whole-file diffs of rangeset.c, rcupdate.c, credit.c, credit2.c and acpi/cpu_idle.c follow the table
+
+xen/arch/x86/time.c:stime2tsc	identical
+xen/arch/x86/time.c:update_secondary_system_time	identical
+xen/common/rangeset.c:rangeset_remove_range	changed
+    -        x->s = e + 1;
+    -        if ( x->s > x->e )
+    +        if ( x->e <= e )
+    +        else
+    +            x->s = e + 1;
+xen/common/rcupdate.c:rcu_idle_enter	identical
+xen/common/rcupdate.c:rcu_idle_exit	identical
+xen/common/sched/credit.c:__runq_insert	identical
+xen/common/sched/credit.c:csched_acct	identical
+xen/common/sched/credit.c:csched_unit_remove	identical
+xen/common/sched/credit.c:csched_deinit_pdata	identical
+xen/common/sched/credit.c:csched_tick	identical
+xen/common/sched/credit.c:csched_load_balance	identical
+xen/common/sched/credit.c:csched_schedule	changed
+    -    CSCHED_UNIT_CHECK(unit);
+    +    csched_unit_check(unit);
+    -    do {
+    +    for ( ; ; )
+    +    {
+    -    } while ( !unit_runnable_state(snext->unit) );
+    +        if ( unit_runnable_state(snext->unit) )
+    +            break;
+    +
+    +        /* Dropped snext is off the runq but still counted: uncount it. */
+    +        dec_nr_runnable(sched_cpu);
+    +    }
+    -    CSCHED_UNIT_CHECK(unit->next_task);
+    +    csched_unit_check(unit->next_task);
+xen/common/sched/credit.c:csched_dump_pcpu	identical
+xen/common/sched/credit2.c:csched2_res_pick	identical
+xen/common/sched/credit2.c:balance_load	identical
+xen/common/sched/credit2.c:migrate	identical
+xen/common/sched/credit2.c:cpu_runqueue_match	identical
+xen/common/sched/credit2.c:csched2_free_pdata	identical
+xen/common/sched/core.c:schedule_dump	changed
+    -        printk("Scheduler: %s (%s)\n", sched->name, sched->opt_name);
+    +        printk("Scheduler: %s (%s)\n", sched->ops->name, sched->ops->opt_name);
+    -        sched = &operations;
+    +        sched = &sched_idle_ops;
+
+======== diff -u r44 dev-qubes xen/common/rangeset.c
+--- /srv/lanes/xenwave/trees/r44/xen/common/rangeset.c	2026-07-29 18:59:28.000000000 +0000
++++ /srv/lanes/XV-020/tmp/devq/xen/common/rangeset.c	2026-11-22 22:40:57.000000000 +0000
+@@ -239,9 +239,10 @@
+             destroy_range(r, t);
+         }
+ 
+-        x->s = e + 1;
+-        if ( x->s > x->e )
++        if ( x->e <= e )
+             destroy_range(r, x);
++        else
++            x->s = e + 1;
+     }
+ 
+  out:
+
+======== diff -u r44 dev-qubes xen/common/rcupdate.c
+--- /srv/lanes/xenwave/trees/r44/xen/common/rcupdate.c	2026-07-29 18:59:28.000000000 +0000
++++ /srv/lanes/XV-020/tmp/devq/xen/common/rcupdate.c	2026-11-22 22:40:57.000000000 +0000
+@@ -31,21 +31,22 @@
+  * For detailed explanation of Read-Copy Update mechanism see -
+  * http://lse.sourceforge.net/locking/rcupdate.html
+  */
+-#include <xen/types.h>
+-#include <xen/kernel.h>
++#include <xen/bitops.h>
++#include <xen/cpu.h>
+ #include <xen/init.h>
++#include <xen/kernel.h>
+ #include <xen/param.h>
+-#include <xen/sections.h>
+-#include <xen/spinlock.h>
+-#include <xen/smp.h>
++#include <xen/percpu.h>
+ #include <xen/rcupdate.h>
+ #include <xen/sched.h>
+-#include <asm/atomic.h>
+-#include <xen/bitops.h>
+-#include <xen/percpu.h>
++#include <xen/sections.h>
++#include <xen/smp.h>
+ #include <xen/softirq.h>
+-#include <xen/cpu.h>
++#include <xen/spinlock.h>
+ #include <xen/stop_machine.h>
++#include <xen/types.h>
++
++#include <asm/atomic.h>
+ 
+ DEFINE_PER_CPU(unsigned int, rcu_lock_cnt);
+ 
+@@ -509,18 +510,18 @@
+     return 0;
+ }
+ 
+-int rcu_pending(int cpu)
++bool rcu_pending(unsigned int cpu)
+ {
+-    return __rcu_pending(&rcu_ctrlblk, &per_cpu(rcu_data, cpu));
++    return !!__rcu_pending(&rcu_ctrlblk, &per_cpu(rcu_data, cpu));
+ }
+ 
+ /*
+  * Check to see if any future RCU-related work will need to be done
+  * by the current CPU, even if none need be done immediately, returning
+- * 1 if so.  This function is part of the RCU implementation; it is -not-
++ * true if so.  This function is part of the RCU implementation; it is -not-
+  * an exported member of the RCU API.
+  */
+-int rcu_needs_cpu(int cpu)
++bool rcu_needs_cpu(unsigned int cpu)
+ {
+     struct rcu_data *rdp = &per_cpu(rcu_data, cpu);
+ 
+@@ -529,7 +530,7 @@
+ 
+ /*
+  * Timer for making sure the CPU where a callback is queued does
+- * periodically poke rcu_pedning(), so that it will invoke the callback
++ * periodically poke rcu_pending(), so that it will invoke the callback
+  * not too late after the end of the grace period.
+  */
+ static void rcu_idle_timer_start(void)
+@@ -588,7 +589,7 @@
+                                 IDLE_TIMER_PERIOD_MIN);
+ }
+ 
+-void rcu_check_callbacks(int cpu)
++void rcu_check_callbacks(unsigned int cpu)
+ {
+     struct rcu_data *rdp = &this_cpu(rcu_data);
+ 
+
+======== diff -u r44 dev-qubes xen/common/sched/credit.c
+--- /srv/lanes/xenwave/trees/r44/xen/common/sched/credit.c	2026-07-29 18:59:28.000000000 +0000
++++ /srv/lanes/XV-020/tmp/devq/xen/common/sched/credit.c	2026-11-22 22:40:57.000000000 +0000
+@@ -660,13 +660,15 @@
+     return &sr->_lock;
+ }
+ 
+-#ifndef NDEBUG
+ static inline void
+-__csched_unit_check(const struct sched_unit *unit)
++csched_unit_check(const struct sched_unit *unit)
+ {
+     struct csched_unit * const svc = CSCHED_UNIT(unit);
+     struct csched_dom * const sdom = svc->sdom;
+ 
++    if ( !IS_ENABLED(CONFIG_DEBUG) )
++        return;
++
+     BUG_ON( svc->unit != unit );
+     BUG_ON( sdom != CSCHED_DOM(unit->domain) );
+     if ( sdom )
+@@ -681,10 +683,6 @@
+ 
+     SCHED_STAT_CRANK(unit_check);
+ }
+-#define CSCHED_UNIT_CHECK(unit)  (__csched_unit_check(unit))
+-#else
+-#define CSCHED_UNIT_CHECK(unit)
+-#endif
+ 
+ /*
+  * Delay, in microseconds, between migrations of a UNIT between PCPUs.
+@@ -873,11 +871,12 @@
+     struct csched_unit *svc = CSCHED_UNIT(unit);
+ 
+     /*
+-     * We have been called by vcpu_migrate() (in schedule.c), as part
+-     * of the process of seeing if vc can be migrated to another pcpu.
++     * We have been called, as part of the process of seeing if vc can be
++     * migrated to another pcpu.
++     *
+      * We make a note about this in svc->flags so that later, in
+-     * csched_unit_wake() (still called from vcpu_migrate()) we won't
+-     * get boosted, which we don't deserve as we are "only" migrating.
++     * csched_unit_wake() we won't get boosted, which we don't deserve
++     * as we are "only" migrating.
+      */
+     set_bit(CSCHED_FLAG_UNIT_MIGRATING, &svc->flags);
+     return get_sched_res(_csched_cpu_pick(ops, unit, true));
+@@ -1862,7 +1861,7 @@
+     bool migrated = false;
+ 
+     SCHED_STAT_CRANK(schedule);
+-    CSCHED_UNIT_CHECK(unit);
++    csched_unit_check(unit);
+ 
+     if ( unlikely(tb_init_done) )
+     {
+@@ -1964,7 +1963,8 @@
+         dec_nr_runnable(sched_cpu);
+     }
+ 
+-    do {
++    for ( ; ; )
++    {
+         snext = __runq_elem(runq->next);
+ 
+         /* Tasklet work (which runs in idle UNIT context) overrides all else. */
+@@ -1992,7 +1992,12 @@
+         else
+             __runq_remove(snext);
+ 
+-    } while ( !unit_runnable_state(snext->unit) );
++        if ( unit_runnable_state(snext->unit) )
++            break;
++
++        /* Dropped snext is off the runq but still counted: uncount it. */
++        dec_nr_runnable(sched_cpu);
++    }
+ 
+     /*
+      * Update idlers mask if necessary. When we're idling, other CPUs
+@@ -2027,7 +2032,7 @@
+         set_timer(&spc->ticker, now + MICROSECS(prv->tick_period_us)
+                                 - now % MICROSECS(prv->tick_period_us) );
+ 
+-    CSCHED_UNIT_CHECK(unit->next_task);
++    csched_unit_check(unit->next_task);
+ }
+ 
+ static void
+@@ -2276,11 +2281,10 @@
+     }
+ }
+ 
+-static const struct scheduler sched_credit_def = {
++static const struct sched_ops sched_credit_def = {
+     .name           = "SMP Credit Scheduler",
+     .opt_name       = "credit",
+     .sched_id       = XEN_SCHEDULER_CREDIT,
+-    .sched_data     = NULL,
+ 
+     .global_init    = csched_global_init,
+ 
+
+======== diff -u r44 dev-qubes xen/common/sched/credit2.c
+--- /srv/lanes/xenwave/trees/r44/xen/common/sched/credit2.c	2026-07-29 18:59:28.000000000 +0000
++++ /srv/lanes/XV-020/tmp/devq/xen/common/sched/credit2.c	2026-11-22 22:40:57.000000000 +0000
+@@ -666,15 +666,15 @@
+  * runq, _always_ happens by means of tickling:
+  *  - when an unit wakes up, it calls csched2_unit_wake(), which calls
+  *    runq_tickle();
+- *  - when a migration is initiated in schedule.c, we call csched2_res_pick(),
++ *  - when a migration is initiated, we call csched2_res_pick(),
+  *    csched2_unit_migrate() (which calls migrate()) and csched2_unit_wake().
+  *    csched2_res_pick() looks for the least loaded runq and return just any
+  *    of its processors. Then, csched2_unit_migrate() just moves the unit to
+  *    the chosen runq, and it is again runq_tickle(), called by
+  *    csched2_unit_wake() that actually decides what pcpu to use within the
+  *    chosen runq;
+- *  - when a migration is initiated in sched_credit2.c, by calling  migrate()
+- *    directly, that again temporarily use a random pcpu from the new runq,
++ *  - when a migration is initiated, by calling migrate() directly,
++ *    that again temporarily use a random pcpu from the new runq,
+  *    and then calls runq_tickle(), by itself.
+  */
+ 
+@@ -2153,13 +2153,15 @@
+     set_timer(&sdom->repl_timer, sdom->next_repl);
+ }
+ 
+-#ifndef NDEBUG
+ static inline void
+ csched2_unit_check(const struct sched_unit *unit)
+ {
+     struct csched2_unit * const svc = csched2_unit(unit);
+     struct csched2_dom * const sdom = svc->sdom;
+ 
++    if ( !IS_ENABLED(CONFIG_DEBUG) )
++        return;
++
+     BUG_ON( svc->unit != unit );
+     BUG_ON( sdom != csched2_dom(unit->domain) );
+     if ( sdom )
+@@ -2173,10 +2175,6 @@
+     }
+     SCHED_STAT_CRANK(unit_check);
+ }
+-#define CSCHED2_UNIT_CHECK(unit)  (csched2_unit_check(unit))
+-#else
+-#define CSCHED2_UNIT_CHECK(unit)
+-#endif
+ 
+ static void *cf_check
+ csched2_alloc_udata(const struct scheduler *ops, struct sched_unit *unit,
+@@ -3244,7 +3242,7 @@
+ 
+     SCHED_STAT_CRANK(unit_insert);
+ 
+-    CSCHED2_UNIT_CHECK(unit);
++    csched2_unit_check(unit);
+ }
+ 
+ static void cf_check
+@@ -3514,9 +3512,11 @@
+ 
+         /*
+          * If this is on a different processor, don't pull it unless
+-         * its credit is at least CSCHED2_MIGRATE_RESIST higher.
++         * its credit is at least CSCHED2_MIGRATE_RESIST higher, or the
++         * processor was tickled for it.
+          */
+         if ( sched_unit_master(svc->unit) != cpu
++             && svc->tickled_cpu != cpu
+              && snext->credit + CSCHED2_MIGRATE_RESIST > svc->credit )
+         {
+             SCHED_STAT_CRANK(migrate_resisted);
+@@ -3593,7 +3593,7 @@
+     bool migrated = false;
+ 
+     SCHED_STAT_CRANK(schedule);
+-    CSCHED2_UNIT_CHECK(currunit);
++    csched2_unit_check(currunit);
+ 
+     BUG_ON(!cpumask_test_cpu(sched_cpu, &csched2_priv(ops)->initialized));
+ 
+@@ -3775,7 +3775,7 @@
+     currunit->next_task = snext->unit;
+     snext->unit->migrated = migrated;
+ 
+-    CSCHED2_UNIT_CHECK(currunit->next_task);
++    csched2_unit_check(currunit->next_task);
+ }
+ 
+ static void
+@@ -4230,11 +4230,10 @@
+     xfree(prv);
+ }
+ 
+-static const struct scheduler sched_credit2_def = {
++static const struct sched_ops sched_credit2_def = {
+     .name           = "SMP Credit Scheduler rev2",
+     .opt_name       = "credit2",
+     .sched_id       = XEN_SCHEDULER_CREDIT2,
+-    .sched_data     = NULL,
+ 
+     .global_init    = csched2_global_init,
+ 
+
+======== diff -u r44 dev-qubes xen/arch/x86/acpi/cpu_idle.c
+--- /srv/lanes/xenwave/trees/r44/xen/arch/x86/acpi/cpu_idle.c	2026-12-19 11:31:47.058124311 +0000
++++ /srv/lanes/XV-020/tmp/devq/xen/arch/x86/acpi/cpu_idle.c	2026-11-22 22:40:57.000000000 +0000
+@@ -44,6 +44,7 @@
+ #include <xen/smp.h>
+ #include <xen/softirq.h>
+ #include <xen/trace.h>
++#include <xen/xvmalloc.h>
+ 
+ #include <asm/apic.h>
+ #include <asm/cpuidle.h>
+@@ -150,7 +151,7 @@
+ static bool __read_mostly local_apic_timer_c2_ok;
+ boolean_param("lapic_timer_c2_ok", local_apic_timer_c2_ok);
+ 
+-struct acpi_processor_power *__read_mostly processor_powers[NR_CPUS];
++struct acpi_processor_power **__read_mostly processor_powers;
+ 
+ /*
+  * This field starts out as zero, and can be set to -1 just to signal it has
+@@ -440,7 +441,7 @@
+ 
+         if ( cpu_online(cpu) )
+             print_acpi_power(cpu, power);
+-        else if ( park_offline_cpus )
++        else
+             printk("CPU%u parked in state %u (C%u)\n", cpu,
+                    power->last_state ? power->last_state->idx : 1,
+                    power->last_state ? power->last_state->type : 1);
+@@ -451,7 +452,9 @@
+ 
+ static int __init cf_check cpu_idle_key_init(void)
+ {
+-    register_keyhandler('c', dump_cx, "dump ACPI Cx structures", 1);
++    if ( processor_powers )
++        register_keyhandler('c', dump_cx, "dump ACPI Cx structures", 1);
++
+     return 0;
+ }
+ __initcall(cpu_idle_key_init);
+@@ -1069,6 +1072,24 @@
+      */
+     if ( c->vendor == X86_VENDOR_INTEL )
+         flags->bm_control = 0;
++
++    if ( (c->vendor & (X86_VENDOR_AMD | X86_VENDOR_HYGON)) &&
++         c->family >= 0x17 )
++    {
++        /*
++         * For all AMD Zen or newer CPUs that support C3, caches
++         * should not be flushed by software while entering C3
++         * type state. Set bm_check to 1 so that Xen doesn't
++         * need to execute cache flush operation.
++         */
++        flags->bm_check = 1;
++        /*
++         * In current AMD C state implementation ARB_DIS is no longer
++         * used. So set bm_control to zero to indicate ARB_DIS is not
++         * required while entering C3 type state.
++         */
++        flags->bm_control = 0;
++    }
+ }
+ 
+ #define VENDOR_INTEL                   (1)
+@@ -1318,7 +1339,7 @@
+      * If we've just learned of more available C states, wake the CPU if
+      * it's parked, so it can go back to sleep in perhaps a deeper state.
+      */
+-    if ( park_offline_cpus && apic_id != BAD_APICID )
++    if ( apic_id != BAD_APICID )
+     {
+         unsigned long flags;
+ 
+@@ -1345,6 +1366,9 @@
+     if ( vendor_override > 0 )
+         return 0;
+ 
++    if ( !processor_powers )
++        return -ENOMEM;
++
+     print_cx_pminfo(acpi_id, power);
+ 
+     cpu_id = get_cpu_id(acpi_id);
+@@ -1521,12 +1545,14 @@
+ #ifdef CONFIG_PM_STATS
+ uint32_t pmstat_get_cx_nr(unsigned int cpu)
+ {
+-    return processor_powers[cpu] ? processor_powers[cpu]->count : 0;
++    return processor_powers && processor_powers[cpu]
++           ? processor_powers[cpu]->count : 0;
+ }
+ 
+ int pmstat_get_cx_stat(unsigned int cpu, struct pm_cx_stat *stat)
+ {
+-    struct acpi_processor_power *power = processor_powers[cpu];
++    struct acpi_processor_power *power = processor_powers
++                                         ? processor_powers[cpu] : NULL;
+     uint64_t idle_usage = 0, idle_res = 0;
+     uint64_t last_state_update_tick, current_stime, current_tick;
+     uint64_t usage[ACPI_PROCESSOR_MAX_POWER] = { 0 };
+@@ -1703,6 +1729,15 @@
+     if ( !xen_cpuidle )
+         return 0;
+ 
++    processor_powers = xvzalloc_array(struct acpi_processor_power *,
++                                      nr_cpu_ids);
++    if ( !processor_powers )
++    {
++        printk("CPUIDLE: disabled - not enough memory\n");
++        xen_cpuidle = 0;
++        return -ENOMEM;
++    }
++
+     mwait_idle_init(&cpu_nfb, false);
+     cpu_nfb.notifier_call(&cpu_nfb, CPU_UP_PREPARE, cpu);
+     cpu_nfb.notifier_call(&cpu_nfb, CPU_ONLINE, cpu);
+
+======== dev-qubes functions fetched with git show on the lab host (not in the local copy)
+--- xen/common/sched/rt.c
+--- xen/arch/x86/hpet.c
+--- xen/common/sched/null.c
+static void move_repl_timer(const struct scheduler *ops, unsigned int old_cpu)
+{
+    struct rt_private *prv = rt_priv(ops);
+    /*
+     * Use the cpupool of the scheduler: the one of the scheduling resource
+     * is already cleared when this is called from rt_deinit_pdata().
+     */
+    const struct cpupool *c = ops->cpupool;
+    unsigned int new_cpu = c ? cpumask_cycle(old_cpu, c->res_valid)
+                             : nr_cpu_ids;
+
+    /*
+     * Make sure the timer run on one of the cpus that are still available
+     * to this scheduler. If there aren't any left, it means it's the time
+     * to just kill it.
+     */
+    if ( new_cpu >= nr_cpu_ids )
+    {
+        kill_timer(&prv->repl_timer);
+        dprintk(XENLOG_DEBUG, "RTDS: timer killed on cpu %d\n", old_cpu);
+    }
+    else
+    {
+        migrate_timer(&prv->repl_timer, new_cpu);
+    }
+}
+static int reprogram_hpet_evt_channel(
+    struct hpet_event_channel *ch,
+    s_time_t expire, s_time_t now, int force)
+{
+    int64_t delta;
+    int ret;
+
+    if ( ch->flags & HPET_EVT_DISABLE )
+        return 0;
+
+    if ( unlikely(expire <= 0) )
+    {
+        ASSERT_UNREACHABLE();
+        return -ETIME;
+    }
+
+    delta = expire - now;
+    if ( (delta <= 0) && !force )
+        return -ETIME;
+
+    ch->next_event = expire;
+
+    ASSERT(expire != STIME_MAX);
+
+    delta = max_t(int64_t, delta, MIN_DELTA_NS);
+    delta = ns2ticks(delta, ch->shift, ch->mult);
+
+    if ( delta > UINT32_MAX )
+    {
+        hpet_write32(hpet_read32(HPET_COUNTER), HPET_Tn_CMP(ch->idx));
+        return 0;
+    }
+
+    do {
+        ret = hpet_next_event(delta, ch->idx);
+        delta += delta;
+    } while ( ret && force );
+
+    return ret;
+}

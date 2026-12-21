@@ -1,0 +1,27 @@
+lane	function	reviewer verdict	your verdict	reason
+XF44-0156	_find_iommu_for_device	clean	clean	Returns NULL for an IOMMU's own MSI and otherwise defers to find_iommu_for_device(); it uses only the pdev's SBDF. The lazy entry copy it can trigger is X44-0158-01, outside this function.
+XF44-0156	get_intremap_entry	clean	clean	The index bound is only an ASSERT (off in release builds), but every caller passes an offset allocated from the same table's bitmap, or a pin_2_idx value for a full-size IO-APIC table; the bdf/req_id mismatch is the caller's defect (X44-0156-01).
+XF44-0156	intremap_table_entries	clean	clean	Size from the table's page order; wrong only for a NULL table, which only the X44-0156-01 caller path produces.
+XF44-0157	clear_iommu_pte_present	clean	clean	Called with mapping_lock held on a table MFN from iommu_pde_from_dfn(); pfn_to_pde_idx() keeps the index below 512.
+XF44-0157	queue_free_pt	clean	clean	Recursion bounded by next_level < level in Xen-written tables; the unlocked call sites are X44-0157-01, not this function.
+XF44-0157	iommu_pde_from_dfn	clean	clean	No guest-controlled issue. dom0-only note: a present superpage entry whose mfn is 0 fails the split test at line 306 (`&& next_table_mfn`) and is then walked as if MFN 0 were a page table; guests never own MFN 0 (dom_io holds the first 1 MiB), so only hardware-domain identity maps could hit it.
+XF44-0158	allocate_domain_resources	clean	clean	Allocates the root table under mapping_lock; no inputs.
+XF44-0158	amd_iommu_clear_root_pgtable	clean	clean	Clears the root under mapping_lock during teardown.
+XF44-0158	amd_iommu_alloc_root	clean	clean	Allocates the root only when missing and not dom_io; callers hold mapping_lock.
+XF44-0159	iommu_iotlb_flush_all	clean	clean	Skips zero flags, adds IOMMU_FLUSHF_all, crashes a domU on failure; flags come from Xen code.
+XF44-0159	iommu_teardown	clean	clean	Checks platform_ops before the vendor call.
+XF44-0159	iommu_legacy_map	clean	clean	Asserts no IOMMUF_preempt, maps, then flushes with the returned flags unless iommu_dont_flush_iotlb is set.
+XF44-0160	pcie_aer_get_firmware_first	clean	clean	Reads HEST firmware data for a pdev during VT-d quirk handling (quirks.c:552); no guest input.
+XF44-0160	deassign_device	clean	clean	Reassigns phantom functions before the base and leaves partial state on error, but pci_release_devices() keeps failed devices on the domain and stops its teardown, so no table is freed under a live context; the quarantine init it calls is EXP-U39-06.
+XF44-0160	pcidevs_unlock	clean	clean	Plain recursive unlock.
+XF44-0162	unmap_vtd_domain_page	clean	clean	Wrapper around unmap_domain_page().
+XF44-0162	ioapic_to_drhd	clean	clean	List walk keyed by an IO-APIC ID from Xen's own IO-APIC code.
+XF44-0162	map_vtd_domain_page	clean	clean	Wrapper around map_domain_page() for machine addresses Xen holds.
+XF44-0163	msi_msg_write_remap_rte	clean	clean	Finds the DRHD and forwards; the defects are in msi_msg_to_remap_entry() (X44-0163-02, X44-0163-03).
+XF44-0163	update_irte	clean	clean	128-bit cmpxchg under intremap.lock; the check of the old value is debug-only, and hardware never writes IRTEs.
+XF44-0163	hpetid_to_bdf	clean	clean	Boot-time HPET lookup from ACPI data; it uses hpet_to_drhd() without a NULL check, but no guest reaches it.
+XF44-0164	iommu_get_fault_reason	clean	clean	The hardware fault reason is bounds-checked against both message tables.
+XF44-0164	dma_msi_unmask	clean	clean	Clears the fault-event mask bit under register_lock.
+XF44-0164	did_to_domain_id	clean	clean	DID bounded by cap_ndoms and checked against the domid bitmap.
+XF44-0161	(no clean rows)	none	none	LEDGER.tsv has 10 unreachable rows and 1 lead, so there is nothing to sample; the unreachable reasons match the code (dom0, boot and shutdown paths).
+XF44-0165	(no clean rows)	none	none	LEDGER.tsv has 18 unreachable rows and 6 leads, so there is nothing to sample; the unreachable reasons match the code (dom0, boot and teardown paths).
