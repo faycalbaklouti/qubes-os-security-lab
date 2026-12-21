@@ -47,19 +47,22 @@ install_arm() {
 }
 
 reboot_frontends() {
-    local pids=() q
+    local pids=() q p
     for q in "$@"; do
         qvm-shutdown --force --wait --timeout 60 "$q" >/dev/null 2>&1 || true
     done
     for q in "$@"; do
-        qvm-start --skip-if-running "$q" >/dev/null 2>&1 &
+        qvm-start --skip-if-running "$q" >>"$D/logs/vm-start.log" 2>&1 &
         pids+=($!)
-        if [ "${#pids[@]}" -ge 4 ]; then
-            wait "${pids[@]}" || return 1
+        if [ "${#pids[@]}" -ge 2 ]; then
+            for p in "${pids[@]}"; do wait "$p" || true; done
             pids=()
         fi
     done
-    [ "${#pids[@]}" -gt 0 ] && wait "${pids[@]}"
+    for p in "${pids[@]}"; do wait "$p" || true; done
+    for q in "$@"; do
+        qvm-check --running -q "$q" 2>/dev/null || qvm-start --skip-if-running "$q" >>"$D/logs/vm-start.log" 2>&1 || return 1
+    done
     sleep 5
 }
 

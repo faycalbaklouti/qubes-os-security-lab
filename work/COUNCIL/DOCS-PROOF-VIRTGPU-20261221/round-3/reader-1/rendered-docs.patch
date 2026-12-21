@@ -1,0 +1,425 @@
+diff --git a/proofs/QubesOS__qubes-virtgpu-host__xen-grant-lifetime/README.md b/proofs/QubesOS__qubes-virtgpu-host__xen-grant-lifetime/README.md
+index c18a445dd..3f0a6dc8b 100644
+--- a/proofs/QubesOS__qubes-virtgpu-host__xen-grant-lifetime/README.md
++++ b/proofs/QubesOS__qubes-virtgpu-host__xen-grant-lifetime/README.md
+@@ -1,29 +1,73 @@
+-# qubes-virtgpu-host, Xen build: replies go through a guest mapping that is already gone
++# qubes-virtgpu-host, Xen build: ring replies can use a stale guest mapping
+ 
+-The Xen build of the VirtIO-GPU device server unmaps a guest's ring page before rutabaga writes its reply there. The reply then crashes the server, or it lands in whatever the server mapped at that address in the meantime. This was shown with real Xen grants between two qubes on bare-metal Qubes OS 4.3.2, before and after a prototype fix and with the fix reverted.
++The Xen build of the VirtIO-GPU device server can unmap a guest's ring page while a Wayland cross-domain context still writes its replies there. The reply then crashes the server or lands in a new mapping at that address.
++
++Before `20d5660e3291`, this happened on every ring attachment. The 14 December runs showed it on `b81683f9b12d` with real Xen grants between two qubes on bare-metal Qubes OS 4.3.2. On 21 December, a harness showed that on main at `5b5ebc7c0740` three guest commands still unmap a ring page that a context holds: unref, detach-backing and a second attach-backing.
++
++The server isn't packaged or used in Qubes OS yet, so no user is affected today. This page stays in our tracker until a Xen preview package ships the server and a live two-domain run confirms the three commands on that code.
+ 
+ | | |
+ |---|---|
+-| Project | [QubesOS/qubes-virtgpu-host][project], main at `b81683f9b12d`, unchanged on 18 December 2026 |
+-| Kind | bug, `[bug:low]`. Not a security issue today, because no system can run this code (see below). |
+-| Code | `sglist_to_rutabaga_iovecs()` in [`renderer.rs`][renderer], the statement at line 119 |
+-| Fix state | Not sent. A prototype fix is in `prototype-fix/`. |
++| Project | [QubesOS/qubes-virtgpu-host][project]: audited at `b81683f9b12d`, checked again at `5b5ebc7c0740`, main on 21 December 2026 |
++| Kind | `[bug:low]`, tracker only. Not a security issue today, because no Qubes OS package ships the server. |
++| Code on main | the unref, detach-backing and attach-backing handlers in [`renderer.rs`][renderer-main] |
++| Upstream fix | [`20d5660e3291`][upstream-fix] keeps the mappings while the resource exists.  |
++| Our fix | Not sent. `prototype-fix/` targets `b81683f9b12d`. |
+ 
+ ## What goes wrong
+ 
+-The server turns the guest's scatter list into raw pointers for rutabaga. Line 119 takes each pointer from a guard that lives only until the end of that statement. With the `xen` feature of vm-memory, dropping the guard unmaps the grant (`munmap` and `IOCTL_GNTDEV_UNMAP_GRANT_REF`). rutabaga's cross-domain context keeps the pointers and writes its replies through them later.
++The server converts the guest's scatter list into raw pointers for rutabaga_gfx, each taken from a guard. With vm-memory's `xen` feature, dropping a guard unmaps the grant. The drop calls `munmap` and `IOCTL_GNTDEV_UNMAP_GRANT_REF`. qubes-vhost-frontend maps all guest memory outside the virtqueues as lazy grant mappings, so every guest blob gets such guards. Without `xen`, guest memory stays mapped while the server runs.
++
++When the guest attaches a blob, the cross-domain context copies the pointers and later writes replies through them. For `GET_IMAGE_REQUIREMENTS` the reply values come from the guest's request, for example `strides[0]` is four times the width.
+ 
+-qubes-vhost-frontend maps all guest memory outside the virtqueues this lazy way, so every guest blob takes this path. Any Wayland client in the guest gets there: it creates a cross-domain context and a ring blob, attaches the blob, sends `INIT` and then a query. For `GET_IMAGE_REQUIREMENTS` the reply values come from the guest's request, for example `strides[0]` is four times the width.
++On `b81683f9b12d`, a guard lived only until the end of the statement that took its pointer. That was line 119 of `sglist_to_rutabaga_iovecs()` in [`renderer.rs`][renderer]. So the ring page was gone before the first reply. Any Wayland client in the guest got there: it creates a cross-domain context and a ring blob, attaches the blob, sends `INIT` and then a query.
+ 
+-Without `xen`, guest memory stays mapped while the server runs.
++Since `20d5660e3291`, the server keeps the guards on the resource until one of three guest commands drops them:
++
++| Guest command | What happens to the guards |
++|---|---|
++| `RESOURCE_UNREF` | dropped with the resource |
++| `RESOURCE_DETACH_BACKING` | cleared |
++| a second `RESOURCE_ATTACH_BACKING` | replaced by new ones |
++
++Neither the server nor rutabaga_gfx detaches the blob from its contexts in these three, so the next reply on that ring writes through a stale pointer. The Linux guest driver detaches a buffer from its context when the guest closes the handle, before the unref, so an ordinary guest doesn't take this path. A qube whose kernel skips the detach does. By the source, the three commands work with the default capset, cross-domain only, and with `-c drm,cross-domain` from the README.
+ 
+ ## Why it isn't a security issue yet
+ 
+-The server's README says "This is NOT used in Qubes YET", and none of the Qubes OS repositories checked has a package of it ([package check](../QubesOS__qubes-virtgpu-host__no-preview-packages/README.md)). The published frontend can't drive the server either: it never offers the backend-request channel that the server needs. That was true of the audited frontend `890f0694` and, by a search of its source, of its newer head `2df70bc8` on 18 December. Once a Xen preview of the device ships with this code, a guest could place values from its own request in unrelated memory of the device server. The kind should then be judged again.
++The server's README still says "This is NOT used in Qubes YET", and now adds that the server will be in the upcoming technical preview of VirtIO-GPU support. Checks on 14 and 18 December found no server package in the Qubes OS repositories checked ([package check](../QubesOS__qubes-virtgpu-host__no-preview-packages/README.md)).
++
++ The published qubes-vhost-frontend never offers the backend-request channel. That holds for the audited `890f0694` and, by its source, for its newer head `2df70bc8` on 18 December. The server needed that channel until [`c1a7709aeaa1`][optional-backend] made it optional, so by the source the two can now run together on Xen.
++
++In the README's Xen setup the server runs in dom0. Once a Xen preview ships with this code, a qube whose kernel skips the detach could crash the server. It could also make the server write a reply, with values from the qube's request, into whatever the server has mapped at that address since. That would be memory corruption in a dom0 process caused by a qube, which is inside the Qubes threat model. The classification will then be reassessed.
++
++## Results on main, 21 December
+ 
+-## Results
++The harness used the server's real `Renderer` at `5b5ebc7c0740` with its pinned dependencies. `poc/gntshim.c` stood in for `/dev/xen/gntdev`, so no Xen, frontend or guest kernel took part. Each run attaches one granted 4 KiB page as the query ring of a cross-domain context and sends `INIT`. It then takes one step and asks `GET_IMAGE_REQUIREMENTS` about a 64x64 ARGB8888 image. With reuse, the harness makes an unrelated mapping after the step.
+ 
+-Each run attaches one granted page as the cross-domain query ring and sends `INIT` and `GET_IMAGE_REQUIREMENTS` for a 64x64 ARGB8888 image. The granting qube acts as the guest and reads its page back. The mapping qube runs the server's real `Renderer` over `/dev/xen/gntdev`, set up as qubes-vhost-frontend sets it up.
++| Step | No reuse | Reuse |
++|---|---|---|
++| none (control) | exit 0, and the guest page gets the reply | same; unrelated page stays 0 |
++| unref, detach-backing or a second attach-backing | `SIGSEGV` in the freed page, exit 139 | exit 0, but the reply lands in the unrelated page and the guest page stays empty |
++| context detach, then unref | the query fails cleanly, exit 0 | same; unrelated page stays 0 |
++
++After a second attach-backing with reuse, the new ring page stays empty too. The control shows that `20d5660e3291` fixed the 14 December case. The last row follows the Linux driver's order.
++
++From [the harness log](logs/5b5ebc7-harness.log), unref while attached, with reuse:
++
++```text
++=== RUN mode=unref reuse=1
++[gntshim] mmap grant ref=9 len=4096 -> va=0x7e0277b3e000
++[gntshim] munmap va=0x7e0277b3e000 len=4096
++[gntshim] UNMAP_GRANT_REF index=0x0
++[harness] RESOURCE_UNREF while attached: ok=true
++[harness] unrelated host mapping placed at 0x7e0277b3e000
++RESULT: guest page of grant ref 9: strides[0]=0 size=0
++RESULT: unrelated host mapping first word: 256
++```
++
++## Results on b81683f9b12d, 14 December
++
++These runs used real Xen grants between two qubes. Each run attaches one granted page as the cross-domain query ring and sends `INIT` and `GET_IMAGE_REQUIREMENTS` for a 64x64 ARGB8888 image. The granting qube stands in for the guest and reads its page back afterwards. The mapping qube runs the server's real `Renderer` over `/dev/xen/gntdev` with the qubes-vhost-frontend setup.
+ 
+ | Mode | Unmodified server | With the prototype fix |
+ |---|---|---|
+@@ -46,19 +90,25 @@ RESULT: granting domain reads its page: strides[0]=256 size=16384
+ 
+ ## Where it ran
+ 
+-- [Bare metal](logs/live-two-domain-bare-metal.log), 14 Dec 14:16 UTC, KSM off: Qubes OS 4.3.2 with Xen 4.19.6 (`xen-hypervisor-4.19.6-7.fc41`), `qubes-core-dom0-4.3.53-1.fc41` and the qube kernel `6.18.66-2.qubes.fc41`. Both PVH qubes use `fedora-44-xfce`. It ran the unmodified server, the fix and the fix reverted, in all three modes.
++- [Bare metal](logs/live-two-domain-bare-metal.log), 14 Dec 14:16 UTC, KSM off: Qubes OS 4.3.2 with Xen 4.19.6 (`xen-hypervisor-4.19.6-7.fc41`) and `qubes-core-dom0-4.3.53-1.fc41`. The qube kernel is `6.18.66-2.qubes.fc41`, and both PVH qubes use `fedora-44-xfce`. It ran the unmodified server, the fix and the fix reverted, in all three modes.
+ - [Nested in KVM](logs/live-two-domain-nested.log), 14 Dec 10:57 UTC, KSM on at L0: the same versions, with the unmodified server and the fix.
+ - Harness on a build host, KSM on: `poc/gntshim.c` stands in for `/dev/xen/gntdev`, without Xen. It ran the unmodified server, the fix and the fix reverted (logs `harness-*.log` and [fix-reverted.log](logs/fix-reverted.log)).
++- Harness on the same build host, 21 Dec 11:19 UTC, KSM on: a Fedora 44 container with rustc 1.100.1 and virglrenderer 1.3.0 built `5b5ebc7c0740` with `cargo build --locked --release --features xen`. Ten runs covered five steps with and without reuse ([log](logs/5b5ebc7-harness.log)).
+ 
+ The bare-metal and nested runs give the same results. [build-and-unit-tests.log](logs/build-and-unit-tests.log) shows the three server builds of the bare-metal run and the crate's 9 unit tests, which pass before and after the fix, with and without `--features xen`. Nothing in these results depends on timing or memory use, so KSM doesn't affect them.
+ 
+-## The prototype fix
++## The fixes
++
++Upstream commit [`20d5660e3291`][upstream-fix], "Store PtrGuards for locally mmapped sglists", keeps the guards in the resource.
+ 
+-[`prototype-fix/0001-renderer-keep-guest-memory-mapped-while-rutabaga-use.patch`](prototype-fix/0001-renderer-keep-guest-memory-mapped-while-rutabaga-use.patch) changes only `renderer.rs` (+60, -17). It keeps the guards with the pointers for the resource's lifetime. On `DETACH_BACKING` and `RESOURCE_UNREF` it first detaches the resource from every context that holds a copy of the pointers, and only then drops the guards. It rejects a second `ATTACH_BACKING` on the same resource. It isn't a proposed patch.
++[`prototype-fix/0001-renderer-keep-guest-memory-mapped-while-rutabaga-use.patch`](prototype-fix/0001-renderer-keep-guest-memory-mapped-while-rutabaga-use.patch) changes only `renderer.rs` (+60, -17). It keeps the guards with the pointers for as long as the resource exists. On `DETACH_BACKING` and `RESOURCE_UNREF` it first detaches the resource from every context that holds a copy of the pointers, and only then drops the guards. It rejects a second `ATTACH_BACKING` on the same resource. Upstream has only the first part. The prototype no longer applies to main and isn't proposed for merge.
+ 
+ ## How to run it again
+ 
+-These steps weren't rerun for this page.
++The 21 December harness is `poc/xen-iovec-gntshim.rs`, adapted to the API on main and built as an example of the crate with the forks that `Cargo.lock` pins. The adapted harness isn't in this folder. `poc/xen-iovec-live.rs` and its dom0 script need the same changes before a live run on main.
++
++<details>
++<summary>Steps for the 14 December runs on b81683f9b12d, not rerun for this page</summary>
+ 
+ 1. Check out qubes-virtgpu-host at `b81683f9b12d` as `src/qubes-virtgpu-host`, a copy with the prototype fix applied as `src/vgh-fix`, and a copy with the fix reverted.
+ 2. For each copy, make a Cargo project two folders below the folder that holds `src/`. It takes `poc/Cargo.toml.stock` or `poc/Cargo.toml.fixed` as its `Cargo.toml` (for the reverted copy, change the path in it), `poc/build.rs`, `poc/xen-iovec-live.rs` as `src/main.rs` and `poc/gntalloc_helper.c` in its `src/`. Build with `cargo build --release`.
+@@ -67,30 +117,78 @@ These steps weren't rerun for this page.
+ 
+ The harness runs need no Xen. Build `poc/xen-iovec-gntshim.rs` the same way and `poc/gntshim.c` as a shared library, then start the binary with `LD_PRELOAD` set to it and `FAKE_GUESTMEM` set as `gntshim.c` describes. `HARNESS_REUSE=1` or `HARNESS_UNREF=1` selects the other two modes.
+ 
++</details>
++
+ ## Not tested
+ 
+-- The real frontend. It can't drive the server yet, so the runs use the server's `Renderer` directly over real grants.
++- A live Xen run on main.  A live run needs bare-metal Qubes OS 4.3.2 with two throwaway PVH qubes. There the control should put the reply into the page of the granting qube, and each of the three commands should crash the server or hit the unrelated mapping.
++- The cross-thread case, where the cross-domain worker writes a channel-ring reply while the vring thread unmaps the page. Source inspection only.
++- The real frontend. On 14 December the frontend couldn't drive the server, so the runs used `Renderer` directly over real grants.
+ - A real Wayland compositor and a real GPU.
+ - A first attempt with one qube that granted a page to itself and mapped it back crashed that qube's own kernel on the next `fork()` ([log](logs/live-single-qube-first-attempt.log), which ends where the qube died). The server never maps its own grants, so the runs moved to two qubes, and the cause of that crash wasn't looked into.
+ 
++## Two other defects on main
++
++Both affect only availability. No security impact was demonstrated.
++
++### Release eventfds and the 16-bit epoll token
++
++Since `08ded1c5ab99`, the server registers the release eventfd of each shareable blob with its fd number as the epoll token ([`device.rs`][device-main]). vhost-user-backend 0.24.0 cuts the token to 16 bits, so an eventfd numbered 65536 or higher is handled under the wrong token. Depending on the cut value, the worker then spins with an error line per wakeup, reads a vring kick fd or stops.
++
++A qube can't get there with the default open-file limit. The running server kept the inherited soft limit of 1024 in both capset modes ([log](logs/5b5ebc7-fd-limit.log)), and nothing in the server or its dependencies raises it. When the eventfd fires, the server completes the unref on the control queue even if it came on the cursor queue, which can stop the qube's own GPU device. If a preview package raises the limit above 65536, this needs another look.
++
++### Shareable guest blobs and `get_os_handle()`
++
++Since `658e9b673a7f`, a shareable guest blob from a qube reaches `get_os_handle()` in the QubesOS fork of rust-vmm. That function turns each entry into `len / 4096` pages before it asks gntdev for them. In the harness, one `CREATE_BLOB` command with 4 KiB of entries made the server try a 2 GiB allocation and abort under a 1.5 GiB address-space limit ([log](logs/5b5ebc7-shareable-blob.log)). By the source, only the first entry is checked against the guest region, the page address can overflow, and the rutabaga fork has an `unwrap()` that panics on `EMFILE`. Each exported page is still a grant of the qube itself, which Xen checks, so these are crash and memory bugs of the server.
++
++By the source, the fork that main pins, `ec9b7409aa7b`, still has the three cross-domain bugs of the [rutabaga_gfx page](../magma-gpu__rutabaga_gfx__cross-domain-guest-commands/README.md).
++
+ ## Files
+ 
++- `logs/5b5ebc7-harness.log`: the 21 December harness runs on main, and the descriptors of the running server.
++- `logs/5b5ebc7-fd-limit.log`: the server's open-file limit in both capset modes.
++- `logs/5b5ebc7-shareable-blob.log`: the shareable-blob runs, and the check that libvirglrenderer has no symbol that changes resource limits.
+ - `logs/live-two-domain-bare-metal.log`: the bare-metal run, three arms and three modes.
+ - `logs/live-two-domain-nested.log`: the run nested in KVM, unmodified and fixed.
+ - `logs/live-single-qube-first-attempt.log`: the dropped single-qube attempt.
+ - `logs/build-and-unit-tests.log`: the builds and unit tests for the bare-metal run.
+ - `logs/cleanup-check.log`: both throwaway qubes and the working folder were gone after the bare-metal run.
+-- `logs/harness-*.log` and `logs/fix-reverted.log`: the harness runs. `fix-reverted.log` also has the reverted arms of the rutabaga and virglrenderer findings of the same audit.
++- `logs/harness-*.log` and `logs/fix-reverted.log`: the harness runs of 14 December. `fix-reverted.log` also has the reverted arms of the rutabaga and virglrenderer findings of the same audit.
+ - `poc/`: the programs and the two dom0 scripts.
+ - `prototype-fix/`: the prototype fix that ran in these tests.
+ 
+-The logs are unchanged apart from these replacements: lab host names became "lab host", "bare-metal host 2" and "nested dom0". The two qubes of each run are named `granter` and `mapper` by their role, and the qube name of the dropped attempt is `test-qube`. Working folders of the audit became `<work>`, and the names of the audit and of its verification pass became "audit" and "verifier". The dom0 script of the bare-metal run, `poc/dom0-run-bare-metal.sh`, was removed with its working folder after the run. The verification session record supplied the full script. [preview-packages-check.log](../QubesOS__qubes-virtgpu-host__no-preview-packages/logs/preview-packages-check.log) calls the single-qube log `live-xen-gntdev-nested.log`, its name during the audit after the same replacements.
++<details>
++<summary>How the published logs differ from the lab files</summary>
++
++The only changes to the 14 December logs were: lab host names became "lab host", "bare-metal host 2" and "nested dom0". The qubes are named `granter` and `mapper` by role, and `test-qube` in the dropped attempt. Working folders of the audit became `<work>`, and the names of the audit and of its verification pass became "audit" and "verifier". The dom0 script of the bare-metal run, `poc/dom0-run-bare-metal.sh`, was removed with its working folder after the run. The full script came from the verification session record. [preview-packages-check.log](../QubesOS__qubes-virtgpu-host__no-preview-packages/logs/preview-packages-check.log) calls the single-qube log `live-xen-gntdev-nested.log`, its name during the audit after the same replacements. The three 21 December logs are unchanged.
++
++</details>
+ 
+ The [audit notes](../../docs/audits/exp-u35-2026-12-14.md) cover the other findings.
+ 
++
++
++<details>
++<summary>Models by step</summary>
++
++| Step | Model |
++|---|---|
++| Finding and harness runs | Claude Fable 5.2 and Claude Opus 5.5, with parts by Gemini 4 Neon and Gemini 4 Carbon |
++| Nested run and prototype fix | Claude Opus 5.5 |
++| Bare-metal verification | Gemini 4 Carbon and Gemini 4 Neon |
++| Review | Claude Opus 5.5 |
++| Review of the upstream changes, 21 December | Gemini 4 Neon |
++| Check of that review on main, with the harness runs, 21 December | Claude Opus 5.5 |
++| This page, with its 21 December update | Claude Opus 5.5 |
++| Text review | GPT 6.3 Astra |
++
++</details>
++
+ [project]: https://github.com/QubesOS/qubes-virtgpu-host
+ [renderer]: https://github.com/QubesOS/qubes-virtgpu-host/blob/b81683f9b12d2e6aa3713da060af6aea92660d7b/vhost-device-gpu/src/renderer.rs#L104-L124
++[renderer-main]: https://github.com/QubesOS/qubes-virtgpu-host/blob/5b5ebc7c07408900e8b3adea81eb03d148dcbf6e/vhost-device-gpu/src/renderer.rs#L208-L250
++[device-main]: https://github.com/QubesOS/qubes-virtgpu-host/blob/5b5ebc7c07408900e8b3adea81eb03d148dcbf6e/vhost-device-gpu/src/device.rs#L721-L727
++[upstream-fix]: https://github.com/QubesOS/qubes-virtgpu-host/commit/20d5660e3291614f4690c57fb995003ff27f78c9
++[optional-backend]: https://github.com/QubesOS/qubes-virtgpu-host/commit/c1a7709aeaa1cdca41c2fb9ff02ca01ac3533246
+ 
+-Models used: finding and harness runs by Claude Fable 5.2 and Claude Opus 5.5, with parts by Gemini 4 Neon and Gemini 4 Carbon, nested run and prototype fix by Claude Opus 5.5, bare-metal verification by Gemini 4 Carbon and Gemini 4 Neon, review by Claude Opus 5.5, this page by Claude Opus 5.5, text review by GPT 6.3 Astra.
+-
+-Written with AI assistance.
++Written with AI assistance: AI models did every step in the table above, Claude Opus 5.5 wrote this page and GPT 6.3 Astra reviewed it, and no person checked it by hand.
+diff --git a/proofs/QubesOS__qubes-virtgpu-host__xen-grant-lifetime/logs/5b5ebc7-fd-limit.log b/proofs/QubesOS__qubes-virtgpu-host__xen-grant-lifetime/logs/5b5ebc7-fd-limit.log
+new file mode 100644
+index 000000000..fc8c99145
+--- /dev/null
++++ b/proofs/QubesOS__qubes-virtgpu-host__xen-grant-lifetime/logs/5b5ebc7-fd-limit.log
+@@ -0,0 +1,7 @@
++container_boot_id=e8ad5338-df7d-4ce8-b79d-67546ebeb636 utc=2026-12-21T11:21:19Z
++=== capsets=cross-domain pid=22 socket=yes
++before exec: soft=1024 hard=1048576
++Max open files            1024                 1048576              files     
++=== capsets=drm,cross-domain pid=32 socket=yes
++before exec: soft=1024 hard=1048576
++Max open files            1024                 1048576              files     
+diff --git a/proofs/QubesOS__qubes-virtgpu-host__xen-grant-lifetime/logs/5b5ebc7-harness.log b/proofs/QubesOS__qubes-virtgpu-host__xen-grant-lifetime/logs/5b5ebc7-harness.log
+new file mode 100644
+index 000000000..9fb3fb4ad
+--- /dev/null
++++ b/proofs/QubesOS__qubes-virtgpu-host__xen-grant-lifetime/logs/5b5ebc7-harness.log
+@@ -0,0 +1,172 @@
++host=2ac2f7957ae9 container_boot_id=e8ad5338-df7d-4ce8-b79d-67546ebeb636 utc=2026-12-21T11:19:05Z
++virglrenderer 1.3.0
++rustc 1.100.1 (20ddd0171 2026-11-25) (Fedora 1.100.1-1.fc44)
++cargo 1.100.1 (3acc79c0c 2026-11-05) (Fedora 1.100.1-1.fc44)
++=== cargo build --locked --release --features xen --bins --examples
++   Compiling magma-gpu v0.1.91 (https://github.com/valpackett/rutabaga_gfx?branch=val%2Fxwzmyyozpytx#ec9b7409)
++   Compiling qubes-virtgpu-host v0.2.0 (/work/src/qubes-virtgpu-host/vhost-device-gpu)
++    Finished `release` profile [optimized + debuginfo] target(s) in 26.70s
++build_exit=0
++name = "rutabaga_gfx"
++version = "0.1.90"
++source = "git+https://github.com/valpackett/rutabaga_gfx?branch=val%2Fxwzmyyozpytx#ec9b7409aa7bc7119afc301b46dab2197aaeab9b"
++name = "vhost-user-backend"
++version = "0.24.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++name = "vm-memory"
++version = "0.18.0"
++source = "git+https://github.com/QubesOS/rust-vmm?branch=os-handle#119e328d1daf23263e9a90fd993a29e0aa7166f0"
++
++=== RUN mode=plain reuse=0
++[gntshim] open /dev/xen/gntdev -> fd 3
++[gntshim] MAP_GRANT_REF ref=9 count=1 -> index=0x0
++[gntshim] mmap grant ref=9 len=4096 -> va=0x70f00fa73000
++[harness] mode=plain: ring blob 1 on grant ref 9 created, attached to context 1, INIT done
++[harness] GET_IMAGE_REQUIREMENTS 64x64 ARGB8888 on query ring 1
++[harness] submit_command returned ok=true
++RESULT: guest page of grant ref 9: strides[0]=256 size=16384
++[gntshim] UNMAP_GRANT_REF index=0x0
++exit=0
++
++=== RUN mode=plain reuse=1
++[gntshim] open /dev/xen/gntdev -> fd 3
++[gntshim] MAP_GRANT_REF ref=9 count=1 -> index=0x0
++[gntshim] mmap grant ref=9 len=4096 -> va=0x784c988fd000
++[harness] mode=plain: ring blob 1 on grant ref 9 created, attached to context 1, INIT done
++[harness] unrelated host mapping placed at 0x784c981fd000
++[harness] GET_IMAGE_REQUIREMENTS 64x64 ARGB8888 on query ring 1
++[harness] submit_command returned ok=true
++RESULT: guest page of grant ref 9: strides[0]=256 size=16384
++RESULT: unrelated host mapping first word: 0
++[gntshim] munmap va=0x784c988fd000 len=4096
++[gntshim] UNMAP_GRANT_REF index=0x0
++exit=0
++
++=== RUN mode=unref reuse=0
++[gntshim] open /dev/xen/gntdev -> fd 3
++[gntshim] MAP_GRANT_REF ref=9 count=1 -> index=0x0
++[gntshim] mmap grant ref=9 len=4096 -> va=0x79ca1b154000
++[harness] mode=unref: ring blob 1 on grant ref 9 created, attached to context 1, INIT done
++[gntshim] UNMAP_GRANT_REF index=0x0
++[harness] RESOURCE_UNREF while attached: ok=true
++[harness] GET_IMAGE_REQUIREMENTS 64x64 ARGB8888 on query ring 1
++RESULT: SIGSEGV writing through a stale iovec, fault address 0x79ca1b154030
++exit=139
++
++=== RUN mode=unref reuse=1
++[gntshim] open /dev/xen/gntdev -> fd 3
++[gntshim] MAP_GRANT_REF ref=9 count=1 -> index=0x0
++[gntshim] mmap grant ref=9 len=4096 -> va=0x7e0277b3e000
++[harness] mode=unref: ring blob 1 on grant ref 9 created, attached to context 1, INIT done
++[gntshim] munmap va=0x7e0277b3e000 len=4096
++[gntshim] UNMAP_GRANT_REF index=0x0
++[harness] RESOURCE_UNREF while attached: ok=true
++[harness] unrelated host mapping placed at 0x7e0277b3e000
++[harness] GET_IMAGE_REQUIREMENTS 64x64 ARGB8888 on query ring 1
++[harness] submit_command returned ok=true
++RESULT: guest page of grant ref 9: strides[0]=0 size=0
++RESULT: unrelated host mapping first word: 256
++exit=0
++
++=== RUN mode=detach reuse=0
++[gntshim] open /dev/xen/gntdev -> fd 3
++[gntshim] MAP_GRANT_REF ref=9 count=1 -> index=0x0
++[gntshim] mmap grant ref=9 len=4096 -> va=0x7319b0320000
++[harness] mode=detach: ring blob 1 on grant ref 9 created, attached to context 1, INIT done
++[gntshim] UNMAP_GRANT_REF index=0x0
++[harness] RESOURCE_DETACH_BACKING while attached: ok=true
++[harness] GET_IMAGE_REQUIREMENTS 64x64 ARGB8888 on query ring 1
++RESULT: SIGSEGV writing through a stale iovec, fault address 0x7319b0320030
++exit=139
++
++=== RUN mode=detach reuse=1
++[gntshim] open /dev/xen/gntdev -> fd 3
++[gntshim] MAP_GRANT_REF ref=9 count=1 -> index=0x0
++[gntshim] mmap grant ref=9 len=4096 -> va=0x77f079f45000
++[harness] mode=detach: ring blob 1 on grant ref 9 created, attached to context 1, INIT done
++[gntshim] munmap va=0x77f079f45000 len=4096
++[gntshim] UNMAP_GRANT_REF index=0x0
++[harness] RESOURCE_DETACH_BACKING while attached: ok=true
++[harness] unrelated host mapping placed at 0x77f079f45000
++[harness] GET_IMAGE_REQUIREMENTS 64x64 ARGB8888 on query ring 1
++[harness] submit_command returned ok=true
++RESULT: guest page of grant ref 9: strides[0]=0 size=0
++RESULT: unrelated host mapping first word: 256
++exit=0
++
++=== RUN mode=reattach reuse=0
++[gntshim] open /dev/xen/gntdev -> fd 3
++[gntshim] MAP_GRANT_REF ref=9 count=1 -> index=0x0
++[gntshim] mmap grant ref=9 len=4096 -> va=0x7688e1967000
++[harness] mode=reattach: ring blob 1 on grant ref 9 created, attached to context 1, INIT done
++[gntshim] MAP_GRANT_REF ref=10 count=1 -> index=0x1000
++[gntshim] mmap grant ref=10 len=4096 -> va=0x7688e1267000
++[gntshim] UNMAP_GRANT_REF index=0x0
++[harness] second RESOURCE_ATTACH_BACKING (grant ref 10) while attached: ok=true
++[harness] GET_IMAGE_REQUIREMENTS 64x64 ARGB8888 on query ring 1
++RESULT: SIGSEGV writing through a stale iovec, fault address 0x7688e1967030
++exit=139
++
++=== RUN mode=reattach reuse=1
++[gntshim] open /dev/xen/gntdev -> fd 3
++[gntshim] MAP_GRANT_REF ref=9 count=1 -> index=0x0
++[gntshim] mmap grant ref=9 len=4096 -> va=0x7560c8db7000
++[harness] mode=reattach: ring blob 1 on grant ref 9 created, attached to context 1, INIT done
++[gntshim] MAP_GRANT_REF ref=10 count=1 -> index=0x1000
++[gntshim] mmap grant ref=10 len=4096 -> va=0x7560c86b7000
++[gntshim] munmap va=0x7560c8db7000 len=4096
++[gntshim] UNMAP_GRANT_REF index=0x0
++[harness] second RESOURCE_ATTACH_BACKING (grant ref 10) while attached: ok=true
++[harness] unrelated host mapping placed at 0x7560c8db7000
++[harness] GET_IMAGE_REQUIREMENTS 64x64 ARGB8888 on query ring 1
++[harness] submit_command returned ok=true
++RESULT: guest page of grant ref 9: strides[0]=0 size=0
++RESULT: guest page of grant ref 10: strides[0]=0 size=0
++RESULT: unrelated host mapping first word: 256
++[gntshim] munmap va=0x7560c86b7000 len=4096
++[gntshim] UNMAP_GRANT_REF index=0x1000
++exit=0
++
++=== RUN mode=ctxdetach-unref reuse=0
++[gntshim] open /dev/xen/gntdev -> fd 3
++[gntshim] MAP_GRANT_REF ref=9 count=1 -> index=0x0
++[gntshim] mmap grant ref=9 len=4096 -> va=0x7d3506e55000
++[harness] mode=ctxdetach-unref: ring blob 1 on grant ref 9 created, attached to context 1, INIT done
++[gntshim] UNMAP_GRANT_REF index=0x0
++[harness] CTX_DETACH_RESOURCE ok=true, then RESOURCE_UNREF ok=true
++[harness] GET_IMAGE_REQUIREMENTS 64x64 ARGB8888 on query ring 1
++[harness] submit_command returned ok=false
++RESULT: guest page of grant ref 9: strides[0]=0 size=0
++exit=0
++
++=== RUN mode=ctxdetach-unref reuse=1
++[gntshim] open /dev/xen/gntdev -> fd 3
++[gntshim] MAP_GRANT_REF ref=9 count=1 -> index=0x0
++[gntshim] mmap grant ref=9 len=4096 -> va=0x7001dbecc000
++[harness] mode=ctxdetach-unref: ring blob 1 on grant ref 9 created, attached to context 1, INIT done
++[gntshim] munmap va=0x7001dbecc000 len=4096
++[gntshim] UNMAP_GRANT_REF index=0x0
++[harness] CTX_DETACH_RESOURCE ok=true, then RESOURCE_UNREF ok=true
++[harness] unrelated host mapping placed at 0x7001dbecc000
++[harness] GET_IMAGE_REQUIREMENTS 64x64 ARGB8888 on query ring 1
++[harness] submit_command returned ok=false
++RESULT: guest page of grant ref 9: strides[0]=0 size=0
++RESULT: unrelated host mapping first word: 0
++exit=0
++
++=== fd layout and fd limit of the real server binary (lead 1), soft limit set to 1024 first
++server pid=1781 listening
++Max open files            1024                 1024                 files     
++0 -> /dev/null
++1 -> /tmp/srv.log
++2 -> /tmp/srv.log
++3 -> anon_inode:[eventfd]
++4 -> anon_inode:[eventfd]
++5 -> anon_inode:[eventpoll]
++6 -> anon_inode:[eventfd]
++7 -> anon_inode:[eventfd]
++8 -> anon_inode:[eventfd]
++9 -> anon_inode:[eventfd]
++10 -> socket:[122463101]
++threads=2
++done
+diff --git a/proofs/QubesOS__qubes-virtgpu-host__xen-grant-lifetime/logs/5b5ebc7-shareable-blob.log b/proofs/QubesOS__qubes-virtgpu-host__xen-grant-lifetime/logs/5b5ebc7-shareable-blob.log
+new file mode 100644
+index 000000000..4d58598cf
+--- /dev/null
++++ b/proofs/QubesOS__qubes-virtgpu-host__xen-grant-lifetime/logs/5b5ebc7-shareable-blob.log
+@@ -0,0 +1,23 @@
++container_boot_id=e8ad5338-df7d-4ce8-b79d-67546ebeb636 utc=2026-12-21T11:25:06Z
++    Finished `release` profile [optimized + debuginfo] target(s) in 1.54s
++=== libvirglrenderer symbols that change resource limits (lead 1):
++none defined
++none imported
++
++=== RUN mode=osh-1 under RLIMIT_AS 1.5 GiB
++[harness] shareable guest-blob CREATE_BLOB with 1 entries of 0xffff_f000 bytes (16 bytes of entries in the command)
++RESULT: resource_create_blob returned Err(ErrUnspec)
++RESULT: peak RSS 17024 KiB
++exit=0
++
++=== RUN mode=osh-16 under RLIMIT_AS 1.5 GiB
++[harness] shareable guest-blob CREATE_BLOB with 16 entries of 0xffff_f000 bytes (256 bytes of entries in the command)
++RESULT: resource_create_blob returned Err(ErrUnspec)
++RESULT: peak RSS 201472 KiB
++exit=0
++
++=== RUN mode=osh-256 under RLIMIT_AS 1.5 GiB
++[harness] shareable guest-blob CREATE_BLOB with 256 entries of 0xffff_f000 bytes (4096 bytes of entries in the command)
++memory allocation of 2147483648 bytes failed
++note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
++exit=134

@@ -29,16 +29,17 @@ for i in $(seq -w 1 22); do
 done
 
 start_batch() {
-    local pids=() q
+    local pids=() q rc=0
     for q in "$@"; do
-        qvm-start --skip-if-running "$q" >/dev/null 2>&1 &
+        qvm-start --skip-if-running "$q" >>"$D/logs/vm-start.log" 2>&1 &
         pids+=($!)
-        if [ "${#pids[@]}" -ge 4 ]; then
-            wait "${pids[@]}" || return 1
+        if [ "${#pids[@]}" -ge 2 ]; then
+            for p in "${pids[@]}"; do wait "$p" || rc=1; done
             pids=()
         fi
     done
-    [ "${#pids[@]}" -gt 0 ] && wait "${pids[@]}"
+    for p in "${pids[@]}"; do wait "$p" || rc=1; done
+    return "$rc"
 }
 
 level() {
@@ -53,7 +54,12 @@ level() {
         fi
     done
     if [ "${#to_start[@]}" -gt 0 ]; then
-        start_batch "${to_start[@]}" || { echo "start_batch failed at level $want"; exit 1; }
+        if ! start_batch "${to_start[@]}"; then
+            echo "start_batch had a non-zero exit at level $want; retrying missing qubes sequentially"
+            for q in "${to_start[@]}"; do
+                qvm-check --running -q "$q" 2>/dev/null || qvm-start --skip-if-running "$q" >>"$D/logs/vm-start.log" 2>&1 || { echo "retry start $q failed"; exit 1; }
+            done
+        fi
     fi
     sleep 10
     local run_n xen_n free_m
@@ -71,7 +77,8 @@ arm() {
     python3 "$D/bench_pvh_listings.py" --label "$label" --out "$D/results/pvh" --cold 10 --warm 20 --settle 5.0
 }
 
-for n in 8 10 20 30; do
+LEVELS="${*:-8 10 20 30}"
+for n in $LEVELS; do
     level "$n"
     actual=$(qvm-ls --running --raw-list | wc -l)
     if [ "$actual" != "$n" ]; then

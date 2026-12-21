@@ -1,0 +1,2 @@
+REPLACE "GNU tar doesn't save inode flags such as immutable, so the restored copies don't have it" WITH "GNU tar doesn't save inode flags, so restored copies aren't immutable" because this states the consequence directly and avoids the ambiguous pronoun.
+REPLACE "The backup chown runs on the live dom0 home, where the immutable file still is." WITH "Backup chowns the live dom0 home, including the immutable original." because this makes the contrast with the restored copies more direct.

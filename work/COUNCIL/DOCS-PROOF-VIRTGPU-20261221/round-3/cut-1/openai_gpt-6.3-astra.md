@@ -1,0 +1,19 @@
+REPLACE "ring replies can go through a guest mapping that is already gone" WITH "ring replies can use a stale guest mapping" because the shorter title keeps the possibility of a stale write and takes less space on mobile.
+REPLACE "The reply then crashes the server or lands in whatever the server mapped at that address in the meantime." WITH "The reply then crashes the server or lands in a new mapping at that address." because the new mapping already implies address reuse.
+REPLACE "Before upstream commit `20d5660e3291`, this happened on every ring attachment." WITH "Before `20d5660e3291`, this happened on every ring attachment." because the table identifies the upstream commit.
+DELETE "The three commands are still open." because the introduction already names all three unresolved cases.
+REPLACE "The server turns the guest's scatter list into raw pointers for rutabaga_gfx and takes each pointer from a guard." WITH "The server converts the guest's scatter list into raw pointers for rutabaga_gfx, each taken from a guard." because this avoids repeating “pointer”.
+REPLACE "With the `xen` feature of vm-memory, dropping a guard unmaps the grant." WITH "With vm-memory's `xen` feature, dropping a guard unmaps the grant." because the shorter wording keeps the feature and its effect.
+DELETE "The frontend is no longer part of the reason." because the following sentences explain why the frontend no longer blocks use.
+REPLACE "Package checks on 14 and 18 December found no package of it in the Qubes OS repositories they covered" WITH "Checks on 14 and 18 December found no server package in the Qubes OS repositories checked" because this keeps both dates and limits the claim to the repositories examined.
+REPLACE "So the kind will be judged again then." WITH "The classification will then be reassessed." because “classification” makes the decision clearer.
+REPLACE "The granting qube stands in for the guest and reads its page back afterwards." WITH "The granting qube acts as the guest and reads its page back." because reading the page back already implies the order.
+REPLACE "It keeps the guards with the pointers for as long as the resource exists." WITH "It keeps the guards with the pointers for the resource's lifetime." because both phrases describe the same lifetime.
+REPLACE "Upstream has the first of these three parts." WITH "Upstream has only the first part." because the preceding sentences already distinguish the three parts.
+REPLACE "The prototype no longer applies to main and isn't proposed for merging." WITH "The prototype no longer applies to main and isn't proposed for merge." because the shorter wording preserves both limitations.
+DELETE "The 21 December results are harness-only." because the results section explicitly says no Xen, frontend or guest kernel took part, and the preceding sentence identifies the missing live run.
+REPLACE "The 14 December runs used the server's `Renderer` directly over real grants, because the frontend couldn't drive the server then." WITH "On 14 December the frontend couldn't drive the server, so the runs used `Renderer` directly over real grants." because the shorter sentence keeps the reason and the test scope.
+REPLACE "Both affect only availability. No security impact was shown." WITH "Both affect only availability. No security impact was demonstrated." because the distinction between availability and demonstrated security impact should remain explicit.
+REPLACE "the open-file limit of the running server in both capset modes." WITH "the server's open-file limit in both capset modes." because the log description needs no extra qualification.
+REPLACE "The full script came from the verification session record." WITH "The verification session record supplied the full script." because the active wording is shorter.
+DELETE "## Models used for each step" because the immediately following “Models by step” fold already labels the complete disclosure table.
