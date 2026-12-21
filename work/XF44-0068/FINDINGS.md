@@ -1,0 +1,19 @@
+# Findings — X44-0068 (`xen/arch/x86/include/asm/hvm/vlapic.h:1-141`, tree `r44`)
+
+No leads.
+
+## Why the bug-class pass found nothing
+
+`xen/arch/x86/include/asm/hvm/vlapic.h` defines `struct vlapic`, 18 macros for vCPU/domain conversion, APIC ID/mode/enable checks, and 256-bit IRR/ISR/TMR bitmap operations, two 1-line inline register accessors (`vlapic_get_reg` at lines 87-91 and `vlapic_set_reg` at lines 93-97), and 23 external function declarations.
+
+The bug-class pass (classes `a` through `l` in `CHECKLIST.md`) checked all 141 lines and every caller of both inline functions and all macros across `r44`:
+
+1. **Bounds, alignment, and speculative indexing (`vlapic_get_reg` and `vlapic_set_reg`):** Although neither inline helper validates `reg` internally, every caller in `r44` guarantees a 16-byte-aligned offset within `vlapic->regs`. Constant and loop callers stay within `0x000..0x3e0 < 1024`. Guest-derived offsets are constrained by `guest_rdmsr_x2apic` (`vlapic.c:680-688`, `reg < 64`, `array_index_nospec`, `readable` allowlist, max `0x3e0`), `guest_wrmsr_x2apic` (`vlapic.c:996-1066`, `switch` allowlist + `array_index_nospec(offset, PAGE_SIZE)`), `vlapic_mmio_read`/`vlapic_mmio_write` (`vlapic.c:636,938`, `vlapic_range` `< PAGE_SIZE` plus `offset <= APIC_TDCR + 3` / `APIC_TDCR` and `& ~0xf`, max `0x3e0`), `vlapic_reg_write` (`vlapic.c:860-880`, `switch` to `0x320..0x370` + `array_access_nospec`), and `vmx_handle_apic_write` -> `vlapic_apicv_write` (`vmx.c:4164`, `vlapic.c:969`, hard-masked `exit_qualification & 0xfff` and `& ~0xf`, staying within the zeroed 4096-byte `regs_page` while hardware APIC-write exits only occur for defined offsets `<= 0x3f0`).
+2. **Vector bitmap macros (`vlapic.h:54-65`):** Every caller of `vlapic_test_vector`, `vlapic_test_and_set_vector`, `vlapic_set_vector`, and `vlapic_clear_vector` passes a vector guaranteed to lie in `[0, 255]`, keeping `VEC_POS(vec)` in `0..31` and `REG_POS(vec)` in `0x00..0x70` inside the targeted 8-register APIC bitmap; `vlapic_test_and_clear_vector` is unused.
+3. **Pointer lifetime and initialisation:** `emulation_flags_ok` (`domain.c:774-794`) mandates `X86_EMU_LAPIC` for every HVM and PVH domain. `vlapic_init` (`vlapic.c:1695-1708`) allocates a 4096-byte `regs_page`, maps `vlapic->regs`, zeroes the full page with `clear_page`, and resets registers before `vcpu_create` (`domain.c:508-511`) publishes `d->vcpu[vcpu_id]`. `vlapic_destroy` (`vlapic.c:1718-1730`) unmaps and frees `regs_page` only on creation failure (before publication) or during RCU domain teardown after all vCPUs have stopped.
+4. **Mode invariants, concurrency, and XSA history:** `vlapic_x2apic_mode`'s assumption that `EXTD` cannot be set while `EN=0` is enforced in both `guest_wrmsr_apic_base` (`vlapic.c:1166-1185`) and `lapic_check_hidden` (`vlapic.c:1609-1611`). No locks, refcounts, guest-memory copies, `ASSERT`/`BUG` paths, or compat translations exist in `vlapic.h`. Re-checking the XSA-108, XSA-462, and XSA-45 classes from companion `vlapic.c` found no residual defect in `vlapic.h`.
+
+## Reachability note (`scope.tsv`) and tree comparison
+
+- **`scope.tsv` check:** `class G` and the reachability note are accurate for Qubes OS defaults. Every HVM and PVH qube (including driver domains such as `sys-net` and `sys-usb`) has `X86_EMU_LAPIC` and reaches `vlapic_get_reg` and `vlapic_set_reg` on LAPIC MMIO, x2APIC MSRs, CR8/vTPR, APICv writes, interrupts, and timers. PV64 stub domains have `!has_vlapic(d)` and do not execute `vlapic.h` directly; nested virtualisation (`vvmx.c`) and vPMU (`vpmu.c`) are off by default.
+- **`r43` and upstream `dev-qubes` comparison:** `r44` `vlapic.h` is identical to `aws:/srv/qubes-lab/repos/xen` (`dev-qubes`). Compared to `r43`, `r44` only adds `#include <public/hvm/save.h>` (`9f482c6a7e`) and removes `spinlock_t esr_lock` from `struct vlapic` (`1ecc4effa7`); both inline functions and all macros are unchanged.
