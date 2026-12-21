@@ -1096,3 +1096,4 @@
 - 2026-12-20 21:02 UTC posted the reply https://github.com/QubesOS/qubes-core-qrexec/pull/263#discussion_r4994996191 (post_apply, verdict REV-263-MARMAREK-20261220-reply.json)
 - 2026-12-20 21:40 UTC posted the reply https://github.com/fwupd/fwupd/pull/11617#discussion_r4995146637 (post_apply, verdict REV-11617-HUGHSIE-20261219-reply.json)
 - 2026-12-20 22:07 UTC https://github.com/QubesOS/qubes-core-agent-linux/pull/712: pushed signed b67ec93fd5dd (tree 04baea4776d2) and set the body (resubmit_apply, verdict REV-712-MARMAREK-20261219-pr712-revision.json)
+- 2026-12-20 22:20 UTC posted the reply https://github.com/QubesOS/qubes-core-agent-linux/pull/712#discussion_r4995301722 (post_apply, verdict REV-712-MARMAREK-20261219-reply-gpgdir.json)
