@@ -1,0 +1,10 @@
+No leads.
+
+All 24 functions in `xen/arch/x86/cpu/common.c:1-1054` (tree `r43`, Xen 4.19.6 release4.3 rel 9) were reviewed in source order and checked across all 12 bug classes in `CHECKLIST.md`.
+
+Why the bug-class pass found nothing:
+- Only 2 of the 24 functions (`set_cpuid_faulting()` at `147-159` and `ctxt_switch_levelling()` at `161-205`) are reachable by untrusted domains (HVM/PVH qubes, PV64 stub domains, and driver domains) under Qubes OS defaults.
+- On those two paths, untrusted PV domains always have CPUID faulting forced on (`common.c:188-193`), HVM/PVH domains control only their own 1-bit `misc_features_enables.cpuid_faulting` flag (validated against reserved bits in `xen/arch/x86/msr.c:451-456`), `set_cpuid_faulting()` toggles only bit 0 in per-CPU `msr_misc_features` gated on `cpu_has_cpuid_faulting`, and `next == NULL` / `is_idle_domain(nextd)` are guarded before reading `next->arch.msrs`.
+- The remaining 22 functions (`setup_clear_cpu_cap`, `setup_force_cpu_cap`, `is_forced_cpu_cap`, `default_init`, `probe_cpuid_faulting`, `setup_doitm`, `get_model_name`, `display_cacheinfo`, `_phys_pkg_id`, `phys_pkg_id`, `early_cpu_init`, `generic_identify`, `identify_cpu`, `detect_extended_topology`, `detect_ht`, `apicid_to_socket`, `print_cpu_info`, `load_system_tables`, `skinit_enable_intr`, `cpu_init`, `cpu_uninit`, `x86_match_cpu`) run only during host BSP boot, AP bringup, CPU hotplug/offlining, S3 suspend/resume, or first host idle C3+ entry (`x86_match_cpu` via `errata_c6_workaround`) using host hardware state or static Xen tables, with no attacker-controlled input and no regressions of historical XSAs (XSA-44, XSA-173, XSA-244, XSA-254, XSA-260, XSA-297).
+
+Note outside this chunk: on AMD hosts with `X86_FEATURE_CPUID_USER_DIS` (`cpu_has_cpuid_faulting == false`), `xen/arch/x86/msr.c:460` gates its immediate `ctxt_switch_levelling(v)` call on `cpu_has_cpuid_faulting` alone, deferring the `MSR_K8_HWCR.CPUID_USER_DIS` update until the next context switch; because `hvm_vmexit_cpuid()` (`xen/arch/x86/hvm/hvm.c:3529`) enforces CPUID faulting in software on VMEXIT, this does not create a cross-domain or host security defect.

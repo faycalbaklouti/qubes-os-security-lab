@@ -1,0 +1,25 @@
+lane	function	reviewer verdict	your verdict	reason
+XF44-0166	vtd_resume	clean	clean	Runs only on the S3 resume path that dom0 starts (power.c:121). It restores Xen's own saved register values (3031-3035, 3048) and turns translation back on (3051); no guest value reaches it.
+XF44-0166	vtd_quiesce	clean	clean	Shutdown and crash path only. It sets the fault-interrupt mask with a lockless read-modify-write, on purpose for crash context (3240-3247), and leaves translation on.
+XF44-0167	flush_iotlb_qi	clean	clean	Builds one IOTLB descriptor from an address and order that iommu_flush_iotlb() already aligned and bounded. The Device-TLB step (481-486) needs ats=1. The early-completion problem beneath it is X44-0167-01, in queue_invalidate_wait().
+XF44-0167	queue_invalidate_iotlb_sync	clean	clean	Fills every descriptor field under register_lock (128-146), then waits through invalidate_sync(). Its only inputs are the address and mask that callers already bounded.
+XF44-0167	qinval_next_index	clean	clean	Spins only until hardware advances IQH (58-64), which it does while queued invalidation runs. Nested interrupt-context waits (X44-0167-01) add at most one more descriptor pair per CPU, so the wait stays finite.
+XF44-0168	vtd_ops_postamble_quirk	clean	clean	Releases igd_lock only when snb_igd_timeout is set (303-309), matching the preamble, and takes only the host's struct vtd_iommu.
+XF44-0168	vtd_ops_preamble_quirk	clean	clean	Takes igd_lock only when snb_igd_timeout is set (289-295). Every caller in vtd/iommu.c pairs it with the postamble, and no guest value reaches it.
+XF44-0168	get_level_index	clean	clean	Called only from print_vtd_entries(), which needs iommu=verbose (X44-0168-03). For levels 1 to 4 the result is masked to 0-511 (84-87).
+XF44-0169	hvm_dpci_msi_eoi	clean	clean	The guest's EOI vector only selects which mapped MSI pirqs get an EOI (807-818), under read_lock(&d->event_lock) (831-833). The walk is bounded by the domain's own pirqs.
+XF44-0169	vector_hashing_dest	clean	clean	Reached only with iommu_intpost (375), which is off by default. The modulo uses a non-zero count (201-203), and the bit walk stays within max_vcpus (206-210).
+XF44-0169	raise_softirq_for	clean	clean	Correct for its own rule, that an entry with STATE_SCHED clear is on no list. pt_pirq_softirq_reset() breaks that rule, and the lane reported that as X44-0169-01, so the reason "cross-checked against the reset path" is weaker than it looks. The defect is not in this function.
+XF44-0170	iommu_read_apic_from_ire	clean	clean	Indirect-call wrapper (173-176). reg comes from Xen or from dom0's PHYSDEVOP_apic_read, so no guest value. The unchecked reg in the VT-d callee is XV-017's V-017-01, which only dom0 can reach.
+XF44-0170	iommu_identity_mapping	clean	clean	Used only on dom0 assignment and teardown paths, with firmware RMRR or IVMD ranges, under pcidevs_lock (233). It is refcounted (250, 254) and rejects overlaps (270-271).
+XF44-0170	iommu_alloc_pgtable	clean	clean	Allocates and initialises one page (633-662) and links it under pgtables.lock (666-668). The row's bound is slightly off: the number of pages follows the domain's own IOMMU mappings, not the HAP pool. That bound still holds.
+XF44-0171	pci_find_cap_offset	clean	clean	A passed-through device's configuration space can hold any capability list, but the walk stops after 48 steps and pos stays within 0x40-0xfd (22-36).
+XF44-0171	pci_intx	clean	clean	Flips one bit of PCI_COMMAND (145-151) on a device that Xen already looked up and validated. No guest value reaches it.
+XF44-0172	get_irq_regs	clean	clean	Returns the per-CPU pointer that do_IRQ() sets (146-149). It takes no input.
+XF44-0172	dfn_x	clean	clean	Type-safe unwrap of a dfn_t, with no logic.
+XF44-0172	set_irq_regs	clean	clean	Swaps the per-CPU pointer and returns the old one (151-160). Callers restore it in LIFO order with interrupts off.
+XF44-0173	xsm_irq_permission	clean	clean	XSM_PRIV (494-495): only the control domain passes (dummy.h:97-100).
+XF44-0173	xsm_hvm_altp2mhvm_op	clean	clean	Maps each altp2m mode to XSM_TARGET or XSM_DM_PRIV and refuses unknown modes with -EPERM (567-579). The mode is an HVM parameter that the toolstack sets, and Qubes leaves altp2m off.
+XF44-0173	xsm_ioport_mapping	clean	clean	XSM_DM_PRIV (690-691). As the row says, the domctl also requires the caller's own I/O port permission.
+XF44-0175	do_xsm_op	clean	clean	With CONFIG_XSM off, xsm_do_xsm_op() returns -ENOSYS without touching op (221-224).
+XF44-0175	compat_xsm_op	clean	clean	Same for the compat entry point (226-231).

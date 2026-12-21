@@ -1,0 +1,30 @@
+lane	function	reviewer verdict	your verdict	reason
+XF44-0176	__find_next_zero_bit	clean	clean	The first word is inverted before the shift, so bits below the offset can't come back as zero; later words go to __find_first_zero_bit(). A hit past size in the last partial word comes back as >= size, and the callers test >= (mm.c:239, domain_page.c:114, x86_64/mm.c:841, domid.c:61).
+XF44-0176	flush_area_local	clean	clean	Guest addresses reach INVPCID/INVLPG only after __addr_ok() (mm.c:3787,3802; map_guest_l1e() at pv/mm.c:30 for update_va_mapping) or is_canonical_address() in paging_invlpg() (mm.c:6582); cache ranges come from Xen.
+XF44-0176	post_flush	clean	clean	One per-CPU store of the value pre_flush() returned, made after the flush with interrupts off.
+XF44-0177	_atomic_read	clean	clean	Returns the counter of a by-value copy; no shared access.
+XF44-0177	__scanbit	clean	clean	BSF plus CMOVZ returns max for a zero input; TZCNT is patched in only when max == BITS_PER_LONG, where its zero-input result is the same.
+XF44-0177	set_bit	clean	clean	LOCK BTS with a +m operand and a memory clobber; bit bounds are checked by the guest-facing callers the reviewer named.
+XF44-0178	lgdt	clean	clean	Only called with Xen-built descriptor pointers; no guest value.
+XF44-0178	x86_bp_width	clean	clean	Shift stays in 18..30 for bp 0..3, and the LEN decode gives 1, 2, 8, 4 bytes as the architecture defines.
+XF44-0178	boot_cpu_has	clean	clean	Callers pass compile-time feature numbers.
+XF44-0179	invlpg	clean	clean	INVLPG at CPL 0 doesn't fault and is a no-op for a non-canonical address in 64-bit mode; guest addresses are also checked first (mm.c:3787,3802,6582).
+XF44-0179	outb	clean	clean	Guest-reachable callers check the port first: PV through admin_io_okay()/ioports_access_permitted(), HVM through the g2m_ioport mapping.
+XF44-0179	write_gs_shadow	clean	clean	Correct as written, and guest callers pass canonical bases. Its FSGSBASE test trusts info->cr4, which X44-0180-01 can make stale, but that defect is in write_cr4().
+XF44-0180	rdssp	clean	clean	RDSSP is a no-op without CET-SS, so the preloaded SSP_NO_SHSTK comes back.
+XF44-0180	pdx_to_pfn	clean	clean	Pure translation of a Xen-internal index with boot-time masks.
+XF44-0180	wrpkru	clean	clean	ECX and EDX are zero as WRPKRU requires; the emulator checks the guest's ECX|EDX and CR4.PKE first, and PKRU affects only user pages, which Xen doesn't map for itself.
+XF44-0181	rdtsc_ordered	clean	clean	No inputs; the RDTSCP ECX output is declared.
+XF44-0181	__xchg	clean	clean	XCHG with a memory operand is implicitly locked, has a memory clobber, and gets its size from sizeof() at every call site.
+XF44-0181	wbnoinvd	clean	clean	No operands; the guest-triggered path is gated by cache_flush_permitted() in the PV emulation.
+XF44-0182	__cmpxchg16b	clean	clean	Constraints match CMPXCHG16B. It has no memory clobber, but the IOMMU callers pass values built in a local union or a prepared entry (iommu_map.c:170-187, intremap.c:189-197) that are read into registers before the instruction, and the HVM emulator needs no ordering of other memory.
+XF44-0182	cmpxchg16b_local_	clean	clean	Same constraints without LOCK; the only caller is the HVM emulator on aligned guest memory after the CX16 check.
+XF44-0183	__x86_indirect_thunk_r13	clean	clean	Every alternative (retpoline, LFENCE+JMP, JMP) branches to %r13 and is followed by INT3; no data access.
+XF44-0183	__x86_indirect_thunk_rsi	clean	clean	Same macro instance for %rsi.
+XF44-0183	__x86_return_thunk	clean	clean	RET plus INT3 in .text.entry, placed in the second half of a cache line.
+XF44-0184	clear_page_hot	clean	clean	Both variants clear exactly PAGE_SIZE bytes (512 STOSQ or 4096 STOSB) of a Xen-mapped page.
+XF44-0184	memcpy	clean	clean	Copies n>>3 qwords then n&7 bytes, or uses REP MOVSB; n == 0 works; returns dest.
+XF44-0184	memset	clean	clean	Replicates the byte with a 0x0101010101010101 multiply, stores n>>3 qwords then n&7 bytes, or uses REP STOSB; returns s.
+XF44-0185	smp_send_call_function_mask	clean	clean	Remote CPUs get the IPI, and the local CPU runs the handler with interrupts off.
+XF44-0185	send_IPI_self_legacy	clean	clean	Fixed shorthand and destination; the ICR race claimed in X44-0185-01 is refuted in VERIFY.md.
+XF44-0185	memmove	clean	clean	Returns early for n == 0, copies forward via memcpy() when dest < src, otherwise STD/REP MOVSB/CLD from the last byte.
