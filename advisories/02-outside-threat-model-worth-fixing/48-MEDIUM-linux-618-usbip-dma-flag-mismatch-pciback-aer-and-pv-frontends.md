@@ -10,7 +10,7 @@ These are not security vulnerabilities under the Qubes OS threat model as shown.
 | Affected | Qubes `kernel-6.18.65-1.qubes.fc41`. Mainline `v7.4-rc5` still has 12 of the 13 bugs. |
 | Shown by | All 13 in user-space sanitizer tests. `0009`, `0010` and `0013` also on bare-metal Qubes OS 4.3.2 with a mainline kernel. |
 | Fix | 13 patches in this repository |
-| Upstream | `0009`, `0010` and `0013` mailed as RFCs on 12 December 2026. Both disk-driver crashes: [qubes-issues#11434][i11434] (21 December). The USB flag fixes were declined on linux-usb. `0006` is fixed upstream. Details under [Fix and upstream](#fix-and-upstream). |
+| Upstream | `0009`, `0010` and `0013` mailed as RFCs on 12 December 2026. Both disk-driver crashes: [qubes-issues#11434][i11434], opened and closed as not planned on 21 December. The USB flag fixes were declined on linux-usb. `0006` is fixed upstream. Details under [Fix and upstream](#fix-and-upstream). |
 | Workaround | Attach disks and USB devices only while you need them |
 
 ## What to do
@@ -108,7 +108,7 @@ For `0001` to `0003`, the closest official bulletins are [QSB-042](https://githu
 
 The 13 patches are in [`patches/verified/post-saturation/p2-linux-618/`](../../patches/verified/post-saturation/p2-linux-618/), with checksums identical to the verified series. They apply to Qubes `kernel-6.18.65-1.qubes.fc41` on top of the 24 earlier verified kernel patches of this audit.
 
-The disk-driver fixes went to xen-devel and linux-block on 12 December 2026, as the anonymous RFC "xen-blkfront: survive a misbehaving backend". `0013` went to the x86 and Xen maintainers the same day. Both RFCs link the proofs above. Nobody had replied to the disk-driver RFC by 21 December 2026, when the audit reported the two crashes to Qubes OS as [QubesOS/qubes-issues#11434][i11434] (`bug:low`). Linux v7.4 of 20 December fixes neither.
+The disk-driver fixes went to xen-devel and linux-block on 12 December 2026, as the anonymous RFC "xen-blkfront: survive a misbehaving backend". `0013` went to the x86 and Xen maintainers the same day. Both RFCs link the proofs above. Nobody had replied to the disk-driver RFC by 21 December 2026, when the audit reported the two crashes to Qubes OS as [QubesOS/qubes-issues#11434][i11434] (`bug:low`). The audit closed it as not planned that day. Only the qube using the disk crashes, so the bug has no security impact under the Qubes OS threat model. The fix remains in the RFC. Linux v7.4 of 20 December fixes neither.
 
 Part of the USB flag fixes `0001` and `0003` went to linux-usb as an anonymous RFC, [v1](https://lore.kernel.org/all/179702178325.2144882.12541772547559263173@proton.me/) on 11 December 2026 and [v2](https://lore.kernel.org/all/179705376184.2692759.3157093445238577862@proton.me/) on 12 December. Greg Kroah-Hartman declined the series because it has no sign-off from a known identity, so it won't be sent again.
 

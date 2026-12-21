@@ -63,7 +63,7 @@ Patch [`freedomofpress__securedrop-workstation.patch`](freedomofpress__securedro
 
 `dom0`-local file-mode hygiene (`0600` direct writes in `tails_import.py`, omitting `sd-journalist.sec` from dev `/srv/salt`), USB space-label fix & path normalization in `securedrop-submission-key.py`, and `--with-colons` primary secret-key fingerprint check (`257` upstream local tests PASS; `no security impact demonstrated`).
 
-Opened by this audit: [freedomofpress/securedrop-workstation#2071](https://github.com/freedomofpress/securedrop-workstation/pull/2071) (pull request, open), [freedomofpress/securedrop-workstation#2070](https://github.com/freedomofpress/securedrop-workstation/issues/2070) (issue, open).
+Opened by this audit: [freedomofpress/securedrop-workstation#2071](https://github.com/freedomofpress/securedrop-workstation/pull/2071) (pull request, merged on 21 December 2026), [freedomofpress/securedrop-workstation#2070](https://github.com/freedomofpress/securedrop-workstation/issues/2070) (issue, closed as completed the same day).
 
 Models used: text of this page rewritten by Claude Opus 5.5 from the earlier version. Review by GPT 6.3 Astra.
 

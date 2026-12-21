@@ -57,7 +57,7 @@ The first 18 patches apply with `git am --whitespace=error` on Xen 4.19.6 with t
 
 ### Fixes a guest or stubdomain can reach
 
-Patch `0001` fixes a race between two HVM vCPUs on the emulated interrupt controller (PIC) that can make Xen hit `BUG_ON` and halt the host. It needs the kernel of an HVM qube with at least 2 vCPUs, and `sys-net` and `sys-usb` each have 2 by default. Setting `qvm-prefs <qube> vcpus 1` removes the race by construction (untested). A forced-order user-space harness around the unmodified `vpic.c` hit `BUG_ON` before the fix and passed after it, and the release disassembly shows the unlocked read-modify-write. **It was not triggered on a running hypervisor**, and the race window is 7 instructions wide.
+Patch `0001` fixes a race between two HVM vCPUs on the emulated interrupt controller (PIC) that can make Xen hit `BUG_ON` and halt the host. It needs the kernel of an HVM qube with at least 2 vCPUs, and `sys-net` and `sys-usb` each have 2 by default. Setting `qvm-prefs <qube> vcpus 1` removes the race by construction (untested). A forced-order user-space harness around the unmodified `vpic.c` hit `BUG_ON` before the fix and passed after it, and the release disassembly shows the unlocked read-modify-write. The race window is 7 instructions wide. In later runs under KVM, a release build of upstream Xen staging hit `Xen BUG at arch/x86/hvm/vpic.c:169` and panicked ([proof][kits]). A build that tests and clears the poll flag under the vPIC lock survived 1,000,000 race iterations. Qubes OS itself was checked only in the source. On 21 December 2026 the audit opened and closed [qubes-issues#11438][i11438] as not planned because Qubes OS treats a host crash as denial of service.
 
 Patch `0002` stops a guest kernel in 32-bit mode from making Xen print one `(XEN)` console line per hypercall without any rate limit (`XSA-141`/`XSA-152` class), which reaches dom0's `hypervisor.log` through `xenconsoled`. The kernel of **every default Qubes PVH and HVM qube** can reach it. Live in nested Xen, 2,000 hypercalls gave 2,000 lines before the fix and 0 after. The caller was the test machine's own 32-bit PVH dom0, not an unprivileged guest, and the growth of a real dom0's `hypervisor.log` and the behaviour of logrotate were not measured.
 
@@ -122,7 +122,7 @@ There is no safe end-user test: the pre-fix behaviour stops the whole computer. 
 
 No test used a real Qubes dom0, libxl, a stubdomain QEMU or an ioreq server. The behaviour after the fix in those set-ups comes from reading the source. Neither the audit nor its reviewers checked whether the live Qubes OS 4.3.2 lab had current `latest` and `security-testing` packages.
 
-`0001` (PIC race) and `0013` (MSI race) were not triggered on a running hypervisor, and `0002`/`0003` were issued from the test machine's dom0, not from an unprivileged guest.
+`0001` (PIC race) and `0013` (MSI race) were not triggered on a running hypervisor in this advisory's runs. Later, the PIC race crashed upstream Xen ([proof][kits]). The MSI-X race crashed the shipped Qubes hypervisor ([85-MEDIUM][a85]). `0002`/`0003` were issued from the test machine's dom0, not from an unprivileged guest.
 
 The reviews confirm the patches and their placement but show no security impact that would justify reclassification. One model reviewed all 19 patches for code and policy without running Qubes or nested Xen.
 
@@ -204,5 +204,8 @@ This independent audit used third-party AI services, so material shared with the
 [vmx227]: https://github.com/QubesOS/qubes-vmm-xen/pull/227
 [manifest]: ../../docs/audit-completion-and-submission-manifest-2026-12-11.md
 [rfc]: https://lore.kernel.org/all/179702196653.2145731.1021571642061709653@proton.me/
+[kits]: ../../proofs/xenproject__xen__kits-2026-12-15/README.md#vpic-poll-race
+[i11438]: https://github.com/QubesOS/qubes-issues/issues/11438
+[a85]: 85-MEDIUM-xen-msix-descriptor-race-crashes-host.md
 
 Models used: finding by this audit's `stdvga` libFuzzer harness, run by a model the records don't name, review by Claude Fable 5.2, Gemini 4 Carbon, Gemini 4 Neon and Claude Opus 5.5, patches by a model the records don't name, text by Claude Opus 5.5, text review by GPT 6.3 Astra.

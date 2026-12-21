@@ -1,8 +1,8 @@
 # freedomofpress/securedrop-workstation#2071: Submission Key export to a USB drive with a space in its label (first test)
 
-On main, exporting the Submission Key to a USB drive fails when the drive label has a space, as in USB DISK. `securedrop-submission-key export --target usb` quotes the path with `shlex.quote()` before it checks for `/media/` or `/run/media/`, so the check sees a leading quote. The first head of PR #2071 exported the key and unmounted the drive cleanly. The test ran on 12 Dec 2026 on bare-metal Qubes OS 4.3.2, with dom0 packages built from both commits.
+On main before the fix, exporting the Submission Key to a USB drive fails when the drive label has a space, as in USB DISK. `securedrop-submission-key export --target usb` quotes the path with `shlex.quote()` before it checks for `/media/` or `/run/media/`, so the check sees a leading quote. The first head of PR #2071 exported the key and unmounted the drive cleanly. The test ran on 12 Dec 2026 on bare-metal Qubes OS 4.3.2, with dom0 packages built from both commits.
 
-The pull request is open on 18 Dec 2026, for freedomofpress/securedrop-workstation#2070. deeplow asked for changes on 15 Dec, and the branch was revised: [the live check of the revision](../freedomofpress__securedrop-workstation__2071-revision/README.md) has the current results, and [a later record](../freedomofpress__securedrop-workstation__2071-split/README.md) shows the fix and its tests in separate commits. micahflee approved the pull request on 16 Dec after testing a disk named `USB DISK` by hand. The revision now rejects folder paths outside printable ASCII, such as `CLÉ`, with an export error.
+The pull request is for freedomofpress/securedrop-workstation#2070. deeplow asked for changes on 15 Dec, and the branch was revised: [the live check of the revision](../freedomofpress__securedrop-workstation__2071-revision/README.md) has the current results, and [a later record](../freedomofpress__securedrop-workstation__2071-split/README.md) shows the fix and its tests in separate commits. micahflee approved the pull request on 16 Dec after testing a disk named `USB DISK` by hand. The revision now rejects folder paths outside printable ASCII, such as `CLÉ`, with an export error. micahflee merged it on 21 Dec 2026 and closed the issue.
 
 ## Result
 
@@ -38,7 +38,7 @@ The USB block devices in `vault` were loop devices set up with `udisksctl loop-s
 
 ## Files
 
-- [`e2e-live-dom0-gui.log`](e2e-live-dom0-gui.log): the whole run, from 12 Dec 2026 16:53 UTC. `e2e-live-dom0.log` is empty.
+- [The two dom0 logs](./): the larger contains the full run from 12 Dec 2026 16:53 UTC. The other is empty.
 - [`shots/`](shots/): the three full-screen captures.
 - [`traces.md`](traces.md) and [`tested-paragraph.md`](tested-paragraph.md): the traces and test summary for the PR description.
 

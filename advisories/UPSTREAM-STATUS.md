@@ -1,6 +1,6 @@
 # Where the security findings stand upstream
 
-This page lists the confirmed security findings of this audit that are not fixed upstream yet, highest priority first, with what each project has done about them. It was last checked on 18 December 2026 at 05:57 UTC against GitHub, the mailing lists and their archives, the mail of this audit and the code of the projects. Eleven more GitHub checks followed, the last on 21 December at 10:30 UTC. The fixed findings follow at the end.
+This page lists the confirmed security findings of this audit that are not fixed upstream yet, highest priority first, with what each project has done about them. It was last checked on 18 December 2026 at 05:57 UTC against GitHub, the mailing lists and their archives, the mail of this audit and the code of the projects. Twelve more GitHub checks followed, the last on 21 December at 16:28 UTC. The fixed findings follow at the end.
 
 | State | Findings | What it means |
 |---|---:|---|
@@ -71,7 +71,7 @@ Priority is the `[kind:priority]` tag of the report, or its planned tag when the
 - The OpenBSD template ships an unpatched DNS resolver, and its update check is off.<br>[Nio692001/qubes-bsd-guests#1], [advisory][a4-01-medium]
 - SecureDrop Workstation attaches a USB device with storage and keyboard interfaces whole to sd-devices, and the device's keyboard got root there.<br>No reply yet. Private report to the SecureDrop security team, 17 December, [advisory][a4-10-medium]
 - An HVM guest can crash Xen by racing reads of its MSI-X table against MSI-X disable. For Qubes OS this is a denial of service.<br>No reply yet. Private report to the Xen security team, 17 December, [advisory][a2-85-medium]
-- An x86 PV guest can crash Xen with a grant-table cache flush that runs past the end of its page. For Qubes OS this is a denial of service.<br>No reply yet. Xen 4.21 and later no longer implement the operation on x86, but the Xen 4.19 of R4.3 still does. On 21 December we opened a Qubes issue (`bug:low`). Private report to the Xen security team, 18 December, [QubesOS/qubes-issues#11432], [proof][gnttab-proof]
+- An x86 PV guest can crash Xen with a grant-table cache flush that runs past the end of its page. For Qubes OS this is a denial of service.<br>No reply yet. Xen 4.21 and later no longer implement the operation on x86, but the Xen 4.19 of R4.3 still does. On 21 December we opened and closed a Qubes issue (`bug:low`) as not planned, since Qubes OS counts a host crash as denial of service. Private report to the Xen security team, 18 December, [QubesOS/qubes-issues#11432], [proof][gnttab-proof]
 - virglrenderer amdgpu: a blob size is not checked against its buffer, so a guest can unmap or overwrite host memory next to it. Qubes OS is not affected.<br>No reply to the RFC patch mailed on 16 December, and no related virglrenderer commit or merge request since. RFC patch mailed to the amdgpu native-context authors, Cc virglrenderer-devel, 16 December
 
 ## Low (36)
@@ -136,8 +136,8 @@ Priority is the `[kind:priority]` tag of the report, or its planned tag when the
 
 ### Not rated: maintainer reaction, no fix (8)
 
-- Xen vPIC: an HVM guest with two vCPUs can crash the host.<br>The Xen security team answered privately on 16 December and acknowledged the new reports. No advisory or fix is public yet. Private report to the Xen security team, 16 December
-- Xen: a far single-shot timer can stop scheduling on a host CPU (for Qubes OS a denial of service).<br>The Xen security team answered privately on 16 December and acknowledged the new reports. No advisory or fix is public yet. On 21 December we opened a Qubes issue (`bug:mid`). Private report to the Xen security team, 16 December, [QubesOS/qubes-issues#11433]
+- Xen vPIC: an HVM guest with two vCPUs can crash the host.<br>The Xen security team answered privately on 16 December and acknowledged the new reports. No advisory or fix is public yet. On 21 December we opened and closed a Qubes issue (`bug:mid`) as not planned, since Qubes OS counts a host crash as denial of service. Private report to the Xen security team, 16 December, [QubesOS/qubes-issues#11438]
+- Xen: a far single-shot timer can stop scheduling on a host CPU (for Qubes OS a denial of service).<br>The Xen security team answered privately on 16 December and acknowledged the new reports. No advisory or fix is public yet. On 21 December we opened and closed a Qubes issue (`bug:mid`) as not planned, since Qubes OS counts this as denial of service. Private report to the Xen security team, 16 December, [QubesOS/qubes-issues#11433]
 - Xen ioreq: a device model can make Xen free a page its guest still maps.<br>The Xen security team answered privately on 16 December and acknowledged the new reports. No advisory or fix is public yet. The High ioreq bug above takes a different path. Its patch doesn't fix this one. On 21 December we opened a Qubes issue (`sec:mid`). Private report to the Xen security team, 16 December, [QubesOS/qubes-issues#11435]
 - libxl: a guest CD-ROM eject crashes the xl monitor, a regression of XSA-175/178. Qubes OS doesn't use this libxl path.<br>The Xen security team answered privately on 16 December and acknowledged the new reports. No advisory or fix is public yet. Private report to the Xen security team, 16 December
 - Alpine template: `git-remote-qubes` ignores the qrexec argument.<br>The author answered privately on 12 December and won't take reports from us. No fix. [ayakael.net/forge/qports][r4], [advisory][a2-62-high]
@@ -342,6 +342,7 @@ The audit's agents never post on the Qubes Forum. Each guide below has a draft c
 [a2-79-low]: 02-outside-threat-model-worth-fixing/79-LOW-UPSTREAM-xen-422-fred-page-fault-address-leak.md
 [QubesOS/qubes-issues#11431]: https://github.com/QubesOS/qubes-issues/issues/11431
 [QubesOS/qubes-issues#11433]: https://github.com/QubesOS/qubes-issues/issues/11433
+[QubesOS/qubes-issues#11438]: https://github.com/QubesOS/qubes-issues/issues/11438
 [QubesOS/qubes-issues#11435]: https://github.com/QubesOS/qubes-issues/issues/11435
 [QubesOS/qubes-issues#11437]: https://github.com/QubesOS/qubes-issues/issues/11437
 [a2-69-low]: 02-outside-threat-model-worth-fixing/69-LOW-OPTIN-linux-igb-vf-mac-filter-takeover-and-reset-leak.md

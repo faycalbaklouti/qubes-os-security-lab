@@ -16,7 +16,7 @@ On 19 December 2026, [docs/submissions.md](../../../docs/submissions.md) lists t
 - 17 (USB proxy backend): Issue [qubes-issues#11379](https://github.com/QubesOS/qubes-issues/issues/11379), closed as completed
 - 18 (feature options): [qubes-core-admin#1017](https://github.com/QubesOS/qubes-core-admin/pull/1017), open
 - 25 (`sys-gui` password): [qubes-mgmt-salt-dom0-virtual-machines#101](https://github.com/QubesOS/qubes-mgmt-salt-dom0-virtual-machines/pull/101), which quotes the hash, open
-- 26 (SecureDrop USB labels): [freedomofpress/securedrop-workstation#2071](https://github.com/freedomofpress/securedrop-workstation/pull/2071), open
+- 26 (SecureDrop USB labels): [freedomofpress/securedrop-workstation#2071](https://github.com/freedomofpress/securedrop-workstation/pull/2071), merged on 21 December 2026
 - 36 (Whonix firewall): [Whonix/whonix-firewall#22](https://github.com/Whonix/whonix-firewall/pull/22), open
 - 46 (`mirage-qubes`): [mirage/mirage-qubes#84](https://github.com/mirage/mirage-qubes/pull/84) and issue [#83](https://github.com/mirage/mirage-qubes/issues/83), open
 - 53 (qusal): [ben-grande/qusal#148](https://github.com/ben-grande/qusal/pull/148), open
