@@ -1,0 +1,274 @@
+case labels	start	end	operands and values the guest controls	checks	verdict	reason
+prologue+operand_decode	1236	1535	guest insn bytes, GPRs, EFLAGS, memory operands, EVEX opmask	VIF/VIP #GP (1283), x86emul_decode (1288), ops->validate (1300), not_64bit #UD (1315), LOCK/EVEX.z #UD (1430,1438,1491,1494,1501,1513), ops->write/cmpxchg fail_if (1514,1518)	clean	Decode, opmask fetch, and src/dst setup properly validate prefixes, mode, and callbacks; op_mask masking to be cross-checked at SIMD uses
+0x00..0x05 (add)	1536	1545	src/dst regs/mem/imm, EFLAGS	ops->rmw or emulate_2op_SrcV with pre-validated operands	clean	Standard ALU add via rmw hook or inline asm stub
+0x08..0x0d (or)	1546	1555	src/dst regs/mem/imm, EFLAGS	ops->rmw or emulate_2op_SrcV	clean	Standard ALU or via rmw hook or inline asm stub
+0x10..0x15 (adc)	1556	1565	src/dst regs/mem/imm, EFLAGS	ops->rmw or emulate_2op_SrcV	clean	Standard ALU adc via rmw hook or inline asm stub
+0x18..0x1d (sbb)	1566	1575	src/dst regs/mem/imm, EFLAGS	ops->rmw or emulate_2op_SrcV	clean	Standard ALU sbb via rmw hook or inline asm stub
+0x20..0x25 (and)	1576	1585	src/dst regs/mem/imm, EFLAGS	ops->rmw or emulate_2op_SrcV	clean	Standard ALU and via rmw hook or inline asm stub
+0x28..0x2d (sub)	1586	1595	src/dst regs/mem/imm, EFLAGS	ops->rmw or emulate_2op_SrcV	clean	Standard ALU sub via rmw hook or inline asm stub
+0x30..0x35 (xor)	1596	1605	src/dst regs/mem/imm, EFLAGS	ops->rmw or emulate_2op_SrcV	clean	Standard ALU xor via rmw hook or inline asm stub
+0x38..0x3d (cmp)	1606	1615	src/dst regs/mem/imm, EFLAGS	emulate_2op_SrcV, dst.type=OP_NONE	clean	Standard ALU cmp with no destination writeback
+0x06,0x0e,0x16,0x1e,0x0fa0,0x0fa8 (push sreg)	1616	1628	opcode sreg index, RSP	fail_if(!ops->read_segment), read_segment rc check	clean	Reads segment selector and branches to push handler
+0x07,0x17,0x1f,0x0fa1,0x0fa9 (pop sreg)	1629	1646	stack memory selector, RSP	fail_if(!ops->write_segment), read_ulong, load_seg	clean	Pops selector from SS:SP, validates via load_seg, sets mov_ss shadow on SS
+0x27,0x2f (daa/das)	1647	1671	AL, EFLAGS	not_64bit checked at 1315	clean	Pure register/EFLAGS BCD arithmetic on shadow _regs
+0x37,0x3f (aaa/aas)	1672	1683	AL, AH, EFLAGS	not_64bit checked at 1315	clean	Pure register/EFLAGS ASCII adjust on shadow _regs
+0x40..0x4f (inc/dec reg)	1684	1694	GPR, EFLAGS	not_64bit (REX in 64-bit), decode_gpr masks index	clean	Register inc/dec via emulate_1op on shadow _regs
+0x50..0x57 (push reg)	1695	1698	GPR, REX.B, RSP	decode_gpr masks index, jumps to push	clean	Reads GPR and delegates to push handler
+0x58..0x5f (pop reg)	1699	1709	stack memory, RSP, REX.B	read_ulong rc check, sp_post_inc truncation	clean	Pops 16/32/64-bit value from stack into shadow GPR
+0x60 (pusha)	1710	1723	all 8 GPRs, RSP	not_64bit, fail_if(!ops->write), ops->write rc check	clean	Writes 8 GPRs to SS:SP with original ESP preserved
+0x61 (popa)	1724	1740	8 stack slots, RSP	not_64bit, read_ulong rc check, skips SP	clean	Reads 8 stack slots into GPRs without clobbering SP
+0x62 (bound)	1741	1755	index GPR, mem [lb,ub]	src.type!=OP_MEM #UD, read_ulong rc, truncate_ea, #BR check	clean	Checks signed bounds with address truncation and raises #BR on violation
+0x63 (movsxd/arpl)	1756	1795	reg/mem operand, mode	in_protmode #UD for ARPL, read_ulong rc check	clean	Sign-extends in 64-bit mode or adjusts RPL in protected mode cleanly
+0x68,0x6a (push imm/common)	1796	1806	imm/src.val, RSP	ASSERT(d & Mov), sp_pre_dec truncation	clean	Sets SS:SP memory destination for writeback
+0x69,0x6b (imul imm)	1807	1815	ea reg/mem, imm	read_ulong rc check	clean	Loads multiplicand and branches to imul handler
+0x6c..0x6d (ins)	1816	1857	DX port, RDI, RCX, DF, I/O port data	ioport_access_check (1821), get_rep_prefix, truncate_ea_and_reps, fail_if(!ops->read_io||!ops->write), rc checks	clean	Emulates INS/REP INS via rep_ins or single-step read_io+write; rep count clamping verified against callers
+0x6e..0x6f (outs)	1858	1901	DX port, RSI, RCX, DF, guest memory	ioport_access_check (1863), get_rep_prefix, truncate_ea_and_reps, read_ulong rc, fail_if(!ops->write_io)	clean	Emulates OUTS/REP OUTS via rep_outs or single-step read+write_io with proper error handling
+0x70..0x7f (jcc short)	1902	1907	rel8 imm, EFLAGS, VEX/rep prefix	test_cc, jmp_rel (insn_fetch limit/canonical check), adjust_bnd	clean	Short conditional jump with IP validation via jmp_rel
+0x80..0x83 (Grp1 ALU imm)	1908	1923	ModRM reg/mem, imm8/16/32	switch on modrm_reg & 7 dispatching to add..cmp	clean	Dispatches all 8 Grp1 ALU ops to validated handlers
+0xa8..0xa9,0x84..0x85 (test)	1924	1929	src/dst regs/mem/imm, EFLAGS	emulate_2op_SrcV, dst.type=OP_NONE	clean	Pure flag-updating TEST with no writeback
+0x86..0x87 (xchg)	1930	1952	reg and reg/mem operands	implied lock_prefix=1, ops->rmw or writeback via cmpxchg	clean	Atomic exchange via rmw or locked cmpxchg writeback
+0xc6..0xc7,0x88..0x8b,0xa0..0xa3 (mov/xabort/xbegin)	1953	1978	ModRM, reg/mem/imm, moffs	vcpu_has_rtm for modrm==0xf8, jmp_rel for xbegin, (modrm_reg&7)!=0 #UD	clean	Handles RTM xabort/xbegin and MOV variants cleanly
+0x8c (mov sreg,r/m)	1979	1990	ModRM reg sreg index, dst reg/mem	is_x86_user_segment #UD (1981), fail_if(!ops->read_segment)	clean	Reads user segment selector into 16-bit mem or GPR
+0x8d (lea)	1991	1995	ModRM/SIB effective address	ea.type!=OP_MEM #UD (1992)	clean	Computes effective address offset into dst GPR
+0x8e (mov r/m,sreg)	1996	2006	ModRM reg sreg index, selector value	!is_x86_user_segment||cs #UD (1998), load_seg validation	clean	Loads user segment (non-CS) via load_seg and sets mov_ss shadow for SS
+0x8f (pop r/m)	2007	2016	ModRM, stack memory, RSP	(modrm_reg&7)!=0 #UD (2008), read_ulong rc check	clean	Pops 16/32/64-bit value from stack into r/m destination
+0x90..0x97 (nop/pause/xchg reg,ax)	2017	2029	REX.B, GPR	decode_gpr mask, dispatches to xchg when reg!=ax	clean	NOP/PAUSE or register XCHG with accumulator
+0x98 (cbw/cwde/cdqe)	2030	2038	AL/AX/EAX	op_bytes switch	clean	Sign-extension in accumulator on shadow _regs
+0x99 (cwd/cdq/cqo)	2039	2049	AX/EAX/RAX	op_bytes switch	clean	Sign-extension into DX/EDX/RDX on shadow _regs
+0x9a (call far)	2050	2069	far ptr imm16:imm16/32, RSP, CS	not_64bit, fail_if(!read_segment||!write), load_seg, validate_far_branch	clean	Far call validates target CS:IP before pushing CS/IP and writing CS (write_segment check cross-checked in load_seg)
+0x9b,0xd8..0xdf (FPU)	2070	2078	FPU opcode/operands	delegated to x86emul_fpu -> dispatch_from_helper	clean	Delegates wait/x87 FPU emulation to x86emul_fpu helper
+0x9c (pushf)	2079	2098	EFLAGS, VM86/IOPL/CR4.VME, RSP	read_cr(4), VME #GP(0) check, masks VM/RF, jumps to push	clean	Pushes architectural flags with VM86/VME rules enforced
+0x9d (popf)	2099	2161	stack flags, CPL, IOPL, CR4.VME, EFLAGS	mode_ring0/mode_iopl/VME #GP checks, EFLAGS_MODIFIABLE mask	clean	Restores only permitted EFLAGS bits per CPL/IOPL/VM86/VME rules
+0x9e (sahf)	2162	2167	AH	mode_64bit vcpu_must_have(lahf_lm) #UD	clean	Updates low EFLAGS byte from AH masked with EFLAGS_MASK
+0x9f (lahf)	2168	2173	EFLAGS	mode_64bit vcpu_must_have(lahf_lm) #UD	clean	Reads low EFLAGS byte into AH
+0xa4..0xa5 (movs)	2174	2199	RSI, RDI, RCX, DF, ES/DS mem	get_rep_prefix, truncate_ea_and_reps, rep_movs or read_ulong+writeback	clean	Emulates MOVS/REP MOVS with address clamping and progress tracking
+0xa6..0xa7 (cmps)	2200	2220	RSI, RDI, RCX, DF, EFLAGS, mem	get_rep_prefix, truncate_ea, read_ulong rc checks, repe/repne loop	clean	Compares one element per step and updates IP/RCX/RSI/RDI
+0xaa..0xab (stos)	2221	2243	AL/AX/EAX/RAX, RDI, RCX, DF	get_rep_prefix, truncate_ea_and_reps, rep_stos or writeback	clean	Emulates STOS/REP STOS with address truncation and progress update
+0xac..0xad (lods)	2244	2252	RSI, RCX, DF, DS mem	get_rep_prefix, truncate_ea, read_ulong rc check	clean	Loads one element per step into accumulator and adjusts RSI/RCX
+0xae..0xaf (scas)	2253	2270	AL/AX/EAX/RAX, RDI, RCX, DF, ES mem	get_rep_prefix, truncate_ea, read_ulong rc check, repe/repne	clean	Compares accumulator with ES:RDI and repeats via IP rollback
+0xb0..0xb7 (mov imm8,r8)	2271	2276	imm8, opcode reg, REX.B	_decode_gpr bounds mask	clean	Moves immediate byte into shadow 8-bit GPR
+0xb8..0xbf (mov imm,reg)	2277	2281	imm16/32/64, opcode reg, REX.B	decode_gpr bounds mask	clean	Moves immediate value into shadow GPR
+0xc0..0xc1 (Grp2 shift/rot imm8)	2282	2306	ModRM reg/mem, imm8 count	lock_prefix #UD (2283), ops->rmw or emulate_2op_SrcB	clean	Dispatches shifts/rotates via rmw hook or inline asm stub
+0xc2..0xc3 (ret near)	2307	2318	stack return IP, optional imm16, RSP	read_ulong, ops->insn_fetch target IP check, sp_post_inc	clean	Pops near return address, validates canonical/limit via insn_fetch, adjusts RSP
+0xc4..0xc5 (les/lds)	2319	2332	far ptr in mem	not_64bit, src.type!=OP_MEM #UD, truncate_ea, read_ulong, load_seg	clean	Loads far pointer offset and validates segment via load_seg
+0xc8 (enter)	2333	2363	imm16 alloc size, imm8 nesting level, RBP, RSP	fail_if(!ops->write), n=imm2&31 (bounded <=31), read_ulong/ops->write rc	clean	Builds nested stack frame with bounded loop (<=31) and truncated stack addresses
+0xc9 (leave)	2364	2379	RBP, RSP, stack mem	read_ulong rc check, sp_post_inc	clean	Restores RSP from RBP and pops saved RBP
+0xca..0xcb (ret far)	2380	2390	stack IP/CS, optional imm16, RSP	read_ulong rc, load_seg(is_ret=1), commit_far_branch	clean	Pops far return IP and CS, validates segment and target IP
+0xcc..0xce,0xf1 (int3/int/into/icebp)	2391	2423	imm8 vector (0xcd), OF (0xce)	ASSERT(!ctxt->event_pending), sets event vector/type/insn_len	clean	Injects software interrupt/exception event and exits via X86EMUL_EXCEPTION
+0xcf (iret)	2424	2447	stack IP/CS/EFLAGS, RSP	fail_if(!in_realmode), read_ulong, EFLAGS_MODIFIABLE mask, load_seg, commit_far_branch	clean	Real-mode IRET pops IP/CS/flags, masks flags, validates CS:IP
+0xd0..0xd3 (Grp2 shift/rot 1/cl)	2448	2455	ModRM reg/mem, CL	dispatches to grp2	clean	Sets shift count to 1 or CL and jumps to Grp2 handler
+0xd4..0xd5 (aam/aad)	2456	2472	AL, AH, imm8 base	not_64bit, !n #DE (2463)	lead	AAM (0xd4) at 2464-2465 overwrites _regs.al=_regs.al%n before computing _regs.ah=_regs.al/n, causing AH to always become 0 (functional bug, non-security)
+0xd6 (salc)	2473	2476	CF	not_64bit	clean	Sets AL to 0xff or 0x00 from CF
+0xd7 (xlat)	2477	2486	RBX, AL, DS mem	truncate_ea, read_ulong rc check	clean	Reads single byte at RBX+AL into AL
+0xe0..0xe2 (loop/loopz/loopnz)	2487	2500	RCX/ECX/CX, ZF, rel8	get/put_loop_count, jmp_rel target check	clean	Decrements loop counter and conditionally jumps with IP validation
+0xe3 (jcxz/jecxz/jrcxz)	2501	2505	RCX/ECX/CX, rel8	get_loop_count, jmp_rel target check	clean	Conditionally jumps when counter is zero
+0xe4..0xe7,0xec..0xef (in/out)	2506	2540	port (imm8/DX), EAX	ioport_access_check (2517), fail_if(!read_io/!write_io), X86EMUL_DONE handling	clean	Validates I/O port permissions and invokes read_io/write_io callbacks
+0xe8 (call near)	2541	2550	rel16/32, RIP, RSP	jmp_rel validates target before pushing return address	clean	Validates target IP before pushing return address to stack
+0xe9,0xeb (jmp near/short)	2551	2557	rel8/16/32	jmp_rel target check, adjust_bnd	clean	Unconditional relative jump with IP validation
+0xea (jmp far)	2558	2565	imm16:imm16/32	not_64bit, load_seg, commit_far_branch	clean	Validates far CS selector and IP before updating CS:IP
+0xf4 (hlt)	2566	2570	CPL	!mode_ring0() #GP(0) (2567)	clean	Enforces ring 0 and sets retire.hlt flag
+0xf5 (cmc)	2571	2574	CF	none needed	clean	Toggles CF in shadow _regs.eflags
+0xf6..0xf7 (Grp3 test/not/neg/mul/imul/div/idiv)	2575	2769	ModRM reg/mem, imm (test), RAX/RDX	ops->rmw or emulate_1op, div_dbl/idiv_dbl #DE check (2684-2761)	clean	Handles Grp3 unary/mul/div ops; div_dbl/idiv_dbl checked for safe zero/overflow handling
+0xf8 (clc)	2770	2773	EFLAGS	none needed	clean	Clears CF in shadow _regs
+0xf9 (stc)	2774	2777	EFLAGS	none needed	clean	Sets CF in shadow _regs
+0xfa (cli)	2778	2787	CPL, IOPL, CR4.PVI/VME, EFLAGS	mode_iopl(), !mode_vif() #GP(0) (2783)	clean	Clears IF or VIF per IOPL/VME/PVI rules
+0xfb (sti)	2788	2805	CPL, IOPL, CR4.PVI/VME, EFLAGS	mode_iopl(), VIP||!mode_vif() #GP(0) (2797), retire.sti	clean	Sets IF or VIF per IOPL/VME/PVI rules with interrupt shadow
+0xfc (cld)	2806	2809	EFLAGS	none needed	clean	Clears DF in shadow _regs
+0xfd (std)	2810	2813	EFLAGS	none needed	clean	Sets DF in shadow _regs
+0xfe..0xff (Grp4/Grp5 inc/dec/call/jmp/push)	2814	2865	ModRM reg/mem, far ptr mem	modrm_reg #UD (2815,2862), insn_fetch target check, src.type!=OP_MEM #UD (2849)	clean	Handles Grp4/Grp5 ops with target IP and far pointer validation
+0x0f 0x00 (Grp6 sldt/str/lldt/ltr/verr/verw/lkgs)	2866	2936	ModRM reg/mem, selector, CPL, UMIP	in_protmode #UD, umip_active/#GP, mode_ring0/#GP, vcpu_must_have(lkgs), protmode_load_seg	clean	Handles system segment ops and LKGS (minor note: LKGS at 2906 raises #UD rather than #GP(0) when CPL>0; non-security)
+0x0f 0x01 (Grp7)	2937	2940	ModRM reg/mem	delegated to x86emul_0f01 -> dispatch_from_helper	clean	Delegates Grp7 instructions to x86emul_0f01 helper
+0x0f 0x02 (lar)	2941	2988	selector in src, GDT/LDT	in_protmode #UD, protmode_load_seg, #PF propagation, ZF update	clean	Loads access rights for valid descriptor types without leaking non-PF faults
+0x0f 0x03 (lsl)	2989	3031	selector in src, GDT/LDT	in_protmode #UD, protmode_load_seg, #PF propagation, ZF update	clean	Loads segment limit for valid descriptor types without leaking non-PF faults
+0x0f 0x05 (syscall)	3032	3108	MSR_EFER/STAR/LSTAR/CSTAR/SYSCALL_MASK, EFLAGS	fail_if(!read_msr/!write_segment), EFER.SCE #UD, !amd&&!64bit #UD, rc checks	clean	Emulates SYSCALL across 64-bit/compat/32-bit modes with proper EFLAGS.TF singlestep evaluation
+0x0f 0x06 (clts)	3109	3116	CPL, CR0	!mode_ring0() #GP(0), fail_if(!read_cr||!write_cr)	clean	Clears CR0.TS at ring 0 via read_cr/write_cr
+0x0f 0x07 (sysret)	3117	3194	RCX, R11, MSR_EFER/STAR, CPL	EFER.SCE #UD, !amd&&!64bit #UD, !ring0 #GP(0), !protmode #GP(0), Intel canonical RCX #GP(0)	lead	Line 3177 sets _regs.eflags = _regs.r11 & ~(RF|VM) without masking reserved MBZ bits or setting X86_EFLAGS_MBS (bit 1); needs verification of complete_insn/VMCS handling and guest reachability
+0x0f 0x08..0x09 (invd/wbinvd/wbnoinvd)	3195	3208	CPL, F3 prefix	!mode_ring0() #GP(0), fail_if(!ops->cache_op), vcpu_has_wbnoinvd	clean	Dispatches cache invalidation to ops->cache_op at ring 0
+0x0f 0x0b,0xb9,0xff (ud2/ud1/ud0)	3209	3213	none	unconditional generate_exception(X86_EXC_UD)	clean	Raises #UD unconditionally
+0x0f 0x0d,0x18,0x19..0x1f (prefetch/nop)	3214	3218	ModRM	no state changes	clean	Architecturally NOP/prefetch hint
+0x0f 0x0e (femms)	3219	3225	CPUID 3dnow	host_and_vcpu_must_have(3dnow)	lead	Executes raw host asm "femms" without get_fpu(X86EMUL_FPU_mmx), skipping guest CR0.EM/TS checks and host FPU state restore/dirty tracking (only reachable if host CPU has 3DNow!)
+0x0f 0x0f (3DNow!)	3226	3242	imm8 3DNow! opcode, ModRM mem/reg	_3dnow_table/_3dnow_ext_table lookup + #UD, host_and_vcpu_must_have, get_fpu(mmx)	clean	Validates 3DNow! sub-opcode in bitmap tables, acquires MMX FPU, jumps to simd_0f_imm8
+SIMD macros + 0x0f 0x10/11/14/15/28/29/2b/51..5f (legacy/VEX FP)	3243	3395	ModRM, VEX/SSE prefixes, XMM/YMM/mem	sse4a/sse/sse2/avx feature checks, ea.type!=OP_MEM #UD (movnt), get_fpu, TwoOp flag, stub rewrite to (%rax)	clean	Validates CPU features and FPU state before building stub for legacy/VEX FP SIMD ops
+0x0f 0x10/11/28/29/2b/51/58/59/5c..5f (EVEX FP)	3396	3442	EVEX prefixes, ModRM, ZMM/mem	evex.opmsk (movnt), evex.brs, evex.w vs pfx, avx512f, avx512_vlen_check, get_fpu(zmm)	clean	Validates EVEX fields and AVX512F/VL before building EVEX stub
+0x0f 0x12/13/16/17 (movl/h{p,s}{s,d} legacy/VEX)	3443	3468	ModRM mem/reg, VEX.L	ea.type!=OP_MEM #UD (12/16 66, 13, 17), vex.l #UD, op_bytes=8, simd_0f_fp	clean	Validates memory/VEX.L constraints and routes through simd_0f_fp
+0x0f 0x12/13/16/17 (vmovl/h{p,s}{s,d} EVEX)	3469	3487	EVEX, ModRM mem/reg	ea.type!=OP_MEM #UD, evex.lr||opmsk||brs||w!=pfx #UD, avx512f, simd_zmm	clean	Enforces strict 128-bit unmasked non-broadcast EVEX constraints before simd_zmm
+0x0f 0x12/16 F3/F2 (movs{l,h}dup/movddup legacy/VEX)	3488	3502	ModRM, VEX.L	TwoOp, op_bytes=8/16/32, sse3/avx feature check	clean	Validates SSE3/AVX and operand size before stub execution
+0x0f 0x12/16 F3/F2 (vmovs{l,h}dup/vmovddup EVEX)	3503	3516	EVEX, ModRM	evex.brs||w!=pfx #UD, avx512f, avx512_vlen_check, fault_suppression=false	clean	Validates EVEX fields, disables fault suppression (full load), routes to simd_zmm
+0x0f 0x14/15,0xdb/df/eb/ef,0f38 EVEX (avx512f_no_sae)	3517	3552	EVEX, ModRM	evex.w check (14/15), fault_suppression=false (unpck/vperm2), avx512f, no reg brs, avx512_vlen_check	clean	Validates AVX512F/VL and non-SAE broadcast rules before simd_zmm
+0x0f 0x20..0x23 (mov cr/dr)	3553	3578	modrm_reg (CR/DR 0..15), GPR value, CPL	!mode_ring0() #GP(0), fail_if(!ops->read/write_{cr,dr}), rc check	clean	Enforces ring 0 and delegates CR/DR access to caller ops callbacks
+0x0f 0x2a/2c/2d (cvtpi2p{s,d}/cvttp{s,d}2pi/cvtp{s,d}2pi)	3579	3593	MMX/XMM/mem	host_and_vcpu_must_have(mmx), op_bytes=8/16, simd_0f_fp	clean	Checks MMX/SSE/SSE2 and operand size before stub execution
+0x0f 0x2a F3/F2 ({,v}cvtsi2s{s,d} legacy/VEX)	3594	3621	GPR/mem int32/64, VEX/REX.W	sse/sse2/avx check, get_fpu, read_ulong 4/8 bytes, simd_0f_rm	clean	Reads 32/64-bit integer operand and routes to simd_0f_rm
+0x0f/map5 0x2a/7b EVEX (vcvt{u,}si2s{h,s,d})	3622	3673	GPR/mem int32/64, EVEX	avx512_fp16/avx512f, evex.opmsk||mem+brs #UD, avx512_vlen_check, read_ulong, stub	clean	Validates EVEX constraints, scrubs W0 F2 brs/lr, executes scalar int-to-fp stub
+0x0f/map5 0x2c/2d/78/79 ({,v}cvt{t,}s{h,s,d}2{u,}si)	3674	3761	XMM/mem fp16/32/64, GPR dst, VEX/EVEX	sse/sse2/avx/avx512f/fp16, vex.reg/evex checks, ops->read 2/4/8 bytes, stub -> *ea.reg	clean	Validates scalar fp-to-int encodings, copies mem to mmvalp, writes GPR via stub
+0x0f 0x2e/2f ({,v}{u,}comis{s,d} legacy/VEX)	3762	3818	XMM/mem fp32/64, VEX	sse/sse2/avx, vex.reg!=0xf #UD, ops->read 4/8 bytes, stub updates EFLAGS_MASK	clean	Validates scalar compare encodings and captures EFLAGS from stub execution
+0x0f/map5 0x2e/2f EVEX (v{u,}comis{h,s,d})	3819	3840	EVEX, XMM/mem fp16/32/64	avx512_fp16/avx512f, evex.reg/RX/opmsk/brs/w checks, avx512_vlen_check, vcomi	clean	Validates EVEX scalar compare fields and delegates to vcomi
+0x0f 0x30 (wrmsr)	3841	3849	ECX MSR index, EDX:EAX value, CPL	!mode_ring0() #GP(0), fail_if(!ops->write_msr)	clean	Enforces ring 0 and delegates MSR write with explicit=true
+0x0f 0x31 (rdtsc)	3850	3865	CPL, CR4.TSD	!mode_ring0() checks CR4.TSD #GP(0), fail_if(!read_cr/!read_msr)	clean	Enforces TSD for non-ring0 and reads virtual TSC into RDX:RAX
+0x0f 0x32 (rdmsr)	3866	3874	ECX MSR index, CPL	!mode_ring0() #GP(0), fail_if(!ops->read_msr)	clean	Enforces ring 0 and reads MSR into RDX:RAX
+0x0f 0x34 (sysenter)	3875	3923	MSR_IA32_SYSENTER_{CS,EIP,ESP}, CPL/mode	sep #UD, amd&&lma #UD, !protmode #GP(0), null SYSENTER_CS #GP(0), write_segment	clean	Validates SEP/mode/CS MSR and transitions CS/SS/IP/SP/EFLAGS cleanly
+0x0f 0x35 (sysexit)	3924	3963	RDX, RCX, MSR_IA32_SYSENTER_CS, CPL	sep #UD, amd&&lma #UD, !ring0/!protmode/null-CS/non-canonical #GP(0)	clean	Validates privilege, mode, CS MSR, and canonical target addresses before updating CS/SS/IP/SP
+0x0f 0x40..0x4f (cmovcc)	3964	3969	src reg/mem, EFLAGS	vcpu_must_have(cmov) #UD	clean	Conditionally updates dst.val while preserving 32->64 zero-extension on false
+0x0f 0x41/42/44..47/4a/4b VEX (kand/kor/kxnor/kxor/kadd/knot/kunpck)	3970	4027	VEX, opmask regs k0..k7	vex.l, avx512f/bw/dq, !vex.r/vex.reg[3]/ea.type!=OP_REG #UD, get_fpu(opmask)	clean	Validates opmask VEX constraints and executes opmask ALU via stub
+0x0f 0x50,0xd7 ({,v}movmskp{s,d}/{,v}pmovmskb)	4028	4083	MMX/XMM/YMM reg, VEX	ea.type!=OP_REG #UD, mmx/sse/sse2/avx/avx2, vex.reg!=0xf #UD, get_fpu	clean	Extracts sign-bit mask to GPR via validated stub
+0x0f 0x54..0x57 EVEX (vand/vandn/vor/vxorp{s,d})	4084	4094	EVEX, ZMM/mem	evex.w!=pfx, reg+brs #UD, avx512dq, avx512_vlen_check	clean	Validates AVX512DQ/VL bitwise FP ops before simd_zmm
+0x0f 0x5a (cvt{p,s}{s,d}2{p,s}{s,d} legacy/VEX/EVEX)	4095	4110	XMM/YMM/ZMM/mem, VEX/EVEX	sse2/avx/avx512f via simd_0f_cvt / avx512f_all_fp, exact op_bytes calc	clean	Computes conversion operand sizes accurately and routes through validated FP paths
+0x0f 0x5b,0x78,0x79,0x7a (cvt int<->fp legacy/VEX/EVEX)	4111	4144	XMM/YMM/ZMM/mem, VEX/EVEX	evex.w checks, avx512f/dq, avx512_vlen_check, TwoOp, op_bytes	clean	Validates integer-FP conversion encodings and feature bits before stub execution
+0x0f/0f38 packed int legacy/VEX (punpck/pack/pcmp/padd/psub/pshift/etc)	4145	4313	MMX/XMM/YMM/mem, VEX	mmx/sse2/avx/avx2 feature checks, get_fpu, op_bytes for punpck	clean	Validates feature sets and FPU state before common stub execution
+0x0f/0f38 EVEX AVX512BW packed int (vpsadbw/vpunpck/vpack/vpadd/vpsub/etc)	4314	4356	EVEX, ZMM/mem	evex.opmsk (vpsadbw), avx512bw, evex.brs #UD, elem_bytes, fault_suppression=false where needed	clean	Enforces AVX512BW and broadcast/masking rules before avx512f_no_sae
+0x0f 0x62/6a EVEX (vpunpckl/hdq)	4357	4363	EVEX, ZMM/mem	evex.w #UD, fault_suppression=false, op_bytes=16<<evex.lr	clean	Validates W=0 and full load semantics before avx512f_no_sae
+0x0f/0f38 EVEX (vpcmpeq/vpcmpgt/vptestm/vptestnm -> k)	4364	4389	EVEX, ZMM/mem, opmask dst	!evex.r||!evex.R||evex.z #UD (4378), evex.w checks, avx512f/bw, evex.brs #UD for bw	clean	Validates opmask destination encoding (k0..k7, no zeroing) and element widths
+0x0f/0f38 0x6b/2b EVEX (vpack{s,u}sdw)	4390	4395	EVEX, ZMM/mem	evex.w||evex.brs #UD, fault_suppression=false	clean	Validates W=0 and non-broadcast before avx512f_no_sae
+0x0f/0f38 0x6c/6d/d4/f4/28 EVEX (64-bit packed int)	4396	4407	EVEX, ZMM/mem	!evex.w #UD, fault_suppression=false (punpck)	clean	Enforces W=1 for qword packed ops before avx512f_no_sae
+0x0f 0x6e/7e ({,v}mov{d,q} legacy/VEX)	4408	4448	GPR/mem 32/64, MMX/XMM, VEX	vex.l||vex.reg!=0xf #UD, avx/sse2/mmx, get_fpu, stub via &src.val	clean	Validates encoding and moves 32/64-bit operand through stub safely
+0x0f/map5 0x6e/7e EVEX (vmov{w,d,q})	4449	4485	GPR/mem 16/32/64, XMM, EVEX	avx512_fp16/avx512f, evex.w/lr/opmsk/brs/reg/RX checks, dst.bytes=2 for mem vmovw	clean	Validates EVEX constraints and transfers 16/32/64-bit scalar via stub
+0x0f 0x6f/7f/e7 ({,v}movdq{a,u}/movntdq legacy/VEX)	4486	4505	XMM/YMM/mem, VEX	ea.type!=OP_MEM #UD (movntdq), sfence, TwoOp, avx/sse2	clean	Validates movntdq memory operand and vector width before stub execution
+0x0f 0x6f/7f/e7 EVEX (vmovdq{a,u}{8,16,32,64}/vmovntdq)	4506	4526	ZMM/mem, EVEX	ea.type!=OP_MEM||opmsk||w #UD (movntdq), evex.brs #UD, avx512f/bw, elem_bytes	clean	Validates EVEX constraints and element sizes for byte/word/dword/qword moves
+0x0f 0x6f/7f/d6 (movq MMX/SSE/VEX)	4527	4539	MMX/XMM/mem 64-bit, VEX	vex.l #UD, TwoOp, op_bytes=8, simd_0f_int	clean	Moves 64-bit operand with VEX.L=0 check
+0x0f 0x70, 0f3a 0x08..0f/40/42 (pshuf/vround/vblend/vpalignr/vdpps/vmpsadbw)	4540	4607	MMX/XMM/YMM/mem, imm8, VEX	mmx+mmxext/sse2/avx/avx2 checks, get_fpu, stub with imm1 byte	clean	Validates feature sets and builds 3-byte opcode+modrm+imm8 stub
+0x0f 0x70 EVEX (vpshuf{d,hw,lw})	4608	4623	ZMM/mem, imm8, EVEX	evex.w #UD (66), avx512bw+!brs (F3/F2), fault_suppression=false	clean	Validates EVEX shuffle fields and routes to avx512f_imm8_no_sae
+0x0f 0x71..0x72 legacy/VEX (Grp12/13 shifts + simd_0f_reg_only)	4624	4680	MMX/XMM/YMM reg, imm8, VEX	modrm_reg switch, ea.type!=OP_REG #UD, mmx/sse2/avx/avx2, get_fpu, stub	clean	Validates shift-immediate opcodes and reg-only stub invocation
+0x0f 0x71..0x72 EVEX (Grp12/13 shifts/rotates)	4681	4713	EVEX, ZMM/mem, imm8	modrm_reg switch, evex.w #UD (vpsrld/vpslld), op_bytes=16<<evex.lr	clean	Validates EVEX shift/rotate groups and routes to avx512bw_imm / avx512f_imm8_no_sae
+0x0f 0x73 legacy/VEX/EVEX (Grp14 q/dq shifts)	4714	4759	MMX/XMM/YMM/ZMM/mem, imm8, VEX/EVEX	modrm_reg switch, !evex.w #UD (q shifts), evex.opmsk #UD (dq shifts)	clean	Validates Grp14 shift variants across MMX, SSE2, AVX/AVX2, and AVX512
+0x0f 0x77 (emms/vzeroall/vzeroupper)	4760	4820	VEX.L, mode_64bit	vex.reg!=0xf #UD, mmx/avx, get_fpu, 32-bit xmm0..7 manual zeroing, BT36 vex.w=0	clean	Safely emulates emms/vzero* without clobbering upper YMM8..15 in 32-bit mode
+0x0f 0x78..0x79 SSE4a (extrq/insertq)	4821	4852	XMM regs, imm8, imm8	modrm_reg==0 (66 78), ea.type!=OP_REG #UD, host_and_vcpu_must_have(sse4a), get_fpu	clean	Validates SSE4a extrq/insertq register-only forms before stub execution
+0x0f 0x78..0x7b,0xe6 EVEX (vcvt fp<->int64/32)	4853	4894	ZMM/mem, EVEX	!evex.w #UD (e6), avx512f/dq, scrubs W0 F3 brs/lr, avx512_vlen_check, op_bytes	clean	Validates EVEX conversions and operand sizes accurately
+0x0f 0x7c/7d/d0/f0 (hadd/hsub/addsub/lddqu legacy/VEX)	4895	4913	XMM/YMM/mem, VEX	ea.type!=OP_MEM #UD (lddqu), op_bytes=16<<vex.l, sse3/avx	clean	Validates SSE3/AVX horizontal/lddqu ops before stub execution
+0x0f 0x7e/d6 (movq SSE2/VEX/EVEX)	4914	4930	XMM/mem 64-bit, VEX/EVEX	vex.l #UD, evex.lr||!evex.w||opmsk||brs #UD, avx512f, op_bytes=8	clean	Validates 64-bit XMM move constraints across SSE2/AVX/AVX512
+0x0f 0x80..0x8f (jcc near)	4931	4936	rel16/32, EFLAGS, BND prefix	test_cc, jmp_rel target validation, adjust_bnd	clean	Near conditional branch with target IP validation
+0x0f 0x90..0x9f (setcc)	4937	4940	EFLAGS	test_cc sets byte 0/1	clean	Sets destination byte from condition code
+0x0f 0x90..0x91 VEX (kmov k<->k/mem)	4941	4977	opmask k0..k7, mem 1/2/4/8B, VEX	ea.type!=OP_MEM (91), vex.l||!vex.r #UD, avx512f/bw/dq, get_fpu(opmask), op_bytes	clean	Validates opmask memory/register move encoding and operand size
+0x0f 0x92 VEX (kmov r->k)	4978	5014	GPR, opmask k0..k7, VEX	vex.l||!vex.r||vex.reg!=0xf||ea.type!=OP_REG #UD, avx512f/bw/dq, vex.w check	clean	Loads opmask register from GPR via validated stub
+0x0f 0x93 VEX (kmov k->r)	5015	5055	opmask k0..k7, GPR dst, VEX	vex.l||vex.reg!=0xf||ea.type!=OP_REG #UD, avx512f/bw/dq, vex.w check, stub -> dst.val	clean	Reads opmask register into GPR with validated encoding and operand width
+0x0f 0x98..0x99 VEX (kortest/ktest)	5056	5093	opmask k0..k7, VEX	vex.l||!vex.r||vex.reg!=0xf||ea.type!=OP_REG #UD, avx512f/bw/dq, stub updates EFLAGS	clean	Validates opmask test encodings and captures EFLAGS from stub
+0x0f 0xa2 (cpuid)	5094	5121	EAX leaf, ECX subleaf, CPL	fail_if(!ops->cpuid), CPUID faulting MSR check for non-ring0 #GP(0), ops->cpuid rc	clean	Checks CPUID faulting and delegates leaf query to ops->cpuid
+0x0f 0xa3 (bt)	5122	5133	bit base reg/mem, bit offset	lock_prefix #UD, read_ulong if ops->rmw, emulate_2op_SrcV_nobyte	clean	Tests bit with LOCK disallowed and no writeback
+0x0f 0xa4/a5/ac/ad (shld/shrd)	5134	5164	dst reg/mem, src reg, imm8/CL	lock_prefix #UD, ops->rmw or inline asm	clean	Double-precision shift with LOCK disallowed
+0x0f 0xab (bts)	5165	5171	bit base reg/mem, bit offset	ops->rmw or emulate_2op_SrcV_nobyte	clean	Bit test and set via rmw or inline asm
+0x0f 0xae (Grp15)	5172	5180	ModRM, prefixes	delegated to x86emul_0fae -> dispatch_from_helper	clean	Delegates Grp15 ops to x86emul_0fae helper
+0x0f 0xaf (imul r,r/m)	5181	5184	src reg/mem, dst reg	emulate_2op_SrcV_srcmem	clean	Two-operand signed multiply into destination register
+0x0f 0xb0..0xb1 (cmpxchg)	5185	5233	RAX, src reg, dst reg/mem, LOCK	fail_if(!ops->cmpxchg), read_ulong, ops->cmpxchg rc handling, flags update	clean	Emulates CMPXCHG with atomic cmpxchg hook and architectural EAX/flags update on mismatch
+0x0f 0xb2/b4/b5 (lss/lfs/lgs)	5234	5239	far ptr mem	delegates to les (src.type!=OP_MEM #UD, load_seg)	clean	Computes seg index (2,4,5) and jumps to validated les handler
+0x0f 0xb3 (btr)	5240	5246	bit base reg/mem, bit offset	ops->rmw or emulate_2op_SrcV_nobyte	clean	Bit test and reset via rmw or inline asm
+0x0f 0xb6..0xb7 (movzx)	5247	5257	r/m8 or r/m16, dst reg	decode_gpr recomputed for 0xb6	clean	Zero-extends 8/16-bit source into destination GPR
+0x0f 0xb8 F3 (popcnt)	5258	5265	r/m16/32/64	host_and_vcpu_must_have(popcnt), zero-extended src.val	clean	Computes population count and sets ZF cleanly
+0x0f 0xba (Grp8 bt/bts/btr/btc imm8)	5266	5276	ModRM, imm8	modrm_reg switch (<4 #UD)	clean	Dispatches Grp8 bit test ops to validated handlers
+0x0f 0xbb (btc)	5277	5283	bit base reg/mem, bit offset	ops->rmw or emulate_2op_SrcV_nobyte	clean	Bit test and complement via rmw or inline asm
+0x0f 0xbc..0xbd (bsf/tzcnt, bsr/lzcnt)	5284	5305	r/m, F3 prefix	emulate_2op_SrcV_srcmem; preserves dst on ZF for bsf/bsr	clean	Emulates bit scan / trailing-leading zero count cleanly
+0x0f 0xbe..0xbf (movsx)	5306	5316	r/m8 or r/m16, dst reg	decode_gpr recomputed for 0xbe	clean	Sign-extends 8/16-bit source into destination GPR
+0x0f 0xc0..0xc1 (xadd)	5317	5332	src reg, dst reg/mem, LOCK	ops->rmw or updates src.reg then jumps to add	clean	Atomic exchange and add via rmw or shadow update + add
+0x0f 0xc2/c6 legacy/VEX (cmp/shufp{s,d})	5333	5347	XMM/YMM/mem, imm8, VEX	sse/sse2/avx feature checks, simd_0f_imm8	clean	Validates feature sets and dispatches to simd_0f_imm8
+0x0f 0xc2 EVEX (vcmp{p,s}{s,d} -> k)	5348	5377	ZMM/mem, imm8, opmask dst, EVEX	evex.w, scalar mem+brs, !r/!R/z #UD, avx512f, avx512_vlen_check, simd_imm8_zmm	clean	Validates EVEX FP compare-to-mask fields and builds EVEX+imm8 stub
+0x0f 0xc3 (movnti)	5378	5384	GPR src, mem dst	vcpu_must_have(sse2), sfence=true	clean	Copies GPR to destination with SSE2 check and sfence
+0x0f 0xc4 legacy/VEX (pinsrw)	5385	5392	r32/m16, imm8, MMX/XMM, VEX	vex.l #UD, copies 2 bytes to mmvalp, simd_0f_int_imm8	clean	Validates VEX.L=0 and inserts 16-bit value via mmvalp buffer
+0x0f 0xc4, 0f3a 0x20/22 EVEX (vpinsr{b,w,d,q})	5393	5412	r/m, imm8, XMM, EVEX	evex.lr||opmsk||brs #UD, avx512bw/dq, 32-bit evex.w=0, memcpy src.bytes to mmvalp	clean	Validates EVEX insert encodings and copies scalar operand to mmvalp
+0x0f 0xc5 legacy/VEX (pextrw -> GPR)	5413	5429	MMX/XMM, imm8, GPR dst, VEX	vex.l #UD, simd_0f_to_gpr	clean	Extracts 16-bit lane to GPR via validated stub
+0x0f 0xc6, 0f3a 0x03/25 EVEX (vshufp/valign/vpternlog + avx512f_imm8_no_sae)	5430	5445	ZMM/mem, imm8, EVEX	evex.w check (c6), avx512f, reg+brs #UD, avx512_vlen_check, simd_imm8_zmm	clean	Validates EVEX imm8 non-SAE encodings and routes to simd_imm8_zmm
+0x0f 0xc7 (Grp9)	5446	5449	ModRM	delegated to x86emul_0fc7 -> dispatch_from_helper	clean	Delegates Grp9 (cmpxchg8b/16b, rdrand/rdseed/etc.) to x86emul_0fc7
+0x0f 0xc8..0xcf (bswap)	5450	5469	GPR, REX.B	decode_gpr mask, 16-bit writes 0, 32/64-bit bswap	clean	Byte-swaps GPR cleanly without host side effects
+0x0f/0f38 EVEX dword/qword shifts/permil/add/sub/abs	5470	5493	ZMM/mem, EVEX	evex.brs #UD (shifts), fault_suppression=false, evex.w check	clean	Validates EVEX.W and broadcast rules before avx512f_no_sae
+0x0f 0xd4/f4/fb MMX (paddq/pmuludq/psubq)	5494	5502	MMX/mem64	vcpu_must_have(sse2), simd_0f_mmx	clean	Checks SSE2 and MMX before stub execution
+0x0f 0xd6 F3/F2 (movq2dq/movdq2q)	5503	5512	MMX/XMM reg	ea.type!=OP_REG #UD, mmx, simd_0f_int	clean	Validates register operands and MMX/SSE2 before stub execution
+0x0f 0xd[ae]/e[0347ae]/f6 MMX (mmxext ops/movntq)	5513	5530	MMX/mem64	ea.type!=OP_MEM #UD (movntq), vcpu_must_have(mmxext), simd_0f_mmx	clean	Validates MMXEXT and movntq memory constraint
+0x0f 0xda/de/e4/ea/ee EVEX (vpmin/vpmax/vpmulhuw)	5531	5542	ZMM/mem, EVEX	avx512bw, evex.brs #UD, elem_bytes 1/2	clean	Validates AVX512BW and element widths before avx512f_no_sae
+0x0f 0xe6 legacy/VEX (cvt{t,}pd2dq/cvtdq2pd)	5543	5554	XMM/YMM/mem, VEX	TwoOp, op_bytes=8<<(dbl+vex.l), simd_0f_cvt	clean	Computes conversion operand width and dispatches to simd_0f_cvt
+0x0f 0xf7 ({,v}maskmov{q,dqu})	5555	5617	MMX/XMM regs, RDI, VEX	ea.type!=OP_REG #UD, vex.l||reg!=0xf #UD, feature/FPU checks, mask test via pmovmskb stub	clean	Suppresses memory access when mask is zero and prepares maskmov stub
+0x0f38 0x00..0b,1c..1e (SSSE3 packed int)	5618	5657	MMX/XMM/mem	host_and_vcpu_must_have(ssse3), mmx/xmm FPU, 3-byte stub	clean	Validates SSSE3/MMX and builds 0f38 stub cleanly
+0x0f38 0x0c/0d/18..1a VEX (vpermil/vbroadcast)	5658	5675	XMM/YMM/mem, VEX	!vex.l (19/1a), reg+1a #UD, avx2 for reg broadcast, vex.w #UD, simd_0f_avx	clean	Validates AVX/AVX2 broadcast and permil constraints
+0x0f38 0x0e/0f/17 (vtestp{s,d}/{,v}ptest)	5676	5726	XMM/YMM/mem, VEX	vex.w #UD (0e/0f), sse4_1/avx, vex.reg!=0xf #UD, ops->read 16/32B, emulate_stub	clean	Validates encodings, reads 16/32 bytes into mmvalp, updates EFLAGS via stub
+0x0f38 0x10/14/15/20..41 legacy (SSE4.1)	5727	5759	XMM/mem	pmov_convert_delta op_bytes, host_and_vcpu_must_have(sse4_1), simd_0f38_common	clean	Validates SSE4.1 and pmov operand sizes before stub execution
+0x0f38 0x10..12 EVEX 66 (vpsrlvw/vpsravw/vpsllvw)	5760	5767	ZMM/mem, EVEX	avx512bw, !evex.w||evex.brs #UD, elem_bytes=2	clean	Validates AVX512BW word variable shift constraints
+0x0f38 0x10..35 EVEX 66/F3 (vpmov sx/zx/narrow)	5768	5812	ZMM/mem, EVEX	avx512bw, evex.w/z/brs checks, op_bytes via pmov_convert_delta, elem_bytes	clean	Validates widening/narrowing vpmov encodings and memory/element sizes accurately
+0x0f38 0x13 VEX/EVEX (vcvtph2ps)	5813	5827	XMM/YMM/ZMM/mem, VEX/EVEX	vex.w/evex.w #UD, f16c/avx512f, mem+brs #UD, op_bytes=8<<l/lr, elem_bytes=2	clean	Validates F16C/AVX512F half-to-single float conversions
+0x0f38 0x16/36 VEX (vpermps/vpermd)	5828	5832	YMM/mem, VEX	!vex.l||vex.w #UD, simd_0f_avx2	clean	Validates 256-bit AVX2 permute constraints
+0x0f38 0x16/36 EVEX (vpermp{s,d}/vperm{d,q})	5833	5838	ZMM/YMM/mem, EVEX	!evex.lr #UD, fault_suppression=false, avx512f_no_sae	clean	Enforces >=256-bit vector length and full load semantics
+0x0f38 0x18..1b,58..5b EVEX (vbroadcast/vpbroadcast)	5839	5887	XMM/mem, EVEX, op_mask	ea.type/evex.lr/w/brs checks, avx512dq, op_mask folding loop	clean	Validates broadcast constraints and folds op_mask cleanly for fault suppression
+0x0f38 0x20..25,30..35 VEX (vpmovsx/vpmovzx)	5888	5902	XMM/mem, VEX	op_bytes=16>>(pmov_convert_delta-vex.l), simd_0f_int	clean	Computes exact VEX pmov source width and routes to simd_0f_int
+0x0f38 0x28/29/38/39 EVEX F3 (vpmovm2*/vpmov*2m)	5903	5917	ZMM, opmask k0..k7, EVEX	!evex.r||!evex.R (29/39), avx512dq/bw, opmsk||reg #UD, avx512f_no_sae	clean	Validates mask-to-vector and vector-to-mask conversion encodings
+0x0f38 0x2a legacy/VEX/EVEX (movntdqa)	5918	5942	mem 128/256/512, VEX/EVEX	ea.type!=OP_MEM #UD, opmsk||w #UD (EVEX), sse4_1/avx2, mfence, converts to movdqa	lead	VEX/EVEX vmovntdqa changes b=0x6f while ext stays ext_0f38, bypassing the 16/32/64-byte alignment #GP(0) check at line 8195
+0x0f38 0x2a/3a/44/c4 EVEX (AVX512CD ops)	5943	5957	opmask/ZMM/mem, EVEX	ea.type!=OP_REG||opmsk||w check (2a/3a), fault_suppression=false (c4), avx512cd	clean	Validates AVX512CD instructions before avx512f_no_sae
+0x0f38 0x2c..2f VEX (vmaskmovp{s,d})	5958	6010	YMM/XMM/mem, mask reg, VEX	ea.type!=OP_MEM||vex.w #UD, avx, extracts op_mask via vmovmsk stub	clean	Reads mask via vmovmskp stub and enables fault suppression for masked memory access
+0x0f38 0x2c/42/96..be EVEX packed (vscalef/vgetexp/vfma*)	6011	6035	ZMM/mem, EVEX	avx512f, avx512_vlen_check when !(reg&&brs), simd_zmm	clean	Validates AVX512F packed FMA/scalef/getexp encodings
+0x0f38 0x2d/43/99..bf EVEX scalar (vscalef/vgetexp/vfma*s)	6036	6055	XMM/mem, EVEX	avx512f, mem+brs #UD, avx512_vlen_check(true), simd_zmm	clean	Validates AVX512F scalar FMA/scalef/getexp encodings
+0x0f38 0x37 legacy (pcmpgtq)	6056	6059	XMM/mem128	host_and_vcpu_must_have(sse4_2), simd_0f38_common	clean	Validates SSE4.2 before 0f38 stub execution
+0x0f38 0x38/3a/3c/3e EVEX (vpmin/vpmax sb/uw)	6060	6068	ZMM/mem, EVEX	avx512bw, evex.brs #UD, elem_bytes 1/2	clean	Validates AVX512BW min/max encodings and element sizes
+0x0f38 0x40 EVEX (vpmull{d,q})	6069	6073	ZMM/mem, EVEX	evex.w -> avx512dq, avx512f_no_sae	clean	Validates AVX512DQ for qword vpmullq before avx512f_no_sae
+0x0f38 0x41,0xdb..df legacy/VEX (aesni/vphminposuw)	6074	6087	XMM/mem128, VEX	aesni, vex.l #UD, simd_0f38_common / simd_0f_avx	clean	Validates AES-NI and 128-bit VEX constraints
+0x0f38 0x50..53 VEX/EVEX (avx_vnni_int8/avx_vnni/avx512_vnni)	6088	6114	XMM/YMM/ZMM/mem, VEX/EVEX	feature checks, vex.w/evex.w #UD, op_bytes	clean	Validates VNNI feature flags and W=0 constraints
+0x0f38 0x52/72 EVEX F2/F3 (avx512_bf16)	6115	6127	ZMM/mem, EVEX	avx512_bf16, evex.w #UD, fault_suppression=false (F2 72), TwoOp (F3 72)	clean	Validates AVX512-BF16 encodings and fault suppression rules
+0x0f38 0x46/58/59/78/79 VEX (vpsravd/vpbroadcast)	6128	6137	XMM/YMM/mem, VEX	vex.w #UD, op_bytes 1/2/4/8, simd_0f_avx2	clean	Validates AVX2 broadcast/shift widths and W=0
+0x0f38 0x4d/4f EVEX (vrcp14/vrsqrt14 scalar)	6138	6144	XMM/mem, EVEX	avx512f, evex.brs #UD, avx512_vlen_check(true)	clean	Validates scalar reciprocal/rsqrt14 EVEX constraints
+0x0f38 0x54/66/8f EVEX (vpshufbitqmb/vpopcntbw/vpblendmbw)	6145	6156	ZMM/mem, opmask, EVEX	evex.w/!r/!R/z (8f), avx512_bitalg/bw, evex.brs #UD, elem_bytes	clean	Validates BITALG/BW byte/word encodings and mask destination rules
+0x0f38 0x55 EVEX (vpopcnt{d,q})	6157	6160	ZMM/mem, EVEX	host_and_vcpu_must_have(avx512_vpopcntdq), avx512f_no_sae	clean	Validates AVX512-VPOPCNTDQ before avx512f_no_sae
+0x0f38 0x5a VEX (vbroadcasti128)	6161	6164	mem128, YMM, VEX	ea.type!=OP_MEM||!vex.l||vex.w #UD, simd_0f_avx2	clean	Validates 256-bit memory-only AVX2 broadcast
+0x0f38 0x62/63/88..8b EVEX (vpexpand/vpcompress)	6165	6194	ZMM/mem, EVEX, op_mask	avx512_vbmi2/avx512f, evex.brs #UD, avx512_vlen_check, compacts op_mask and op_bytes	lead	When fault_suppression is true and op_mask==0 (n==0), line 6189 sets op_bytes=0, hitting EXPECT(op_bytes) ASSERT_UNREACHABLE/unhandleable at line 8169 (fixed later in upstream 4.23 cf90c8a48a)
+0x0f38 0x68 EVEX F2 (vp2intersect{d,q})	6195	6200	ZMM/mem, opmask pair, EVEX	avx512_vp2intersect, opmsk||!r||!R #UD, avx512f_no_sae	clean	Validates vp2intersect encoding and destination opmask pair
+0x0f38 0x70..73 EVEX (vpshldv/vpshrdv w/d/q)	6201	6210	ZMM/mem, EVEX	!evex.w #UD (70/72), avx512_vbmi2, avx512f_no_sae	lead	vpshldvw/vpshrdvw (0f38 0x70/0x72) do not check evex.brs for OP_MEM before jumping to avx512f_no_sae; word-granularity EVEX ops forbid memory broadcast (needs decode.c and stub failure check)
+0x0f38 0x72/b0 VEX (avx_ne_convert)	6211	6223	XMM/YMM/mem, VEX	ea.type!=OP_MEM (b0), avx_ne_convert, vex.w #UD, TwoOp, op_bytes	clean	Validates AVX-NE-CONVERT encodings and memory-only constraints
+0x0f38 0x75/7d/8d EVEX (vperm{i2,t2,}{b,w})	6224	6234	ZMM/mem, EVEX	avx512_vbmi/bw, evex.brs #UD, fault_suppression=false, avx512f_no_sae	clean	Validates VBMI/BW byte/word permutes with non-broadcast and full-load rules
+0x0f38 0x78..79 EVEX (vpbroadcast{b,w} mem/xmm)	6235	6243	XMM/mem8/16, EVEX, op_mask	avx512bw, evex.w||evex.brs #UD, op_mask fold	clean	Validates AVX512BW byte/word broadcast before avx512f_no_sae
+0x0f38 0x7a..7c EVEX (vpbroadcast{b,w,d,q} GPR)	6244	6275	GPR, EVEX	avx512bw/avx512f, ea.type!=OP_REG||evex.brs||reg!=0xf||!RX #UD, avx512_vlen_check, stub	clean	Validates GPR broadcast EVEX constraints and executes via stub
+0x0f38 0x82 66 (invpcid)	6276	6317	type GPR, 128-bit mem desc, CPL, CR4.PCIDE	vcpu_must_have(invpcid), OP_MEM #UD, !ring0 #GP(0), reserved bits/type/canonical/PCIDE #GP(0), fail_if(!tlb_op)	clean	Validates INVPCID descriptor, type, and PCIDE before calling ops->tlb_op
+0x0f38 0x83 EVEX (vpmultishiftqb)	6318	6325	ZMM/mem, EVEX	!evex.w #UD, avx512_vbmi, fault_suppression=false, avx512f_no_sae	clean	Validates VBMI W=1 and full load semantics
+0x0f38 0x8c/8e VEX (vpmaskmov{d,q})	6326	6332	XMM/YMM/mem, mask reg, VEX	ea.type!=OP_MEM #UD, avx2, elem_bytes=4<<vex.w, vmaskmov	clean	Routes AVX2 integer masked move through validated vmaskmov handler
+0x0f38 0x90..93 VEX (v{p,}gather)	6333	6452	VSIB index/mask/dest YMM, guest mem	reg conflict #UD (6347), avx/avx2, element loop with ops->read, preemption retry, partial progress writeback	clean	Emulates AVX2 gather element-by-element with preemption checks and architectural fault progress
+0x0f38 0x90..93 EVEX (v{p,}gather)	6453	6580	VSIB index/dest ZMM, opmask, guest mem	!opmsk||brs||z||reg!=0xf||modrm_reg==sib_index #UD, avx512f/vl, element loop, preemption retry, kmovw writeback	clean	Emulates AVX512 gather element-by-element with opmask update and preemption checks
+0x0f38 0x96..bf VEX (FMA)	6581	6613	XMM/YMM/mem, VEX	host_and_vcpu_must_have(fma), simd_0f_ymm	clean	Validates FMA feature and routes to simd_0f_ymm
+0x0f38 0xa0..a3 EVEX (v{p,}scatter)	6614	6733	VSIB index/src ZMM, opmask, guest mem	fail_if(!ops->write), !opmsk||brs||z||reg!=0xf||modrm_reg==sib_index #UD, avx512f/vl, overlap handling, preemption retry	clean	Emulates AVX512 scatter element-by-element with overlap coalescing, opmask update, and preemption checks
+0x0f38 0xb1 VEX 66/F3 (vbcstne{sh,bf16}2ps)	6734	6740	mem16, XMM/YMM, VEX	avx_ne_convert, vex.w||ea.type!=OP_MEM #UD, op_bytes=2	clean	Validates AVX-NE-CONVERT 16-bit memory broadcast conversions
+0x0f38 0xb4..b5 VEX/EVEX (vpmadd52{l,h}uq)	6741	6752	XMM/YMM/ZMM/mem, VEX/EVEX	avx_ifma/avx512_ifma, !vex.w/!evex.w #UD	clean	Validates IFMA W=1 constraint for VEX and EVEX forms
+0x0f38 0xc8..cd legacy (SHA-NI)	6753	6762	XMM/mem128	host_and_vcpu_must_have(sha), op_bytes=16, simd_0f38_common	clean	Validates SHA-NI feature before 0f38 stub execution
+0x0f38 0xcb..cd VEX F2 (SHA512)	6763	6770	XMM/YMM regs, VEX	host_and_vcpu_must_have(sha512), ea.type!=OP_REG||vex.w||!vex.l #UD, op_bytes=32	clean	Validates SHA512 256-bit register-only constraints
+0x0f38 0xcf legacy/VEX/EVEX (gf2p8mulb)	6771	6785	XMM/YMM/ZMM/mem, VEX/EVEX	gfni, vex.w/evex.w/brs #UD, elem_bytes=1	clean	Validates GFNI multiply across legacy, VEX, and EVEX encodings
+0x0f38 0xd2..d3 VEX (avx_vnni_int16)	6786	6796	XMM/YMM/mem, VEX	avx_vnni_int16, vex.w #UD, op_bytes=16<<vex.l	clean	Validates AVX-VNNI-INT16 W=0 constraint
+0x0f38 0xda VEX (SM3 / SM4)	6797	6809	XMM/YMM/mem, VEX	sm3/sm4, vex.w #UD, vex.l #UD (sm3), op_bytes	lead	vsm3msg1/vsm3msg2 (6797-6801) have simd_other (op_bytes=0) and never set op_bytes=16 before goto simd_0f_ymm, unconditionally hitting EXPECT(op_bytes) ASSERT_UNREACHABLE/unhandleable at line 8169
+0x0f38 0xdc..df VEX/EVEX (vaes)	6810	6828	XMM/YMM/ZMM/mem, VEX/EVEX	aesni/vaes, evex.brs||evex.opmsk #UD	clean	Validates VAES/AES-NI constraints across VEX and EVEX
+0x0f38 0xe0..ef VEX 66 (cmpccxadd)	6829	6838	mem32/64, GPRs, VEX	!mode_64bit||dst!=OP_MEM||vex.l #UD, cmpccxadd, fail_if(!ops->rmw)	clean	Validates 64-bit memory-only CMPccXADD and dispatches to rmw hook
+0x0f38 0xf0..f1 (movbe)	6839	6863	mem/GPR 16/32/64	ea.type!=OP_MEM #UD, movbe, op_bytes switch	clean	Validates MOVBE memory operand and performs byte swap cleanly
+0x0f38 0xf0..f1 F2 (crc32)	6864	6892	r/m 8/16/32/64, GPR	host_and_vcpu_must_have(sse4_2), op_bytes switch	clean	Computes CRC32 with SSE4.2 check and 32/64-bit destination width
+0x0f38 0xf2/f5/f7 VEX (BMI1/BMI2 ops)	6893	6928	GPRs, r/m, VEX	bmi1/bmi2, vex.l #UD, 32-bit vex.w=0, stub via emulate_stub	clean	Validates BMI1/BMI2 encodings and executes via stub with EFLAGS handling
+0x0f38 0xf3 VEX (Grp17 blsr/blsmsk/blsi)	6929	6964	GPR, r/m, VEX	modrm_reg 1..3 else unrecognized, bmi1, vex.l #UD, stub	clean	Validates BMI1 Grp17 encodings and executes via stub
+0x0f38 0xf6 66/F3 (adcx/adox)	6965	6997	r/m, GPR, CF/OF	vcpu_must_have(adx), 32/64-bit inline adc updating CF or OF	clean	Emulates ADCX/ADOX cleanly without touching host flags
+0x0f38 0xf6 F2 VEX (mulx)	6998	7009	r/m, RDX, two dst GPRs, VEX	vcpu_must_have(bmi2), vex.l #UD, inline mulq/mull	clean	Emulates MULX preserving Intel identical-dest high-half rule
+0x0f38 0xf8 66 (movdir64b)	7010	7026	ES:dst GPR, m512	movdir64b, OP_MEM #UD, 64-byte alignment #GP(0), fail_if(!ops->blk), read+blk 64B	clean	Validates alignment and executes 64-byte direct store via ops->blk (dst.type writeback verified against decode.c)
+0x0f38 0xf8 F2/F3 (enqcmd/enqcmds)	7027	7058	ES:dst GPR, m512, MSR_PASID, CPL	enqcmd, OP_MEM #UD, F3 !ring0 #GP(0), 64B align #GP(0), PASID/reserved checks, ops->blk	clean	Validates privilege, alignment, descriptor fields, and PASID before ops->blk
+0x0f38 0xf9 (movdiri)	7059	7069	mem32/64, GPR	movdiri, dst!=OP_MEM #UD, fail_if(!ops->blk)	clean	Validates memory destination and dispatches to ops->blk
+0x0f3a 0x00..01 VEX/EVEX (vpermq/vpermpd)	7070	7082	YMM/ZMM/mem, imm8, VEX/EVEX	!l/!lr||!w #UD, avx2/avx512f, fault_suppression=false	clean	Validates 256/512-bit W=1 constraints for qword/double permutes
+0x0f3a 0x02/04..06/18/19/38/39/46 VEX (vinsert/vextract/vperm/vpblendd)	7083	7101	XMM/YMM/mem, imm8, VEX	!vex.l, vex.w #UD, avx/avx2	clean	Validates AVX/AVX2 imm8 permute/insert/extract/blend encodings
+0x0f3a 0x04..05 EVEX (vpermilp{s,d})	7102	7107	ZMM/mem, imm8, EVEX	evex.w!=(b&1) #UD, fault_suppression=false, avx512f_imm8_no_sae	clean	Validates EVEX.W and full-load semantics for vpermil
+0x0f3a 0x08..0e,40..42 legacy (SSE4.1 imm8)	7108	7120	XMM/mem128, imm8	host_and_vcpu_must_have(sse4_1), simd_0f3a_common	clean	Validates SSE4.1 before 0f3a imm8 stub execution
+0x0f3a 0x08..0b EVEX (vrndscale{ps,pd,ss,sd,ph,sh})	7121	7142	XMM/ZMM/mem, imm8, EVEX	avx512f/avx512_fp16, mem+brs #UD (scalar), evex.w check, avx512_vlen_check	clean	Validates EVEX round-scale encodings before simd_imm8_zmm
+0x0f3a 0x0f legacy (palignr + simd_0f3a_common)	7143	7171	MMX/XMM/mem, imm8	ssse3, mmx/xmm FPU, 4-byte 0f3a stub	clean	Validates SSSE3/MMX and builds 0f3a imm8 stub
+0x0f3a 0x0f/42 EVEX (vpalignr/vdbpsadbw)	7172	7178	ZMM/mem, imm8, EVEX	evex.w #UD (42), fault_suppression=false, avx512bw_imm	clean	Validates AVX512BW imm8 encodings
+0x0f3a 0x14..17, 0x0f 0xc5 EVEX (pextr*/extractps legacy/VEX/EVEX)	7179	7257	XMM, imm8, GPR/mem dst, VEX/EVEX	sse4_1/avx/avx512bw/dq/f, encoding checks, stub writes &dst.val	lead	pextr (7208) writes 1 or 2 bytes into &dst.val via "=m" (dst.val) without zeroing dst.val first, leaving stale/uninitialized upper bytes when dst.type==OP_REG (dst.bytes=4)
+0x0f3a 0x18..1b,23,38..3b,43 EVEX (vinsert/vextract/vshuf 128/256)	7258	7291	ZMM/YMM/XMM/mem, imm8, EVEX	avx512dq/f, evex.lr/brs checks, fault_suppression=false	clean	Validates 128/256-bit lane insert/extract/shuffle EVEX constraints
+0x0f3a 0x1d VEX/EVEX (vcvtps2ph)	7292	7386	XMM/YMM/ZMM, mem/reg, imm8, VEX/EVEX	fail_if(!ops->write), f16c/avx512f, evex/vex checks, op_mask merge	lead	Missing get_fpu() call before executing stmxcsr + vcvtps2ph in host stub (7367) and ldmxcsr (7378); also verify op_bytes = 8 << evex.lr for VEX encoding (7314)
+0x0f3a 0x1e..1f,3e..3f EVEX (vpcmp{u,}{b,w,d,q} + avx512bw_imm)	7387	7400	ZMM/mem, imm8, opmask dst, EVEX	!evex.r||!evex.R||evex.z #UD, avx512f/bw, evex.brs #UD (bw), elem_bytes	clean	Validates EVEX integer compare-to-mask encodings and avx512bw_imm path
+0x0f3a 0x20/22 legacy/VEX (pinsr{b,d,q})	7401	7420	r/m, imm8, XMM, VEX	sse4_1, vex.l #UD, 32-bit vex.w=0, memcpy src.bytes to mmvalp	clean	Copies scalar operand into mmvalp and routes to stub execution
+0x0f3a 0x21/41 legacy/VEX (insertps/vdppd)	7421	7432	XMM/mem, imm8, VEX	sse4_1, vex.l #UD, op_bytes=4 (insertps), simd_0f_imm8_avx	clean	Validates 128-bit insertps and vdppd encodings
+0x0f3a 0x21 EVEX (vinsertps)	7433	7439	XMM/m32, imm8, EVEX	avx512f, evex.lr||w||opmsk||brs #UD, op_bytes=4	clean	Validates 128-bit unmasked non-broadcast vinsertps
+0x0f3a 0x26/27/50/51/54..57 EVEX (vgetmant/vrange/vfixupimm/vreduce)	7440	7480	XMM/ZMM/mem, imm8, EVEX	avx512f/dq/fp16, evex.w (fp16), mem+brs (scalar), avx512_vlen_check	clean	Validates EVEX FP mantissa/range/fixup/reduce encodings
+0x0f3a 0x30..33 VEX (kshiftl/kshiftr)	7481	7497	opmask k0..k7, imm8, VEX	avx512f/bw/dq, vex.l||!vex.r||reg!=0xf||ea!=OP_REG #UD, get_fpu(opmask)	clean	Validates opmask shift encodings and dispatches to simd_0f_imm8
+0x0f3a 0x44 legacy/VEX/EVEX (pclmulqdq)	7498	7511	XMM/YMM/ZMM/mem, imm8, VEX/EVEX	pclmulqdq/vpclmulqdq, evex.brs||opmsk #UD	clean	Validates carryless multiply across SSE/AVX/AVX512
+0x0f3a 0x48..49 VEX (vpermil2p{s,d} XOP)	7512	7518	XMM/YMM/mem, imm8, VEX	host_and_vcpu_must_have(xop), simd_0f_imm8_ymm	clean	Validates XOP feature before stub execution
+0x0f3a 0x4a..4c VEX (vblendvp/vpblendvb)	7519	7527	XMM/YMM/mem, imm8, VEX	vex.w #UD, avx/avx2	clean	Validates VEX.W=0 variable blends
+0x0f3a 0x5c..7f VEX (FMA4)	7528	7570	XMM/YMM/mem, imm8, VEX	host_and_vcpu_must_have(fma4), simd_0f_imm8_ymm	clean	Validates FMA4 feature before stub execution
+0x0f3a 0x60..63 legacy/VEX (pcmp{e,i}str{m,i})	7571	7633	XMM/mem128, RAX, RDX, RCX, imm8, VEX	sse4_2/avx, vex.l||reg!=0xf #UD, ops->read 16B, emulate_stub	clean	Reads 16-byte operand and runs string compare stub cleanly (put_stub verified at done)
+0x0f3a 0x66..67 EVEX (vfpclass{p,s}{s,d,h})	7634	7653	XMM/ZMM/mem, imm8, opmask dst, EVEX	avx512dq/fp16, evex.w (fp16), !r||!R||z #UD, scalar brs #UD	clean	Validates FP classification into opmask encodings
+0x0f3a 0x70..73 EVEX (vpshld/vpshrd w/d/q imm8)	7654	7663	ZMM/mem, imm8, EVEX	!evex.w #UD (70/72), avx512_vbmi2, avx512f_imm8_no_sae	lead	vpshldw/vpshrdw (0f3a 0x70/0x72) do not reject evex.brs for OP_MEM before jumping to avx512f_imm8_no_sae; word-granularity EVEX ops forbid memory broadcast
+0x0f3a 0xc2 EVEX (vcmp{p,s}h)	7664	7673	XMM/ZMM/mem, imm8, opmask dst, EVEX	avx512_fp16, evex.w||!r||!R||z #UD, scalar mem+brs #UD, avx512_vlen_check	clean	Validates AVX512-FP16 compare-to-mask encodings
+0x0f3a 0xcc legacy (sha1rnds4)	7674	7678	XMM/mem128, imm8	host_and_vcpu_must_have(sha), op_bytes=16, simd_0f3a_common	clean	Validates SHA-NI feature before stub execution
+0x0f3a 0xce..cf legacy/VEX/EVEX (gf2p8affine*)	7679	7696	XMM/YMM/ZMM/mem, imm8, VEX/EVEX	gfni, !vex.w/!evex.w #UD, fault_suppression=false (EVEX)	clean	Validates GFNI affine transforms across legacy, VEX, and EVEX
+0x0f3a 0xde VEX (vsm3rnds2)	7697	7702	XMM/mem128, imm8, VEX	sm3, vex.w||vex.l #UD, op_bytes=16	clean	Validates 128-bit SM3 rounds instruction
+0x0f3a 0xdf legacy/VEX (aeskeygenassist)	7703	7712	XMM/mem128, imm8, VEX	aesni, vex.l #UD	clean	Validates AES-NI keygen assist encoding
+0x0f3a 0xf0 VEX F2 (rorx)	7713	7721	r/m32/64, imm8, GPR, VEX	bmi2, vex.l||vex.reg!=0xf #UD, inline rorq/rorl	clean	Emulates RORX without touching EFLAGS
+map5/map6 EVEX FP16 (movsh/arith/cvt/fma packed)	7722	7824	XMM/ZMM/mem, EVEX	avx512_fp16, evex.w/brs checks, avx512_vlen_check, exact op_bytes	clean	Validates AVX512-FP16 packed and move/conversion encodings
+map5/map6 EVEX FP16 (scalar/rcp/rsqrt/complex)	7825	7888	XMM/ZMM/mem, EVEX	avx512_fp16, evex.w/brs checks, complex dst!=src1/src2 #UD, avx512_vlen_check	clean	Validates AVX512-FP16 scalar, rcp/rsqrt, and complex register-overlap constraints
+map6 0x80..81 EVEX (avx512_bmm vbmac/vbitrev)	7889	7901	ZMM/mem, EVEX	vcpu_must_have(avx512_bmm), evex.lr/w/brs/opmsk/reg/RX checks, avx512_vlen_check	lead	vbitrev (6,0x81) operates on bytes with optional opmask fault suppression yet leaves elem_bytes=4 instead of 1, truncating upper 3/4 of op_mask and miscomputing offset/size at lines 8215-8233
+XOP 08 (vpmacs*/vprot*/vpcom*/vpperm/vpcmov)	7902	7938	XMM/YMM/mem, imm8, XOP	vex.w/vex.l #UD, host_and_vcpu_must_have(xop), simd_0f_imm8_ymm	clean	Validates AMD XOP map 08 SIMD encodings
+XOP 09 0x01/02/12 (TBM/LWP Grp1-3)	7939	7997	r/m, GPR, XOP	modrm_reg switch, tbm check, LWP unconditional #UD, vex.l #UD, stub	clean	Validates TBM encodings, rejects LWP with #UD, executes TBM via stub
+XOP 09 0x80..e3 (vfrcz/vphadd/vphsub/vprot/vpshl/vpsha)	7998	8056	XMM/YMM/mem, XOP	vex.l/vex.w #UD, host_and_vcpu_must_have(xop), simd_0f_ymm	clean	Validates AMD XOP map 09 SIMD encodings
+XOP 0a 0x10/12 (TBM bextr imm / LWP Grp4)	8057	8095	r/m, imm32, GPR, XOP	tbm check, vex.l||reg!=0xf #UD, LWP #UD, read_ulong, stub	clean	Validates TBM bextr imm32 and rejects LWP Grp4 with #UD
+switch default + dispatch_from_helper	8096	8127	helper return codes	handles X86EMUL_rdtsc, X86EMUL_stub_failure, guards negative rc with ASSERT_UNREACHABLE	clean	Dispatches helper return codes cleanly and rejects unexpected negative codes
+post-switch rmw dispatch	8128	8162	dst mem, src reg, EFLAGS, state->rmw	ops->rmw rc check, X86EMUL_stub_failure dispatch, updates src.reg for cmpccxadd/xchg/xadd	lead	Dispatches X86EMUL_stub_failure to emulation_stub_failure while local stub.func is NULL (verify vsprintf %ph handling)
+post-switch SIMD execution	8163	8303	mmvalp, op_mask, evex.brs/opmsk, guest mem	TwoOp check (8165), EXPECT(op_bytes/opc), alignment #GP(0), fault_suppression, ops->read/write, stub	lead	(1) vpexpand*/vpcompress* with op_mask==0 sets op_bytes=0 hitting EXPECT(op_bytes) ASSERT_UNREACHABLE/unhandleable (8169); (2) evex.brs overwrites op_bytes=elem_bytes before op_mask&=full masking (8210-8220), discarding mask bits >0 on masked broadcasts; (3) vmovntdqa changes b=0x6f while ext stays ext_0f38, bypassing alignment check (8195)
+writeback + complete_insn + done + stub_failure	8304	8401	dst reg/mem, _regs, stub_exn	OP_REG/OP_MEM cmpxchg/write, put_fpu, put_stub, stub_exn #MF/#XM/#UD handling, domain_crash	lead	emulation_stub_failure (8391-8392) passes stub.func to gprintk %15ph even when reached from helper/rmw with stub.func==NULL (verify vsprintf); complete_insn does not sanitize reserved/MBS EFLAGS bits after sysret (8369)

@@ -1,0 +1,62 @@
+From c7009df8abb5bfe48ed23f6b42fbd2ab9bc72a91 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Mon, 21 Dec 2026 01:45:06 +0000
+Subject: [PATCH 2/2] refusal-fallback: ignore senpi correction runs in an
+ episode
+
+senpi's repetitive-turns rule answers two identical replies with a
+correction message that starts its own run. That run can come before
+the extension's deferred re-send. The episode took it for the re-run.
+On an answer the episode ended and switched back, and the re-send that
+was still queued then ran on the primary with a note naming the chain
+model.
+
+While an episode is active, a run that senpi's correction started now
+counts for nothing. The episode waits for its own re-send, and a
+written refusal in that run is still left out of later requests.
+
+Same-model retries make this likely: a model that writes the same
+refusal twice triggers the rule.
+---
+ refusal-fallback.ts | 11 ++++++++++-
+ 1 file changed, 10 insertions(+), 1 deletion(-)
+
+diff --git a/refusal-fallback.ts b/refusal-fallback.ts
+index e1a665e..86c2e46 100644
+--- a/refusal-fallback.ts
++++ b/refusal-fallback.ts
+@@ -35,7 +35,7 @@ type Ref = { provider: string; id: string };
+ type Rung = Ref & { level?: Level };
+ type Part = { type: string; text?: string; name?: string; arguments?: unknown };
+ type Msg = { role: string; content?: string | Part[]; stopReason?: string; stopDetails?: { type?: string };
+-  errorMessage?: string; failureSource?: string; provider?: string; model?: string; timestamp?: number };
++  errorMessage?: string; failureSource?: string; provider?: string; model?: string; timestamp?: number; customType?: string };
+ type Episode = { primary: Ref; primaryLevel: Level; refusedOn: Ref[]; rungs: Rung[]; rung?: Rung; setLevel?: Level;
+   original: Part[]; toolCalls: string[]; started: boolean; answered: boolean; retries: number };
+ type Back = { primary: Ref; primaryLevel: Level; rung?: Rung; setLevel?: Level };
+@@ -175,6 +175,12 @@ function originalInput(messages: Msg[]): Part[] {
+     : [{ type: "text", text: "(The declined input could not be recovered; continue the task you were working on.)" }];
+ }
+ 
++// senpi's stream rules (repetitive-turns, after two identical replies) queue a correction that starts its own run.
++function startedByCorrection(messages: Msg[]): boolean {
++  const first = messages.find((m) => m.role === "user" || m.role === "custom");
++  return first?.role === "custom" && first.customType === "ttsr-injection";
++}
++
+ function toolCallsSince(messages: Msg[]): string[] {
+   return messages.slice(Math.max(0, lastInputIndex(messages))).filter((m) => m.role === "assistant")
+     .flatMap((m) => parts(m.content)).filter((part) => part.type === "toolCall")
+@@ -518,6 +524,9 @@ export default function refusalFallback(pi: ExtensionAPI) {
+       softRefused.add(lastAssistant.timestamp);
+       pi.appendEntry(SOFT_ENTRY, { timestamp: lastAssistant.timestamp, model: `${lastAssistant.provider}/${lastAssistant.model}` });
+     }
++    // A correction run can come before the episode's deferred re-send; its outcome is not the re-run's, so the episode
++    // waits for the re-send instead of ending or moving on.
++    if (episode && startedByCorrection(event.messages)) return;
+     if (!refused) {
+       pendingDecline = undefined;
+       if (episode && lastAssistant && lastAssistant.stopReason !== "error" && lastAssistant.stopReason !== "aborted") episode.answered = true;
+-- 
+2.43.0
+

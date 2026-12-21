@@ -1,0 +1,8 @@
+No leads.
+
+All 3 functions (`create_grant_host_mapping`, `replace_grant_host_mapping`, `gnttab_clear_flags`) and all helper macros in `xen/arch/x86/include/asm/grant_table.h:1-69` (tree `r44`) were reviewed in source order and across all 12 bug classes (a–l) in `CHECKLIST.md`:
+
+- `create_grant_host_mapping()` (`:17-24`) and `replace_grant_host_mapping()` (`:26-33`) are pure 3-line dispatchers selecting `*_p2m_mapping()` vs `*_pv_mapping()` via `paging_mode_external(current->domain)` and forwarding all arguments and return values unchanged.
+- `gnttab_clear_flags()` (`:52-57`) executes a single hardware-atomic `lock andw %1,%0` constrained to `"+m" (*addr)` with `(uint16_t)~mask`, confining the update strictly to the 2-byte flags/status word without LL/SC livelock or adjacent-field corruption, and is invoked only under `grant_read_lock(rgt)` + `active_entry_acquire(act)` with bounds/NULL checks in `xen/common/grant_table.c`.
+- The surrounding macros (`INITIAL_NR_GRANT_FRAMES`, `gnttab_get_frame_gfn`, `gnttab_shared_{mfn,gfn}`, `gnttab_status_{mfn,gfn}`, `gnttab_mark_dirty`, `gnttab_host_mapping_get_page_type`, `gnttab_release_host_mappings`, `gnttab_need_iommu_mapping`) are thin side-effect-free wrappers/predicates whose callers enforce bounds and invariants, and `r44` already dropped the legacy `gnttab_set_frame_gfn` macro (`eff88c4d35`) that existed in `r43`.
+- Earlier tracker note `EXP-U67/finding-02/report.md` references `gnttab_release_host_mappings()` only as background context for the `domain_kill()` teardown ordering bug in `xen/common/domain.c` / `xen/common/grant_table.c`, not a defect in this header.

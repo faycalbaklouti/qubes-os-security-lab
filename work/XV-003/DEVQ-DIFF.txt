@@ -1,0 +1,2148 @@
+--- r44/xen/common/sched/core.c
++++ devq/xen/common/sched/core.c
+@@ -87,7 +87,8 @@ DEFINE_PER_CPU(cpumask_t, cpumask_scratc
+ /* How many urgent vcpus. */
+ DEFINE_PER_CPU(atomic_t, sched_urgent_count);
+ 
+-extern const struct scheduler *__start_schedulers_array[], *__end_schedulers_array[];
++extern const struct sched_ops *__start_schedulers_array[];
++extern const struct sched_ops *__end_schedulers_array[];
+ #define NUM_SCHEDULERS (__end_schedulers_array - __start_schedulers_array)
+ #define schedulers __start_schedulers_array
+ 
+@@ -127,10 +128,9 @@ static void cf_check sched_idle_schedule
+     unit->next_task = sched_idle_unit(cpu);
+ }
+ 
+-static struct scheduler sched_idle_ops = {
++static struct sched_ops sched_idle_sched_ops = {
+     .name           = "Idle Scheduler",
+     .opt_name       = "idle",
+-    .sched_data     = NULL,
+ 
+     .pick_resource  = sched_idle_res_pick,
+     .do_schedule    = sched_idle_schedule,
+@@ -139,6 +139,11 @@ static struct scheduler sched_idle_ops =
+     .free_udata     = sched_idle_free_udata,
+ };
+ 
++static struct scheduler sched_idle_ops = {
++    .ops        = &sched_idle_sched_ops,
++    .sched_data = NULL,
++};
++
+ static inline struct vcpu *unit2vcpu_cpu(const struct sched_unit *unit,
+                                          unsigned int cpu)
+ {
+@@ -372,7 +377,7 @@ static always_inline void sched_spin_loc
+     {
+         *flags = _spin_lock_irqsave(lock1);
+     }
+-    else if ( lock1 < lock2 )
++    else if ( (unsigned long)lock1 < (unsigned long)lock2 )
+     {
+         *flags = _spin_lock_irqsave(lock1);
+         _spin_lock(lock2);
+@@ -478,18 +483,17 @@ static struct sched_unit *sched_alloc_un
+ 
+ static void sched_domain_insert_unit(struct sched_unit *unit, struct domain *d)
+ {
+-    struct sched_unit **prev_unit;
++    struct sched_unit **next_unit;
+ 
+     unit->domain = d;
+ 
+-    for ( prev_unit = &d->sched_unit_list; *prev_unit;
+-          prev_unit = &(*prev_unit)->next_in_list )
+-        if ( (*prev_unit)->next_in_list &&
+-             (*prev_unit)->next_in_list->unit_id > unit->unit_id )
++    for ( next_unit = &d->sched_unit_list; *next_unit;
++          next_unit = &(*next_unit)->next_in_list )
++        if ( (*next_unit)->unit_id > unit->unit_id )
+             break;
+ 
+-    unit->next_in_list = *prev_unit;
+-    *prev_unit = unit;
++    unit->next_in_list = *next_unit;
++    *next_unit = unit;
+ }
+ 
+ static struct sched_unit *sched_alloc_unit(struct vcpu *v)
+@@ -584,7 +588,7 @@ int sched_init_vcpu(struct vcpu *v)
+     unit->priv = sched_alloc_udata(dom_scheduler(d), unit, d->sched_priv);
+     if ( unit->priv == NULL )
+     {
+-        sched_free_unit(unit, v);
++        sched_destroy_vcpu(v);
+         rcu_read_unlock(&sched_res_rculock);
+         return 1;
+     }
+@@ -740,6 +744,38 @@ int sched_move_domain(struct domain *d,
+ 
+     for ( unit_idx = 0; unit_idx < n_units; unit_idx++ )
+     {
++        /*
++         * A vcpu slot can be missing if creation failed partway
++         * through. A dying domain is being torn down regardless, so
++         * skip the unit -- but a domain that isn't dying still needs
++         * every vcpu it has schedulable, so fail instead of silently
++         * dropping some of them.
++         */
++        bool vcpu_failed = false;
++
++        for ( unsigned int i = 0;
++              i < gran && unit_idx * gran + i < d->max_vcpus; i++ )
++        {
++            if ( !d->vcpu[unit_idx * gran + i] )
++            {
++                vcpu_failed = true;
++                break;
++            }
++        }
++
++        if ( vcpu_failed )
++        {
++            if ( !d->is_dying )
++            {
++                sched_move_domain_cleanup(c->sched, new_units, domdata);
++                rcu_read_unlock(&sched_res_rculock);
++
++                return -EINVAL;
++            }
++
++            continue;
++        }
++
+         unit = sched_alloc_unit_mem();
+         if ( unit )
+         {
+@@ -864,8 +900,11 @@ void sched_destroy_vcpu(struct vcpu *v)
+     {
+         rcu_read_lock(&sched_res_rculock);
+ 
+-        sched_remove_unit(vcpu_scheduler(v), unit);
+-        sched_free_udata(vcpu_scheduler(v), unit->priv);
++        if ( unit->priv )
++        {
++            sched_remove_unit(vcpu_scheduler(v), unit);
++            sched_free_udata(vcpu_scheduler(v), unit->priv);
++        }
+         sched_free_unit(unit, v);
+ 
+         rcu_read_unlock(&sched_res_rculock);
+@@ -1523,20 +1562,20 @@ static long do_poll(const struct sched_p
+ /* Voluntarily yield the processor for this allocation. */
+ long vcpu_yield(void)
+ {
+-    struct vcpu * v=current;
++    struct vcpu *curr = current;
+     spinlock_t *lock;
+ 
+     rcu_read_lock(&sched_res_rculock);
+ 
+-    lock = unit_schedule_lock_irq(v->sched_unit);
+-    sched_yield(vcpu_scheduler(v), v->sched_unit);
+-    unit_schedule_unlock_irq(lock, v->sched_unit);
++    lock = unit_schedule_lock_irq(curr->sched_unit);
++    sched_yield(vcpu_scheduler(curr), curr->sched_unit);
++    unit_schedule_unlock_irq(lock, curr->sched_unit);
+ 
+     rcu_read_unlock(&sched_res_rculock);
+ 
+     SCHED_STAT_CRANK(vcpu_yield);
+ 
+-    TRACE_TIME(TRC_SCHED_YIELD, current->domain->domain_id, current->vcpu_id);
++    TRACE_TIME(TRC_SCHED_YIELD, curr->domain->domain_id, curr->vcpu_id);
+     raise_softirq(SCHEDULE_SOFTIRQ);
+     return 0;
+ }
+@@ -1552,7 +1591,7 @@ static void cf_check domain_watchdog_tim
+ 
+     BUILD_BUG_ON(alignof(*d) < PAGE_SIZE);
+ 
+-    if ( d->is_shutting_down || d->is_dying )
++    if ( domain_shutting_down(d) || d->is_dying )
+         return;
+ 
+     printk("Watchdog timer %u fired for %pd\n", id, d);
+@@ -1906,6 +1945,8 @@ typedef long ret_t;
+ 
+ ret_t do_sched_op(int cmd, XEN_GUEST_HANDLE_PARAM(void) arg)
+ {
++    struct vcpu *curr = current;
++    struct domain *currd = curr->domain;
+     ret_t ret = 0;
+ 
+     switch ( cmd )
+@@ -1930,9 +1971,9 @@ ret_t do_sched_op(int cmd, XEN_GUEST_HAN
+         if ( copy_from_guest(&sched_shutdown, arg, 1) )
+             break;
+ 
+-        TRACE_TIME(TRC_SCHED_SHUTDOWN, current->domain->domain_id,
+-                   current->vcpu_id, sched_shutdown.reason);
+-        ret = domain_shutdown(current->domain, (u8)sched_shutdown.reason);
++        TRACE_TIME(TRC_SCHED_SHUTDOWN, currd->domain_id, curr->vcpu_id,
++                   sched_shutdown.reason);
++        ret = domain_shutdown(currd, sched_shutdown.reason);
+ 
+         break;
+     }
+@@ -1940,19 +1981,18 @@ ret_t do_sched_op(int cmd, XEN_GUEST_HAN
+     case SCHEDOP_shutdown_code:
+     {
+         struct sched_shutdown sched_shutdown;
+-        struct domain *d = current->domain;
+ 
+         ret = -EFAULT;
+         if ( copy_from_guest(&sched_shutdown, arg, 1) )
+             break;
+ 
+-        TRACE_TIME(TRC_SCHED_SHUTDOWN_CODE, d->domain_id, current->vcpu_id,
++        TRACE_TIME(TRC_SCHED_SHUTDOWN_CODE, currd->domain_id, curr->vcpu_id,
+                    sched_shutdown.reason);
+ 
+-        spin_lock(&d->shutdown_lock);
+-        if ( d->shutdown_code == SHUTDOWN_CODE_INVALID )
+-            d->shutdown_code = (u8)sched_shutdown.reason;
+-        spin_unlock(&d->shutdown_lock);
++        spin_lock(&currd->shutdown_lock);
++        if ( currd->shutdown_code == SHUTDOWN_CODE_INVALID )
++            currd->shutdown_code = (uint8_t)sched_shutdown.reason;
++        spin_unlock(&currd->shutdown_lock);
+ 
+         ret = 0;
+         break;
+@@ -1985,7 +2025,7 @@ ret_t do_sched_op(int cmd, XEN_GUEST_HAN
+         if ( d == NULL )
+             break;
+ 
+-        ret = xsm_schedop_shutdown(XSM_DM_PRIV, current->domain, d);
++        ret = xsm_schedop_shutdown(XSM_DM_PRIV, currd, d);
+         if ( likely(!ret) )
+             domain_shutdown(d, sched_remote_shutdown.reason);
+ 
+@@ -2002,8 +2042,7 @@ ret_t do_sched_op(int cmd, XEN_GUEST_HAN
+         if ( copy_from_guest(&sched_watchdog, arg, 1) )
+             break;
+ 
+-        ret = domain_watchdog(
+-            current->domain, sched_watchdog.id, sched_watchdog.timeout);
++        ret = domain_watchdog(currd, sched_watchdog.id, sched_watchdog.timeout);
+         break;
+     }
+ 
+@@ -2013,7 +2052,7 @@ ret_t do_sched_op(int cmd, XEN_GUEST_HAN
+         unsigned int cpu;
+ 
+         ret = -EPERM;
+-        if ( !is_hardware_domain(current->domain) )
++        if ( !is_hardware_domain(currd) )
+             break;
+ 
+         ret = -EFAULT;
+@@ -2025,7 +2064,7 @@ ret_t do_sched_op(int cmd, XEN_GUEST_HAN
+            break;
+ 
+         cpu = sched_pin_override.pcpu < 0 ? NR_CPUS : sched_pin_override.pcpu;
+-        ret = vcpu_temporary_affinity(current, cpu, VCPU_AFFINITY_OVERRIDE);
++        ret = vcpu_temporary_affinity(curr, cpu, VCPU_AFFINITY_OVERRIDE);
+ 
+         break;
+     }
+@@ -2081,7 +2120,7 @@ long do_set_timer_op(s_time_t timeout)
+ /* scheduler_id - fetch ID of current scheduler */
+ int scheduler_id(void)
+ {
+-    return operations.sched_id;
++    return operations.ops->sched_id;
+ }
+ #endif
+ 
+@@ -2090,7 +2129,7 @@ long sched_adjust(struct domain *d, stru
+ {
+     long ret;
+ 
+-    if ( op->sched_id != dom_scheduler(d)->sched_id )
++    if ( op->sched_id != dom_scheduler(d)->ops->sched_id )
+         return -EINVAL;
+ 
+     switch ( op->cmd )
+@@ -2132,7 +2171,7 @@ long sched_adjust_global(struct xen_sysc
+ 
+     rcu_read_lock(&sched_res_rculock);
+ 
+-    rc = ((op->sched_id == pool->sched->sched_id)
++    rc = ((op->sched_id == pool->sched->ops->sched_id)
+           ? sched_adjust_cpupool(pool->sched, op) : -EINVAL);
+ 
+     rcu_read_unlock(&sched_res_rculock);
+@@ -2299,7 +2338,7 @@ static struct sched_unit *do_schedule(st
+     struct sched_unit *next;
+ 
+     /* get policy-specific decision on scheduling... */
+-    sched->do_schedule(sched, prev, now, sched_tasklet_check(cpu));
++    sched->ops->do_schedule(sched, prev, now, sched_tasklet_check(cpu));
+ 
+     next = prev->next_task;
+ 
+@@ -2989,7 +3028,7 @@ void scheduler_enable(void)
+ }
+ 
+ static inline
+-const struct scheduler *__init sched_get_by_name(const char *sched_name)
++const struct sched_ops *__init sched_ops_get_by_name(const char *sched_name)
+ {
+     unsigned int i;
+ 
+@@ -3002,16 +3041,16 @@ const struct scheduler *__init sched_get
+ 
+ int __init sched_get_id_by_name(const char *sched_name)
+ {
+-    const struct scheduler *scheduler = sched_get_by_name(sched_name);
++    const struct sched_ops *ops = sched_ops_get_by_name(sched_name);
+ 
+-    return scheduler ? scheduler->sched_id : -1;
++    return ops ? ops->sched_id : -1;
+ }
+ 
+ /* Initialise the data structures. */
+ void __init scheduler_init(void)
+ {
+     struct domain *idle_domain;
+-    const struct scheduler *scheduler;
++    const struct sched_ops *ops;
+     int i;
+ 
+     scheduler_enable();
+@@ -3024,6 +3063,7 @@ void __init scheduler_init(void)
+             printk("scheduler %s misses .%s, dropped\n", \
+                    schedulers[i]->opt_name, #f);         \
+             schedulers[i] = NULL;                        \
++            continue;                                    \
+         }
+ 
+         sched_test_func(init);
+@@ -3044,21 +3084,23 @@ void __init scheduler_init(void)
+         }
+     }
+ 
+-    scheduler = sched_get_by_name(opt_sched);
+-    if ( !scheduler )
++    ops = sched_ops_get_by_name(opt_sched);
++    if ( !ops )
+     {
+         printk("Could not find scheduler: %s\n", opt_sched);
+-        scheduler = sched_get_by_name(CONFIG_SCHED_DEFAULT);
+-        BUG_ON(!scheduler);
+-        printk("Using '%s' (%s)\n", scheduler->name, scheduler->opt_name);
++        ops = sched_ops_get_by_name(CONFIG_SCHED_DEFAULT);
++        BUG_ON(!ops);
++        printk("Using '%s' (%s)\n", ops->name, ops->opt_name);
+     }
+-    operations = *scheduler;
++
++    operations.ops = ops;
+ 
+     if ( cpu_schedule_up(0) )
+         BUG();
+     register_cpu_notifier(&cpu_schedule_nfb);
+ 
+-    printk("Using scheduler: %s (%s)\n", operations.name, operations.opt_name);
++    printk("Using scheduler: %s (%s)\n",
++           operations.ops->name, operations.ops->opt_name);
+     if ( sched_init(&operations) )
+         panic("scheduler returned error on init\n");
+ 
+@@ -3411,12 +3453,14 @@ struct scheduler *scheduler_alloc(unsign
+     for ( i = 0; i < NUM_SCHEDULERS; i++ )
+         if ( schedulers[i] && schedulers[i]->sched_id == sched_id )
+             goto found;
++
+     return ERR_PTR(-ENOENT);
+ 
+  found:
+-    if ( (sched = xmalloc(struct scheduler)) == NULL )
++    if ( (sched = xzalloc(struct scheduler)) == NULL )
+         return ERR_PTR(-ENOMEM);
+-    memcpy(sched, schedulers[i], sizeof(*sched));
++    sched->ops = schedulers[i];
++
+     if ( (ret = sched_init(sched)) != 0 )
+     {
+         xfree(sched);
+@@ -3447,12 +3491,12 @@ void schedule_dump(struct cpupool *c)
+     {
+         sched = c->sched;
+         cpus = c->res_valid;
+-        printk("Scheduler: %s (%s)\n", sched->name, sched->opt_name);
++        printk("Scheduler: %s (%s)\n", sched->ops->name, sched->ops->opt_name);
+         sched_dump_settings(sched);
+     }
+     else
+     {
+-        sched = &operations;
++        sched = &sched_idle_ops;
+         cpus = &cpupool_free_cpus;
+     }
+ 
+--- r44/xen/common/sched/credit2.c
++++ devq/xen/common/sched/credit2.c
+@@ -666,15 +666,15 @@ static inline bool has_cap(const struct
+  * runq, _always_ happens by means of tickling:
+  *  - when an unit wakes up, it calls csched2_unit_wake(), which calls
+  *    runq_tickle();
+- *  - when a migration is initiated in schedule.c, we call csched2_res_pick(),
++ *  - when a migration is initiated, we call csched2_res_pick(),
+  *    csched2_unit_migrate() (which calls migrate()) and csched2_unit_wake().
+  *    csched2_res_pick() looks for the least loaded runq and return just any
+  *    of its processors. Then, csched2_unit_migrate() just moves the unit to
+  *    the chosen runq, and it is again runq_tickle(), called by
+  *    csched2_unit_wake() that actually decides what pcpu to use within the
+  *    chosen runq;
+- *  - when a migration is initiated in sched_credit2.c, by calling  migrate()
+- *    directly, that again temporarily use a random pcpu from the new runq,
++ *  - when a migration is initiated, by calling migrate() directly,
++ *    that again temporarily use a random pcpu from the new runq,
+  *    and then calls runq_tickle(), by itself.
+  */
+ 
+@@ -2153,13 +2153,15 @@ static void cf_check replenish_domain_bu
+     set_timer(&sdom->repl_timer, sdom->next_repl);
+ }
+ 
+-#ifndef NDEBUG
+ static inline void
+ csched2_unit_check(const struct sched_unit *unit)
+ {
+     struct csched2_unit * const svc = csched2_unit(unit);
+     struct csched2_dom * const sdom = svc->sdom;
+ 
++    if ( !IS_ENABLED(CONFIG_DEBUG) )
++        return;
++
+     BUG_ON( svc->unit != unit );
+     BUG_ON( sdom != csched2_dom(unit->domain) );
+     if ( sdom )
+@@ -2173,10 +2175,6 @@ csched2_unit_check(const struct sched_un
+     }
+     SCHED_STAT_CRANK(unit_check);
+ }
+-#define CSCHED2_UNIT_CHECK(unit)  (csched2_unit_check(unit))
+-#else
+-#define CSCHED2_UNIT_CHECK(unit)
+-#endif
+ 
+ static void *cf_check
+ csched2_alloc_udata(const struct scheduler *ops, struct sched_unit *unit,
+@@ -3244,7 +3242,7 @@ csched2_unit_insert(const struct schedul
+ 
+     SCHED_STAT_CRANK(unit_insert);
+ 
+-    CSCHED2_UNIT_CHECK(unit);
++    csched2_unit_check(unit);
+ }
+ 
+ static void cf_check
+@@ -3514,9 +3512,11 @@ runq_candidate(struct csched2_runqueue_d
+ 
+         /*
+          * If this is on a different processor, don't pull it unless
+-         * its credit is at least CSCHED2_MIGRATE_RESIST higher.
++         * its credit is at least CSCHED2_MIGRATE_RESIST higher, or the
++         * processor was tickled for it.
+          */
+         if ( sched_unit_master(svc->unit) != cpu
++             && svc->tickled_cpu != cpu
+              && snext->credit + CSCHED2_MIGRATE_RESIST > svc->credit )
+         {
+             SCHED_STAT_CRANK(migrate_resisted);
+@@ -3593,7 +3593,7 @@ static void cf_check csched2_schedule(
+     bool migrated = false;
+ 
+     SCHED_STAT_CRANK(schedule);
+-    CSCHED2_UNIT_CHECK(currunit);
++    csched2_unit_check(currunit);
+ 
+     BUG_ON(!cpumask_test_cpu(sched_cpu, &csched2_priv(ops)->initialized));
+ 
+@@ -3775,7 +3775,7 @@ static void cf_check csched2_schedule(
+     currunit->next_task = snext->unit;
+     snext->unit->migrated = migrated;
+ 
+-    CSCHED2_UNIT_CHECK(currunit->next_task);
++    csched2_unit_check(currunit->next_task);
+ }
+ 
+ static void
+@@ -4230,11 +4230,10 @@ csched2_deinit(struct scheduler *ops)
+     xfree(prv);
+ }
+ 
+-static const struct scheduler sched_credit2_def = {
++static const struct sched_ops sched_credit2_def = {
+     .name           = "SMP Credit Scheduler rev2",
+     .opt_name       = "credit2",
+     .sched_id       = XEN_SCHEDULER_CREDIT2,
+-    .sched_data     = NULL,
+ 
+     .global_init    = csched2_global_init,
+ 
+--- r44/xen/arch/x86/hvm/vmx/vmx.c
++++ devq/xen/arch/x86/hvm/vmx/vmx.c
+@@ -395,7 +395,7 @@ void vmx_pi_hooks_deassign(struct domain
+  * when guest changes MSI/MSI-X information.
+  */
+ static int cf_check vmx_pi_update_irte(const struct vcpu *v,
+-                                       const struct pirq *pirq, uint8_t gvec)
++                                       const struct pirq *pirq)
+ {
+     const struct pi_desc *pi_desc = v ? &v->arch.hvm.vmx.pi_desc : NULL;
+     struct irq_desc *desc;
+@@ -414,7 +414,7 @@ static int cf_check vmx_pi_update_irte(c
+         goto unlock_out;
+     }
+     msi_desc->pi_desc = pi_desc;
+-    msi_desc->gvec = gvec;
++    msi_desc->gvec = pi_desc ? pirq_dpci(pirq)->gmsi.gvec : 0;
+     msg = msi_desc->msg;
+ 
+     spin_unlock_irq(&desc->lock);
+@@ -1227,20 +1227,20 @@ static void cf_check vmx_get_segment_reg
+     }
+ 
+     /*
+-     * Xen's x86_seg_* enumeration *almost* matches the VMCS encoding order.
++     * Xen's x86_segment encoding *almost* matches the VMCS encoding order.
+      *
+-     * tr and ldtr are reversed, and other areas of code rely on this, so we
++     * TSS and LDT are reversed, and other areas of code rely on this, so we
+      * can't just re-enumerate.
+      */
+-    BUILD_BUG_ON(x86_seg_tr   != 6);
+-    BUILD_BUG_ON(x86_seg_ldtr != 7);
+-    BUILD_BUG_ON(x86_seg_gdtr != 8);
+-    BUILD_BUG_ON(x86_seg_idtr != 9);
++    BUILD_BUG_ON(x86_seg_tss != 6);
++    BUILD_BUG_ON(x86_seg_ldt != 7);
++    BUILD_BUG_ON(x86_seg_gdt != 8);
++    BUILD_BUG_ON(x86_seg_idt != 9);
+     switch ( tmp_seg = seg )
+     {
+-    case x86_seg_tr:
+-    case x86_seg_ldtr:
+-        tmp_seg ^= 1; /* Flip tr and ldtr so GUEST_SEG_*() works. */
++    case x86_seg_tss:
++    case x86_seg_ldt:
++        tmp_seg ^= 1; /* Flip TSS and LDT so GUEST_SEG_*() works. */
+         fallthrough;
+ 
+     case x86_seg_es ... x86_seg_gs:
+@@ -1248,8 +1248,8 @@ static void cf_check vmx_get_segment_reg
+         __vmread(GUEST_SEG_AR_BYTES(tmp_seg), &attr);
+         fallthrough;
+ 
+-    case x86_seg_gdtr:
+-    case x86_seg_idtr:
++    case x86_seg_gdt:
++    case x86_seg_idt:
+         __vmread(GUEST_SEG_LIMIT(tmp_seg),    &limit);
+         __vmread(GUEST_SEG_BASE(tmp_seg),     &reg->base);
+         break;
+@@ -1272,11 +1272,11 @@ static void cf_check vmx_get_segment_reg
+         (!(attr & (1u << 16)) << 7) | (attr & 0x7f) | ((attr >> 4) & 0xf00);
+ 
+     /* Adjust for virtual 8086 mode */
+-    if ( v->arch.hvm.vmx.vmx_realmode && seg <= x86_seg_tr
++    if ( v->arch.hvm.vmx.vmx_realmode && seg <= x86_seg_tss
+          && !(v->arch.hvm.vmx.vm86_segment_mask & (1u << seg)) )
+     {
+         struct segment_register *sreg = &v->arch.hvm.vmx.vm86_saved_seg[seg];
+-        if ( seg == x86_seg_tr ) 
++        if ( seg == x86_seg_tss )
+             *reg = *sreg;
+         else if ( reg->base != sreg->base || seg == x86_seg_ss )
+         {
+@@ -1312,12 +1312,12 @@ static void cf_check vmx_set_segment_reg
+     base = reg->base;
+ 
+     /* Adjust CS/SS/DS/ES/FS/GS/TR for virtual 8086 mode */
+-    if ( v->arch.hvm.vmx.vmx_realmode && seg <= x86_seg_tr )
++    if ( v->arch.hvm.vmx.vmx_realmode && seg <= x86_seg_tss )
+     {
+         /* Remember the proper contents */
+         v->arch.hvm.vmx.vm86_saved_seg[seg] = *reg;
+         
+-        if ( seg == x86_seg_tr ) 
++        if ( seg == x86_seg_tss )
+         {
+             const struct domain *d = v->domain;
+             uint64_t val = d->arch.hvm.params[HVM_PARAM_VM86_TSS_SIZED];
+@@ -1367,9 +1367,9 @@ static void cf_check vmx_set_segment_reg
+ 
+     switch ( seg )
+     {
+-    case x86_seg_tr:
+-    case x86_seg_ldtr:
+-        seg ^= 1; /* Flip tr and ldtr so GUEST_SEG_*() works. */
++    case x86_seg_tss:
++    case x86_seg_ldt:
++        seg ^= 1; /* Flip TSS and LDT so GUEST_SEG_*() works. */
+         fallthrough;
+ 
+     case x86_seg_es ... x86_seg_gs:
+@@ -1377,8 +1377,8 @@ static void cf_check vmx_set_segment_reg
+         __vmwrite(GUEST_SEG_AR_BYTES(seg), attr);
+         fallthrough;
+ 
+-    case x86_seg_gdtr:
+-    case x86_seg_idtr:
++    case x86_seg_gdt:
++    case x86_seg_idt:
+         __vmwrite(GUEST_SEG_LIMIT(seg),    limit);
+         __vmwrite(GUEST_SEG_BASE(seg),     base);
+         break;
+@@ -1707,7 +1707,7 @@ static void cf_check vmx_update_guest_cr
+         if ( paging_mode_shadow(v->domain) )
+             hw_cr0_mask |= X86_CR0_WP;
+ 
+-        if ( paging_mode_hap(v->domain) )
++        if ( !paging_mode_shadow(v->domain) )
+         {
+             /* Manage GUEST_CR3 when CR0.PE=0. */
+             uint32_t old_ctls = v->arch.hvm.vmx.exec_control;
+@@ -1738,9 +1738,9 @@ static void cf_check vmx_update_guest_cr
+              (realmode != v->arch.hvm.vmx.vmx_realmode) )
+         {
+             enum x86_segment s;
+-            struct segment_register reg[x86_seg_tr + 1];
++            struct segment_register reg[x86_seg_tss + 1];
+ 
+-            BUILD_BUG_ON(x86_seg_tr != x86_seg_gs + 1);
++            BUILD_BUG_ON(x86_seg_tss != x86_seg_gs + 1);
+ 
+             /* Entering or leaving real mode: adjust the segment registers.
+              * Need to read them all either way, as realmode reads can update
+@@ -1772,7 +1772,7 @@ static void cf_check vmx_update_guest_cr
+         /* Fallthrough: Changing CR0 can change some bits in real CR4. */
+     case 4:
+         v->arch.hvm.hw_cr[4] = HVM_CR4_HOST_MASK;
+-        if ( paging_mode_hap(v->domain) )
++        if ( !paging_mode_shadow(v->domain) )
+             v->arch.hvm.hw_cr[4] &= ~X86_CR4_PAE;
+ 
+         if ( !nestedhvm_vcpu_in_guestmode(v) )
+@@ -1792,7 +1792,7 @@ static void cf_check vmx_update_guest_cr
+              * two subtly complicated cases.
+              */
+ 
+-            if ( paging_mode_hap(v->domain) )
++            if ( !paging_mode_shadow(v->domain) )
+             {
+                 /*
+                  * On hardware lacking the Unrestricted Guest feature (or with
+@@ -1824,7 +1824,7 @@ static void cf_check vmx_update_guest_cr
+          * unconditionally trapping more CR4 bits, at which point the
+          * performance benefit of doing this is quite dubious.
+          */
+-        if ( paging_mode_hap(v->domain) )
++        if ( !paging_mode_shadow(v->domain) )
+         {
+             /*
+              * Update CR4 host mask to only trap when the guest tries to set
+@@ -1860,7 +1860,7 @@ static void cf_check vmx_update_guest_cr
+         break;
+ 
+     case 3:
+-        if ( paging_mode_hap(v->domain) )
++        if ( !paging_mode_shadow(v->domain) )
+         {
+             if ( !hvm_paging_enabled(v) && !vmx_unrestricted_guest(v) )
+                 v->arch.hvm.hw_cr[3] =
+@@ -2022,7 +2022,7 @@ static void __vmx_inject_exception(int t
+         curr->arch.hvm.vmx.vmx_emulate = 1;
+ }
+ 
+-void vmx_inject_extint(int trap, uint8_t source)
++void vmx_inject_intr(int trap, uint8_t source)
+ {
+     struct vcpu *v = current;
+     u32    pin_based_cntrl;
+@@ -2032,13 +2032,13 @@ void vmx_inject_extint(int trap, uint8_t
+         if ( pin_based_cntrl & PIN_BASED_EXT_INTR_MASK ) {
+             nvmx_enqueue_n2_exceptions (v, 
+                INTR_INFO_VALID_MASK |
+-               MASK_INSR(X86_ET_EXT_INTR, INTR_INFO_INTR_TYPE_MASK) |
++               MASK_INSR(X86_ET_INTR, INTR_INFO_INTR_TYPE_MASK) |
+                MASK_INSR(trap, INTR_INFO_VECTOR_MASK),
+                X86_EVENT_NO_EC, source);
+             return;
+         }
+     }
+-    __vmx_inject_exception(trap, X86_ET_EXT_INTR, X86_EVENT_NO_EC);
++    __vmx_inject_exception(trap, X86_ET_INTR, X86_EVENT_NO_EC);
+ }
+ 
+ void vmx_inject_nmi(void)
+@@ -2106,7 +2106,7 @@ static void cf_check vmx_inject_event(co
+ 
+     case X86_EXC_PF:
+         ASSERT(_event.type == X86_ET_HW_EXC);
+-        curr->arch.hvm.guest_cr[2] = _event.cr2;
++        curr->arch.hvm.guest_cr[2] = _event.data;
+         break;
+     }
+ 
+@@ -3846,7 +3846,7 @@ gp_fault:
+     return X86EMUL_EXCEPTION;
+ }
+ 
+-static void vmx_do_extint(struct cpu_user_regs *regs)
++static void vmx_do_intr(struct cpu_user_regs *regs)
+ {
+     unsigned long vector;
+ 
+@@ -4190,7 +4190,7 @@ void asmlinkage vmx_vmexit_handler(struc
+ 
+     hvm_sanitize_regs_fields(regs, !(cs_ar_bytes & X86_SEG_AR_CS_LM_ACTIVE));
+ 
+-    if ( paging_mode_hap(v->domain) )
++    if ( !paging_mode_shadow(v->domain) )
+     {
+         /*
+          * Xen allows the guest to modify some CR4 bits directly, update cached
+@@ -4219,7 +4219,7 @@ void asmlinkage vmx_vmexit_handler(struc
+     switch ( (uint16_t)exit_reason )
+     {
+     case EXIT_REASON_EXTERNAL_INTERRUPT:
+-        vmx_do_extint(regs);
++        vmx_do_intr(regs);
+         break;
+     case EXIT_REASON_EXCEPTION_NMI:
+         __vmread(VM_EXIT_INTR_INFO, &intr_info);
+@@ -4396,33 +4396,28 @@ void asmlinkage vmx_vmexit_handler(struc
+              * We intercept #DB unconditionally to work around CVE-2015-8104 /
+              * XSA-156 (guest-kernel induced host DoS).
+              *
+-             * STI/MovSS shadows block/defer interrupts/exceptions (exact
+-             * details are complicated and poorly documented).  Debug
+-             * exceptions delayed for any reason are stored in the
+-             * PENDING_DBG_EXCEPTIONS field.
++             * Most sources of #DB accumuate status in PENDING_DBG, which are
++             * then dispatched in priority order prior to fetching the next
++             * instruction.  When the #DB intercept triggers, PENDING_DBG is 0
++             * with the status bits having moved into EXIT_QUALIFICATION.
+              *
+-             * The falling edge of PENDING_DBG causes #DB to be delivered,
+-             * resulting in a VMExit, as #DB is intercepted.  The VMCS still
+-             * reports blocked-by-STI/MovSS.
++             * At any point if Blocked-by-STI/MovSS are active, extra VMEntry
++             * consistency checks are applied, cross-checking EFLAGS.TF,
++             * PENDING_DBG.BS and DEBUGCTL.BTF.  These consistency checks
++             * apply to Activity-state-HLT too, but Xen doesn't support this.
+              *
+-             * The VMEntry checks when EFLAGS.TF is set don't like a VMCS in
+-             * this state.  Despite a #DB queued in VMENTRY_INTR_INFO, the
+-             * state is rejected as DR6.BS isn't pending.  Fix this up.
++             * The VMCS state at the point of #DB intercept does not satisfy
++             * the consistency checks.  In the case that a SingleStep should
++             * be pending, fill PENDING_DBG back in to satisfy the consitency
++             * check.
+              */
+-            if ( unlikely(regs->eflags & X86_EFLAGS_TF) )
++            if ( unlikely(regs->eflags & X86_EFLAGS_TF) &&
++                 (vmread(GUEST_INTERRUPTIBILITY_INFO) &
++                  (VMX_INTR_SHADOW_STI | VMX_INTR_SHADOW_MOV_SS)) &&
++                 !(vmread(GUEST_IA32_DEBUGCTL) & IA32_DEBUGCTLMSR_BTF) )
+             {
+-                unsigned long int_info;
+-
+-                __vmread(GUEST_INTERRUPTIBILITY_INFO, &int_info);
+-
+-                if ( int_info & (VMX_INTR_SHADOW_STI | VMX_INTR_SHADOW_MOV_SS) )
+-                {
+-                    unsigned long pending_dbg;
+-
+-                    __vmread(GUEST_PENDING_DBG_EXCEPTIONS, &pending_dbg);
+-                    __vmwrite(GUEST_PENDING_DBG_EXCEPTIONS,
+-                              pending_dbg | DR_STEP);
+-                }
++                ASSERT(vmread(GUEST_PENDING_DBG_EXCEPTIONS) == 0);
++                __vmwrite(GUEST_PENDING_DBG_EXCEPTIONS, X86_DR6_BS);
+             }
+ 
+             if ( !v->domain->debugger_attached )
+@@ -4681,6 +4676,8 @@ void asmlinkage vmx_vmexit_handler(struc
+     case EXIT_REASON_MWAIT_INSTRUCTION:
+     case EXIT_REASON_MONITOR_INSTRUCTION:
+     case EXIT_REASON_GETSEC:
++    case EXIT_REASON_SEAMCALL:
++    case EXIT_REASON_TDCALL:
+         /*
+          * We should never exit on GETSEC because CR4.SMXE is always 0 when
+          * running in guest context, and the CPU checks that before getting
+@@ -4977,7 +4974,7 @@ bool asmlinkage vmx_vmenter_helper(const
+     if ( unlikely(need_flush) )
+         vpid_sync_all();
+ 
+-    if ( paging_mode_hap(curr->domain) )
++    if ( !paging_mode_shadow(curr->domain) )
+     {
+         struct ept_data *ept = &p2m_get_hostp2m(currd)->ept;
+         unsigned int cpu = smp_processor_id();
+--- r44/xen/arch/x86/time.c
++++ devq/xen/arch/x86/time.c
+@@ -207,7 +207,7 @@ static void cf_check timer_interrupt(int
+     if ( hpet_legacy_irq_tick() )
+         return;
+ 
+-    /* Only for start-of-day interruopt tests in io_apic.c. */
++    /* Only for start-of-day interrupt tests in io_apic.c. */
+     pit0_ticks++;
+ 
+     /* Rough hack to allow accurate timers to sort-of-work with no APIC. */
+@@ -1250,6 +1250,9 @@ mktime (unsigned int year, unsigned int
+         )*60 + sec; /* finally seconds */
+ }
+ 
++static bool __ro_after_init opt_cmos_rtc_bcd;
++boolean_param("cmos-rtc-bcd", opt_cmos_rtc_bcd);
++
+ struct rtc_time {
+     unsigned int year, mon, day, hour, min, sec;
+ };
+@@ -1257,6 +1260,7 @@ struct rtc_time {
+ static bool __get_cmos_time(struct rtc_time *rtc)
+ {
+     s_time_t start, t1, t2;
++    bool bcd;
+     unsigned int century = 0;
+     unsigned long flags;
+ 
+@@ -1283,8 +1287,12 @@ static bool __get_cmos_time(struct rtc_t
+     rtc->year = CMOS_READ(RTC_YEAR);
+     if ( acpi_gbl_FADT.century && acpi_gbl_FADT.century < 0x80 )
+         century = CMOS_READ(acpi_gbl_FADT.century);
+-    
+-    if ( RTC_ALWAYS_BCD || !(CMOS_READ(RTC_CONTROL) & RTC_DM_BINARY) )
++
++    bcd = opt_cmos_rtc_bcd || !(CMOS_READ(RTC_CONTROL) & RTC_DM_BINARY);
++
++    spin_unlock_irqrestore(&rtc_lock, flags);
++
++    if ( bcd )
+     {
+         BCD_TO_BIN(rtc->sec);
+         BCD_TO_BIN(rtc->min);
+@@ -1294,8 +1302,6 @@ static bool __get_cmos_time(struct rtc_t
+         BCD_TO_BIN(rtc->year);
+     }
+ 
+-    spin_unlock_irqrestore(&rtc_lock, flags);
+-
+     if ( century )
+     {
+         BCD_TO_BIN(century);
+@@ -1350,6 +1356,48 @@ static bool __init cmos_rtc_probe(void)
+     return false;
+ }
+ 
++static inline bool __init attr_const is_bcd(unsigned int x)
++{
++    return (x & 0xf) < 10 && (x >> 4) < 10;
++}
++
++static void __init cmos_rtc_probe_bcd(void)
++{
++    bool bcd;
++    unsigned long flags;
++
++    if ( opt_cmos_rtc_bcd )
++        return;
++
++    spin_lock_irqsave(&rtc_lock, flags);
++    bcd = !(CMOS_READ(RTC_CONTROL) & RTC_DM_BINARY);
++    spin_unlock_irqrestore(&rtc_lock, flags);
++
++    if ( bcd )
++        return;
++
++    for ( unsigned int seclo = 0; ; )
++    {
++        struct rtc_time rtc;
++
++        if ( !__get_cmos_time(&rtc) ||
++             !is_bcd(rtc.sec) ||
++             !is_bcd(rtc.min) ||
++             !is_bcd(rtc.hour) ||
++             !is_bcd(rtc.day) ||
++             !is_bcd(rtc.mon) )
++            return;
++
++        if ( seclo > (rtc.sec & 0xf) )
++            break;
++
++        seclo = rtc.sec & 0xf;
++    }
++
++    printk(XENLOG_WARNING "CMOS RTC indicates binary mode but uses BCD\n");
++
++    opt_cmos_rtc_bcd = true;
++}
+ 
+ static unsigned long cmos_rtc_read(void)
+ {
+@@ -1599,6 +1647,9 @@ static int __init cf_check parse_wallclo
+ }
+ custom_param("wallclock", parse_wallclock);
+ 
++/* EFI's GetTime() is frequently broken so don't use it by default. */
++#undef USE_EFI_GET_TIME
++
+ static void __init probe_wallclock(void)
+ {
+     ASSERT(wallclock_source == WALLCLOCK_UNSET);
+@@ -1611,13 +1662,19 @@ static void __init probe_wallclock(void)
+     if ( cmos_rtc_probe() )
+     {
+         wallclock_source = WALLCLOCK_CMOS;
++
++        if ( opt_cmos_rtc_probe )
++            cmos_rtc_probe_bcd();
++
+         return;
+     }
++#ifdef USE_EFI_GET_TIME
+     if ( efi_enabled(EFI_RS) && efi_get_time() )
+     {
+         wallclock_source = WALLCLOCK_EFI;
+         return;
+     }
++#endif
+ 
+     panic("No usable wallclock found, probed:%s%s%s\n%s",
+           !opt_cmos_rtc_probe && !efi_enabled(EFI_RS) ? " None" : "",
+@@ -1661,6 +1718,9 @@ s_time_t get_s_time_fixed(uint64_t at_ts
+     const struct cpu_time *t = &this_cpu(cpu_time);
+     uint64_t tsc, delta;
+ 
++    /* scale_delta() degenerates when the scale wasn't set yet. */
++    ASSERT(t->tsc_scale.mul_frac);
++
+     if ( at_tsc )
+         tsc = at_tsc;
+     else
+@@ -1676,6 +1736,20 @@ s_time_t get_s_time_fixed(uint64_t at_ts
+ 
+ s_time_t get_s_time(void)
+ {
++    /*
++     * Before the TSC scale is set, avoid returning constant 0 (or whatever
++     * this_cpu(cpu_time).stamp.local_stime is set to).  While the returned
++     * value is in no way representing time, it at least increases
++     * monotonically, thus avoiding e.g. waiting loops to degenerate to
++     * entirely infinite ones.
++     */
++    if ( unlikely(!this_cpu(cpu_time).tsc_scale.mul_frac) )
++    {
++        static s_time_t counter;
++
++        return arch_fetch_and_add(&counter, 1);
++    }
++
+     return get_s_time_fixed(0);
+ }
+ 
+@@ -2629,6 +2703,22 @@ int __init init_xen_time(void)
+     return 0;
+ }
+ 
++/* BSP-only function to pre-set an approximate TSC scale. */
++void __init preset_tsc_scale(unsigned long freq)
++{
++    struct cpu_time *t = &this_cpu(cpu_time);
++
++    /*
++     * The incoming frequency is only approximate (nominal).  Increase it by
++     * 1% to make NOW() output rather a little too slow than too fast, thus
++     * avoiding a possible backwards jump once the final scale is set.
++     */
++    freq += DIV_ROUND_UP(freq, 100);
++
++    set_time_scale(&t->tsc_scale, freq);
++    t->stamp.local_tsc = boot_tsc_stamp;
++    NOW_good = true;
++}
+ 
+ /* Early init function. */
+ void __init early_time_init(void)
+@@ -2646,6 +2736,9 @@ void __init early_time_init(void)
+                    "TSC ADJUST set to %lx on boot CPU - clearing\n", tmp);
+             wrmsrl(MSR_IA32_TSC_ADJUST, 0);
+             boot_tsc_stamp -= tmp;
++
++            if ( t->stamp.local_tsc )
++                t->stamp.local_tsc -= tmp;
+         }
+     }
+ 
+@@ -2657,6 +2750,8 @@ void __init early_time_init(void)
+ 
+     set_time_scale(&t->tsc_scale, tmp);
+     t->stamp.local_tsc = boot_tsc_stamp;
++    barrier();
++    NOW_good = true;
+ 
+     init_percpu_time();
+ 
+--- r44/xen/arch/x86/cpu/mcheck/vmce.c
++++ devq/xen/arch/x86/cpu/mcheck/vmce.c
+@@ -410,7 +410,7 @@ int inject_vmce(struct domain *d, int vc
+ 
+         if ( (is_hvm_domain(d) ||
+               pv_trap_callback_registered(v, X86_EXC_MC)) &&
+-             !test_and_set_bool(v->arch.mce_pending) )
++             !test_and_set_bool(v->arch.mce_state.pending) )
+         {
+             mce_printk(MCE_VERBOSE, "MCE: inject vMCE to %pv\n", v);
+             vcpu_kick(v);
+--- r44/xen/arch/x86/mm/p2m.c
++++ devq/xen/arch/x86/mm/p2m.c
+@@ -1547,7 +1547,11 @@ p2m_get_nestedp2m_locked(struct vcpu *v)
+         p2m_lock(p2m);
+ 
+         if ( p2m->np2m_base == np2m_base )
++        {
++            if ( nv->nv_flushp2m )
++                p2m_flush_table_locked(p2m);
+             goto found;
++        }
+ 
+         p2m_unlock(p2m);
+     }
+--- r44/xen/arch/x86/cpu/vpmu.c
++++ devq/xen/arch/x86/cpu/vpmu.c
+@@ -316,7 +316,7 @@ void vpmu_do_interrupt(void)
+         vlapic_set_irq(vlapic, vlapic_lvtpc & APIC_VECTOR_MASK, 0);
+         break;
+     case APIC_DM_NMI:
+-        sampling->arch.nmi_pending = true;
++        sampling->arch.nmi_state.pending = true;
+         break;
+     }
+ #endif
+@@ -417,7 +417,7 @@ static int vpmu_arch_initialise(struct v
+     {
+         if ( vpmu_mode != XENPMU_MODE_OFF )
+         {
+-            printk(XENLOG_G_WARNING "VPMU: Unknown CPU vendor %d. "
++            printk(XENLOG_G_WARNING "VPMU: Unknown CPU vendor %u. "
+                    "Disabling VPMU\n", vendor);
+             opt_vpmu_enabled = 0;
+             vpmu_mode = XENPMU_MODE_OFF;
+@@ -849,7 +849,7 @@ static int __init cf_check vpmu_init(voi
+ #endif
+ 
+     default:
+-        printk(XENLOG_WARNING "VPMU: Unknown CPU vendor: %d. "
++        printk(XENLOG_WARNING "VPMU: Unknown CPU vendor: %u. "
+                "Turning VPMU off.\n", vendor);
+         break;
+     }
+--- r44/xen/arch/x86/cpu/vpmu_intel.c
++++ devq/xen/arch/x86/cpu/vpmu_intel.c
+@@ -896,7 +896,7 @@ const struct arch_vpmu_ops *__init core2
+     unsigned int version = 0;
+     unsigned int i;
+ 
+-    if ( current_cpu_data.cpuid_level >= 0xa )
++    if ( boot_cpu_data.cpuid_level >= 0xa )
+         version = MASK_EXTR(cpuid_eax(0xa), PMU_VERSION_MASK);
+ 
+     switch ( version )
+--- r44/xen/arch/x86/domain.c
++++ devq/xen/arch/x86/domain.c
+@@ -590,7 +590,7 @@ void arch_vcpu_destroy(struct vcpu *v)
+         ASSERT_UNREACHABLE();
+ }
+ 
+-int arch_sanitise_domain_config(struct xen_domctl_createdomain *config)
++int arch_sanitise_domain_config(const struct xen_domctl_createdomain *config)
+ {
+     bool hvm = config->flags & XEN_DOMCTL_CDF_hvm;
+     bool hap = config->flags & XEN_DOMCTL_CDF_hap;
+@@ -633,13 +633,6 @@ int arch_sanitise_domain_config(struct x
+         return -EINVAL;
+     }
+ 
+-    if ( !hvm )
+-        /*
+-         * It is only meaningful for XEN_DOMCTL_CDF_oos_off to be clear
+-         * for HVM guests.
+-         */
+-        config->flags |= XEN_DOMCTL_CDF_oos_off;
+-
+     if ( nested_virt && !hvm_nested_virt_supported() )
+     {
+         dprintk(XENLOG_INFO, "Nested virt requested but not available\n");
+@@ -813,8 +806,8 @@ static bool emulation_flags_ok(const str
+ void __init arch_init_idle_domain(struct domain *d)
+ {
+     static const struct arch_csw idle_csw = {
+-        .from = paravirt_ctxt_switch_from,
+-        .to   = paravirt_ctxt_switch_to,
++        .from = FUNCTION_POISON,
++        .to   = FUNCTION_POISON,
+         .tail = idle_loop,
+     };
+ 
+@@ -833,6 +826,13 @@ int arch_domain_create(struct domain *d,
+ 
+     spin_lock_init(&d->arch.e820_lock);
+ 
++    /*
++     * It is only meaningful for XEN_DOMCTL_CDF_oos_off to be clear for HVM
++     * guests.
++     */
++    if ( !is_hvm_domain(d) )
++        d->options |= XEN_DOMCTL_CDF_oos_off;
++
+     if ( d->domain_id && cpu_has_amd_erratum(&boot_cpu_data, AMD_ERRATUM_121) )
+     {
+         if ( !opt_allow_unsafe )
+@@ -901,6 +901,12 @@ int arch_domain_create(struct domain *d,
+ 
+     psr_domain_init(d);
+ 
++    if ( (d->arch.perdomain_l3_pg = allocate_perdomain_l3(d)) == NULL )
++    {
++        rc = -ENOMEM;
++        goto fail;
++    }
++
+     if ( is_hvm_domain(d) )
+     {
+         if ( (rc = hvm_domain_initialise(d, config)) != 0 )
+@@ -908,8 +914,7 @@ int arch_domain_create(struct domain *d,
+     }
+     else if ( is_pv_domain(d) )
+     {
+-        if ( (rc = mapcache_domain_init(d)) != 0 )
+-            goto fail;
++        mapcache_domain_init(d);
+ 
+         if ( (rc = pv_domain_initialise(d)) != 0 )
+             goto fail;
+@@ -1259,17 +1264,17 @@ int arch_set_info_guest(
+         v->arch.user_regs.r14               = c.nat->user_regs.r14;
+         v->arch.user_regs.r13               = c.nat->user_regs.r13;
+         v->arch.user_regs.r12               = c.nat->user_regs.r12;
++        v->arch.user_regs.rbp               = c.nat->user_regs.rbp;
++        v->arch.user_regs.rbx               = c.nat->user_regs.rbx;
+         v->arch.user_regs.r11               = c.nat->user_regs.r11;
+         v->arch.user_regs.r10               = c.nat->user_regs.r10;
+         v->arch.user_regs.r9                = c.nat->user_regs.r9;
+         v->arch.user_regs.r8                = c.nat->user_regs.r8;
+-        v->arch.user_regs.rbx               = c.nat->user_regs.rbx;
++        v->arch.user_regs.rax               = c.nat->user_regs.rax;
+         v->arch.user_regs.rcx               = c.nat->user_regs.rcx;
+         v->arch.user_regs.rdx               = c.nat->user_regs.rdx;
+         v->arch.user_regs.rsi               = c.nat->user_regs.rsi;
+         v->arch.user_regs.rdi               = c.nat->user_regs.rdi;
+-        v->arch.user_regs.rbp               = c.nat->user_regs.rbp;
+-        v->arch.user_regs.rax               = c.nat->user_regs.rax;
+         v->arch.user_regs.rip               = c.nat->user_regs.rip;
+         v->arch.user_regs.cs                = c.nat->user_regs.cs;
+         v->arch.user_regs.rflags            = (c.nat->user_regs.rflags & X86_EFLAGS_ALL) | X86_EFLAGS_MBS;
+@@ -1684,7 +1689,7 @@ long do_vcpu_op(int cmd, unsigned int vc
+         if ( !guest_handle_is_null(arg) )
+             return -EINVAL;
+ 
+-        if ( !test_and_set_bool(v->arch.nmi_pending) )
++        if ( !test_and_set_bool(v->arch.nmi_state.pending) )
+             vcpu_kick(v);
+         break;
+ 
+@@ -1959,9 +1964,8 @@ static void load_segments(struct vcpu *n
+  * changes to bases can also be made with the WR{FS,GS}BASE instructions, when
+  * enabled.
+  *
+- * Guests however cannot use SWAPGS, so there is no mechanism to modify the
+- * inactive GS base behind Xen's back.  Therefore, Xen's copy of the inactive
+- * GS base is still accurate, and doesn't need reading back from hardware.
++ * Guests cannot modify the inactive GS base behind Xen's back.  Therefore
++ * Xen's copy is still accurate and doesn't need reading back.
+  *
+  * Under FRED, hardware automatically swaps GS for us, so SHADOW_GS is the
+  * active GS from the guest's point of view.
+@@ -2164,7 +2168,7 @@ static void __context_switch(void)
+     per_cpu(curr_vcpu, cpu) = n;
+ }
+ 
+-void context_switch(struct vcpu *prev, struct vcpu *next)
++void noreturn context_switch(struct vcpu *prev, struct vcpu *next)
+ {
+     unsigned int cpu = smp_processor_id();
+     struct cpu_info *info = get_cpu_info();
+@@ -2241,7 +2245,7 @@ void context_switch(struct vcpu *prev, s
+     reset_stack_and_call_ind(nextd->arch.ctxt_switch->tail);
+ }
+ 
+-void continue_running(struct vcpu *same)
++void noreturn continue_running(struct vcpu *same)
+ {
+     reset_stack_and_call_ind(same->domain->arch.ctxt_switch->tail);
+ }
+--- r44/xen/common/domain.c
++++ devq/xen/common/domain.c
+@@ -58,7 +58,7 @@ bool opt_dom0_vcpus_pin;
+ boolean_param("dom0_vcpus_pin", opt_dom0_vcpus_pin);
+ 
+ /* Protect updates/reads (resp.) of domain_list and domain_hash. */
+-DEFINE_SPINLOCK(domlist_update_lock);
++static DEFINE_SPINLOCK(domlist_update_lock);
+ DEFINE_RCU_READ_LOCK(domlist_read_lock);
+ 
+ #define DOMAIN_HASH_SIZE 256
+@@ -191,7 +191,7 @@ static void set_domain_state_info(struct
+                                   const struct domain *d)
+ {
+     info->state = XEN_DOMCTL_GETDOMSTATE_STATE_EXIST;
+-    if ( d->is_shut_down )
++    if ( domain_shutdown_completed(d) )
+         info->state |= XEN_DOMCTL_GETDOMSTATE_STATE_SHUTDOWN;
+     if ( d->is_dying == DOMDYING_dying )
+         info->state |= XEN_DOMCTL_GETDOMSTATE_STATE_DYING;
+@@ -278,14 +278,14 @@ static void __domain_finalise_shutdown(s
+ 
+     BUG_ON(!spin_is_locked(&d->shutdown_lock));
+ 
+-    if ( d->is_shut_down )
++    if ( domain_shutdown_completed(d) )
+         return;
+ 
+     for_each_vcpu ( d, v )
+         if ( !v->paused_for_shutdown )
+             return;
+ 
+-    d->is_shut_down = 1;
++    d->shutdown_state = DOMSHUTDOWN_complete;
+     domain_changed_state(d);
+     if ( (d->shutdown_code == SHUTDOWN_suspend) && d->suspend_evtchn )
+         evtchn_send(d, d->suspend_evtchn);
+@@ -299,7 +299,7 @@ static void vcpu_check_shutdown(struct v
+ 
+     spin_lock(&d->shutdown_lock);
+ 
+-    if ( d->is_shutting_down )
++    if ( domain_shutting_down(d) )
+     {
+         if ( !v->paused_for_shutdown )
+             vcpu_pause_nosync(v);
+@@ -316,9 +316,9 @@ void vcpu_info_reset(struct vcpu *v)
+     struct domain *d = v->domain;
+ 
+     v->vcpu_info_area.map =
+-        ((v->vcpu_id < XEN_LEGACY_MAX_VCPUS)
+-         ? (vcpu_info_t *)&shared_info(d, vcpu_info[v->vcpu_id])
+-         : &dummy_vcpu_info);
++        IS_ENABLED(CONFIG_HAS_SHARED_INFO) && v->vcpu_id < XEN_LEGACY_MAX_VCPUS
++        ? (vcpu_info_t *)&shared_info(d, vcpu_info[v->vcpu_id])
++        : &dummy_vcpu_info;
+ }
+ 
+ static struct domain *alloc_domain_struct(void)
+@@ -1358,7 +1358,7 @@ int domain_kill(struct domain *d)
+ 
+ void __domain_crash(struct domain *d)
+ {
+-    if ( d->is_shutting_down )
++    if ( domain_shutting_down(d) )
+     {
+         /* Print nothing: the domain is already shutting down. */
+     }
+@@ -1396,13 +1396,13 @@ int domain_shutdown(struct domain *d, u8
+     if ( is_hardware_domain(d) )
+         hwdom_shutdown(reason);
+ 
+-    if ( d->is_shutting_down )
++    if ( domain_shutting_down(d) )
+     {
+         spin_unlock(&d->shutdown_lock);
+         return 0;
+     }
+ 
+-    d->is_shutting_down = 1;
++    d->shutdown_state = DOMSHUTDOWN_in_progress;
+ 
+     smp_mb(); /* set shutdown status /then/ check for per-cpu deferrals */
+ 
+@@ -1437,7 +1437,7 @@ void domain_resume(struct domain *d)
+ 
+     spin_lock(&d->shutdown_lock);
+ 
+-    d->is_shutting_down = d->is_shut_down = 0;
++    d->shutdown_state = DOMSHUTDOWN_none;
+ 
+     arch_domain_resume(d);
+ 
+@@ -1462,7 +1462,7 @@ int vcpu_start_shutdown_deferral(struct
+ 
+     v->defer_shutdown = 1;
+     smp_mb(); /* set deferral status /then/ check for shutdown */
+-    if ( unlikely(v->domain->is_shutting_down) )
++    if ( unlikely(domain_shutting_down(v->domain)) )
+         vcpu_check_shutdown(v);
+ 
+     return v->defer_shutdown;
+@@ -1472,7 +1472,7 @@ void vcpu_end_shutdown_deferral(struct v
+ {
+     v->defer_shutdown = 0;
+     smp_mb(); /* clear deferral status /then/ check for shutdown */
+-    if ( unlikely(v->domain->is_shutting_down) )
++    if ( unlikely(domain_shutting_down(v->domain)) )
+         vcpu_check_shutdown(v);
+ }
+ 
+@@ -2190,7 +2190,7 @@ long common_vcpu_op(int cmd, struct vcpu
+ 
+     case VCPUOP_down:
+         for_each_vcpu ( d, v )
+-            if ( v->vcpu_id != vcpuid && !test_bit(_VPF_down, &v->pause_flags) )
++            if ( v->vcpu_id != vcpuid && is_vcpu_online(v) )
+             {
+                rc = 1;
+                break;
+@@ -2324,12 +2324,21 @@ long common_vcpu_op(int cmd, struct vcpu
+         if ( copy_from_guest(&area, arg, 1) )
+             break;
+ 
++        /* NULL handle is deregistering the address. */
++        if ( guest_handle_is_null(area.addr.h) )
++        {
++            runstate_guest(v) = area.addr.h;
++            rc = 0;
++            break;
++        }
++
+         if ( !guest_handle_okay(area.addr.h, 1) )
+             break;
+ 
+         rc = 0;
+         runstate_guest(v) = area.addr.h;
+ 
++        /* Update the newly-registered runstate area, best-effort. */
+         if ( v == current )
+         {
+             __copy_to_guest(runstate_guest(v), &v->runstate, 1);
+--- r44/xen/arch/x86/hvm/svm/svm.c
++++ devq/xen/arch/x86/hvm/svm/svm.c
+@@ -56,7 +56,7 @@ u32 svm_feature_flags;
+ static DEFINE_PER_CPU_READ_MOSTLY(paddr_t, hsa);
+ static DEFINE_PER_CPU_READ_MOSTLY(paddr_t, host_vmcb);
+ #ifdef CONFIG_PV
+-static DEFINE_PER_CPU(struct vmcb_struct *, host_vmcb_va);
++static DEFINE_PER_CPU(struct vmcb *, host_vmcb_va);
+ #endif
+ 
+ static bool amd_erratum383_found __read_mostly;
+@@ -107,13 +107,14 @@ static void cf_check svm_cpu_down(void)
+ static void cf_check svm_update_guest_cr(
+     struct vcpu *v, unsigned int cr, unsigned int flags)
+ {
+-    struct vmcb_struct *vmcb = v->arch.hvm.svm.vmcb;
++    struct vmcb *vmcb = v->arch.hvm.svm.vmcb;
+     uint64_t value;
+ 
+     switch ( cr )
+     {
+     case 0:
+-        if ( paging_mode_hap(v->domain) )
++        value = v->arch.hvm.guest_cr[0];
++        if ( !paging_mode_shadow(v->domain) )
+         {
+             uint32_t intercepts = vmcb_get_cr_intercepts(vmcb);
+ 
+@@ -122,9 +123,7 @@ static void cf_check svm_update_guest_cr
+                  monitor_ctrlreg_bitmask(VM_EVENT_X86_CR3) )
+                vmcb_set_cr_intercepts(vmcb, intercepts | CR_INTERCEPT_CR3_WRITE);
+         }
+-
+-        value = v->arch.hvm.guest_cr[0];
+-        if ( paging_mode_shadow(v->domain) )
++        else
+             value |= X86_CR0_PG | X86_CR0_WP;
+         vmcb_set_cr0(vmcb, value);
+         break;
+@@ -148,7 +147,7 @@ static void cf_check svm_update_guest_cr
+         break;
+     case 4:
+         value = HVM_CR4_HOST_MASK;
+-        if ( paging_mode_hap(v->domain) )
++        if ( !paging_mode_shadow(v->domain) )
+             value &= ~X86_CR4_PAE;
+         value |= v->arch.hvm.guest_cr[4];
+ 
+@@ -178,7 +177,7 @@ static void cf_check svm_update_guest_cr
+ 
+ static void cf_check svm_update_guest_efer(struct vcpu *v)
+ {
+-    struct vmcb_struct *vmcb = v->arch.hvm.svm.vmcb;
++    struct vmcb *vmcb = v->arch.hvm.svm.vmcb;
+     unsigned long guest_efer = v->arch.hvm.guest_efer,
+         xen_efer = read_efer();
+ 
+@@ -263,7 +262,7 @@ static void cf_check svm_enable_msr_inte
+ 
+ static void svm_save_dr(struct vcpu *v)
+ {
+-    struct vmcb_struct *vmcb = v->arch.hvm.svm.vmcb;
++    struct vmcb *vmcb = v->arch.hvm.svm.vmcb;
+     unsigned int flag_dr_dirty = v->arch.hvm.flag_dr_dirty;
+ 
+     if ( !flag_dr_dirty )
+@@ -298,7 +297,7 @@ static void svm_save_dr(struct vcpu *v)
+     v->arch.dr7   = vmcb_get_dr7(vmcb);
+ }
+ 
+-static void __restore_debug_registers(struct vmcb_struct *vmcb, struct vcpu *v)
++static void __restore_debug_registers(struct vmcb *vmcb, struct vcpu *v)
+ {
+     if ( v->arch.hvm.flag_dr_dirty )
+         return;
+@@ -345,7 +344,7 @@ static void __restore_debug_registers(st
+  */
+ static void svm_restore_dr(struct vcpu *v)
+ {
+-    struct vmcb_struct *vmcb = v->arch.hvm.svm.vmcb;
++    struct vmcb *vmcb = v->arch.hvm.svm.vmcb;
+ 
+     if ( unlikely(v->arch.dr7 & DR7_ACTIVE_MASK) )
+         __restore_debug_registers(vmcb, v);
+@@ -353,7 +352,7 @@ static void svm_restore_dr(struct vcpu *
+ 
+ static int svm_vmcb_save(struct vcpu *v, struct hvm_hw_cpu *c)
+ {
+-    struct vmcb_struct *vmcb = v->arch.hvm.svm.vmcb;
++    struct vmcb *vmcb = v->arch.hvm.svm.vmcb;
+ 
+     if ( vmcb->event_inj.v &&
+          hvm_event_needs_reinjection(vmcb->event_inj.type,
+@@ -369,7 +368,7 @@ static int svm_vmcb_save(struct vcpu *v,
+ static int svm_vmcb_restore(struct vcpu *v, struct hvm_hw_cpu *c)
+ {
+     struct page_info *page = NULL;
+-    struct vmcb_struct *vmcb = v->arch.hvm.svm.vmcb;
++    struct vmcb *vmcb = v->arch.hvm.svm.vmcb;
+     struct p2m_domain *p2m = p2m_get_hostp2m(v->domain);
+ 
+     if ( c->pending_valid )
+@@ -418,7 +417,7 @@ static int svm_vmcb_restore(struct vcpu
+     svm_update_guest_cr(v, 0, 0);
+     svm_update_guest_cr(v, 4, 0);
+ 
+-    if ( paging_mode_hap(v->domain) )
++    if ( !paging_mode_shadow(v->domain) )
+     {
+         vmcb_set_np(vmcb, true);
+         vmcb_set_g_pat(vmcb, MSR_IA32_CR_PAT_RESET /* guest PAT */);
+@@ -444,7 +443,7 @@ static int svm_vmcb_restore(struct vcpu
+ 
+ static void svm_save_cpu_state(struct vcpu *v, struct hvm_hw_cpu *data)
+ {
+-    struct vmcb_struct *vmcb = v->arch.hvm.svm.vmcb;
++    struct vmcb *vmcb = v->arch.hvm.svm.vmcb;
+ 
+     data->sysenter_cs      = vmcb->sysenter_cs;
+     data->sysenter_esp     = vmcb->sysenter_esp;
+@@ -458,7 +457,7 @@ static void svm_save_cpu_state(struct vc
+ 
+ static void svm_load_cpu_state(struct vcpu *v, struct hvm_hw_cpu *data)
+ {
+-    struct vmcb_struct *vmcb = v->arch.hvm.svm.vmcb;
++    struct vmcb *vmcb = v->arch.hvm.svm.vmcb;
+ 
+     vmcb->lstar        = data->msr_lstar;
+     vmcb->star         = data->msr_star;
+@@ -493,14 +492,14 @@ static int cf_check svm_load_vmcb_ctxt(s
+ 
+ static unsigned cf_check int svm_get_interrupt_shadow(struct vcpu *v)
+ {
+-    struct vmcb_struct *vmcb = v->arch.hvm.svm.vmcb;
++    struct vmcb *vmcb = v->arch.hvm.svm.vmcb;
+     unsigned int intr_shadow = 0;
+ 
+     if ( vmcb->int_stat.intr_shadow )
+         intr_shadow |= HVM_INTR_SHADOW_MOV_SS | HVM_INTR_SHADOW_STI;
+ 
+-    if ( vmcb->_vintr.fields.vnmi_enable
+-         ? vmcb->_vintr.fields.vnmi_blocking
++    if ( vmcb->_vintr.vnmi_en
++         ? vmcb->_vintr.nmi_blocked
+          : (vmcb_get_general1_intercepts(vmcb) & GENERAL1_INTERCEPT_IRET) )
+         intr_shadow |= HVM_INTR_SHADOW_NMI;
+ 
+@@ -510,14 +509,18 @@ static unsigned cf_check int svm_get_int
+ static void cf_check svm_set_interrupt_shadow(
+     struct vcpu *v, unsigned int intr_shadow)
+ {
+-    struct vmcb_struct *vmcb = v->arch.hvm.svm.vmcb;
++    struct vmcb *vmcb = v->arch.hvm.svm.vmcb;
+     bool block_nmi = intr_shadow & HVM_INTR_SHADOW_NMI;
++    vintr_t vintr = vmcb_get_vintr(vmcb);
+ 
+     vmcb->int_stat.intr_shadow =
+         !!(intr_shadow & (HVM_INTR_SHADOW_MOV_SS|HVM_INTR_SHADOW_STI));
+ 
+-    if ( vmcb->_vintr.fields.vnmi_enable )
+-        vmcb->_vintr.fields.vnmi_blocking = block_nmi;
++    if ( vintr.vnmi_en )
++    {
++        vintr.nmi_blocked = block_nmi;
++        vmcb_set_vintr(vmcb, vintr);
++    }
+     else
+     {
+         uint32_t gen1 = vmcb_get_general1_intercepts(vmcb);
+@@ -532,7 +535,7 @@ static void cf_check svm_set_interrupt_s
+ 
+ static int cf_check svm_guest_x86_mode(struct vcpu *v)
+ {
+-    struct vmcb_struct *vmcb = v->arch.hvm.svm.vmcb;
++    struct vmcb *vmcb = v->arch.hvm.svm.vmcb;
+ 
+     if ( unlikely(!(v->arch.hvm.guest_cr[0] & X86_CR0_PE)) )
+         return X86_MODE_REAL;
+@@ -546,7 +549,7 @@ static int cf_check svm_guest_x86_mode(s
+ static void cf_check svm_cpuid_policy_changed(struct vcpu *v)
+ {
+     struct svm_vcpu *svm = &v->arch.hvm.svm;
+-    struct vmcb_struct *vmcb = svm->vmcb;
++    struct vmcb *vmcb = svm->vmcb;
+     const struct cpu_policy *cp = v->domain->arch.cpu_policy;
+     u32 bitmap = vmcb_get_exception_intercepts(vmcb);
+ 
+@@ -605,7 +608,7 @@ static unsigned int cf_check svm_get_cpl
+ static void cf_check svm_get_segment_register(
+     struct vcpu *v, enum x86_segment seg, struct segment_register *reg)
+ {
+-    struct vmcb_struct *vmcb = v->arch.hvm.svm.vmcb;
++    struct vmcb *vmcb = v->arch.hvm.svm.vmcb;
+ 
+     ASSERT((v == current) || !vcpu_runnable(v));
+ 
+@@ -622,20 +625,20 @@ static void cf_check svm_get_segment_reg
+             reg->dpl = vmcb_get_cpl(vmcb);
+         break;
+ 
+-    case x86_seg_tr:
++    case x86_seg_tss:
+         svm_sync_vmcb(v, vmcb_in_sync);
+         *reg = vmcb->tr;
+         break;
+ 
+-    case x86_seg_gdtr:
++    case x86_seg_gdt:
+         *reg = vmcb->gdtr;
+         break;
+ 
+-    case x86_seg_idtr:
++    case x86_seg_idt:
+         *reg = vmcb->idtr;
+         break;
+ 
+-    case x86_seg_ldtr:
++    case x86_seg_ldt:
+         svm_sync_vmcb(v, vmcb_in_sync);
+         *reg = vmcb->ldtr;
+         break;
+@@ -651,7 +654,7 @@ static void cf_check svm_get_segment_reg
+ static void cf_check svm_set_segment_register(
+     struct vcpu *v, enum x86_segment seg, struct segment_register *reg)
+ {
+-    struct vmcb_struct *vmcb = v->arch.hvm.svm.vmcb;
++    struct vmcb *vmcb = v->arch.hvm.svm.vmcb;
+ 
+     ASSERT((v == current) || !vcpu_runnable(v));
+ 
+@@ -664,15 +667,15 @@ static void cf_check svm_set_segment_reg
+         vmcb->cleanbits.seg = false;
+         break;
+ 
+-    case x86_seg_gdtr:
+-    case x86_seg_idtr:
++    case x86_seg_gdt:
++    case x86_seg_idt:
+         vmcb->cleanbits.dt = false;
+         break;
+ 
+     case x86_seg_fs:
+     case x86_seg_gs:
+-    case x86_seg_tr:
+-    case x86_seg_ldtr:
++    case x86_seg_tss:
++    case x86_seg_ldt:
+         if ( v == current )
+             svm_sync_vmcb(v, vmcb_needs_vmload);
+         break;
+@@ -694,21 +697,21 @@ static void cf_check svm_set_segment_reg
+         vmcb->sreg[seg] = *reg;
+         break;
+ 
+-    case x86_seg_tr:
++    case x86_seg_tss:
+         vmcb->tr = *reg;
+         break;
+ 
+-    case x86_seg_gdtr:
++    case x86_seg_gdt:
+         vmcb->gdtr.base = reg->base;
+         vmcb->gdtr.limit = reg->limit;
+         break;
+ 
+-    case x86_seg_idtr:
++    case x86_seg_idt:
+         vmcb->idtr.base = reg->base;
+         vmcb->idtr.limit = reg->limit;
+         break;
+ 
+-    case x86_seg_ldtr:
++    case x86_seg_ldt:
+         vmcb->ldtr = *reg;
+         break;
+ 
+@@ -721,7 +724,7 @@ static void cf_check svm_set_segment_reg
+ 
+ static int cf_check svm_set_guest_pat(struct vcpu *v, u64 gpat)
+ {
+-    struct vmcb_struct *vmcb = v->arch.hvm.svm.vmcb;
++    struct vmcb *vmcb = v->arch.hvm.svm.vmcb;
+ 
+     if ( paging_mode_shadow(v->domain) )
+         return 0;
+@@ -732,7 +735,7 @@ static int cf_check svm_set_guest_pat(st
+ 
+ static int cf_check svm_get_guest_pat(struct vcpu *v, u64 *gpat)
+ {
+-    struct vmcb_struct *vmcb = v->arch.hvm.svm.vmcb;
++    struct vmcb *vmcb = v->arch.hvm.svm.vmcb;
+ 
+     if ( paging_mode_shadow(v->domain) )
+         return 0;
+@@ -743,8 +746,8 @@ static int cf_check svm_get_guest_pat(st
+ 
+ static void cf_check svm_set_tsc_offset(struct vcpu *v, uint64_t offset)
+ {
+-    struct vmcb_struct *vmcb = v->arch.hvm.svm.vmcb;
+-    struct vmcb_struct *n1vmcb, *n2vmcb;
++    struct vmcb *vmcb = v->arch.hvm.svm.vmcb;
++    struct vmcb *n1vmcb, *n2vmcb;
+     uint64_t n2_tsc_offset = 0;
+     struct domain *d = v->domain;
+ 
+@@ -769,7 +772,7 @@ static void cf_check svm_set_tsc_offset(
+ 
+ static void cf_check svm_set_rdtsc_exiting(struct vcpu *v, bool enable)
+ {
+-    struct vmcb_struct *vmcb = v->arch.hvm.svm.vmcb;
++    struct vmcb *vmcb = v->arch.hvm.svm.vmcb;
+     u32 general1_intercepts = vmcb_get_general1_intercepts(vmcb);
+     u32 general2_intercepts = vmcb_get_general2_intercepts(vmcb);
+ 
+@@ -790,7 +793,7 @@ static void cf_check svm_set_rdtsc_exiti
+ static void cf_check svm_set_descriptor_access_exiting(
+     struct vcpu *v, bool enable)
+ {
+-    struct vmcb_struct *vmcb = v->arch.hvm.svm.vmcb;
++    struct vmcb *vmcb = v->arch.hvm.svm.vmcb;
+     u32 general1_intercepts = vmcb_get_general1_intercepts(vmcb);
+     u32 mask = GENERAL1_INTERCEPT_IDTR_READ | GENERAL1_INTERCEPT_GDTR_READ
+             | GENERAL1_INTERCEPT_LDTR_READ | GENERAL1_INTERCEPT_TR_READ
+@@ -808,7 +811,7 @@ static void cf_check svm_set_descriptor_
+ 
+ static unsigned int cf_check svm_get_insn_bytes(struct vcpu *v, uint8_t *buf)
+ {
+-    struct vmcb_struct *vmcb = v->arch.hvm.svm.vmcb;
++    struct vmcb *vmcb = v->arch.hvm.svm.vmcb;
+     unsigned int len = v->arch.hvm.svm.cached_insn_len;
+ 
+     if ( len != 0 )
+@@ -891,7 +894,6 @@ static void cf_check svm_ctxt_switch_fro
+ 
+ static void cf_check svm_ctxt_switch_to(struct vcpu *v)
+ {
+-    struct vmcb_struct *vmcb = v->arch.hvm.svm.vmcb;
+     int cpu = smp_processor_id();
+ 
+     /*
+@@ -909,7 +911,6 @@ static void cf_check svm_ctxt_switch_to(
+ 
+     svm_restore_dr(v);
+ 
+-    vmcb->cleanbits.raw = 0;
+     svm_tsc_ratio_load(v);
+ 
+     if ( cpu_has_msr_tsc_aux )
+@@ -926,7 +927,7 @@ static void cf_check svm_ctxt_switch_to(
+ static void noreturn cf_check svm_do_resume(void)
+ {
+     struct vcpu *v = current;
+-    struct vmcb_struct *vmcb = v->arch.hvm.svm.vmcb;
++    struct vmcb *vmcb = v->arch.hvm.svm.vmcb;
+     bool debug_state = (v->domain->debugger_attached ||
+                         v->domain->arch.monitor.software_breakpoint_enabled ||
+                         v->domain->arch.monitor.debug_exception_enabled);
+@@ -954,6 +955,7 @@ static void noreturn cf_check svm_do_res
+         hvm_migrate_pirqs(v);
+         /* Migrating to another ASID domain.  Request a new ASID. */
+         hvm_asid_flush_vcpu(v);
++        vmcb->cleanbits.raw = 0;
+     }
+ 
+     if ( !vcpu_guestmode && !vlapic_hw_disabled(vlapic) )
+@@ -962,8 +964,7 @@ static void noreturn cf_check svm_do_res
+ 
+         /* Reflect the vlapic's TPR in the hardware vtpr */
+         intr = vmcb_get_vintr(vmcb);
+-        intr.fields.tpr =
+-            (vlapic_get_reg(vlapic, APIC_TASKPRI) & 0xFF) >> 4;
++        intr.tpr = (vlapic_get_reg(vlapic, APIC_TASKPRI) & 0xFF) >> 4;
+         vmcb_set_vintr(vmcb, intr);
+     }
+ 
+@@ -976,7 +977,7 @@ void asmlinkage svm_vmenter_helper(void)
+ {
+     const struct cpu_user_regs *regs = guest_cpu_user_regs();
+     struct vcpu *curr = current;
+-    struct vmcb_struct *vmcb = curr->arch.hvm.svm.vmcb;
++    struct vmcb *vmcb = curr->arch.hvm.svm.vmcb;
+ 
+     ASSERT(hvmemul_cache_disabled(curr));
+ 
+@@ -1126,7 +1127,7 @@ static void cf_check svm_vcpu_destroy(st
+ static void svm_emul_swint_injection(struct x86_event *event)
+ {
+     struct vcpu *curr = current;
+-    const struct vmcb_struct *vmcb = curr->arch.hvm.svm.vmcb;
++    const struct vmcb *vmcb = curr->arch.hvm.svm.vmcb;
+     const struct cpu_user_regs *regs = guest_cpu_user_regs();
+     unsigned int trap = event->vector, type = event->type;
+     unsigned int fault = X86_EXC_GP, ec = 0;
+@@ -1141,6 +1142,17 @@ static void svm_emul_swint_injection(str
+     if ( !(vmcb_get_cr0(vmcb) & X86_CR0_PE) )
+         goto raise_exception; /* TODO: support real-mode injection? */
+ 
++    /*
++     * In vm86 mode, INT $N is subject to IOPL.
++     *
++     * TODO: It is also subject to CR4.VME=1, which would require reading the
++     * TSS Software Interrupt Redirection bitmap.
++     */
++    if ( type == X86_ET_SW_INT &&
++         regs->eflags & X86_EFLAGS_VM &&
++         MASK_EXTR(regs->eflags, X86_EFLAGS_IOPL) != 3 )
++        goto raise_exception;
++
+     idte_size   = lm ? 16 : 8;
+     idte_offset = trap * idte_size;
+ 
+@@ -1149,22 +1161,12 @@ static void svm_emul_swint_injection(str
+          (type == X86_ET_PRIV_SW_EXC ? X86_XEC_EXT : 0);
+ 
+     /*
+-     * TODO: This does not cover the v8086 mode with CR4.VME case
+-     * correctly, but falls on the safe side from the point of view of a
+-     * 32bit OS.  Someone with many TUITs can see about reading the TSS
+-     * Software Interrupt Redirection bitmap.
+-     */
+-    if ( (regs->eflags & X86_EFLAGS_VM) &&
+-         MASK_EXTR(regs->eflags, X86_EFLAGS_IOPL) != 3 )
+-        goto raise_exception;
+-
+-    /*
+      * Read all 8/16 bytes so the idtr limit check is applied properly to
+      * this entry, even though we don't look at all the words read.
+      */
+     hvm_get_segment_register(curr, x86_seg_cs, &cs);
+-    hvm_get_segment_register(curr, x86_seg_idtr, &idtr);
+-    if ( !hvm_virtual_to_linear_addr(x86_seg_idtr, &idtr, idte_offset,
++    hvm_get_segment_register(curr, x86_seg_idt, &idtr);
++    if ( !hvm_virtual_to_linear_addr(x86_seg_idt, &idtr, idte_offset,
+                                      idte_size, hvm_access_read,
+                                      &cs, &idte_linear_addr) )
+         goto raise_exception;
+@@ -1177,7 +1179,7 @@ static void svm_emul_swint_injection(str
+         {
+             fault = X86_EXC_PF;
+             ec = pfinfo.ec;
+-            event->cr2 = pfinfo.linear;
++            event->data = pfinfo.linear;
+         }
+ 
+         goto raise_exception;
+@@ -1233,7 +1235,7 @@ static void svm_emul_swint_injection(str
+ static void cf_check svm_inject_event(const struct x86_event *event)
+ {
+     struct vcpu *curr = current;
+-    struct vmcb_struct *vmcb = curr->arch.hvm.svm.vmcb;
++    struct vmcb *vmcb = curr->arch.hvm.svm.vmcb;
+     intinfo_t eventinj = vmcb->event_inj;
+     struct x86_event _event = *event;
+     struct cpu_user_regs *regs = guest_cpu_user_regs();
+@@ -1270,8 +1272,8 @@ static void cf_check svm_inject_event(co
+ 
+     case X86_EXC_PF:
+         ASSERT(_event.type == X86_ET_HW_EXC);
+-        curr->arch.hvm.guest_cr[2] = _event.cr2;
+-        vmcb_set_cr2(vmcb, _event.cr2);
++        curr->arch.hvm.guest_cr[2] = _event.data;
++        vmcb_set_cr2(vmcb, _event.data);
+         break;
+     }
+ 
+@@ -1354,7 +1356,7 @@ static void cf_check svm_inject_event(co
+ 
+     if ( _event.vector == X86_EXC_PF && _event.type == X86_ET_HW_EXC )
+         TRACE(TRC_HVM_PF_INJECT64, _event.error_code,
+-              _event.cr2, _event.cr2 >> 32);
++              _event.data, _event.data >> 32);
+     else
+         TRACE(TRC_HVM_INJ_EXC, _event.vector, _event.error_code);
+ }
+@@ -1451,7 +1453,7 @@ static void svm_init_erratum_383(const s
+ #ifdef CONFIG_PV
+ void svm_load_segs_prefetch(void)
+ {
+-    const struct vmcb_struct *vmcb = this_cpu(host_vmcb_va);
++    const struct vmcb *vmcb = this_cpu(host_vmcb_va);
+ 
+     if ( vmcb )
+         /*
+@@ -1467,7 +1469,7 @@ bool svm_load_segs(unsigned int ldt_ents
+                    unsigned long gs_shadow)
+ {
+     unsigned int cpu = smp_processor_id();
+-    struct vmcb_struct *vmcb = per_cpu(host_vmcb_va, cpu);
++    struct vmcb *vmcb = per_cpu(host_vmcb_va, cpu);
+ 
+     if ( unlikely(!vmcb) )
+         return false;
+@@ -1636,11 +1638,12 @@ static void svm_do_nested_pgfault(struct
+ }
+ 
+ static void svm_vmexit_do_cr_access(
+-    struct vmcb_struct *vmcb, struct cpu_user_regs *regs)
++    struct vmcb *vmcb, struct cpu_user_regs *regs)
+ {
+     int gp, cr, dir, rc;
+ 
+-    cr = vmcb->exitcode - VMEXIT_CR0_READ;
++    cr = (vmcb->exitcode == VMEXIT_CR0_SEL_WRITE)
++         ? 16 : (vmcb->exitcode - VMEXIT_CR0_READ);
+     dir = (cr > 15);
+     cr &= 0xf;
+     gp = vmcb->ei.mov_cr.gpr;
+@@ -1653,7 +1656,7 @@ static void svm_vmexit_do_cr_access(
+ 
+ static void svm_dr_access(struct vcpu *v, struct cpu_user_regs *regs)
+ {
+-    struct vmcb_struct *vmcb = vcpu_nestedhvm(v).nv_n1vmcx;
++    struct vmcb *vmcb = vcpu_nestedhvm(v).nv_n1vmcx;
+ 
+     TRACE(TRC_HVM_DR_WRITE);
+     __restore_debug_registers(vmcb, v);
+@@ -1664,7 +1667,7 @@ static int cf_check svm_msr_read_interce
+ {
+     struct vcpu *v = current;
+     const struct domain *d = v->domain;
+-    struct vmcb_struct *vmcb = v->arch.hvm.svm.vmcb;
++    struct vmcb *vmcb = v->arch.hvm.svm.vmcb;
+     const struct nestedsvm *nsvm = &vcpu_nestedsvm(v);
+     uint64_t tmp;
+ 
+@@ -1855,7 +1858,7 @@ static int cf_check svm_msr_write_interc
+ {
+     struct vcpu *v = current;
+     struct domain *d = v->domain;
+-    struct vmcb_struct *vmcb = v->arch.hvm.svm.vmcb;
++    struct vmcb *vmcb = v->arch.hvm.svm.vmcb;
+     struct nestedsvm *nsvm = &vcpu_nestedsvm(v);
+ 
+     switch ( msr )
+@@ -1934,7 +1937,7 @@ static int cf_check svm_msr_write_interc
+         vmcb_set_debugctlmsr(vmcb, msr_content);
+         if ( !msr_content || !cpu_has_svm_lbrv )
+             break;
+-        vmcb->virt_ext.fields.lbr_enable = 1;
++        vmcb->virt_ext.lbr_en = true;
+         svm_disable_intercept_for_msr(v, MSR_IA32_DEBUGCTLMSR);
+         svm_disable_intercept_for_msr(v, MSR_IA32_LASTBRANCHFROMIP);
+         svm_disable_intercept_for_msr(v, MSR_IA32_LASTBRANCHTOIP);
+@@ -2061,7 +2064,7 @@ static void svm_do_msr_access(struct cpu
+         hvm_inject_hw_exception(X86_EXC_GP, 0);
+ }
+ 
+-static void svm_vmexit_do_hlt(struct vmcb_struct *vmcb,
++static void svm_vmexit_do_hlt(struct vmcb *vmcb,
+                               struct cpu_user_regs *regs)
+ {
+     unsigned int inst_len;
+@@ -2160,7 +2163,7 @@ nsvm_get_nvmcb_page(struct vcpu *v, uint
+ }
+ 
+ static void
+-svm_vmexit_do_vmload(struct vmcb_struct *vmcb,
++svm_vmexit_do_vmload(struct vmcb *vmcb,
+                      struct cpu_user_regs *regs,
+                      struct vcpu *v, uint64_t vmcbaddr)
+ {
+@@ -2195,7 +2198,7 @@ svm_vmexit_do_vmload(struct vmcb_struct
+ }
+ 
+ static void
+-svm_vmexit_do_vmsave(struct vmcb_struct *vmcb,
++svm_vmexit_do_vmsave(struct vmcb *vmcb,
+                      struct cpu_user_regs *regs,
+                      struct vcpu *v, uint64_t vmcbaddr)
+ {
+@@ -2318,7 +2321,7 @@ static void cf_check svm_invlpg(struct v
+ static bool cf_check svm_get_pending_event(
+     struct vcpu *v, struct x86_event *info)
+ {
+-    const struct vmcb_struct *vmcb = v->arch.hvm.svm.vmcb;
++    const struct vmcb *vmcb = v->arch.hvm.svm.vmcb;
+ 
+     if ( !vmcb->event_inj.v )
+         return false;
+@@ -2333,7 +2336,7 @@ static bool cf_check svm_get_pending_eve
+ static uint64_t cf_check svm_get_reg(struct vcpu *v, unsigned int reg)
+ {
+     struct vcpu *curr = current;
+-    const struct vmcb_struct *vmcb = v->arch.hvm.svm.vmcb;
++    const struct vmcb *vmcb = v->arch.hvm.svm.vmcb;
+     struct domain *d = v->domain;
+ 
+     switch ( reg )
+@@ -2356,7 +2359,7 @@ static uint64_t cf_check svm_get_reg(str
+ 
+ static void cf_check svm_set_reg(struct vcpu *v, unsigned int reg, uint64_t val)
+ {
+-    struct vmcb_struct *vmcb = v->arch.hvm.svm.vmcb;
++    struct vmcb *vmcb = v->arch.hvm.svm.vmcb;
+     struct domain *d = v->domain;
+ 
+     switch ( reg )
+@@ -2420,6 +2423,7 @@ static struct hvm_function_table __initd
+     .nhvm_vmcx_hap_enabled = nsvm_vmcb_hap_enabled,
+     .nhvm_intr_blocked = nsvm_intr_blocked,
+     .nhvm_hap_walk_L1_p2m = nsvm_hap_walk_L1_p2m,
++    .nhvm_domain_relinquish_resources = nsvm_domain_relinquish_resources,
+ 
+     .get_reg = svm_get_reg,
+     .set_reg = svm_set_reg,
+@@ -2429,33 +2433,12 @@ static struct hvm_function_table __initd
+     },
+ };
+ 
+-const struct hvm_function_table * __init start_svm(void)
++static void __init print_svm_features(void)
+ {
+     bool printed = false;
+ 
+-    svm_host_osvw_reset();
+-
+-    if ( _svm_cpu_up(true) )
+-    {
+-        setup_clear_cpu_cap(X86_FEATURE_SVM);
+-        printk("SVM: failed to initialise.\n");
+-        return NULL;
+-    }
+-
+-    setup_vmcb_dump();
+-
+-    if ( boot_cpu_data.extended_cpuid_level >= 0x8000000aU )
+-        svm_feature_flags = cpuid_edx(0x8000000aU);
+-
+     printk("SVM: Supported advanced features:\n");
+ 
+-    /* DecodeAssists fast paths assume nextrip is valid for fast rIP update. */
+-    if ( !cpu_has_svm_nrips )
+-        __clear_bit(SVM_FEATURE_DECODEASSISTS, &svm_feature_flags);
+-
+-    if ( cpu_has_tsc_ratio )
+-        svm_function_table.tsc_scaling.ratio_frac_bits = 32;
+-
+ #define P(p,s) if ( p ) { printk(" - %s\n", s); printed = 1; }
+     P(cpu_has_svm_npt, "Nested Page Tables (NPT)");
+     P(cpu_has_svm_lbrv, "Last Branch Record (LBR) Virtualisation");
+@@ -2476,11 +2459,37 @@ const struct hvm_function_table * __init
+ 
+     if ( !printed )
+         printk(" - none\n");
++}
++
++const struct hvm_function_table * __init start_svm(void)
++{
++    svm_host_osvw_reset();
++
++    if ( _svm_cpu_up(true) )
++    {
++        setup_clear_cpu_cap(X86_FEATURE_SVM);
++        printk("SVM: failed to initialise.\n");
++        return NULL;
++    }
++
++    setup_vmcb_dump();
++
++    if ( boot_cpu_data.extended_cpuid_level >= 0x8000000aU )
++        svm_feature_flags = cpuid_edx(0x8000000aU);
++
++    /* DecodeAssists fast paths assume nextrip is valid for fast rIP update. */
++    if ( !cpu_has_svm_nrips )
++        __clear_bit(SVM_FEATURE_DECODEASSISTS, &svm_feature_flags);
++
++    if ( cpu_has_tsc_ratio )
++        svm_function_table.tsc_scaling.ratio_frac_bits = 32;
+ 
+     svm_function_table.caps.hap = cpu_has_svm_npt;
+     svm_function_table.caps.hap_superpage_2mb = true;
+     svm_function_table.caps.hap_superpage_1gb = cpu_has_page1gb;
+ 
++    print_svm_features();
++
+     return &svm_function_table;
+ }
+ 
+@@ -2502,7 +2511,7 @@ void asmlinkage svm_vmexit_handler(void)
+     struct cpu_user_regs *regs = guest_cpu_user_regs();
+     uint64_t exit_reason;
+     struct vcpu *v = current;
+-    struct vmcb_struct *vmcb = v->arch.hvm.svm.vmcb;
++    struct vmcb *vmcb = v->arch.hvm.svm.vmcb;
+     int insn_len;
+     vintr_t intr;
+     bool vcpu_guestmode = false;
+@@ -2517,8 +2526,11 @@ void asmlinkage svm_vmexit_handler(void)
+         regs, !(vmcb_get_efer(vmcb) & EFER_LMA) || !(vmcb->cs.l));
+ 
+     v->arch.hvm.guest_cr[2] = vmcb_get_cr2(vmcb);
+-    if ( paging_mode_hap(v->domain) )
++    if ( !paging_mode_shadow(v->domain) )
++    {
++        v->arch.hvm.guest_cr[0] = vmcb_get_cr0(vmcb);
+         v->arch.hvm.guest_cr[3] = v->arch.hvm.hw_cr[3] = vmcb_get_cr3(vmcb);
++    }
+ 
+     if ( nestedhvm_enabled(v->domain) && nestedhvm_vcpu_in_guestmode(v) )
+         vcpu_guestmode = 1;
+@@ -2534,7 +2546,7 @@ void asmlinkage svm_vmexit_handler(void)
+     {
+         intr = vmcb_get_vintr(vmcb);
+         vlapic_set_reg(vlapic, APIC_TASKPRI,
+-                   ((intr.fields.tpr & 0x0F) << 4) |
++                   ((intr.tpr & 0x0F) << 4) |
+                    (vlapic_get_reg(vlapic, APIC_TASKPRI) & 0x0F));
+     }
+ 
+@@ -2551,7 +2563,7 @@ void asmlinkage svm_vmexit_handler(void)
+     {
+         enum nestedhvm_vmexits nsret;
+         struct nestedvcpu *nv = &vcpu_nestedhvm(v);
+-        struct vmcb_struct *ns_vmcb = nv->nv_vvmcx;
++        struct vmcb *ns_vmcb = nv->nv_vvmcx;
+         uint64_t exitinfo1, exitinfo2;
+ 
+         paging_update_nestedmode(v);
+@@ -2768,7 +2780,7 @@ void asmlinkage svm_vmexit_handler(void)
+         u32 general1_intercepts = vmcb_get_general1_intercepts(vmcb);
+         intr = vmcb_get_vintr(vmcb);
+ 
+-        intr.fields.irq = 0;
++        intr.intr_pending = false;
+         general1_intercepts &= ~GENERAL1_INTERCEPT_VINTR;
+ 
+         vmcb_set_vintr(vmcb, intr);
+@@ -2807,7 +2819,7 @@ void asmlinkage svm_vmexit_handler(void)
+                      vmcb->exit_int_info.vector == X86_EXC_OF )
+                     break;
+                 /* Fallthrough */
+-            case X86_ET_EXT_INTR:
++            case X86_ET_INTR:
+             case X86_ET_NMI:
+                 insn_len = 0;
+                 break;
+@@ -2882,6 +2894,7 @@ void asmlinkage svm_vmexit_handler(void)
+ 
+     case VMEXIT_CR0_READ ... VMEXIT_CR15_READ:
+     case VMEXIT_CR0_WRITE ... VMEXIT_CR15_WRITE:
++    case VMEXIT_CR0_SEL_WRITE:
+         if ( cpu_has_svm_decode && vmcb->ei.mov_cr.mov_insn )
+             svm_vmexit_do_cr_access(vmcb, regs);
+         else if ( !hvm_emulate_one_insn(x86_insn_is_cr_access, "CR access") )
+@@ -3058,8 +3071,7 @@ void asmlinkage svm_vmexit_handler(void)
+ 
+     /* The exit may have updated the TPR: reflect this in the hardware vtpr */
+     intr = vmcb_get_vintr(vmcb);
+-    intr.fields.tpr =
+-        (vlapic_get_reg(vlapic, APIC_TASKPRI) & 0xFF) >> 4;
++    intr.tpr = (vlapic_get_reg(vlapic, APIC_TASKPRI) & 0xFF) >> 4;
+     vmcb_set_vintr(vmcb, intr);
+ }
+ 
+--- r44/xen/arch/x86/pv/emul-priv-op.c
++++ devq/xen/arch/x86/pv/emul-priv-op.c
+@@ -92,7 +92,8 @@ static io_emul_stub_t *io_emul_stub_setu
+ #define APPEND_BUFF(b) ({ memcpy(p, b, sizeof(b)); p += sizeof(b); })
+ #define APPEND_CALL(f)                                                  \
+     ({                                                                  \
+-        long disp = (void *)(f) - (stub_va + (p - ctxt->io_emul_stub) + 5); \
++        long disp = (long)(f) -                                         \
++                    ((long)stub_va + (p - ctxt->io_emul_stub) + 5);     \
+         BUG_ON((int32_t)disp != disp);                                  \
+         *p++ = 0xe8;                                                    \
+         *(int32_t *)p = disp; p += 4;                                   \
+@@ -228,7 +229,7 @@ static bool admin_io_okay(unsigned int p
+ static bool pci_cfg_ok(struct domain *currd, unsigned int start,
+                        unsigned int size, uint32_t *write)
+ {
+-    uint32_t machine_bdf;
++    pci_sbdf_t sbdf = {}; /* Seg always 0 for IO port CFG accesses. */
+ 
+     if ( !is_hardware_domain(currd) )
+         return false;
+@@ -236,12 +237,12 @@ static bool pci_cfg_ok(struct domain *cu
+     if ( !CF8_ENABLED(currd->arch.pci_cf8) )
+         return true;
+ 
+-    machine_bdf = CF8_BDF(currd->arch.pci_cf8);
++    sbdf.bdf = CF8_BDF(currd->arch.pci_cf8);
+     if ( write )
+     {
+         const unsigned long *ro_map = pci_get_ro_map(0);
+ 
+-        if ( ro_map && test_bit(machine_bdf, ro_map) )
++        if ( ro_map && test_bit(sbdf.bdf, ro_map) )
+             return false;
+     }
+     start |= CF8_ADDR_LO(currd->arch.pci_cf8);
+@@ -259,9 +260,9 @@ static bool pci_cfg_ok(struct domain *cu
+     }
+ 
+     return !write ?
+-           xsm_pci_config_permission(XSM_HOOK, currd, machine_bdf,
+-                                     start, start + size - 1, 0) == 0 :
+-           pci_conf_write_intercept(0, machine_bdf, start, size, write) >= 0;
++           xsm_pci_config_permission(XSM_HOOK, currd, sbdf.sbdf,
++                                     start, start + size - 1, false) == 0 :
++           pci_conf_write_intercept(sbdf, start, size, write) >= 0;
+ }
+ 
+ static uint32_t guest_io_read(unsigned int port, unsigned int bytes,
+@@ -504,7 +505,7 @@ static int cf_check read_segment(
+     struct x86_emulate_ctxt *ctxt)
+ {
+     /* Check if this is an attempt to access the I/O bitmap. */
+-    if ( seg == x86_seg_tr )
++    if ( seg == x86_seg_tss )
+     {
+         switch ( ctxt->opcode )
+         {
