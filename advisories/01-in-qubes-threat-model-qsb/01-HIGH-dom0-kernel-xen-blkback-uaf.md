@@ -10,7 +10,7 @@ Update dom0 and restart it. [QSB-129](https://github.com/QubesOS/qubes-secpack/b
 - `6.18.66-2`
 - `6.12.120-2`
 
-On 18 December 2026 the fixed kernels were still only in security-testing and current-testing. The stable current repository had affected kernels in all three series, the newest being 6.18.64-1, 7.3.5-1 and 6.12.118-1. current-testing also has the newer kernels 6.18.68-1, 7.3.9-1 and 6.12.122-1. They are built from Linux 6.18.68, 7.3.9 and 6.12.122, which contain both commits of the XSA-544 fix. To install from security-testing, run `sudo qubes-dom0-update --enablerepo=qubes-dom0-security-testing` in dom0.
+The newer kernels 6.18.68-1, 7.3.9-1 and 6.12.122-1 reached stable `current` on 20 December 2026. A normal dom0 update now installs the fix. They are built from Linux 6.18.68, 7.3.9 and 6.12.122, which contain both commits of the XSA-544 fix.
 
 To see which kernel packages are installed, run `rpm -q kernel kernel-latest kernel-612` in dom0. `uname -r` shows the kernel that dom0 runs, which changes only after the restart. A kernel older than the fixed release of its series is affected. If you use Anti Evil Maid, reseal your passphrase after the kernel update, as QSB-129 says.
 

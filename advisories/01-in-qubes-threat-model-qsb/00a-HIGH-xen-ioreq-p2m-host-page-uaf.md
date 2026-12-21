@@ -6,7 +6,7 @@ The attacker must already control a device-model stubdomain, such as that of `sy
 
 ## What to do
 
-There is no official fix yet, and no Xen boot flag or runtime setting avoids the bug. A source check on 12 December 2026 found no fix in Xen, and on 18 December 2026 the list of Xen advisories still had none for this bug ([upstream status](../UPSTREAM-STATUS.md)). Don't disable stubdomains: QEMU would then run in dom0, which is worse. This page has a patch for Xen 4.19.6-6, tested by booting the patched Xen in Qubes OS 4.3.2 inside a KVM virtual machine.
+There is no official fix yet, and no Xen boot flag or runtime setting avoids the bug. The 12 December 2026 Xen source check found no fix. On 21 December 2026, no Xen advisory through XSA-552 covered this bug ([upstream status](../UPSTREAM-STATUS.md)). Don't disable stubdomains: QEMU would then run in dom0, which is worse. This page has a patch for Xen 4.19.6-6, tested by booting the patched Xen in Qubes OS 4.3.2 inside a KVM virtual machine.
 
 ### Am I affected?
 
@@ -33,7 +33,7 @@ No advisory in this repository is an official Qubes Security Bulletin or Xen Sec
 | At a glance | Details |
 |---|---|
 | Affected | Xen `4.19.6-6` in Qubes OS 4.3.2, tested live. The later updates `4.19.6-7` to `4.19.6-9` don't change the ioreq code. Upstream `staging` and `stable-4.17..4.22` were still unpatched in a source check on 10 December 2026. |
-| Upstream status, checked 18 December 2026 | [qubes-issues#11325][issue] is open. The [list of Xen advisories][xsalist] has none for this bug, and a source check on 12 December 2026 found no fix in Xen. The Qubes maintainers said they will apply the official Xen patch when it is available. |
+| Upstream status, checked 21 December 2026 | [qubes-issues#11325][issue] is open. The [list of Xen advisories][xsalist] has none for this bug, and a source check on 12 December 2026 found no fix in Xen. The Qubes maintainers said they will apply the official Xen patch when it is available. |
 | Tested patch | [`11325-xen-419-ioreq-p2m-uaf.patch`][patch], with the test in [Trace 33][trace33]. |
 | Rating in this repository | HIGH |
 
@@ -172,6 +172,7 @@ For upstream Xen there is a reference diff against `staging`: [`staging-01-ioreq
 - 12 December 2026: this page was renamed from `00a-CRITICAL` to `00a-HIGH`.
 - 12 December 2026: a source check found that upstream commit `1c07278d90` does not fix the bug. That commit is "xen/mm: refuse to deal with special pages in `guest_remove_page()`". Legacy ioreq GFN pages are ordinary guest RAM, not special pages, so `guest_remove_page()` still accepts them. `staging` `fd1959f8f6` was still unfixed. See the [Xen re-check](../../verification/xen-recheck-2026-12-12/README.md).
 - 15 December 2026: Qubes published QSB-130 with Xen `4.19.6-8`, for XSA-537 and XSA-538, and QSB-131 with Xen `4.19.6-9`, for XSA-552. Neither update changes the ioreq code.
+- 20 December 2026: Xen `4.19.6-9` reached the stable repository of R4.3.
 
 ## Code execution: what was checked
 

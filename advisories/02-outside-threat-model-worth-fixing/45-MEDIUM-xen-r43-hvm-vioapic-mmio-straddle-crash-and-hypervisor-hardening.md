@@ -131,7 +131,7 @@ The reviews confirm the patches and their placement but show no security impact 
 | Finding | State on 17 December 2026 |
 |---|---|
 | IO-APIC crash (`0012`) | Reported directly to `security@xenproject.org` on 10 December 2026, with no embargo or credit requested, because the research traces were already public. Fixed upstream by XSA-549 on 11 December 2026. |
-| Qubes packages | No Qubes package carried XSA-549 at the check of 16 December 2026, and Qubes does not count host-crash-only XSAs as security issues. Qubes takes Xen fixes through upstream point releases, as marmarek wrote on [qubes-vmm-xen#229][vmx229] and [#227][vmx227]. |
+| Qubes packages | No Qubes package carried XSA-549 at the check of 16 December 2026. The Qubes [XSA tracker][xsa] lists XSA-549 as not affecting Qubes OS security because Qubes doesn't count a host crash alone as a security issue. Qubes takes Xen fixes through upstream point releases, as marmarek wrote on [qubes-vmm-xen#229][vmx229] and [#227][vmx227]. |
 | Other patches of the series | The [submission manifest][manifest] records the MTRR save fix (`0016`) as pending and `0015` as pending at low priority. `0002` and `0004` are held because their impact is not established, and `0006` to `0009` and `0019` until the decompressor series is synced with Linux. |
 
 This audit independently found CVE-2026-142566.

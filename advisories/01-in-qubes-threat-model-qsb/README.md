@@ -6,19 +6,19 @@ This audit used third-party AI services. Material shared with them and published
 
 ## The reports, most important first
 
-Fix status is as of 18 December 2026. Each report below includes traces, upstream status and the fix.
+Fix status is as of 21 December 2026. Each report below includes traces, upstream status and the fix.
 
 | Advisory and impact in plain English | How it was proven | Verified fix |
 |---|---|---|
 | [`00a-HIGH`][a00a]: a stubdomain under attacker control lets its qube keep a host page mapped after Xen gave the page to another qube. | Live, [Trace 23][t23]. The dom0 code execution was shown only with a test helper in dom0. | A patch that was booted and tested live, [Trace 33][t33]. No Qubes package has it. |
 | [`04-HIGH`][a04]: a named disposable loses its inherited firewall rule when `qubesd` restarts. | Live, [Trace 10][t10] | A patch tested live, [Trace 28][t28]. The upstream pull request is open. |
-| [`01-HIGH`][a01]: dom0 uses freed kernel memory when a block device is torn down. | Live, [Trace 17][t17], with a test disk that the lab delayed. | Fixed by [QSB-129][qsb129] in three versions of the Linux kernel packages, such as `6.18.66-2`. The fixed versions are only in security-testing and current-testing. |
+| [`01-HIGH`][a01]: dom0 uses freed kernel memory when a block device is torn down. | Live, [Trace 17][t17], with a test disk that the lab delayed. | Fixed by [QSB-129][qsb129] in three versions of the Linux kernel packages, such as `6.18.66-2`. Fixed kernels for all three series, including `6.18.68-1`, reached stable on 20 December 2026. |
 | [`02-HIGH`][a02]: a qube hides the colored border of its popup windows. | Live on the dom0 display, [Trace 29][t29] | Fixed by [QSB-128][qsb128] in version 4.3.20 of the GUI daemon, in the stable repositories since 16 December 2026. |
 | [`05-HIGH`][a05h]: a qube keeps receiving microphone audio after the microphone is detached. | Live on bare metal, [Trace 57][t57] | A patch tested on bare metal. The upstream pull request is open. |
 | [`05-MEDIUM`][a05m]: a temporary firewall rule stays active after it expired, if `qubesd` restarted before. | Live, [Trace 11][t11] | An earlier revision of the patch was tested live, [Trace 28][t28]. The upstream pull request is open. |
 | [`07-MEDIUM`][a07]: tightening the firewall of a running qube can leave existing connections open. | Live, [Trace 12][t12] | A patch tested live, [Trace 28][t28]. The upstream pull request is open. |
 | [`08-MEDIUM`][a08]: a qube hides the name in its title bar and three sides of its window frame. | Live in an assisted test, [Trace 42][t42] | Fixed by [QSB-132][qsb132] in version 4.3.21 of the GUI daemon. It is only in security-testing and current-testing. |
-| [`06-MEDIUM`][a06]: a qube crashes its net qube through a race in the netback driver. | Live, [Trace 25][t25]. Only the crash was shown. | Fixed by [QSB-129][qsb129] in the kernel versions listed for it below, such as `6.18.66-2`. By default, net qubes boot kernels that dom0 provides. The fixed versions are only in security-testing and current-testing. |
+| [`06-MEDIUM`][a06]: a qube crashes its net qube through a race in the netback driver. | Live, [Trace 25][t25]. Only the crash was shown. | Fixed by [QSB-129][qsb129] in the kernel versions listed for it below, such as `6.18.66-2`. By default, net qubes boot kernels that dom0 provides. Fixed kernels for all three series, including `6.18.68-1`, reached stable on 20 December 2026. |
 
 ## Official Qubes bulletins related to this audit
 
@@ -123,7 +123,7 @@ An isolated guest made the kernel of its throwaway net qube hit a `BUG` on `list
 
 This repository's fixes are the split patches [`11328a` to `11328c`][linuxk]. Trace 27 tested the multicast race live with all three patches installed: 2 x 10,000 rounds with `rc=0`, `count=0` and 3/3 ICMP replies. The other two fixes were checked with harnesses only. The [old patch 16][p16] is withdrawn.
 
-Upstream, XSA-546 was applied in the three QSB-129 kernel packages, such as `6.18.66-2`, built from `qubes-linux-kernel`. XSA-547 came with the Linux `stable` updates instead. Linux 6.18.68, 7.3.9 and 6.12.122 contain it, and on 18 December 2026 their Qubes packages, such as `6.18.68-1`, were in current-testing. The Qubes bulletin is [QSB-129][qsb129]. [`qubes-issues#11328`][i11328] was closed as completed on 12 December 2026. XSA-546 notes that it was "(also) reported in public", and no credit is claimed here.
+Upstream, XSA-546 was applied in the three QSB-129 kernel packages, such as `6.18.66-2`, built from `qubes-linux-kernel`. XSA-547 came with the Linux `stable` updates instead. Linux 6.18.68, 7.3.9 and 6.12.122 contain it, and their Qubes packages, such as `6.18.68-1`, reached the stable repository on 20 December 2026. The Qubes bulletin is [QSB-129][qsb129]. [`qubes-issues#11328`][i11328] was closed as completed on 12 December 2026. XSA-546 notes that it was "(also) reported in public", and no credit is claimed here.
 
 ## Closest official Qubes bulletins
 
@@ -174,7 +174,7 @@ For the first row, split patches that were verified live cover all three narrowe
 
 The last three rows have replacement patches for all 16 underlying C source defects. The patches compile with `-Werror` and are verified under ASan/UBSan. They are in [`patches/verified/xen-qemu/`][xenqemu] and [`patches/verified/linux-kernel/`][linuxk]. [Trace 32][t32] and [Trace 35][t35] booted patched builds of the hypervisor `xen.gz`, of the C xenstored and of the `6.18.65-patched` kernels.
 
-Upstream, XSA-543 of 3 December 2026 covers the grant-unmap part of `00c`, which the patch `11327-01` of this repository fixes. Its Qubes bulletin is [QSB-126][qsb126] of 4 December 2026, with Xen `4.19.6-7`. XSA-552 of 15 December 2026 covers the race on the vCPU time area of `00c`, which the patch `11327-02` fixes. The same day, Qubes OS published [QSB-131][qsb131] for it, with the fix in its Xen package 4.19.6-9, in current-testing and security-testing. The page [`00f`][r00f] lists the advisories for the other Xen defects. The claims of this audit stay retracted.
+Upstream, XSA-543 of 3 December 2026 covers the grant-unmap part of `00c`, which the patch `11327-01` of this repository fixes. Its Qubes bulletin is [QSB-126][qsb126] of 4 December 2026, with Xen `4.19.6-7`. XSA-552 of 15 December 2026 covers the race on the vCPU time area of `00c`, which the patch `11327-02` fixes. The same day, Qubes OS published [QSB-131][qsb131] for it, with the fix in its Xen package 4.19.6-9, which reached the stable repository on 20 December 2026. The page [`00f`][r00f] lists the advisories for the other Xen defects. The claims of this audit stay retracted.
 
 ## Provenance
 

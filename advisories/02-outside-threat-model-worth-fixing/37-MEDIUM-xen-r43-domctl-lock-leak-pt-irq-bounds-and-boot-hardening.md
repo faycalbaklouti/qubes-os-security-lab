@@ -94,6 +94,8 @@ Qubes `qubes-vmm-xen` `4.19.6-7` (`0510-xsa543.patch`) now includes upstream XSA
 | `pvgrub2` command line | Mailed to the GRUB development list on 12 December 2026 as patch 2 of an RFC. No Qubes pull request. |
 | The rest | No submission recorded |
 
+On 9 December 2026, Jan Beulich's commit `867580e` on Xen staging fixed the FEMMS crash that patch `0006` addresses. The fix was backported to 4.20 and 4.22. As of 21 December 2026, 4.19 (the R4.3 base) still lacked it.
+
 The private report went to `security@xenproject.org`. The GRUB mail's message ID is `<179706402945.2837119.16591537542667985791@proton.me>`.
 
 ## <a name="program-counter-pc--rip-control-proof--verification"></a>Control-flow check

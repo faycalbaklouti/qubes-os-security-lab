@@ -32,7 +32,7 @@ On R4.3, the system is affected with any version older than `xen-hypervisor-4.19
 
 ## Workaround
 
-Xen lists no mitigation, and the default system qubes need their PCI devices. On R4.3, install the fixed Xen packages, which are in the security-testing repository until they move to the current one, and restart dom0:
+Xen lists no mitigation, and the default system qubes need their PCI devices. On R4.3, update dom0 and restart it. Xen 4.19.6-9 brought the fix to the stable current repository on 20 December 2026. If `rpm -q xen-hypervisor` still shows a version below 4.19.6-8, use the testing repository:
 
 ```sh
 sudo qubes-dom0-update --enablerepo=qubes-dom0-security-testing
@@ -60,7 +60,7 @@ On the bare-metal test host, which still ran 4.19.6-7 on 16 December, the first 
 
 ## Fix state
 
-For R4.3, Qubes OS added the advisory patches in commit [6891a9a][c6891a9] and released them in Xen 4.19.6-8, as QSB-130 says. On 16 December 2026 at 01:16 UTC, 4.19.6-8 and 4.19.6-9 were in the security-testing and current-testing repositories. The current repository still had 4.19.6-7 ([log][fixstate]).
+For R4.3, Qubes OS added the advisory patches in commit [6891a9a][c6891a9] and released them in Xen 4.19.6-8, as QSB-130 says. On 16 December 2026 at 01:16 UTC, 4.19.6-8 and 4.19.6-9 were in the security-testing and current-testing repositories. The current repository still had 4.19.6-7 ([log][fixstate]). On 20 December 2026, 4.19.6-9 reached the current repository ([updates-status#7112][us7112]).
 
 For R4.4, qubes-vmm-xen `main` hadn't changed since 8 December, and 4.22.0-1.18 was still the newest development build. Upstream has the fix on `staging-4.22`, and the maintainers take advisory fixes into `main` through Xen point releases ([earlier record][r44parent]), so the fix will probably come with the next one. The development repository is "strictly for testing, without any security or stability guarantee" ([QubesOS/qubes-issues#10478][i10478]), and the [R4.4 re-check][r44] has the details.
 
@@ -86,12 +86,13 @@ Nothing was sent upstream: Qubes OS applies Xen's advisory patches itself.
 [saltusb]: ../../proofs/QubesOS__qubes-vmm-xen__2026-12-15-xsa-533-541/logs/re-check/08-qubes-xml-and-defaults.txt#L430-L434
 [r44parent]: ../../proofs/QubesOS__qubes-vmm-xen__rdevel-4.22.0-xsa-gap/README.md
 [i10478]: https://github.com/QubesOS/qubes-issues/issues/10478
+[us7112]: https://github.com/QubesOS/updates-status/issues/7112
 
 [fixedlog]: ../../proofs/QubesOS__qubes-vmm-xen__2026-12-15-xsa-533-541/logs/fix-state-2026-12-16/fixed-build-check.log
 [fixstate]: ../../proofs/QubesOS__qubes-vmm-xen__2026-12-15-xsa-533-541/logs/fix-state-2026-12-16/fix-state-check.log
 [dom0log]: ../../proofs/QubesOS__qubes-vmm-xen__2026-12-15-xsa-533-541/logs/fix-state-2026-12-16/dom0-commands.log
 [r44]: ../../proofs/QubesOS__qubes-vmm-xen__rdevel-4.22.0-xsa-gap/recheck-2026-12-15/README.md
 
-Models used: finding and first checks by Claude Opus 5.5, GPT 6.3 Astra and Gemini 4 Neon, verification by Gemini 4 Neon and Gemini 4 Carbon, the 16 December checks and this text by Claude Opus 5.5.
+Models used: finding and first checks by Claude Opus 5.5, GPT 6.3 Astra and Gemini 4 Neon, verification by Gemini 4 Neon and Gemini 4 Carbon, the 16 December checks and this text by Claude Opus 5.5. The 21 December fix state by Claude Opus 5.5, reviewed by GPT 6.3 Astra.
 
 Written with AI assistance.

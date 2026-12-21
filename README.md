@@ -51,9 +51,9 @@ All seven bulletins say every supported Qubes OS release is affected.
    ```
 
    A Xen older than `4.19.6-7` is affected by QSB-126, and one older than `4.19.6-8` by QSB-130. QSB-131 needs `4.19.6-9` or later. A GUI daemon older than `4.3.20` is affected by QSB-127 and QSB-128, and one older than `4.3.21` by QSB-132. Compare the kernel with the fixed version of its series in the table above (QSB-129). [Workarounds §0E][w-0e] has the full Xen self-check.
-2. Install the updates with the normal Qubes Update tool when they reach your repositories. Xen and the kernel go to dom0, and `qubes-gui-daemon` 4.3.20 or later goes to dom0 and to any template used for an interface qube. QSB-132 names `qubes-gui-daemon` 4.3.21 for dom0. Updates reach `security-testing` first, as the bulletins explain. On 19 December 2026 the R4.3 `current` repository of dom0 had Xen 4.19.6-7 of QSB-126 and `qubes-gui-daemon` 4.3.20 of QSB-127 and QSB-128. The fixed kernels of QSB-129, Xen 4.19.6-8 and 4.19.6-9 of QSB-130 and QSB-131, and the GUI daemon 4.3.21 were only in `current-testing` and `security-testing`.
+2. Install the updates with the normal Qubes Update tool when they reach your repositories. Xen and the kernel go to dom0, and `qubes-gui-daemon` 4.3.20 or later goes to dom0 and to any template used for an interface qube. QSB-132 names `qubes-gui-daemon` 4.3.21 for dom0. Updates reach `security-testing` first, as the bulletins explain. Since 20 December 2026, the R4.3 dom0 repository `current` has had all the fixes above except QSB-132. It has Xen 4.19.6-9, the GUI daemon 4.3.20 and the kernels 6.18.68-1, 7.3.9-1 and 6.12.122-1, which are newer than those QSB-129 names. On 21 December 2026, GUI daemon 4.3.21 (QSB-132) was still only in `current-testing` and `security-testing`.
 3. Restart dom0 for Xen and the kernel. For the GUI daemon, restart the running qubes after 4.3.20, and log out of dom0 and back in after 4.3.21, as QSB-132 says. If you use Anti Evil Maid, reseal your secret after the Xen update, as QSB-126, QSB-130 and QSB-131 say.
-4. Verify the fix. After the restart, `uname -r` shows one of the fixed kernel versions or newer. The `rpm -q` commands show Xen 4.19.6-9 or later and the GUI daemon 4.3.21 or later.
+4. Verify the fix. After the restart, `uname -r` shows one of the fixed kernel versions or newer. The `rpm -q` commands show Xen 4.19.6-9 or later and the GUI daemon 4.3.21 or later. Until 4.3.21 reaches `current`, only the testing repositories have it.
 
 QSB-128 credits this audit: "The issue was reported by faycalbaklouti." QSB-127 says: "The issue was first reported by hippalecryon, followed soon after by faycalbaklouti." QSB-127 was revised and signed again on 7 December. Both bulletins were checked on 8 December 2026 at commit `61a418d387ff` on the main branch of `QubesOS/qubes-secpack`, and two Qubes Security Team keys sign each of them. `04-MEDIUM` keeps its path in folder `02` to preserve links. Its placement reflects this audit's harness-only evidence, not a Qubes assessment.
 
@@ -89,17 +89,19 @@ Later on 14 December more pull requests tagged `[sec:low]` went out, among them 
 
 ### 20 December 2026
 
+A normal dom0 update now installs the fixes for ranks 3 and 10. That evening, the stable R4.3 dom0 repository, `current`, got kernels 6.18.68-1, 7.3.9-1 and 6.12.122-1 and Xen 4.19.6-9 with the fixes for QSB-129, QSB-130 and QSB-131 ([section 1a](#1a-official-qubes-updates-for-issues-listed-here)).
+
 We revised our fix for installed Arch Linux templates, [qubes-core-agent-linux#712][pr-qubes-core-agent-linux-712] (`sec:high`), as marmarek asked. It now removes the published pacman master key from whichever keyring pacman is configured to use ([test record][proof-712-keyring]).
 
 marmarek requested changes to our RemoteVM routing fix, [qubes-core-qrexec#263][pr-qubes-core-qrexec-263] (`sec:mid`). We replied that the fix still passes the name because the relay finds a RemoteVM only by name.
 
-hughsie requested changes to the OpenSSL check in our fwupd fix [fwupd/fwupd#11617][pr-fwupd-11617] (`sec:low`). We agreed that dom0 shouldn't need OpenSSL or `jcat-tool verify`. We asked whether to remove the experimental `update-heads` command or have it read its release from metadata fwupd already verified.
+hughsie requested changes to the OpenSSL check in our fwupd fix [fwupd/fwupd#11617][pr-fwupd-11617] (`sec:low`). We agreed that dom0 shouldn't need OpenSSL or `jcat-tool verify`. We asked whether to remove the experimental `update-heads` command or have it read its release from metadata fwupd already verified. Later that day marmarek showed that `jcat-tool verify` accepts a jcat file with only hashes. He wants "some standalone verification in front of" the fwupd daemon. He also asked whether fwupd plans to support Heads updates itself.
 
 Kicksecure fixed the sdwdate finding of [advisory 34][a2-34] on its own in `master`. No sdwdate release has the fix yet.
 
 Zrubi reworked [qubes-core-admin#1013][pr-qubes-core-admin-1013], the open pull request behind [advisory 67-LOW][a2-67-low], and wrote that our point about paranoid restore is "Not addressed in this update".
 
-marmarek merged [qubes-gui-agent-linux#282][pr-qubes-gui-agent-linux-282], the fix for updating Arch Linux templates ([#11425][i11425]), into `main`. The R4.3 repositories have no `qubes-vm-gui` newer than 4.3.21-1, so the update still fails ([test record][proof-arch-r43]). Use [WORKAROUNDS.md §26][w-26] until a fixed package reaches those repositories.
+marmarek merged [qubes-gui-agent-linux#282][pr-qubes-gui-agent-linux-282], the fix for updating Arch Linux templates ([#11425][i11425]), into `main`, and that evening into `release4.3`. The fixed `qubes-vm-gui` 4.3.22-1 reached R4.3 `current-testing` at 23:28 UTC. Its dependencies match Arch's xorg-server 26.1.0-4, but no update was tested with it yet. Templates using the stable `current` repository still can't update because it has 4.3.21-1 ([test record][proof-arch-r43]). Use [WORKAROUNDS.md §26][w-26] until the fixed package reaches `current`.
 
 ### 19 December 2026
 

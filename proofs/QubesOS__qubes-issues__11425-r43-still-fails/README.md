@@ -1,6 +1,8 @@
 # Arch Linux template update still fails on Qubes OS R4.3 (20 Dec 2026)
 
-This page backs a comment on [QubesOS/qubes-issues#11425](https://github.com/QubesOS/qubes-issues/issues/11425). The fix is on `main`, but `pacman -Syu` in an Arch Linux template on R4.3 still stops on the qubes-vm-gui dependencies.
+This page backs a comment on [QubesOS/qubes-issues#11425](https://github.com/QubesOS/qubes-issues/issues/11425). On 20 December the fix was on `main`, but `pacman -Syu` in an Arch Linux template on R4.3 still stopped on the qubes-vm-gui dependencies.
+
+Later that day marmarek applied [#282](https://github.com/QubesOS/qubes-gui-agent-linux/pull/282) to `release4.3` as version 4.3.22, and qubes-vm-gui 4.3.22-1 reached R4.3 `current-testing` at 23:28 UTC. These results predate the upload. No update was tested with 4.3.22-1.
 
 ## What changed and what didn't
 
@@ -35,4 +37,4 @@ The same three lines come from a clean Arch container that uses the same databas
 - `repo-check.log`: package metadata from the databases and the container check.
 - `update-in-template.sh`: the script that ran it.
 
-Written with AI assistance: Claude Opus 5.5 checked the repositories and branches, ran the update and wrote this page, and GPT 6.3 Astra reviewed the reply that links here.
+Written with AI assistance: Claude Opus 5.5 checked the repositories and branches, ran the update, wrote this page and later added the note on the evening of 20 December, and GPT 6.3 Astra reviewed the reply that links here and that note.

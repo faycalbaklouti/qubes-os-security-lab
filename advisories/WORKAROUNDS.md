@@ -10,7 +10,7 @@ This audit used third-party AI services ([disclosure guidance](../SECURITY.md)).
 
 ## Install the official updates first
 
-On 18 December 2026 the default dom0 repository, `current`, had `xen-hypervisor` 4.19.6-7 of QSB-126 and `qubes-gui-daemon` 4.3.20 of QSB-127 and QSB-128. The kernel updates of QSB-129, the Xen updates of QSB-130 and QSB-131, and the GUI daemon 4.3.21 of QSB-132 were only in the `security-testing` and `current-testing` repositories. The bulletins warn that testing packages arrive sooner but may have more bugs. If these repositories are disabled in dom0, name one of them for the update, here `qubes-dom0-security-testing`:
+Since 20 December 2026, the default dom0 repository, `current`, has had all the fixes below except QSB-132. It has Xen 4.19.6-9, the GUI daemon 4.3.20 and the kernels 6.18.68-1, 7.3.9-1 and 6.12.122-1, which are newer than those of QSB-129. On 21 December 2026, GUI daemon 4.3.21 (QSB-132) was still only in `security-testing` and `current-testing`. The bulletins warn that testing packages arrive sooner but may have more bugs. If these repositories are disabled in dom0, name one of them for the update, here `qubes-dom0-security-testing`:
 
 ```bash
 sudo qubes-dom0-update --enablerepo=qubes-dom0-security-testing
@@ -20,7 +20,7 @@ That command updates only dom0. For template testing repositories, see [how to e
 
 | Update | Fixes | Still open |
 |---|---|---|
-| [QSB-129](https://github.com/QubesOS/qubes-secpack/blob/main/QSBs/qsb-129-2026.txt): dom0 kernel 7.3.7-2, 6.18.66-2 or 6.12.120-2. Restart dom0. | [1](#1-dom0-kernel-xen-blkback-uses-a-structure-after-freeing-it) and the first bug in [0A](#0a-a-qube-can-crash-the-kernel-of-its-net-qube) | The other two bugs in 0A |
+| [QSB-129](https://github.com/QubesOS/qubes-secpack/blob/main/QSBs/qsb-129-2026.txt): dom0 kernel 7.3.7-2, 6.18.66-2 or 6.12.120-2, or newer in the same series. Restart dom0. | [1](#1-dom0-kernel-xen-blkback-uses-a-structure-after-freeing-it) and the first bug in [0A](#0a-a-qube-can-crash-the-kernel-of-its-net-qube). Kernels from 6.18.68, 7.3.9 and 6.12.122 on also fix the hash cache bug. | The `xdp-headroom` loop in 0A |
 | [QSB-126](https://github.com/QubesOS/qubes-secpack/blob/main/QSBs/qsb-126-2026.txt): `xen-hypervisor` 4.19.6-7. Restart dom0. | XSA-543 in [0E](#0e-other-xen-bugs-and-the-december-xen-advisories) | [0G](#0g-xen-keeps-a-freed-memory-page-mapped-for-a-device-model-stubdomain) and the other Xen items |
 | [QSB-130](https://github.com/QubesOS/qubes-secpack/blob/main/QSBs/qsb-130-2026.txt): `xen-hypervisor` 4.19.6-8, which also has the fix of QSB-126. Restart dom0. | XSA-537 and XSA-538, not described on this page | [0G](#0g-xen-keeps-a-freed-memory-page-mapped-for-a-device-model-stubdomain) and the other Xen items |
 | [QSB-131](https://github.com/QubesOS/qubes-secpack/blob/main/QSBs/qsb-131-2026.txt): `xen-hypervisor` 4.19.6-9, which also has the fixes of QSB-126 and QSB-130. Restart dom0. | XSA-552 in [0D](#0d-two-xen-candidates-fpu-emulation-on-amd-and-the-vcpu-time-area) | [0G](#0g-xen-keeps-a-freed-memory-page-mapped-for-a-device-model-stubdomain) and the other Xen items |
@@ -75,7 +75,7 @@ A test qube crashed the kernel of its net qube through one of three reported bug
 | Bug | Evidence and fix |
 |---|---|
 | Race on the multicast list (XSA-546) | A purpose-built kernel module in a test qube made the kernel of its throwaway net qube panic ([Trace 25](../traces/25-live-netback-m4-01-pre-fix-kernel-panic.txt)). Other outcomes, such as memory corruption, are predictions from source and models. The QSB-129 kernel update fixes it. |
-| `BUG_ON` on the hash cache when a qube reconnects (XSA-547) | Source reading and a sanitizer model only. Linux 6.18.68, 6.12.122 and 7.3.9 carry the fix. On 15 December 2026 their Qubes packages were only in the dom0 `current-testing` repository. |
+| `BUG_ON` on the hash cache when a qube reconnects (XSA-547) | Source reading and a sanitizer model only. Linux 6.18.68, 6.12.122 and 7.3.9 carry the fix. Their Qubes packages reached the dom0 `current` repository on 20 December 2026. |
 | Endless loop when a qube sets `xdp-headroom` to 4096 | Source reading and a sanitizer model only. There is no upstream fix. It needs a kernel patch. |
 
 Details: [advisory](01-in-qubes-threat-model-qsb/06-MEDIUM-xen-netback-multiqueue-mcast-double-free-and-panics.md) and the model runs in [Trace 19](../traces/19-asan-linux-61864-xen-netback-pciback-scsiback.txt).
@@ -255,13 +255,13 @@ In dom0, `rpm -q --last xen-hypervisor` shows 4.19.6-7 or later. `uptime -s` sho
 
 Version 4.19.6-7 adds only XSA-543 to 4.19.6-6. It fixes neither [0G](#0g-xen-keeps-a-freed-memory-page-mapped-for-a-device-model-stubdomain) nor anything else in this section.
 
-### Xen and kernel advisories without a fix in the stable Qubes OS 4.3 updates
+### <a id="xen-and-kernel-advisories-without-a-fix-in-the-stable-qubes-os-43-updates"></a>Xen and kernel advisories without a Qubes bulletin
 
 On 15 December 2026 the Qubes XSA tracker classified every advisory below as not affecting Qubes OS security, so none gets a Qubes security update. For the crashes it gives the reason: "we do not classify mere denial-of-service (DoS) attacks as affecting the security of Qubes OS". XSA-545 is a read of PCI config space, not a crash.
 
-Version 4.19.6-8 reached the testing repositories on 15 December 2026. It adds only the fixes for XSA-537 and XSA-538, which [QSB-130](https://github.com/QubesOS/qubes-secpack/blob/main/QSBs/qsb-130-2026.txt) covers. Version 4.19.6-9 followed on the same day and adds only the fix for XSA-552, the second candidate of [0D](#0d-two-xen-candidates-fpu-emulation-on-amd-and-the-vcpu-time-area).
+Version 4.19.6-8 reached the testing repositories on 15 December 2026. It adds only the fixes for XSA-537 and XSA-538, which [QSB-130](https://github.com/QubesOS/qubes-secpack/blob/main/QSBs/qsb-130-2026.txt) covers. Version 4.19.6-9 followed on the same day and adds only the fix for XSA-552, the second candidate of [0D](#0d-two-xen-candidates-fpu-emulation-on-amd-and-the-vcpu-time-area). It reached the stable `current` repository on 20 December 2026.
 
-The fixes for XSA-545 and XSA-547 came into mainline Linux with the merge `a05103f55401`. Linux 6.18.68, 6.12.122 and 7.3.9 carry them too (changelogs of [6.18.68](https://cdn.kernel.org/pub/linux/kernel/v6.x/ChangeLog-6.18.68), [6.12.122](https://cdn.kernel.org/pub/linux/kernel/v6.x/ChangeLog-6.12.122) and [7.3.9](https://cdn.kernel.org/pub/linux/kernel/v7.x/ChangeLog-7.3.9)). On 15 December 2026 the Qubes packages 6.18.68-1, 6.12.122-1 and 7.3.9-1 were out, in the dom0 `current-testing` repository only.
+The fixes for XSA-545 and XSA-547 came into mainline Linux with the merge `a05103f55401`. Linux 6.18.68, 6.12.122 and 7.3.9 carry them too (changelogs of [6.18.68](https://cdn.kernel.org/pub/linux/kernel/v6.x/ChangeLog-6.18.68), [6.12.122](https://cdn.kernel.org/pub/linux/kernel/v6.x/ChangeLog-6.12.122) and [7.3.9](https://cdn.kernel.org/pub/linux/kernel/v7.x/ChangeLog-7.3.9)). The Qubes packages 6.18.68-1, 6.12.122-1 and 7.3.9-1 reached dom0 `current-testing` on 15 December 2026 and `current` on 20 December 2026.
 
 | Advisory | What breaks, and what can reach it on default R4.3 |
 |---|---|
@@ -378,7 +378,7 @@ Every running qube can write to its own disk state nodes in XenStore, and it nee
 
 ### <a id="immediate-workaround-1"></a>Workaround
 
-Install the QSB-129 kernel update in dom0 with the Qubes Update tool, then restart dom0. The update reaches `security-testing` first and moves to `current` after community testing. On 15 December 2026 it was still only in the two testing repositories. [Install the official updates first](#install-the-official-updates-first) shows how to enable a testing repository for one update. If you use Anti Evil Maid, reseal afterwards, as the bulletin explains.
+Install the QSB-129 kernel update in dom0 with the Qubes Update tool, then restart dom0. The update reaches `security-testing` first and moves to `current` after community testing. Since 20 December 2026 `current` has kernels with the fix in all three series: 6.18.68-1, 7.3.9-1 and 6.12.122-1. If you use Anti Evil Maid, reseal afterwards, as the bulletin explains.
 
 Nothing else closes this bug: no `sysctl` setting, no Xen boot option and no qrexec policy. Until you can update, you can only lower the exposure. Don't attach block devices to untrusted qubes unless you need to. Shut untrusted qubes down when you don't use them. Avoid long-lived untrusted qubes with much storage attached.
 
@@ -2841,11 +2841,11 @@ warning: xorg-server-common: ignoring package upgrade (21.1.26-1 => 26.1.0-4)
 
 ### Undo
 
-Remove the `IgnorePkg` line and run `sudo pacman -Syu`. If the same dependency errors return, the R4.3 repository still lacks a fixed `qubes-vm-gui`. Put the line back. Removing the line once a fixed package is out was not tested: the R4.3 repositories had none on 18 December 2026.
+Remove the `IgnorePkg` line and run `sudo pacman -Syu`. If the same dependency errors return, the R4.3 repository still lacks a fixed `qubes-vm-gui`. Put the line back. Removing the line once a fixed package is out was not tested. The first one, `qubes-vm-gui` 4.3.22-1, reached `current-testing` on 20 December 2026.
 
 ### Permanent fix
 
-Issue [qubes-issues#11425](https://github.com/QubesOS/qubes-issues/issues/11425) is open. PR [qubes-gui-agent-linux#282](https://github.com/QubesOS/qubes-gui-agent-linux/pull/282) was merged into `main` on 20 December 2026. In the test, a build of `release4.3` with it updated the template to xorg-server 26.1.0-4, and the GUI kept working. R4.3 still needs that change on `release4.3` and a rebuilt package in its repository. On 20 December 2026 the newest `qubes-vm-gui` in the R4.3 repositories was 4.3.21-1, and the update still failed ([record](../proofs/QubesOS__qubes-issues__11425-r43-still-fails/README.md)).
+Issue [qubes-issues#11425](https://github.com/QubesOS/qubes-issues/issues/11425) is open. PR [qubes-gui-agent-linux#282](https://github.com/QubesOS/qubes-gui-agent-linux/pull/282) was merged into `main` on 20 December 2026. In the test, a build of `release4.3` with it updated the template to xorg-server 26.1.0-4, and the GUI kept working. With 4.3.21-1 still the newest `qubes-vm-gui` in the R4.3 repositories, the update failed again on 20 December 2026 ([record](../proofs/QubesOS__qubes-issues__11425-r43-still-fails/README.md)). Later that day marmarek applied the change to `release4.3`. The rebuilt `qubes-vm-gui` 4.3.22-1 reached R4.3 `current-testing`. Its X ABI requirements match xorg-server 26.1.0-4 exactly. No update was tested with it, and on 21 December 2026 `current` still had 4.3.21-1.
 
 ---
 

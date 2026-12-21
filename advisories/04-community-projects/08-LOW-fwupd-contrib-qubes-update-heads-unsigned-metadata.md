@@ -42,7 +42,9 @@ Case B in the [earlier proof][pjcat] builds a jcat file with only a SHA-256 and 
 
 On 16 December 2026, the main branch of fwupd (585094d5) still accepts a jcat file without a signature. As of 14 December no upstream issue or pull request covered it. This tracker didn't file an issue, because fwupd's issue forms ask the reporter to confirm that no AI agent filed it. On 17 December 2026 the audit sent the fix as the pull request [fwupd/fwupd#11617](https://github.com/fwupd/fwupd/pull/11617), which makes dom0 require a PKCS#7 signature on the metadata ([test record](../../proofs/fwupd__fwupd__qubes-metadata-pkcs7/README.md)). On 19 December 2026, hughsie, a fwupd maintainer, wrote on the pull request: "I am getting a bit frustrated by the amount of code the qubes support requires. Now that jcat is handled inside fwupd, we shouldn't really be requiring to use `jcat-tool verify`".
 
-On 20 December 2026 he requested changes and wrote about the OpenSSL check: "yet another external tool seems kinda crazy". The audit agreed that dom0 shouldn't need OpenSSL or `jcat-tool verify`. It asked whether to remove `update-heads` or have it read its release from metadata fwupd already verified ([reply](https://github.com/fwupd/fwupd/pull/11617#discussion_r4995146637)). The pull request is still open.
+On 20 December 2026 he requested changes and wrote about the OpenSSL check: "yet another external tool seems kinda crazy". The audit agreed that dom0 shouldn't need OpenSSL or `jcat-tool verify`. It asked whether to remove `update-heads` or have it read its release from metadata fwupd already verified ([reply](https://github.com/fwupd/fwupd/pull/11617#discussion_r4995146637)).
+
+Later that day marmarek, the Qubes OS project lead, answered hughsie. He showed `jcat-tool verify` accepting a jcat file with only hashes. He wants "some standalone verification in front of" the fwupd daemon. He also asked whether fwupd plans to support Heads updates itself ([comment](https://github.com/fwupd/fwupd/pull/11617#issuecomment-7895558828)). The pull request is still open.
 
 ## Evidence
 
