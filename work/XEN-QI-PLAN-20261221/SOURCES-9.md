@@ -1,0 +1,12 @@
+# SOURCES-9
+
+- **Action and target:** Duplicate search across QubesOS/qubes-issues for stime2tsc / VCPUOP_set_singleshot_timer / singleshot (0 relevant matches); GITHUB-SNAPSHOT and submissions.md check.
+- **Affected Qubes OS releases and packages:** RECHECK.md Item 9; REVIEW.md Step 1 Item 9; QubesOS/qubes-vmm-xen release4.3 60777e8 and main 9b0525d.
+- **Security grounds:** https://github.com/faycalbaklouti/qubes-os-security-lab/blob/583df300cd011b8445a5e78475debf73ca7a2725/proofs/xenproject__xen__stime2tsc-overflow/README.md ; https://github.com/faycalbaklouti/qubes-os-security-lab/blob/583df300cd011b8445a5e78475debf73ca7a2725/proofs/xenproject__xen__kits-2026-12-15/README.md ; RECHECK.md Item 9; REVIEW.md Step 1 Item 9.
+- **Evidence tier:** https://github.com/faycalbaklouti/qubes-os-security-lab/blob/583df300cd011b8445a5e78475debf73ca7a2725/proofs/xenproject__xen__stime2tsc-overflow/README.md ; https://github.com/faycalbaklouti/qubes-os-security-lab/blob/583df300cd011b8445a5e78475debf73ca7a2725/proofs/xenproject__xen__kits-2026-12-15/README.md ; RECHECK.md Item 9.
+- **What breaks for the user:** https://github.com/faycalbaklouti/qubes-os-security-lab/blob/583df300cd011b8445a5e78475debf73ca7a2725/proofs/xenproject__xen__stime2tsc-overflow/README.md ; RECHECK.md Item 9.
+- **Upstream status:** xenbits.xen.org/git-http/xen.git staging 4d908c5ec8, stable-4.22 59e7e39179, stable-4.20 fd2ecf4e2b, stable-4.19 f671f965a5 (xen/arch/x86/time.c, xen/common/domain.c:2263-2288); REVIEW.md Step 1 Item 9.
+- **Xen security report:** /srv/qubes-lab/tracker/ops/completion-2026-12-12/ACTIONS.md (2026-12-16 18:55 UTC XEN-KITS-stime2tsc); https://github.com/faycalbaklouti/qubes-os-security-lab/blob/583df300cd011b8445a5e78475debf73ca7a2725/advisories/UPSTREAM-STATUS.md ('Not rated: maintainer reaction, no fix'); RECHECK.md Item 9.
+- **Proof and reproduction:** https://github.com/faycalbaklouti/qubes-os-security-lab/blob/583df300cd011b8445a5e78475debf73ca7a2725/proofs/xenproject__xen__stime2tsc-overflow/README.md ; https://github.com/faycalbaklouti/qubes-os-security-lab/blob/583df300cd011b8445a5e78475debf73ca7a2725/proofs/xenproject__xen__kits-2026-12-15/README.md .
+- **Workaround:** https://github.com/faycalbaklouti/qubes-os-security-lab/blob/583df300cd011b8445a5e78475debf73ca7a2725/proofs/xenproject__xen__stime2tsc-overflow/README.md (no checked host workaround).
+- **Proposed title and provisional tag:** RECHECK.tsv Item 9 (sec:mid); REVIEW.md Step 1 Item 9 (agree); style_check.py verification.

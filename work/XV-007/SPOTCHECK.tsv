@@ -1,0 +1,31 @@
+lane	function	reviewer verdict	your verdict	reason
+XF44-0058	vmx_get_guest_pat	clean	clean	Checks shadow paging and CACHE_MODE_NO_FILL before vmx_vmcs_enter/__vmread(GUEST_PAT)/vmx_vmcs_exit (vmx.c:1405-1415); no untrusted inputs or lock imbalance.
+XF44-0058	_vmx_get_cpl	clean	clean	Wraps vmx_get_cpl() with balanced vmx_vmcs_enter/vmx_vmcs_exit (vmx.c:1180-1189); reads only SS.DPL via VMCS.
+XF44-0058	vmx_ctxt_switch_to	clean	clean	Restores guest MSRs and DRs and runs PI_CSW_TO-gated vmx_pi_switch_to (vmx.c:1161-1168) on vCPU context switch in; no untrusted bounds or lock issues.
+XF44-0059	vmx_sync_pir_to_irr	clean	clean	Atomically clears ON and xchg-drains 4 unsigned longs of pir[] into 8 APIC_IRR dwords inside vlapic->regs with exact bounds (vmx.c:2352-2420).
+XF44-0059	__vmx_deliver_posted_interrupt	clean	clean	Unblocks target vCPU, reads v->processor once into local cpu, and sends posted_intr_vector IPI or VCPU_KICK_SOFTIRQ safely (vmx.c:2250-2303).
+XF44-0059	vmx_set_reg	clean	clean	Guest MSR values for SPEC_CTRL/PKRS/BNDCFGS are validated in msr.c prior to VMCS/MSR writes and unexpected regs crash only the guest (vmx.c:2792-2843); reviewer also noted the guest-only stale per-CPU pkrs cache in wrpkrs() (prot-key.h:67).
+XF44-0060	undo_nmis_unblocked_by_iret	clean	clean	Reads GUEST_INTERRUPTIBILITY_INFO and sets only VMX_INTR_SHADOW_NMI (vmx.c:4167-4174) when callers observe hardware INTR_INFO_NMI_UNBLOCKED_BY_IRET.
+XF44-0060	vmx_idtv_reinject	clean	clean	Re-injects interrupted EXT_INTR/NMI/HW_EXC events after masking INTR_INFO_RESVD_BITS_MASK and clearing VMX_INTR_SHADOW_NMI on faulted NMI (vmx.c:4079-4116).
+XF44-0060	vmx_handle_eoi_write	clean	clean	Restricts fast-path APIC_EOI handling to linear instruction data writes (type 1, offset 0xb0) so VM_EXIT_INSTRUCTION_LEN is guaranteed valid for update_guest_eip() (vmx.c:4024-4043).
+XF44-0061	ler_to_fixup	clean	clean	Thin wrapper delegating MSR_IA32_LASTINTTOIP canonicalisation on current vCPU to sign_extend_msr() (vmx.c:4912-4917).
+XF44-0061	sign_extend_msr	clean	clean	Checks vmx_find_msr() for non-NULL before canonicalising entry->data in place (vmx.c:4904-4910).
+XF44-0061	lbr_fixup	clean	clean	Dispatches to lbr_tsx_fixup() and ler_to_fixup() solely from boot-derived hypervisor lbr_flags bits (vmx.c:4919-4927).
+XF44-0062	unmap_io_bitmap	clean	clean	Checks nvmx->iobitmap[idx] non-NULL (idx is always 0 or 1 at all callers), unmaps, and clears the pointer (vvmx.c:805-814).
+XF44-0062	nvmx_domain_relinquish_resources	clean	clean	Walks domain vCPUs on teardown calling nvmx_purge_vvmcs and vcpu_relinquish_resources (vvmx.c:193-202); idempotent no-op without nestedhvm.
+XF44-0062	nvmx_eptp_update	clean	clean	Returns immediately unless in nested guestmode with stale_np2m and HAP (vvmx.c:1474-1492); clears stale_np2m before __vmwrite(EPT_POINTER) to avoid missing concurrent IPIs.
+XF44-0063	nvmx_handle_invvpid	clean	clean	Flushes only calling vCPU's nv_n2asid on types 0..2 and vmfail on others (vvmx.c:2040-2064); missing type 3 was fixed upstream in b7e310c4d9 and had no host impact.
+XF44-0063	nvmx_set_cr_read_shadow	clean	clean	Reachable only in nested guestmode; restricts cr to 0 or 4 and combines L1/L2 CR bits safely before __vmwrite(read_shadow_field) (vvmx.c:2770-2811).
+XF44-0063	clear_vvmcs_launched	clean	clean	Walks launched_list and breaks immediately after list_del/xfree so non-_safe list_for_each cannot dereference freed memory (vvmx.c:1633-1649).
+XF44-0064	pt_may_unmask_irq	clean	clean	Calls pt_resume on enabled domain platform timers and optional vlapic_pt outside irq_lock (vpt.c:654-673); list_add race resides in destroy_periodic_time/pt_resume (X44-0064-05).
+XF44-0064	pt_vcpu_unlock	clean	clean	Thin wrapper releasing v->arch.hvm.tm_lock (vpt.c:157-160).
+XF44-0064	pt_migrate	clean	clean	Holds pt_vcpu_lock(v) around walking tm_list and calling migrate_timer() to v->processor (vpt.c:476-487).
+XF44-0065	vcpu_restore_fpu	clean	clean	Asserts !idle, dispatches to fpu_xrstor or fpu_fxrstor (the fixup bug is in fpu_fxrstor, X44-0065-01), and re-sets CR0.TS only for PV vCPUs requesting it (i387.c:175-187).
+XF44-0065	fpu_xsave	clean	clean	Sets validated xcr0_accum | XSTATE_FP_SSE, runs xsave into 64-byte aligned xsave_area, and restores guest xcr0 (i387.c:112-125).
+XF44-0065	vcpu_reset_fpu	clean	clean	Zero-initializes the entire xsave_struct and sets valid architectural reset values for mxcsr/fcw/ftw/xstate_bv on paused or uninitialized vCPUs (i387.c:212-226).
+XF44-0066	guest_can_use_l2_superpages	clean	clean	Pure architectural predicate checking PV, non-2-level, unpaged, or validated CR4.PSE (guest_pt.h:187-201).
+XF44-0066	guest_walk_to_page_order	clean	clean	Returns exact leaf page order (0, 9, 10, or 18) for a successful walk where _PAGE_PRESENT holds and PSE was validated (guest_pt.h:379-391).
+XF44-0066	guest_l1e_rsvd_bits	clean	clean	Masks guest L1 PTE against guest_rsvd_bits(v) | GUEST_L1_PAGETABLE_RSVD across 2-, 3-, and 4-level paging with no UB (guest_pt.h:282-286).
+XF44-0067	hvm_invlpg	clean	clean	Thin wrapper calling always-populated hvm_funcs.invlpg (hvm.h:582-585); VPID=0 issue lives in vmx_invlpg (X44-0060-02).
+XF44-0067	hvm_inject_page_fault	clean	clean	Zero-initializes struct x86_event, sets #PF/HW_EXC/errcode/cr2, and calls hvm_inject_event() (hvm.h:564-575).
+XF44-0067	nestedhvm_set_cr	clean	clean	Writes nvcpu.guest_cr[cr] only in nested guestmode when not switching, with caller constants cr 0 or 4 within bounds (nestedhvm.h:72-78).

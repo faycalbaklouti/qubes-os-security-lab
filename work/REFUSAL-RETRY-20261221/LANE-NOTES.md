@@ -13,3 +13,6 @@ Runtime facts checked in the senpi 5.1.160 binary (minified source, grep):
 - pi.setSessionModel -> session.setSessionModel -> _setModel -> _switchActiveModel -> _clearBlockedByHistory() unconditionally (no same-model shortcut; only auth/deferral exits).
 => a same-model re-run must still call setSessionModel(primary), or its 2nd re-send would wait for a person.
 
+skills loaded: qubes-code-quality qubes-description-quality clear-human-communication qubes-submission-council 2026-12-21T02:17:35Z (resume for the owner decision: install on aws2 and doc updates, no code edits)
+
+skills loaded: clear-human-communication qubes-description-quality 2026-12-21T03:00:22Z (third run: install re-check, note edits, copy to the lab host, STATUS; no code edits)

@@ -1,0 +1,30 @@
+# Sample: 3 clean rows per reviewer ledger, chosen with: awk '$7=="clean"' LEDGER.tsv | shuf -n 3 --random-source=<(yes 004)
+# XF44-0028 has no clean rows (8 lead, 13 unreachable), so nothing was sampled there.
+lane	function	reviewer verdict	your verdict	reason
+XF44-0029	pv_pit_handler	clean	clean	Returns ~0 when the domain has no vPIT (PV stubdoms), gates direct PIT access to the hardware domain, passes size 1 to the handlers.
+XF44-0029	guest_cpuid	clean	clean	Every policy array read is bounded with min_t and read through array_access_nospec (cpuid.c:189-252); dynamic pass only for v == current (266); dom0-only leaks gated on is_hardware_domain and kernel mode.
+XF44-0029	speaker_ioport_write	clean	clean	Masks the written byte to two bits under vpit->lock (caller handle_speaker_io, emul-i8254.c:565-572).
+XF44-0030	hvm_asid_handle_vmenter	clean	clean	Correct for a monotonic per-CPU generation; the reset that breaks that assumption is in hvm_asid_init (X44-0030-01), not here.
+XF44-0030	hvm_asid_flush_vcpu	clean	clean	Two atomic stores of generation 0 into the vCPU's own ASID records; no guest input.
+XF44-0030	check_segment	clean	clean	Checks pad, null, TR type, S, P and per-segment type; unchecked DPL and limit only fail VM entry and crash the calling guest (as tracker ENTRY-XEN-20261217 R1 also found).
+XF44-0031	hvmemul_insn_fetch	clean	clean	uint8_t insn_off wraps, but a cache hit needs insn_off + bytes <= insn_buf_bytes <= 16, and the refill path checks against sizeof(insn_buf) before memcpy (1456-1464).
+XF44-0031	null_read	clean	clean	Writes ~0 to a caller-owned 64-bit buffer; nothing else.
+XF44-0031	hvmemul_linear_mmio_access	clean	clean	NULL cache and page-crossing checks before translating; chunking and bounds are in hvmemul_phys_mmio_access (its MMIO-cache issue is X44-0031-05).
+XF44-0032	hvm_emulate_init_once	clean	clean	memset of the whole context before latching CS, SS and the interrupt shadow.
+XF44-0032	hvmemul_rmw	clean	clean	Mapped path uses the mapping length; unmapped path refuses more than 8 bytes before using its 8-byte local (1564-1565).
+XF44-0032	hvmemul_read_msr	clean	clean	Thin wrapper around hvm_msr_read_intercept that turns an exception into #GP; the vPMU case that leaves the value unwritten is X44-0028-01 (vPMU off by default).
+XF44-0033	hvmemul_cache_init	clean	clean	Constant sizes; partial allocations are freed by the caller's error path through hvmemul_cache_destroy; cache starts disabled.
+XF44-0033	hvmemul_read_cache	clean	clean	Disabled-cache check before any ents[] access, chunks of at most 8 bytes, exact gpa and size match. The replay problem is the overwrite in hvmemul_write_cache (X44-0033-01).
+XF44-0033	hvm_emulate_writeback	clean	clean	Writes back only segment indexes that hvmemul_write_segment bounded when it set the dirty bits.
+XF44-0034	hpet_deinit	clean	clean	Teardown and reset only, under the vHPET write lock.
+XF44-0034	hpet_get_comparator	clean	clean	Division guarded by period != 0; a huge guest period can wrap elapsed + period, which only skews that guest's own comparator (the reviewer noted it).
+XF44-0034	hpet_save	clean	clean	dom0 save path; record zeroed before filling, under the vHPET write lock.
+XF44-0035	hvm_efer_valid	clean	clean	Every bit of EFER_KNOWN_MASK (msr-index.h:222-224) is checked against the CPU policy; unknown bits refused.
+XF44-0035	hvm_combine_hw_exceptions	clean	clean	Shifts by vec1 and vec2 are undefined for vectors of 32 or more, which only a device model can inject; the effect is a wrong combination for the target guest only (the reviewer noted it).
+XF44-0035	hvm_print_line	clean	clean	idx stays below 256 under cons->lock (587-595); output rate-limited through guest_printk.
+XF44-0036	hvm_map_entry	clean	clean	Refuses page-straddling descriptors; translation or mapping failure crashes only the calling guest.
+XF44-0036	hvm_vcpu_destroy	clean	clean	Teardown after the domain is dead; tasklet killed before the vLAPIC is freed.
+XF44-0036	_hvm_map_guest_frame	clean	clean	Page ownership and type checked with check_get_page_from_gfn; the only gap is a tracking entry left behind when a permanent mapping fails for lack of mapping space (nested virtualisation, off by default), as the reviewer noted.
+XF44-0037	hvm_task_switch	clean	clean	TSS copies sized to struct tss32, descriptors mapped through hvm_map_entry and released at out; the old TSS descriptor is not checked against the GDT limit, but that only touches the guest's own memory.
+XF44-0037	is_sysdesc_access	clean	clean	Allows only 0f 00 /0-3 and 0f 01 memory forms /0-3.
+XF44-0037	hvmop_set_param	clean	clean	Index bounded by HVM_NR_PARAMS before use; domain reference balanced; permission checks are in hvm_set_param.
