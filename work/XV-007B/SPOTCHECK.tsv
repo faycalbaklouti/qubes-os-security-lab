@@ -1,0 +1,46 @@
+lane	function	reviewer verdict	your verdict	reason
+XF44-0058	vmx_get_segment_register	clean	clean	seg comes from Xen callers and is bounded by the switch with BUG() on others; vm86_saved_seg[] is indexed only for seg <= x86_seg_tr; no guest value selects memory
+XF44-0058	vmx_ctxt_switch_to	clean	clean	context-switch hook; restores state Xen saved itself; no guest value
+XF44-0058	vmx_pi_switch_to	clean	clean	writes the host APIC id of v->processor into the PI descriptor; no guest value
+XF44-0058	vmx_get_guest_pat	clean	clean	ledger written in one go; reads GUEST_PAT inside vmx_vmcs_enter/exit; no guest value selects anything
+XF44-0058	vmx_ctxt_switch_from	clean	clean	ledger written in one go; saves MSRs and debug registers for the outgoing vCPU; no guest value
+XF44-0058	vmx_update_exception_bitmap	clean	clean	ledger written in one go; bitmap comes from Xen flags (all ones in realmode); no guest value
+XF44-0059	__vmx_deliver_posted_interrupt	clean	clean	unblocks and kicks the target vCPU; v->processor read once, stale value only sends a harmless IPI
+XF44-0059	vmx_set_tsc_offset	clean	clean	any 64-bit offset is valid; nested offset added only in L2 mode; VMCS access bracketed
+XF44-0059	vmx_test_pir	clean	clean	uint8_t vector tests a 256-bit PIR bitmap; always in bounds
+XF44-0060	vmx_handle_xsaves	clean	clean	unexpected exit only crashes the guest itself
+XF44-0060	vmx_handle_eoi_write	clean	clean	acts only on a linear data write to the EOI offset, where the exit length is valid
+XF44-0060	update_guest_eip	clean	clean	callers are instruction exits with a valid exit length; the zero-length case is the task-switch path of X44-0035-01
+XF44-0061	ler_to_fixup	clean	clean	canonicalises the guest LER MSR value in Xen's own MSR area; no out-of-range access
+XF44-0061	sign_extend_msr	clean	clean	vmx_find_msr() returns NULL or an in-array entry; only the value is changed
+XF44-0061	lbr_fixup	clean	clean	dispatch on Xen-maintained flags only
+XF44-0061	lbr_tsx_fixup	clean	clean	ledger written in one go; loop bounded by msr_area + msr_save_count and the LBR range; only values change (the lane has 4 clean rows, all sampled)
+XF44-0062	unmap_io_bitmap	clean	clean	idx is 0 or 1 at every caller; pointer checked and cleared
+XF44-0062	nvmx_domain_relinquish_resources	clean	clean	loop over the vCPUs at teardown; the VMCLEAR on the wrong CPU that nvmx_purge_vvmcs() can do from here is the defect of X44-0062-01/05, already leads
+XF44-0062	nvmx_eptp_update	clean	clean	writes the shadow EPTP Xen computed; stale flag cleared first as the comment requires
+XF44-0062	unmap_msr_bitmap	clean	clean	ledger written in one go; pointer checked and cleared
+XF44-0062	vcpu_relinquish_resources	clean	clean	ledger written in one go; frees Xen's merged MSR bitmap; the lane has 5 clean rows, all sampled
+XF44-0063	nvmx_handle_invvpid	clean	clean	nested HVM only; every accepted type just flushes the L2 ASID. Rejecting type 3 (added in dev-qubes) and not checking the descriptor are L1-internal emulation gaps, not a missed guest value
+XF44-0063	nvmx_set_cr_read_shadow	clean	clean	combines L2-owned bits with L1-owned bits from the virtual VMCS as designed; cr is 0 or 4
+XF44-0063	clear_vvmcs_launched	clean	clean	removes one node and stops iterating, so list_del inside list_for_each is safe
+XF44-0063	nvmx_switch_guest	clean	clean	ledger written in one go; only dispatches on Xen-maintained nested flags
+XF44-0063	nvmx_vmresume	clean	clean	ledger written in one go; correct for one read of the controls; its later re-read elsewhere is X44-0062-07 and X44-0063-03
+XF44-0063	nvmx_handle_vmclear	clean	clean	ledger written in one go; operand alignment and gfn checked; the short read of the operand is X44-0062-02 (gpa starts at 0)
+XF44-0064	pt_process_missed_ticks	clean	clean	periodic timers have period >= 100 us (create_periodic_time()), so the division is safe; callers hold tm_lock
+XF44-0064	pt_may_unmask_irq	clean	clean	calls pt_resume() without the device locks; the race this allows is the lane's own lead X44-0064-05, so the row adds nothing missed
+XF44-0064	pt_vcpu_unlock	clean	clean	releases tm_lock
+XF44-0065	vcpu_restore_fpu	clean	clean	chooses xrstor or fxrstor by cpu_has_xsave; the fxrstor retry defect is the lane's lead X44-0065-01
+XF44-0065	fpu_xsave	clean	clean	XCR0 values were validated when set; save into Xen's own area
+XF44-0065	vcpu_reset_fpu	clean	clean	writes a fixed reset image into Xen's own area
+XF44-0066	guest_can_use_l2_superpages	clean	clean	boolean from guest CR0/CR4, as the architecture defines
+XF44-0066	guest_l4e_rsvd_bits	clean	clean	reserved-bit mask for a guest L4 entry; returns a boolean only
+XF44-0066	guest_nx_enabled	clean	clean	EFER.NXE can only be set when CPUID offers NX; boolean only
+XF44-0066	guest_walk_to_page_order	clean	clean	ledger written in one go; called only after a successful walk; returns a page order of 0, 9 or 18
+XF44-0066	guest_pks_enabled	clean	clean	ledger written in one go; CR4.PKS is gated on CPUID; boolean only
+XF44-0066	guest_l2e_rsvd_bits	clean	clean	ledger written in one go; reserved and superpage-alignment masks; boolean only
+XF44-0067	hvmemul_cache_destroy	clean	clean	frees Xen's own caches, bounded by ARRAY_SIZE; XVFREE clears the pointers
+XF44-0067	hvm_inject_page_fault	clean	clean	builds a fully initialised event for the current guest
+XF44-0067	hvm_get_insn_bytes	clean	clean	hook NULL-checked; SVM copies at most 15 bytes into the 16-byte buffer
+XF44-0067	cpu_has_svm_feature	clean	clean	ledger written in one go; constant bit numbers from the macros below it
+XF44-0067	hvm_set_tsc_offset	clean	clean	ledger written in one go; both VMX and SVM set the hook; any offset is valid
+XF44-0067	hvm_update_guest_efer	clean	clean	ledger written in one go; both vendors set the hook; EFER validated in hvm_set_efer()

@@ -93,3 +93,114 @@ VERDICT X44-0147-07: code-note
 - Effect: wrong masking or a refused MSI-X setup on the VF. It stays with the VF's owner, and under Qubes defaults only dom0 sets the bits involved.
 - Newer code: unchanged in dev-qubes.
 
+### X44-0149-01 | xen/arch/x86/nmi.c:497 | nmi_watchdog_tick() counts every NMI toward the stuck-CPU panic
+VERDICT X44-0149-01: code-note
+
+- Code: `nmi_watchdog_tick()` (nmi.c:486) increments `alert_counter` for any NMI that arrives while the CPU's `nmi_timer_ticks` hasn't moved (nmi.c:491-499), and only afterwards checks the perf counter to decide whether the NMI came from the watchdog (nmi.c:512-548). The panic threshold is `opt_watchdog_timeout * nmi_hz` NMIs (nmi.c:498), while `nmi_timer_ticks` advances once a second (nmi.c:211-212). With the watchdog on, a burst of that many non-watchdog NMIs within one second would end in a false "CPU stuck" panic, so the counting is wrong in that mode.
+- Reach: `do_nmi()` calls the function only when `nmi_watchdog != NMI_NONE` (traps.c:1970-1972), and that needs the `watchdog` boot option. The Qubes default Xen command line has no `watchdog` (qubes-anaconda patch 0007, GRUB_CMDLINE_XEN_DEFAULT), and neither has the live command line of the Qubes OS 4.3.2 host perf3bm (`xl info`). The extra NMIs would come from Xen itself (NMI IPIs), the vPMU (off by default) or the platform (SERR or IOCHK on the boot CPU, which `pci_serr_error()` then disables); a guest chooses none of them.
+- So it is a real miscount, but only in the non-default watchdog mode, and no guest can produce the extra NMIs (dom0 can, with debug key `N`, nmi.c:603).
+- Newer code: dev-qubes changes only whitespace in this function.
+
+### X44-0150-01 | xen/common/irq.c:30 | init_one_irq_desc() sets desc->handler before the rest of the descriptor
+VERDICT X44-0150-01: code-note
+
+- Code: `irq_desc_initialized()` means `desc->handler != NULL` (xen/irq.h:116). `init_one_irq_desc()` (common/irq.c:19) stores `desc->handler = &no_irq_type` (common/irq.c:30) before `spin_lock_init(&desc->lock)`, before the affinity mask is filled, and before `arch_init_one_irq_desc()` (x86/irq.c:396) allocates `desc->arch.cpu_mask` and its other masks. On failure it sets the handler back to NULL after the masks are freed.
+- Defect: two readers act on a descriptor after testing only `irq_desc_initialized()`. `setup_vector_irq()` (x86/irq.c:758, called from `start_secondary()` at smpboot.c:409) reads `desc->arch.cpu_mask` (x86/irq.c:770-774). With CONFIG_NR_CPUS=256, `cpumask_var_t` is a pointer (cpumask.h:311) and is still NULL in a descriptor that was never initialized. `dump_msi()` (debug key `M`, msi.c:1464-1468) takes `desc->lock`, which `spin_lock_init()` may then overwrite while it is held. `create_irq()` reserves the descriptor (x86/irq.c:271-275) but that doesn't stop these readers, so a first-time `create_irq()` on one CPU can overlap them on another.
+- Reach: the first-time `create_irq()` can come from a stub domain's MSI map. The readers run only when a CPU is brought up after boot (under Qubes that is dom0's CPU online request; boot and S3 resume run with no concurrent map calls) or when dom0 sends debug key `M`. The other readers either skip `no_irq_type` descriptors (`dump_irqs()`, x86/irq.c:2551) or run under stop_machine (`fixup_irqs()` from `__cpu_disable()`).
+- Effect: a NULL read in `setup_vector_irq()` (Xen crash), or a lock whose ticket counters no longer match, so the next locker of that irq spins. Setting the handler last, after the rest of the descriptor, would close the window.
+- Newer code: xen/common/irq.c is identical in dev-qubes, and `setup_vector_irq()` is unchanged.
+
+### X44-0152-01 | xen/drivers/passthrough/amd/iommu_acpi.c:417 | parse_ivmd_block() swaps the IVMD read and write flags
+VERDICT X44-0152-01: duplicate upstream db85cf0d08
+
+- Code: for a unity-map IVMD block, r44 sets `iw` from ACPI_IVMD_READ and `ir` from ACPI_IVMD_WRITE (iommu_acpi.c:417-418). A region that the firmware marks read-only gets write-only access in the unity mapping Xen sets up for the named devices, and the reverse.
+- Reach: IVMD blocks come from the firmware's IVRS table and the `ivmd=` boot option, not from a guest. The wrong permissions apply to the devices those blocks name, and such a device can be passed through to a qube.
+- Effect: on firmware with one-sided IVMD flags, a device gets write access to a reserved region that should be read-only, or loses read access it needs. Flags with both bits set, the usual case, aren't affected.
+- Newer code: fixed in dev-qubes by db85cf0d08 "xen/amd/iommu: Don't swap the IVMD read and write permissions" (Stefano Stabellini, 2026-10-20). r44 doesn't have it, so this is a backport question for the Xen 4.22 package, not a new report.
+
+### X44-0152-02 | xen/drivers/passthrough/amd/iommu_acpi.c:1129 | an IO-APIC missing from IVRS indexes one past ioapic_sbdf[]
+VERDICT X44-0152-02: code-note
+
+- Code: in `parse_ivrs_table()` the loop over IO-APICs (iommu_acpi.c:1121-1155) gets `idx == MAX_IO_APICS` from `ioapic_id_to_index()` for an IO-APIC the IVRS table doesn't describe. It prints an error and returns -ENXIO only when `amd_iommu_perdev_intremap` is set (iommu_acpi.c:1129-1135). Otherwise it goes on with that index: it reads `ioapic_sbdf[MAX_IO_APICS]`, one element past the array (iommu_intr.c:75), and may store an `xmalloc_array()` pointer there and memset through it (iommu_acpi.c:1138-1148).
+- Reach: boot-time ACPI parsing. It needs firmware that leaves an IO-APIC out of IVRS and the non-default `iommu=no-amd-iommu-perdev-intremap` option (`amd_iommu_perdev_intremap` defaults to true, iommu_init.c:38; iommu.c:129-131). No guest value is involved.
+- Effect: Xen reads and writes the memory just past `ioapic_sbdf[]` at boot. A `continue` after the error message would avoid it.
+- Newer code: unchanged in dev-qubes.
+
+### X44-0153-01 | xen/drivers/passthrough/amd/iommu_cmd.c:60 | a nested flush_command_buffer() shares the per-CPU poll slot
+VERDICT X44-0153-01: needs-lab
+
+- Code: `flush_command_buffer()` (iommu_cmd.c:57) resets this CPU's `poll_slot` to CMD_COMPLETION_INIT (iommu_cmd.c:75), queues a COMPLETION_WAIT that stores CMD_COMPLETION_DONE into it, and spins until it reads DONE (iommu_cmd.c:81), with interrupts as the caller left them. The MSI ack path calls it again on the same CPU: `do_IRQ()` runs `desc->handler->ack()` (irq.c:2041), `ack_nonmaskable_msi_irq()` runs `move_native_irq()` for a pending move (irq.c:813), and `set_msi_affinity()`, `write_msi_msg()` (msi.c:206) and `update_intremap_entry_from_msi_msg()` end in `amd_iommu_flush_intremap()` (iommu_intr.c:472-476, iommu_cmd.c:381-385).
+- Defect: the nested call resets the same slot and waits for DONE. If the outer call's COMPLETION_WAIT completes after that reset, the nested call returns before its own interrupt-table invalidation is done. Its own COMPLETION_WAIT writes DONE later; if the next `flush_command_buffer()` on that CPU has reset the slot by then, that call can also return before its own command, for example a page invalidation, is done.
+- Reach: the outer call runs with interrupts enabled for the IOMMU page flushes that follow p2m changes, which a guest with a passed-through device causes with ordinary memory operations. The nested call needs an MSI with a pending affinity move (IRQ_MOVE_PENDING) to arrive on that CPU; moves follow the guest's vCPU or an MSI destination the guest programs. Only AMD hosts run this code.
+- Effect: Xen treats an IOMMU invalidation as complete while the IOMMU may still use the old interrupt-remapping or translation entry. A test on an AMD host should record, at each exit from the wait loop, whether the IOMMU command head (IOMMU_CMD_BUFFER_HEAD_OFFSET) has passed that call's own COMPLETION_WAIT entry. An exit before that point shows the defect.
+- Newer code: unchanged in dev-qubes.
+
+### X44-0153-02 | xen/drivers/passthrough/amd/iommu_cmd.c:213 | invalidate_iotlb_pages() passes the S flag mask as its shift
+VERDICT X44-0153-02: duplicate upstream 847d34f232
+
+- Code: `set_field_in_reg_u32(sflag, 0, IOMMU_INV_IOTLB_PAGES_S_FLAG_MASK, IOMMU_INV_IOTLB_PAGES_S_FLAG_MASK, &entry)` (iommu_cmd.c:213-215) passes the mask (0x1) where the shift (0) belongs (iommu-defs.h:224-225), so `(sflag << 1) & 0x1` is always 0 and the size bit is never set. A multi-page device IOTLB invalidation goes out as a single-page one.
+- Reach: the function runs only from `amd_iommu_flush_iotlb()`, which returns at once unless the non-default `ats` option is on (iommu_cmd.c:285-286, ats.c:21-22).
+- Effect: with `ats` on, a device's ATS cache can keep translations for the rest of a range that Xen unmapped.
+- Newer code: fixed in dev-qubes by 847d34f232 "amd-vi: set the size flag in the IOTLB page invalidation command" (Stefano Stabellini, 2026-10-27). r44 doesn't have it.
+
+### X44-0153-03 | xen/drivers/passthrough/amd/iommu_cmd.c:317 | amd_iommu_flush_all_iotlbs() walks d->pdev_list without its lock
+VERDICT X44-0153-03: code-note
+
+- Code: `amd_iommu_flush_all_iotlbs()` (iommu_cmd.c:312) walks `for_each_pdev(d, pdev)` (iommu_cmd.c:317) holding neither `d->pci_lock` nor `pcidevs_lock()`. Its caller `_amd_iommu_flush_pages()` runs for every IOMMU page flush. Device assignment, deassignment and removal change that list under `pcidevs_lock()` and the write side of `d->pci_lock`.
+- Reach: the walk runs only when `ats_enabled` is set (iommu_cmd.c:343), which needs the non-default `ats` option (ats.c:21-22). With it, the list changes come from dom0's device assignment and removal.
+- Effect: with `ats` on, a walk that overlaps a device move or removal can follow a pdev that has left the list or been freed.
+- Newer code: unchanged in dev-qubes.
+
+### X44-0153-04 | xen/drivers/passthrough/amd/iommu_cmd.c:288 | amd_iommu_flush_iotlb() calls pci_ats_enabled(), which BUG()s on a device without ATS
+VERDICT X44-0153-04: code-note
+
+- Code: `amd_iommu_flush_all_iotlbs()` calls `amd_iommu_flush_iotlb()` (iommu_cmd.c:279) for every device of the domain, and that calls `pci_ats_enabled(pdev)` (iommu_cmd.c:288) before any ATS check. `pci_ats_enabled()` hits `BUG_ON(!pos)` when the device has no ATS capability (ats.h:35-36).
+- Reach: only with the non-default `ats` option. Under Qubes defaults `amd_iommu_flush_iotlb()` returns at its first test (iommu_cmd.c:285-286) and `_amd_iommu_flush_pages()` skips the walk (iommu_cmd.c:343).
+- Effect: with `ats` on, the first IOMMU page flush for a domain that owns a device without ATS stops Xen with a BUG.
+- Newer code: unchanged in dev-qubes.
+
+### X44-0154-01 | xen/drivers/passthrough/amd/iommu_init.c:558 | each IO page fault is logged at host level and scans every BDF
+VERDICT X44-0154-01: needs-lab
+
+- Code: for every IO_PAGE_FAULT event, `parse_event_log_entry()` prints a line at `XENLOG_ERR` (iommu_init.c:558), a host log level, so the default rate limit for guest-caused messages doesn't apply. It then walks all `ivrs_bdf_entries` BDFs, up to 65536, to find the device's aliases (iommu_init.c:576-579), and calls `pci_check_disable_device()`, which takes `pcidevs_lock()` (pci.c:1187). VT-d prints the same kind of fault at `XENLOG_G_WARNING` (vtd/iommu.c:971). The AMD work runs in the softirq tasklet `do_amd_iommu_irq()`, which is scheduled again while new entries keep arriving (iommu_init.c:615, 625).
+- Defect: a fault that a guest's device causes is logged as a host error without the guest rate limit, and each one costs a full BDF scan in softirq context.
+- Reach: a driver domain (sys-net, sys-usb) programs DMA in its passed-through device, and DMA to an address that isn't mapped makes the IOMMU log an IO_PAGE_FAULT. `pci_check_disable_device()` turns off bus mastering after PT_FAULT_THRESHOLD (10) faults close together (pci.c:1189-1205, pci.h:162), and the driver domain can turn bus mastering back on with a config space write.
+- Effect: Xen CPU time in softirq context and console ring spam for every round of faults. A test on an AMD host should repeat that cycle from a driver domain, measure the time spent in `do_amd_iommu_irq()` and the console line rate, and check whether other domains' vCPUs on that CPU lose time.
+- Newer code: unchanged in dev-qubes.
+
+### X44-0154-02 | xen/drivers/passthrough/amd/iommu_init.c:884 | enable_iommu() on S3 resume takes iommu->lock twice in XT mode
+VERDICT X44-0154-02: code-note
+
+- Code: `enable_iommu()` takes `iommu->lock` (iommu_init.c:858) and, when the IOMMU interrupt uses XT (x2APIC) mode, calls `set_x2apic_affinity()` with it held (iommu_init.c:882-884). `set_x2apic_affinity()` takes `iommu->lock` again (iommu_init.c:509). The lock is a plain `spinlock_t` (iommu.h:78), so the CPU spins forever.
+- Reach: at boot, XT mode sets the interrupt up only in `amd_iommu_init_late()`: `amd_iommu_init()` passes `intr = !xt` (iommu_init.c:1486) and `amd_iommu_init_one()` skips the handler (iommu_init.c:1084), so the boot-time `enable_iommu()` never takes this branch. `amd_iommu_resume()` calls `enable_iommu()` once the interrupt exists (iommu_init.c:1606-1607), so every S3 resume on an AMD host in XT mode (`int_cap_xt_en`, set at iommu_init.c:1437 when Xen runs x2APIC and the IOMMU supports XT) takes it. Only dom0 starts S3.
+- Effect: the host hangs on resume from S3. The code shows this without a test; it only depends on the host using XT mode.
+- Newer code: unchanged in dev-qubes.
+
+### X44-0154-03 | xen/drivers/passthrough/amd/iommu_init.c:201 | resume resets the hardware ring pointers but keeps the software ones
+VERDICT X44-0154-03: code-note
+
+- Code: on resume, `enable_iommu()` writes 0 to the hardware command buffer head and tail (`set_iommu_command_buffer_control()`, iommu_init.c:197-210, called at 897) and to the event and PPR log head and tail (iommu_init.c:250-286). Nothing resets `iommu->cmd_buffer.tail` or the logs' `head`: `disable_iommu()` leaves them, and only `iommu_reset_log()` sets `log->head = 0` (iommu_init.c:393).
+- Defect: the next `send_iommu_command()` writes at the old software tail and moves the hardware tail past it (iommu_cmd.c:34-52), so the IOMMU runs the stale commands from slot 0 up to there again. Their COMPLETION_WAIT entries store DONE into per-CPU poll slots and can end the first wait after resume on that CPU early. If the old tail was the last slot, the new tail wraps to 0, equals the hardware head, and `send_iommu_command()` waits for a free slot forever (iommu_cmd.c:38-45). For the logs, `iommu_read_log()` starts at the old head, finds cleared entries, waits IOMMU_LOG_ENTRY_TIMEOUT (1000 times 1 us) and gives up without moving on (iommu_init.c:323-333), so new events stay unread until the log overflows and `iommu_reset_log()` runs.
+- Reach: S3 resume only, which dom0 starts. In XT mode, X44-0154-02 hangs the resume before this matters.
+- Effect: early completion of the first flushes after resume, a rare hang, and IOMMU events that go unread after resume.
+- Newer code: unchanged in dev-qubes.
+
+### X44-0155-01 | xen/drivers/passthrough/amd/iommu_init.c:1582 | amd_iommu_suspend() turns translation off even when force_iommu is set
+VERDICT X44-0155-01: needs-lab
+
+- Code: `amd_iommu_suspend()` calls `amd_iommu_crash_shutdown()` (iommu_init.c:1580-1582), which runs `disable_iommu()` on every IOMMU (iommu_init.c:1592) and clears translation, the command buffer and the logs. The VT-d suspend path leaves translation on when `force_iommu` is set (vtd/iommu.c:2978-2980). Xen sets `force_iommu` itself when it runs x2APIC with interrupt remapping (apic.c:844-845), so on such AMD hosts the flag is set under defaults.
+- Defect: on an AMD host with `force_iommu` set, DMA passes the IOMMU untranslated between `amd_iommu_suspend()` and the platform's entry into S3, while the VT-d driver keeps translating in the same case.
+- Reach: dom0 starts S3. DMA in that window comes from devices that driver domains (sys-net, sys-usb) program, if a device is still mastering when dom0 suspends.
+- Effect: untranslated DMA from a passed-through device for the length of the window. A test on an AMD host should keep a passed-through device doing DMA while dom0 enters S3, and check whether a device write to an address outside its domain's IOMMU mappings is still blocked after `amd_iommu_suspend()`.
+- Newer code: unchanged in dev-qubes.
+
+### X44-0155-02 | xen/drivers/passthrough/amd/iommu_init.c:1607 | amd_iommu_resume() deadlocks on iommu->lock in XT mode
+VERDICT X44-0155-02: duplicate X44-0154-02
+
+- The same double lock as X44-0154-02, seen from its caller: `amd_iommu_resume()` (iommu_init.c:1606-1607) calls `enable_iommu()`, which holds `iommu->lock` (858) when it calls `set_x2apic_affinity()` (884), and that takes the lock again (509).
+
+### X44-0155-03 | xen/drivers/passthrough/amd/iommu_init.c:1607 | amd_iommu_resume() leaves the software ring pointers as they were
+VERDICT X44-0155-03: duplicate X44-0154-03
+
+- The same state as X44-0154-03, seen from its caller: after `amd_iommu_resume()` the hardware command head and tail and the log pointers are 0, while `iommu->cmd_buffer.tail` and the logs' `head` keep their values from before suspend.
+

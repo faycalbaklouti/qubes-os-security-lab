@@ -1,6 +1,6 @@
 # XEN-WAVE-TRIAGE-B1-20261221: triage of the first ten confirmed leads
 
-None of the ten leads is a security issue, under either the Qubes threat model or Xen's own rule, and all ten are `bug:low`. I agree with every verifier on the defect, its reach and its effect. Two leads are duplicates of items we already have. Two pairs share a root cause and are merged. The two leads that let a qube flood the hypervisor log get one Minor qubes-issue, filed only after a lab run. Everything else becomes a tracker note.
+None of the ten leads is a security issue, under either the Qubes threat model or Xen's own rule, and all ten are `bug:low`. I agree with every verifier on the defect and its effect. An independent review then found two errors in my reach. X44-0053-01's trigger doesn't reach Intel hosts booted with `apicv=0`. X44-0216-03 can be started by an HVM qube's kernel, not only by a compromised stub domain. Both rows are corrected, and no route or tag changed ("Review answers" at the end). Two leads are duplicates of items we already have. Two pairs share a root cause and are merged. The two leads that let a qube flood the hypervisor log get one Minor qubes-issue, filed only after a lab run. Everything else becomes a tracker note.
 
 | Lead | Decision | Kind | Route |
 |---|---|---|---|
@@ -86,7 +86,7 @@ Tracker note content: what breaks (above); the fix direction in words: move the 
 - The first element with the INIT or STARTUP delivery mode pauses the sender, sets `init_sipi.icr` and schedules a normal tasklet (514-517). It initialises at 1710 with `tasklet_init()`, so it runs only in the idle vCPU after this exit.
 - The second element of the same batch therefore reaches `WARN()` at 511.
 - In release builds a WARN prints `Xen WARN at ...` and `show_execution_state()` (common/bug.c:68-72) under the console lock (traps.c:905-908). These lines have no log level, so they take `XENLOG_DEFAULT` 2, and the release-build lower threshold 3 (console.c:151-167, 907-909) prints them always, without the rate limit.
-- Hosts with APIC-access virtualisation map the page as `p2m_mmio_direct`, which `hvmemul_rep_stos()` refuses to batch (2231-2232). So the reach is all AMD hosts (Xen has no AVIC), and Intel hosts only without that feature or with `apicv=0`.
+- On Intel CPUs with VMX APIC-access virtualisation, Xen maps the page as `p2m_mmio_direct` for every domain with a virtual LAPIC (vmx/vmx.c:3551, 605-620), which `hvmemul_rep_stos()` and `hvmemul_rep_movs()` refuse to batch (2231-2232, 2019-2021). `apicv=0` leaves that feature on (vmx/vmcs.c:326, 353-357), and a guest can't move its xAPIC window elsewhere (vlapic.c:1157-1164). So the reach is every AMD host (Xen has no AVIC), and on Intel only CPUs without APIC-access virtualisation, whatever `apicv=` says.
 
 **New?** Yes. None of XSA-45, 108 and 462 on vlapic.c covers it, and the code is unchanged on staging and the stable branches. No Patchwork subject names it, and the 2026 vLAPIC patches are about other paths. The tracker has it only in this wave's records. qubes-issues has no `vlapic` match, and the one "Xen WARN at" report, #7751, is about `msi.c:433`.
 
@@ -95,14 +95,14 @@ Tracker note content: what breaks (above); the fix direction in words: move the 
 **Security grounds.**
 - Who: the kernel of any PVH or HVM qube. It controls the store's target, width, repeat count and value.
 - Boundary: none for data. The shared hypervisor log and dom0's copy of it get the output.
-- Precondition: an emulated xAPIC page, which is the default on AMD hosts.
+- Precondition: an emulated xAPIC page, which every AMD host has. On Intel only a CPU without APIC-access virtualisation has one. Qubes OS requires EPT, and as far as I know every Intel CPU with EPT has that feature, so supported Intel hosts are probably not affected.
 - Effect: one WARN with a register dump per instruction, with no rate limit. Xen keeps running, and the guest loses only its own second INIT or SIPI.
 
 **Kind and priority:** `bug:low`. This is log noise. In Qubes the lines also land in `/var/log/xen/console/hypervisor.log`, because patch 1004 sets `XENCONSOLED_TRACE=all` and `--timestamp=all`, and `handle_hv_logs()` copies every new ring byte (io.c:1165-1198). Qubes' `xen.logrotate` has no size limit. That disk path is not new: a qube's own console log already grows without limit at up to about 6.7 MiB/s (advisory 60, RECHECK item 28), and the maintainer closed the log-cap PR qubes-vmm-xen#230 on 11 Dec ("This is not wanted, may cause loosing important logs").
 
-**Xen's policy: no.** `AGENTS.md` 5.2 counts unrate-limited guest messages only "when they are printed in a context that stalls the host". The asynchronous serial driver drops characters when its buffer is full (serial.c:121-160), and Qubes boots with `console=none`. The 2015 advisories for console floods (XSA-141 `afc13fe5e2`, XSA-152 `95e7415843`) came before that rule, and no XSA since 2016 was about log spam.
+**Xen's policy: no.** `AGENTS.md` 5.2 counts unrate-limited guest messages only "when they are printed in a context that stalls the host". The asynchronous serial driver drops characters when its buffer is full (serial.c:121-160), and Qubes boots with `console=none`. The driver spins only in log-everything mode, which only debug-key handlers turn on (keyhandler.c:92, 465). The WARN path doesn't (bug.c:68-72, traps.c:905-915). The 2015 advisories for console floods (XSA-141 `afc13fe5e2`, XSA-152 `95e7415843`) came before that rule, and no XSA since 2016 was about log spam.
 
-**Lab: needed** before the issue. From a PVH or HVM test guest, one 2-element 16-bit string store of the INIT delivery mode to the xAPIC ICR prints exactly one `Xen WARN at arch/x86/hvm/vlapic.c:511` with a register dump in `xl dmesg`. Repeating it adds one per instruction, and the guest keeps running. Where: a throwaway qube on amd1bm runs the shipped 4.19.6 package on AMD. The lab host aws is Intel, so its nested Xen must boot with `apicv=0`.
+**Lab: needed** before the issue. From a PVH or HVM test guest in xAPIC mode, one 2-element 16-bit string store of the INIT delivery mode to the xAPIC ICR prints exactly one `Xen WARN at arch/x86/hvm/vlapic.c:511` with a register dump in `xl dmesg`. Repeating it adds one per instruction, and the guest keeps running. Where: a throwaway qube on amd1bm runs the shipped 4.19.6 package on AMD. The lab host aws is Intel, so its nested Xen needs APIC-access virtualisation hidden from it by QEMU (`-cpu host,-vmx-apicv-xapic`), and its boot log must then not list `APIC MMIO access virtualisation`. `apicv=0` is not enough. The lab should also watch for a stall of another domain while several vCPUs repeat the trigger (item 4 of the fact sheet's lab gate).
 
 **Route: tracker-note + qubes-issue**, one issue together with X44-0130-02 (below). The Qubes-visible problem is the same, a qube flooding the hypervisor log, although the two code defects are separate. The user's 21 Dec request asks for an issue for each verified unpatched Xen problem, and the Minor template is the channel marmarek added for minor issues from AI agents. If the lab can't show the WARN, drop this trigger from the issue and keep only the tracker note.
 
@@ -134,25 +134,27 @@ Tracker note content: as above; the fix direction in words: don't batch writes t
 
 ## X44-0216-03: a failed soft reset leaks the saved domain config in the libvirt daemon
 
-**Verdict: agree with XV-023.**
+**Verdict: agree with XV-023 on the defect. The reach is wider than its verdict and my first pass said.**
 - `do_domain_soft_reset()` copies the config into `srs->cdcs.dcs.guest_config_saved` with `libxl_domain_config_copy()` (libxl_create.c:2296-2298). That copy allocates outside the gc.
 - Six early exits jump to `out` and return `AO_CREATE_FAIL(rc)` (2365-2366) without `libxl_domain_config_dispose()`; only `domcreate_complete()` disposes it.
-- A stub domain can force the exit at 2347-2352, because it owns `device-model/<domid>/physmap` and an entry without `start_addr`, `size` or `name` fails `libxl__save_emulator_xenstore_data()`.
-- The guest alone can't: `console/tty` is a read-only frontend entry.
+- The least privileged trigger is the HVM guest itself, at the sixth exit. `libxl__domain_make()` creates `device/suspend/event-channel` writable by the domain (libxl_create.c:893-900). `libxl__domain_suspend_init()` reads it with `xs_suspend_evtchn_port()`, which takes any non-empty value through `atoi()` (xs.c:1447-1473). A port that doesn't bind returns `ERROR_FAIL` (libxl_dom_suspend.c:48-62), and `do_domain_soft_reset()` leaves through `out` (2357-2359).
+- A stub domain can also force the fifth exit (2347-2352) with a `device-model/<domid>/physmap` entry that lacks `start_addr`, `size` or `name`, but no compromise is needed.
+- Only HVM domains get this far. `libxl_domain_soft_reset()`, the only caller, returns `ERROR_INVAL` for any other type before the copy is made (2480). So PVH and PV qubes can't cause the leak.
+- libvirt calls `libxl_domain_soft_reset()` for every soft-reset shutdown and destroys the qube when it fails. That is `src/libxl/libxl_domain.c:495-519` in libvirt 10.5.0, which Qubes OS 4.3 ships, and 566-590 in 12.8.0 on qubes-core-libvirt `main`. None of the Qubes libvirt patches touches soft reset.
 
 **New?** Yes. XSA-46, 160, 175, 368, 409 and 443 on libxl_create.c are other bugs, and the code is unchanged upstream. The Patchwork soft-reset patches (2016, 2017, 2022) fix other things. The tracker's RECHECK hit is item 3, an `xenstored` use after free after soft reset, which is a different root cause. qubes-issues has no match.
 
 **Where.** r44 (2270-2367) and r43 (2292-2389), upstream code. Qubes patches on libxl_create.c don't touch this function.
 
 **Security grounds.**
-- Who: a compromised stub domain. It controls its `physmap` xenstore nodes, and its target guest requests the soft reset.
-- Boundary: none. It is a memory leak in the dom0 libvirt daemon.
-- Precondition: a QEMU compromise first. Each leak also needs a qube restart by dom0, because libvirt destroys the qube after a failed soft reset.
-- Effect: a few KiB per restart.
+- Who: the kernel of any HVM qube, which in a default installation means sys-net and sys-usb. It controls its own `device/suspend/event-channel` node and asks Xen for a soft reset (`SHUTDOWN_soft_reset`).
+- Boundary: none. It is a memory leak in the dom0 libvirt daemon, and no data crosses domains.
+- Precondition: an HVM qube. Each leak ends that qube's run, because libvirt destroys it after the failed reset. Another leak needs dom0 to start the qube again.
+- Effect: one copy of the domain configuration per qube start (small; not measured).
 
-**Kind and priority:** `bug:low`. **Xen's policy: no**: `AGENTS.md` 5.1 makes defects that need a stub domain's privileges over its target an ordinary public bug, and the leak is bounded by restarts. **Lab: not needed.** **Route: tracker-note.** No issue, because the effect is negligible, like item 12 of XEN-QI-PRIO-20261221.
+**Kind and priority:** `bug:low`. **Xen's policy: no.** Under `AGENTS.md` 5.1, step 1 is met (the kernel of an unprivileged HVM guest), but step 3 is not. The guest can't repeat the leak or exhaust dom0 memory, because the toolstack destroys it after each failure and only dom0 can start it again. Under `xl` the per-domain process exits on the failure (xl_vmcontrol.c:981-990, `error_out` at 1182), so the leak lasts only in the libvirt daemon. Xen's SUPPORT.md lists that driver as "Supported, Security support external". **Lab: not needed.** **Route: tracker-note.** No issue, because the effect is negligible, like item 12 of XEN-QI-PRIO-20261221.
 
-Tracker note content: the six exits and the missing dispose. The same leak exists in the `do_domain_create()` restore error path (V-023-02, dom0 only).
+Tracker note content: the HVM-only trigger through the suspend node, the six exits and the missing dispose. The same leak exists in the `do_domain_create()` restore error path (V-023-02, dom0 only). The same failed init also leaves the suspend lock file and event channel open (X44-0226-04, needs-lab in XV-024), and the note should link it.
 
 ## X44-0202-01: a qube's port 0xE9 output can carry its own log level
 
@@ -247,4 +249,48 @@ None changes the weight here unless X44-0157-02's lab shows a host stall. In tha
 
 - The combined issue needs a lab lane first (`FACTS-X44-0053-01.md`, "Before filing"). Its tag stays `bug:low` unless the lab also measures a fast growth of `hypervisor.log`. Even then, the console-log path of advisory 60 grows as fast, and the maintainer declined a cap. So I'd keep it low and not propose a cap in the issue.
 - Tracker notes: six, listed above. Their content is in each section, and none needs a fact sheet, because nothing goes out.
+- X44-0216-03 and X44-0226-04 (another batch) share their trigger, a failed suspend-channel init during a soft reset, but leak different things. If XV-024's lab confirms X44-0226-04, one tracker note can cover both.
 - X44-0159-01 should be decided with V-001B-01, X44-0005-05 and X44-0018-01 in their batch. X44-0133-01 and X44-0159-02 should be re-judged if X44-0157-02's lab shows a long non-preemptible stall.
+
+## Review answers
+
+The Gemini 4 Neon review (`XEN-WAVE-TRIAGE-B1-REV-20261221/REVIEW.md`; all 40 answered messages of that lane ran on `ai-gateway/gemini/gemini-4-neon`) agreed with eight rows and asked for changes on two. I checked each point again in r44 and r43, and both rows changed. No route, kind, priority or Xen policy answer changed.
+
+### X44-0053-01: `apicv=0` and the lab gate (accepted; row and fact sheet changed)
+
+The review is right: `apicv=0` doesn't make an Intel host emulate the xAPIC page.
+- `SECONDARY_EXEC_VIRTUALIZE_APIC_ACCESSES` is in the unconditional `opt` list (vmx/vmcs.c:326 in r44, 329 in r43). `opt_apicv_enabled` adds only APIC-register virtualisation, virtual-interrupt delivery and x2APIC virtualisation (353-357 in r44, 356-360 in r43).
+- `vmx_alloc_vlapic_mapping()` allocates the APIC-access page for every domain with a virtual LAPIC when the CPU has the feature (vmx/vmx.c:3551 in r44, 3446 in r43). `domain_creation_finished()` then maps GFN 0xfee00 to it with `set_mmio_p2m_entry()` (605-620 in r44, 592-607 in r43).
+- `hvmemul_rep_stos()` and `hvmemul_rep_movs()` refuse to batch a `p2m_mmio_direct` page (emulate.c:2231-2232 and 2019-2021 in r44, 2225-2226 and 2013-2015 in r43). Each element is then a separate exit, and the tasklet clears `init_sipi.icr` before the next one.
+- Neither tree has a per-domain switch for the feature: `assisted_xapic` appears nowhere in `xen/` or `tools/libs/light/`.
+- I also checked the one path neither lane covered, a guest moving its xAPIC window off the mapped page. `guest_wrmsr_apic_base()` answers any xAPIC-mode base other than 0xfee00000 with #GP (vlapic.c:1157-1164 in r44, 1165-1172 in r43), so that path is closed.
+
+So the reach is every AMD host (no AVIC code under `hvm/svm/` in either tree) and, on Intel, only CPUs without VMX APIC-access virtualisation. Qubes OS requires EPT, and as far as I know every Intel CPU with EPT has that feature, so supported Intel hosts are probably not affected. I didn't check this per CPU model.
+
+Lab gate: replaced. Trigger B now runs on amd1bm, or in nested Xen on the Intel lab host with the feature hidden from it. The lab host's QEMU 8.2.2 lists the property `vmx-apicv-xapic`, and both `xenlab/build/mkimage.sh` and `scripts/boot-qubes-vm.sh` start VMs with `-cpu host,...`, so the lab adds `-vmx-apicv-xapic`. The nested Xen's boot log must then not list `APIC MMIO access virtualisation` (vmcs.c:182 in r44, 188 in r43). If it does, the run proves nothing about trigger B.
+
+The review's caution about `show_execution_state()` holding the console lock with interrupts off is now item 4 of the fact sheet's lab gate: a multi-vCPU run that watches another domain. I kept Xen's policy at `no` on this code evidence:
+- The WARN path (bug.c:68-72, traps.c:905-915) calls neither `console_start_log_everything()` nor `console_start_sync()`.
+- Only debug-key handlers switch the serial console to its spin-when-full mode (keyhandler.c:92 and 465 in r44, 90 and 458 in r43). Otherwise a full async buffer drops characters (serial.c:135-159).
+- `sync_console` makes all output synchronous, but Xen documents it as a debugging option (xen-command-line.pandoc:2650-2656). Xen's rule 5.1 step 1 excludes debug options.
+
+Minor points, both done: the alternative title is gone. The disclosure table now names both routes XV-006 ran on (`anthropic` and `ai-gateway-anthropic`, both Claude Opus 5.5).
+
+### X44-0216-03: who can trigger the leak (accepted in part; row changed)
+
+The review is right that no stub-domain compromise is needed, but a PVH guest can't trigger the leak.
+- The sixth exit is guest-controlled. `libxl__domain_make()` creates `device/suspend/event-channel` writable by the domain (libxl_create.c:893-900 in r44, 915-922 in r43). `xs_suspend_evtchn_port()` takes any non-empty value through `atoi()` (xs.c:1447-1473). A port that doesn't bind makes `libxl__domain_suspend_init()` return `ERROR_FAIL` (libxl_dom_suspend.c:48-62 in both trees). `do_domain_soft_reset()` then leaves through `out` without disposing of the copy (libxl_create.c:2357-2359 and 2365-2366 in r44, 2379-2381 and 2387-2388 in r43).
+- But `libxl_domain_soft_reset()`, the only caller, returns `ERROR_INVAL` for any domain that isn't HVM, before the copy is made (libxl_create.c:2480 in r44, 2502 in r43). PVH and PV qubes never reach the leak.
+- libvirt calls `libxl_domain_soft_reset()` for every soft-reset shutdown and destroys the qube when it fails. That is `src/libxl/libxl_domain.c:495-519` in libvirt 10.5.0, which Qubes OS 4.3 ships (qubes-core-libvirt `release4.3`, rel 3), and 566-590 in 12.8.0 (`main`, the R4.4 line). The review cited only 12.8.0. `git grep` finds no soft-reset change among the Qubes patches on `release4.3`.
+
+So the attacker is the kernel of an HVM qube, which in a default installation means sys-net and sys-usb. Under Xen's rule, step 1 is now yes (an unprivileged HVM guest), and step 3 is the reason for `no`. Each leak is one config copy, the toolstack destroys the guest after the failed reset, and only dom0 can start it again, so a guest can't exhaust dom0 memory. Under `xl` the per-domain process exits on the failure (xl_vmcontrol.c:981-990, `error_out` at 1182), so the leak lasts only in the libvirt daemon, whose Xen driver SUPPORT.md lists as "Supported, Security support external". The kind, priority, lab answer and route stay.
+
+Related, in another batch: X44-0226-04 (needs-lab in XV-024) is the suspend lock file and event channel that the same failed init leaves open. The trigger is the same, but the leaked object differs. The tracker note for X44-0216-03 should link it.
+
+### Rows the review agreed with
+
+No change. The review's extra wave references exist as cited:
+- for X44-0159-01: XV-002B/VERIFY.md:113, XV-017/VERIFY.md:231 and XV-028/VERIFY.md:74;
+- for the reserved-memory note: XV-014/VERIFY.md:133, XV-031/VERIFY.md:212 and XV-032/VERIFY.md:49.
+
+The merged tracker notes should list them. Its remark on XV-001B matters for the V-001B-01 item in the other batch. By my count of its transcript, XV-001B answered 43 messages on `anthropic/claude-opus-5-5` and 44 on `ai-gateway/gemini/gemini-4-neon`, while XV-017 answered all 176 on `anthropic/claude-opus-5-5`. So XV-017's verification is the clean cross-family one to attach.

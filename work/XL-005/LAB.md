@@ -3,9 +3,9 @@
 Summary:
 - `X44-0030-02`: **reproduced** 3/3 on `xen44` release (Xen 4.22.0, `debug=n`); `MOV CR4` control clean 3/3.
 - `X44-0034-01`: **reproduced** 3/3 (runs 1, 3, 4; run 2 did not hit the race window within a 5 s poll) on `xen44` release (Xen 4.22.0, `debug=n`), with verbatim `xl debug-keys d` call traces showing permanent AB-BA spinlock/rwlock deadlock across pCPUs 2 and 3; sequential normal path passed on every boot.
-- `X44-0035-01`: **blocked hardware** for the release-build `Xen BUG at vmx.c:3209` test because `aws` L1 clears `MSR_IA32_VMX_MISC` bit 30 (`0x0000000020000165`, `bit 30 = 0`), and shared bare-metal Qubes dom0s (`perf2bm`, `perf3bm`) cannot be panicked. Completed every part possible on `aws`: on `xen44` release, verified `XEN_DMOP_inject_event(sw_int, vec=0x80, insn_len=2)` control enters the 32-bit IDT task gate cleanly and `insn_len=0` writes `VMEntry: intr_info=80000480 errcode=00000000 ilen=00000000` into the VMCS (`VMRESUME error: 0x7`, `domain_crash` on target only, matching the verifier's prediction for a CPU without bit 30); on `xen44` debug (`CONFIG_DEBUG=y`), reproduced the `Assertion 'event->error_code != X86_EVENT_NO_EC' failed at hvm.c:1776` hypervisor panic 3/3.
+- `X44-0035-01`: **blocked hardware** for the release-build `Xen BUG at vmx.c:3209` test. On `aws` (AWS Nitro), L1 clears `MSR_IA32_VMX_MISC` bit 30 (`0x0000000020000165`, `bit 30 = 0`). On the throwaway bare-metal Intel Cascade Lake host `intlab` (`c5.metal`, Intel Xeon Platinum 8275CL, Linux `7.0.0-1021-aws`, KSM `0`), L0 hardware `MSR_IA32_VMX_MISC` is `0x000000007004c1e7` (`bit 30 = 1`), but upstream Linux KVM strips bit 30 before exposing VMX to L1 (`KVM_GET_MSRS(0x485) = 0x0000000020000165`, `KVM_SET_MSRS` bit 30 rejected, live QMP `vmx-zero-len-inject = false`, and nested L1 Xen 4.22.0 reports `0x0000000020000025` with `bit 30 = 0` via `nestedhvm=1` `rdmsr(0x485)`). Shared bare-metal Qubes dom0s (`perf2bm`, `perf3bm`) cannot be panicked. Completed every part possible on `aws`: on `xen44` release, verified `XEN_DMOP_inject_event(sw_int, vec=0x80, insn_len=2)` control enters the 32-bit IDT task gate cleanly and `insn_len=0` writes `VMEntry: intr_info=80000480 errcode=00000000 ilen=00000000` into the VMCS (`VMRESUME error: 0x7`, `domain_crash` on target only, matching the verifier's prediction for a CPU without bit 30); on `xen44` debug (`CONFIG_DEBUG=y`), reproduced the `Assertion 'event->error_code != X86_EVENT_NO_EC' failed at hvm.c:1776` hypervisor panic 3/3.
 
-HARDWARE-NEEDED X44-0035-01: Dedicated Intel VMX host exposing MSR_IA32_VMX_MISC bit 30 (vmx-zero-len-inject = 1, e.g., bare-metal Intel Haswell+ or AWS .metal KVM host) able to run a disposable Xen 4.22 release VM that can be panicked; aws L1 (AWS Nitro) reports MSR 0x485 = 0x0000000020000165 (bit 30 = 0, confirmed by rdmsr and QEMU -cpu host,+vmx-zero-len-inject,check,enforce) and shared bare-metal dom0s (perf2bm, perf3bm) must not be crashed.
+HARDWARE-NEEDED X44-0035-01: Disposable bare-metal Intel VMX host booting Xen 4.22.0 release directly on metal as L0 (NOT nested under Linux KVM) with hardware MSR_IA32_VMX_MISC bit 30 = 1 (e.g. Xen 4.22.0 booted directly on an Intel Haswell+ / Cascade Lake bare-metal host such as c5.metal, able to be panicked). Nested Xen under upstream Linux KVM cannot see bit 30 even on bare-metal Cascade Lake: on intlab (c5.metal, Linux 7.0.0-1021-aws, L0 hardware MSR 0x485 = 0x000000007004c1e7, bit 30 = 1), KVM nested_vmx_setup_misc_data() strips bit 30 (KVM_GET_MSRS(0x485) = 0x0000000020000165, KVM_SET_MSRS bit 30 rejected, QEMU +vmx-zero-len-inject,check,enforce fails, live QMP vmx-zero-len-inject = false, and L1 nested Xen reports bit 30 = 0 via nestedhvm=1 rdmsr(0x485) = 0x0000000020000025). On aws (AWS Nitro), MSR 0x485 is 0x0000000020000165 (bit 30 = 0), and shared bare-metal Qubes dom0s (perf2bm, perf3bm) must not be crashed.
 
 ## Shared lab setup (`xenlab` on `aws`)
 
@@ -16,8 +16,19 @@ HARDWARE-NEEDED X44-0035-01: Dedicated Intel VMX host exposing MSR_IA32_VMX_MISC
 | Xen versions | Release (`xen44 release`): `xen_version : 4.22.0`, `debug=n`, `build_id : 4d65352013e26a85327393fa0e6cd257e0600d1b`, `virt_caps : pv hvm hap gnttab-v1`, `xen_scheduler : credit2`, `xstate: size: 0x2b00 and states: 0x602e7`. Debug (`xen44 debug`): `xen_version : 4.22.0`, `debug=y`, `build_id : 930a217ceee2de29a78de8cd4b6787ac827c89ee`. (`rpm -q xen-hypervisor` is N/A on `xenlab` Debian dom0 because Xen is installed with `make install-tools`.) |
 | Xen command line | `placeholder console=com1 com1=115200,8n1 console_timestamps=boot loglvl=all guest_loglvl=all noreboot dom0_mem=2048M,max:2048M ucode=scan smt=off gnttab_max_frames=2048 gnttab_max_maptrack_frames=4096` |
 | KSM state | `aws` host `/sys/kernel/mm/ksm/run = 0`; `xenlab` QEMU uses `mem-merge=off`; every `xen44` dom0 boot checked `/sys/kernel/mm/ksm/run = 0`. |
-| Kit differences vs Qubes OS | Nested KVM/VMX, Debian 13 dom0 with `xl` (not Qubes dom0/libvirt/qubesd), QEMU device model in dom0 (not stubdom), no IOMMU, GCC 14.2.0 vs Fedora GCC 14.3.1. None of these affect the `VCPUOP_initialise` CR4.PKE/PKRU path (`X44-0030-02`) or the `vhpet.lock`/`irq_lock` lock-order inversion (`X44-0034-01`). For `X44-0035-01`, nested AWS Nitro clears `IA32_VMX_MISC` bit 30, blocking the release-build `BUG_ON` test (see `HARDWARE-NEEDED` above), and dom0 called `xendevicemodel_inject_event()` directly instead of a PV64 stubdom (same `do_dm_op` -> `dm_op` -> `inject_event` hypervisor path). |
-| Cleanup | All 7 kit VMs started by this lane (`XL-005-a`, `XL-005-b2`, `XL-005-b3`, `XL-005-b4`, `XL-005-d1`, `XL-005-d2`, `XL-005-d3`) were stopped via `xenlab stop` and their overlays deleted (`xenlab list`: `running 0/8`, zero `xenlab-XL-005` QEMU processes). |
+| Kit differences vs Qubes OS | Nested KVM/VMX, Debian 13 dom0 with `xl` (not Qubes dom0/libvirt/qubesd), QEMU device model in dom0 (not stubdom), no IOMMU, GCC 14.2.0 vs Fedora GCC 14.3.1. None of these affect the `VCPUOP_initialise` CR4.PKE/PKRU path (`X44-0030-02`) or the `vhpet.lock`/`irq_lock` lock-order inversion (`X44-0034-01`). For `X44-0035-01`, both nested AWS Nitro (`aws`) and nested Linux 7.0 KVM on bare-metal Intel Cascade Lake (`intlab`) clear `IA32_VMX_MISC` bit 30 for L1, blocking the release-build `BUG_ON` test (see `HARDWARE-NEEDED` above), and dom0 called `xendevicemodel_inject_event()` directly instead of a PV64 stubdom (same `do_dm_op` -> `dm_op` -> `inject_event` hypervisor path). |
+| Cleanup | All 7 kit VMs started on `aws` (`XL-005-a`, `XL-005-b2`, `XL-005-b3`, `XL-005-b4`, `XL-005-d1`, `XL-005-d2`, `XL-005-d3`) and the 1 kit VM started on `intlab` (`XL-005-int1`) were stopped via `xenlab stop` and their overlays deleted (`xenlab list`: `running 0/8` on both hosts, zero `xenlab-XL-005` QEMU processes). |
+
+## Bare-metal Intel host check (`xenlab` on `intlab`, for `X44-0035-01`)
+
+| Item | Value |
+|---|---|
+| Host | `intlab` (AWS `c5.metal`, bare-metal Intel Xeon Platinum 8275CL Cascade Lake, Ubuntu 24.04, kernel `7.0.0-1021-aws`, `kvm_intel` `nested=Y`, QEMU `8.2.2`, `boot_id`: `6ea1d673-64d1-486e-a85a-6f07dbeaf8c5`) |
+| L0 vs L1 `IA32_VMX_MISC` (MSR `0x485`) | L0 bare-metal `rdmsr(0x485)` = `0x000000007004c1e7` (`bit 29 = 1`, `bit 30 = 1`). L0 Linux 7.0 KVM `KVM_GET_MSRS(system/vcpu, 0x485)` = `0x0000000020000165` (`bit 29 = 1`, `bit 30 = 0`); `KVM_SET_MSRS` bit 30 rejected (`rc=0`); live QMP `vmx-zero-len-inject` = `false`; direct L1 Xen `nestedhvm=1` `rdmsr(0x485)` = `0x0000000020000025` (`bit 29 = 1`, **`bit 30 = 0`**). |
+| Nested Xen version (`XL-005-int1`) | `xen44 release`: `xen_version : 4.22.0`, `debug=n`, `build_id : 4d65352013e26a85327393fa0e6cd257e0600d1b`, `dom0_boot_id : eb522a99-af79-4517-a355-f18287841301` (`rpm -q xen-hypervisor` N/A on Debian dom0). |
+| Xen command line (from `serial.log`) | `placeholder console=com1 com1=115200,8n1 console_timestamps=boot loglvl=all guest_loglvl=all noreboot dom0_mem=2048M,max:2048M ucode=scan smt=off gnttab_max_frames=2048 gnttab_max_maptrack_frames=4096` |
+| KSM state | `intlab` host `/sys/kernel/mm/ksm/run = 0`; `xenlab` QEMU uses `mem-merge=off`; `XL-005-int1` dom0 `/sys/kernel/mm/ksm/run = 0`. |
+| Cleanup | `XL-005-int1` stopped via `sg kvm -c "/srv/qubes-lab/xenlab/bin/xenlab stop XL-005-int1"` and overlay deleted (`xenlab list`: `running 0/8`, zero QEMU processes); `intlab` instance left running for the orchestrator. |
 
 ---
 
@@ -178,40 +189,80 @@ With a fix in place, the guest should complete all 500,000 clears (`RACE_FINISHE
 
 ---
 
-## LAB X44-0035-01: blocked hardware (Intel VMX with IA32_VMX_MISC bit 30 = 1)
+## LAB X44-0035-01: blocked hardware (bare-metal L0 Intel Xen with IA32_VMX_MISC bit 30 = 1; Linux KVM clears bit 30 for nested Xen)
 
 **Defect tested:** `inject_event()` (`xen/arch/x86/hvm/dm.c:302-323`) and `hvm_do_resume()` (`xen/arch/x86/hvm/hvm.c:539-548`) pass device-model-supplied `type`, `vector`, `error_code`, `insn_len`, and `cr2` from `XEN_DMOP_inject_event` straight into `hvm_inject_event()` / `vmx_inject_event()` with no validation.
-- **What is blocked on hardware:** `VERIFY.md`'s decisive release-build question is whether an Intel CPU whose `IA32_VMX_MISC` bit 30 (`vmx-zero-len-inject`) is set accepts `VM_ENTRY_INSTRUCTION_LEN = 0` for `X86_ET_SW_INT` into a 32-bit protected-mode IDT task gate and then reports `VM_EXIT_INSTRUCTION_LEN = 0` on `EXIT_REASON_TASK_SWITCH`, triggering the release-active `BUG_ON((len < 1) || (len > MAX_INST_LEN))` at `xen/arch/x86/hvm/vmx/vmx.c:3209`. On `aws`, `rdmsr(0x485)` returns `0x0000000020000165` (`bit 29 = 1`, **`bit 30 = 0`**), and `qemu-system-x86_64 -machine q35,accel=kvm -cpu host,+vmx-zero-len-inject,check,enforce` fails with `warning: host doesn't support requested feature: MSR(485H).vmx-zero-len-inject [bit 30]`. The bare-metal Intel hosts (`perf2bm`, `perf3bm`) are shared Qubes OS dom0s that cannot be panicked, and `amd1bm` is AMD SVM.
-- **What WAS tested and confirmed on `aws` (`xen44` release and `xen44` debug):**
-  1. **Release build (`XL-005-a`, `xen44 release`, `debug=n`, `build_id : 4d65352013e26a85327393fa0e6cd257e0600d1b`, `dom0_boot_id=01a0b663-4ab2-484b-ba72-8f7731d0326d`, `logs/X44-0035-01-release.log`):**
+- **What is blocked on hardware (and why nested KVM on Cascade Lake metal still blocks it):** `VERIFY.md`'s decisive release-build question is whether an Intel CPU whose `IA32_VMX_MISC` bit 30 (`vmx-zero-len-inject`) is set accepts `VM_ENTRY_INSTRUCTION_LEN = 0` for `X86_ET_SW_INT` into a 32-bit protected-mode IDT task gate and then reports `VM_EXIT_INSTRUCTION_LEN = 0` on `EXIT_REASON_TASK_SWITCH`, triggering the release-active `BUG_ON((len < 1) || (len > MAX_INST_LEN))` at `xen/arch/x86/hvm/vmx/vmx.c:3209`.
+  - **On `aws` (AWS Nitro):** `rdmsr(0x485)` returns `0x0000000020000165` (`bit 29 = 1`, **`bit 30 = 0`**), and `qemu-system-x86_64 -machine q35,accel=kvm -cpu host,+vmx-zero-len-inject,check,enforce` fails with `warning: host doesn't support requested feature: MSR(485H).vmx-zero-len-inject [bit 30]`.
+  - **On `intlab` (AWS `c5.metal`, bare-metal Intel Xeon Platinum 8275CL Cascade Lake, Linux `7.0.0-1021-aws`, `boot_id`: `6ea1d673-64d1-486e-a85a-6f07dbeaf8c5`, `/sys/kernel/mm/ksm/run = 0`):** L0 bare-metal hardware sets bit 30 (`rdmsr(0x485) = 0x000000007004c1e7`, `bit 29 = 1`, `bit 30 = 1`), **but nested Xen under Linux KVM does not see bit 30** (L1 `bit 30 = 0`, verified four independent ways before running any trigger, so per instructions the trigger was not run and this is recorded as the blocker):
+    1. `KVM_GET_MSRS(system, 0x485)` and `KVM_GET_MSRS(vcpu default, 0x485)` both return `0x0000000020000165` (`bit 29 = 1`, **`bit 30 = 0`**); `KVM_SET_MSRS(vcpu, 0x485, 0x0000000060000165)` is rejected (`rc = 0`, stays `0x0000000020000165`).
+    2. `qemu-system-x86_64 -machine q35,accel=kvm -cpu host,+vmx-zero-len-inject,check,enforce` exits `1` with `warning: host doesn't support requested feature: MSR(485H).vmx-zero-len-inject [bit 30]`.
+    3. Live QMP query against running `XL-005-int1` (`xen44 release`, `build_id : 4d65352013e26a85327393fa0e6cd257e0600d1b`, `dom0_boot_id : eb522a99-af79-4517-a355-f18287841301`) reports `qom-get /machine/unattached/device[0] vmx-zero-len-inject` = `false` (while `vmx-vmwrite-vmexit-fields` = `true`).
+    4. Direct L1 Xen MSR read via `test-hvm64-xl005-vmx-misc` (`nestedhvm = 1`, `scripts/xl005-vmx-misc/`): Xen's `nvmx_msr_read_intercept()` (`xen/arch/x86/hvm/vmx/vvmx.c:2321-2323`) returns `host_data & ~(VMX_MISC_CR3_TARGET | VMX_MISC_ACTIVITY_MASK)` (`host_data & ~0x01ff01c0`), leaving bit 30 unmasked. Inside `XL-005-int1`, `rdmsr_safe(0x485)` returned **`0x0000000020000025`** (`bit 29 = 1`, **`bit 30 = 0`**), matching `0x0000000020000165 & ~0x01ff01c0` bit-for-bit.
+    5. **Root cause in Linux KVM:** In `arch/x86/kvm/vmx/nested.c:7278-7288` (`nested_vmx_setup_misc_data()`), KVM builds `vmcs_config.nested.misc_low` from `VMX_MISC_SAVE_EFER_LMA | VMX_MISC_VMWRITE_SHADOW_RO_FIELDS | VMX_MISC_EMULATED_PREEMPTION_TIMER_RATE | VMX_MISC_ACTIVITY_HLT | VMX_MISC_ACTIVITY_WAIT_SIPI` (`0x20000165`) and never adds `VMX_MISC_ZERO_LEN_INS` (`BIT_ULL(30)`). `vmx_restore_vmx_misc()` (`nested.c:1424-1449`) rejects any feature bit not present in `vmcs_config.nested.misc_low`, and `nested_vmx_check_event_injection()` (`nested.c:3070-3072`) rejects `vm_entry_instruction_len == 0` when `!nested_cpu_has_zero_length_injection(vcpu)`. Therefore **no nested Xen under upstream Linux KVM can expose bit 30 = 1**; Xen 4.22.0 release must boot directly on bare metal as L0 (not nested under KVM).
+  - The shared bare-metal Intel hosts (`perf2bm`, `perf3bm`) are shared Qubes OS dom0s that cannot be panicked, and `amd1bm` is AMD SVM.
+- **What WAS tested and confirmed on `intlab` (`XL-005-int1`, `xen44` release) and `aws` (`xen44` release and `xen44` debug):**
+  1. **Bit 30 L1 visibility check on `intlab` (`XL-005-int1`, `xen44 release`, `debug=n`, `build_id : 4d65352013e26a85327393fa0e6cd257e0600d1b`, `dom0_boot_id=eb522a99-af79-4517-a355-f18287841301`, `logs/X44-0035-01-intlab-check.log`, `logs/serial/XL-005-int1.serial.log`):**
+     - Verified L0 `MSR_IA32_VMX_MISC = 0x000000007004c1e7` (`bit 30 = 1`), L0 KVM `KVM_GET_MSRS(0x485) = 0x0000000020000165` (`bit 30 = 0`), `KVM_SET_MSRS` bit 30 rejected, QMP `vmx-zero-len-inject = false`, and L1 Xen `nestedhvm=1` `rdmsr(0x485) = 0x0000000020000025` (`bit 29 = 1`, `bit 30 = 0`).
+     - Xen command line from `logs/serial/XL-005-int1.serial.log`: `placeholder console=com1 com1=115200,8n1 console_timestamps=boot loglvl=all guest_loglvl=all noreboot dom0_mem=2048M,max:2048M ucode=scan smt=off gnttab_max_frames=2048 gnttab_max_maptrack_frames=4096`.
+     - Stopped before running `dmop_inject` because L1 bit 30 is `0`.
+  2. **Release build on `aws` (`XL-005-a`, `xen44 release`, `debug=n`, `build_id : 4d65352013e26a85327393fa0e6cd257e0600d1b`, `dom0_boot_id=01a0b663-4ab2-484b-ba72-8f7731d0326d`, `logs/X44-0035-01-release.log`):**
      - **Control (`insn_len = 2`):** `dmop_inject <domid> 0 0x80 4 0xffffffff 2` returned `rc=0` and delivered `sw_int 0x80` through the 32-bit IDT task gate cleanly (`TASK_SWITCH_ENTERED tr=0x0048 link=0x0038 prev_eip=0x001103aa`).
      - **Zero-length injection (`insn_len = 0`, with `IA32_VMX_MISC[30] == 0`):** `dmop_inject <domid> 0 0x80 4 0xffffffff 0` returned `rc=0`, proving `vmx_inject_event()` loaded `VMEntry: intr_info=80000480 errcode=00000000 ilen=00000000` into the VMCS. Because bit 30 is 0 on `aws`, VM entry failed with `VMRESUME error: 0x7` and called `domain_crash()` on the target domain only while Xen survived — matching `VERIFY.md`'s exact prediction for a CPU without bit 30.
-  2. **Debug build (`XL-005-d1`, `XL-005-d2`, `XL-005-d3`, `xen44 debug`, `CONFIG_DEBUG=y`, `build_id : 930a217ceee2de29a78de8cd4b6787ac827c89ee`, `logs/X44-0035-01-debug-run{1,2,3}.log`):**
+  3. **Debug build on `aws` (`XL-005-d1`, `XL-005-d2`, `XL-005-d3`, `xen44 debug`, `CONFIG_DEBUG=y`, `build_id : 930a217ceee2de29a78de8cd4b6787ac827c89ee`, `logs/X44-0035-01-debug-run{1,2,3}.log`):**
      - On all 3 independent boots (`dom0_boot_id`s `5f5ff43e-4779-4b02-b625-22c8846ab1b8`, `6002631b-f324-4c36-9f8d-5e8ab6fd282d`, `cccb08a6-67c0-4ff8-aa45-dfd281d0a342`), both `test-hvm32-example` (`SUCCESS`) and the `insn_len=2` task-gate control (`TASK_SWITCH_ENTERED`) succeeded first.
      - Then `dmop_inject <domid> 0 14 3 0xffffffff 0` (`type = X86_ET_HW_EXC`, `vector = X86_EXC_PF (14)`, `error_code = X86_EVENT_NO_EC`) returned `rc=0` and immediately panicked Xen on all 3 boots (3/3) at `hvm_inject_event()` (`hvm.c:1776`).
-- **KSM state:** `aws` = `0`, QEMU `mem-merge=off`, all 4 dom0 boots = `0`.
+- **KSM state:** `intlab` `/sys/kernel/mm/ksm/run = 0`, `XL-005-int1` dom0 `/sys/kernel/mm/ksm/run = 0`; `aws` = `0`, QEMU `mem-merge=off`, all 4 `aws` dom0 boots = `0`.
 - **Evidence tier:**
-  - Debug `ASSERT()` panic: live pre-fix effect on nested Xen 4.22.0 debug (`CONFIG_DEBUG=y`, 3/3 reproduced).
-  - Release `insn_len = 0` VMCS load (bit 30 = 0 host): live pre-fix observation on nested Xen 4.22.0 release (`VMEntry: intr_info=80000480 ... ilen=00000000`, `VMRESUME error: 0x7`).
-  - Release `Xen BUG at vmx.c:3209` (bit 30 = 1 host): **untested / blocked on hardware**.
-- **Test sources:** `scripts/xl005-dmop-ts/` and `scripts/dmop_inject.c`.
+  - `intlab` L1 bit 30 visibility check: **nested Xen under KVM on Intel Cascade Lake metal** (`intlab` L0 `IA32_VMX_MISC = 0x000000007004c1e7` bit 30 = 1; nested L1 Xen `IA32_VMX_MISC` bit 30 = `0`, `L2_RDMSR_0x485_VMX_MISC = 0x0000000020000025`).
+  - Debug `ASSERT()` panic: live pre-fix effect on nested Xen 4.22.0 debug (`CONFIG_DEBUG=y`, 3/3 reproduced on `aws`).
+  - Release `insn_len = 0` VMCS load (bit 30 = 0 host): live pre-fix observation on nested Xen 4.22.0 release (`VMEntry: intr_info=80000480 ... ilen=00000000`, `VMRESUME error: 0x7` on `aws`).
+  - Release `Xen BUG at vmx.c:3209` (bit 30 = 1 host): **untested / blocked on hardware (requires bare-metal L0 Intel Xen, not nested under Linux KVM)**.
+- **Test sources:** `scripts/xl005-dmop-ts/`, `scripts/dmop_inject.c`, and `scripts/xl005-vmx-misc/`.
 
-- **Commands to run once an Intel VMX host with `IA32_VMX_MISC` bit 30 = 1 is available:**
+- **Commands to run once bare-metal L0 Xen 4.22.0 release on an Intel VMX host with `IA32_VMX_MISC` bit 30 = 1 is available:**
 ```sh
-# Confirm bit 30 is set on the host:
-sudo python3 -c 'import os,struct; fd=os.open("/dev/cpu/0/msr",os.O_RDONLY); v=struct.unpack("<Q",os.pread(fd,8,0x485))[0]; print(f"0x{v:016x} bit30={(v>>30)&1}")'
-# Inside a disposable Xen 4.22 release VM with /opt/xtf/tests/xl005-dmop-ts and /root/dmop_inject built:
-# 1. Control (insn_len=2 -> TASK_SWITCH_ENTERED):
+# 1. Confirm L0 Xen sees IA32_VMX_MISC bit 30 = 1 (via nestedhvm=1 XTF probe scripts/xl005-vmx-misc):
+#    On bare-metal L0 Xen where hardware MSR 0x485 has bit 30 = 1, L2_RDMSR_0x485_VMX_MISC will print bit30=1.
+/opt/xtf/xtf-runner --results-mode=logfile test-hvm64-xl005-vmx-misc
+# 2. Control (insn_len=2 -> TASK_SWITCH_ENTERED):
 xl create /opt/xtf/tests/xl005-dmop-ts/test-hvm32-xl005-dmop-ts.cfg
 until grep -q DMOP_TS_READY /var/log/xen/console/guest-test-hvm32-xl005-dmop-ts.log; do sleep 0.1; done
 /root/dmop_inject "$(xl domid test-hvm32-xl005-dmop-ts)" 0 0x80 4 0xffffffff 2
-# 2. Trigger (insn_len=0 -> observe whether Xen stops with "Xen BUG at ... vmx.c:3209"):
+# 3. Trigger (insn_len=0 -> observe whether Xen stops with "Xen BUG at ... vmx.c:3209"):
 xl create /opt/xtf/tests/xl005-dmop-ts/test-hvm32-xl005-dmop-ts.cfg
 until grep -q DMOP_TS_READY /var/log/xen/console/guest-test-hvm32-xl005-dmop-ts.log; do sleep 0.1; done
 /root/dmop_inject "$(xl domid test-hvm32-xl005-dmop-ts)" 0 0x80 4 0xffffffff 0
 ```
 
 - **Decisive lines, verbatim:**
+  Nested Xen under KVM on Intel Cascade Lake metal (`intlab`, `logs/X44-0035-01-intlab-check.log`, `logs/serial/XL-005-int1.serial.log`):
+```text
+cpu_model: model name	: Intel(R) Xeon(R) Platinum 8275CL CPU @ 3.00GHz
+ksm_run: 0
+kvm_intel_nested: Y
+L0_MSR_IA32_VMX_MISC: 0x000000007004c1e7 bit29=1 bit30=1
+KVM_GET_MSRS(system, 0x485): rc=1 val=0x0000000020000165 bit29=1 bit30=0
+KVM_GET_MSRS(vcpu default, 0x485): rc=1 val=0x0000000020000165 bit29=1 bit30=0
+KVM_SET_MSRS(vcpu, 0x0000000060000165): rc=0
+KVM_GET_MSRS(vcpu after set, 0x485): rc=1 val=0x0000000020000165 bit29=1 bit30=0
+qemu-system-x86_64: warning: host doesn't support requested feature: MSR(485H).vmx-zero-len-inject [bit 30]
+qemu-system-x86_64: Host doesn't support requested features
+qom-get vmx-zero-len-inject: {"return": false}
+qom-get vmx-vmwrite-vmexit-fields: {"return": true}
+dom0_host=xen44 dom0_boot_id=eb522a99-af79-4517-a355-f18287841301 dom0_ksm=0
+(XEN) [000000017543754c] Xen version 4.22.0 (root@) (gcc (Debian 14.2.0-19) 14.2.0) debug=n Mon Dec 21 08:24:17 UTC 2026
+(XEN) [0000000175e9e926] build-id: 4d65352013e26a85327393fa0e6cd257e0600d1b
+(XEN) [000000017635e3fc] CPU Vendor: Intel, Family 6 (0x6), Model 85 (0x55), Stepping 7 (raw 00050657)
+(XEN) [0000000177733b0a] Command line: placeholder console=com1 com1=115200,8n1 console_timestamps=boot loglvl=all guest_loglvl=all noreboot dom0_mem=2048M,max:2048M ucode=scan smt=off gnttab_max_frames=2048 gnttab_max_maptrack_frames=4096
+(XEN) [    0.952508] VMX: Supported advanced features:
+(XEN) [    0.965421]  - VMCS shadowing
+(XEN) [    0.970262] HVM: VMX enabled
+[2026-12-21 10:26:59] CPUID_VMX=1 VENDOR_INTEL=1
+[2026-12-21 10:26:59] L2_RDMSR_0x480_VMX_BASIC: rc=0 val=0x00d8100011e57ed0
+[2026-12-21 10:26:59] L2_RDMSR_0x485_VMX_MISC:  rc=0 val=0x0000000020000025 bit29=1 bit30=0
+[2026-12-21 10:26:59] Test result: SUCCESS
+```
   Release control and `insn_len=0` on `aws` (`bit 30 = 0`, `logs/X44-0035-01-release.log`):
 ```text
 aws_msr_ia32_vmx_misc=0x0000000020000165 bit29=1 bit30=0
@@ -237,4 +288,4 @@ xendevicemodel_inject_event(domid=3 vcpu=0 vec=0x0e type=3 ec=0xffffffff insn_le
 (XEN) [   21.327174] Assertion 'event->error_code != X86_EVENT_NO_EC' failed at /usr/src/xen-4.22.0/xen/arch/x86/hvm/hvm.c:1776
 ```
 
-- **Normal-use check:** `test-hvm32-example` passed (`SUCCESS`) on `XL-005-a` (`xen44 release`) after the `insn_len=0` guest crash, and on all three `xen44 debug` VMs (`XL-005-d1`..`d3`) before the assertion trigger; the `insn_len=2` task-gate control passed on both release and all three debug boots.
+- **Normal-use check:** `test-hvm32-example` passed (`SUCCESS`) on `XL-005-int1` (`xen44 release` on `intlab`), on `XL-005-a` (`xen44 release` on `aws`) after the `insn_len=0` guest crash, and on all three `xen44 debug` VMs (`XL-005-d1`..`d3`) before the assertion trigger; the `insn_len=2` task-gate control passed on both release and all three debug boots on `aws`.

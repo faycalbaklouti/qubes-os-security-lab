@@ -1,0 +1,648 @@
+--- a/xenwave_coverage.py
++++ b/xenwave_coverage.py
+@@ -6,17 +6,23 @@
+ Reads every finder ledger, verifier verdict file and lab result on the lab host in one ssh call, merges them with the
+ queue file, the lab briefs and the second-pass state in this directory, and writes OUT_DIR/coverage.json and
+ OUT_DIR/coverage.md. Only finished lanes count:
+-- a finished second pass replaces its first pass whole: verdicts, variants, spot checks and one-go flags;
++- a finished second pass replaces its first pass whole: verdicts, variants, spot checks and one-go flags. A
++  variant of the replaced pass stays only when a finished lab lane has a result for it, with the replaced pass's
++  verdict and the pass that replaced it in replaced_by;
+ - a finished redo finder's ledger replaces the earlier ledger of its chunk in the function counts;
+-- a verifier missing from xenwave.queue covers the finder lanes of its second pass's queue line, or of the queue line
+-  of the lane it retried (XV-001B those of XV-001C, XV-PILOT-C those of XV-PILOT);
++- a verifier missing from xenwave.queue covers the finder lanes of a later pass's queue line, or of the queue line of
++  the lane it retried (XV-001B those of XV-001C, XV-PILOT-C those of XV-PILOT);
+ - a verdict counts as cross-family only when xenwave-secondpass.json records the verifier lane's transcript model
+   counts and they show no Gemini turns, because the finders ran on Gemini 4 Neon; without counts it is 'unknown';
++- verdict, lab and ledger words are read as the briefs write them ('clean,' is clean, 'not reproduced' is
++  not-reproduced); any other word is counted as unrecognized and listed in summary['problems'];
++- a chunk's ledger was written in one go when a verifier that counts wrote the briefs' words 'ledger written in one
++  go' about its finder lane, in REDO.tsv (older briefs) or in the reason column of SPOTCHECK.tsv (newer ones);
+ - calibration chunks get their own row and stay out of the wave's totals and findings.
+ 
+ Exit status 0: both files written and everything attributed. 2: both files written, and summary['problems'] (also on
+-stderr and at the top of coverage.md) lists what could not be counted. 1: the lab host's report is missing, empty or
+-truncated, and nothing is written.
++stderr and at the top of coverage.md) lists what could not be counted or read. 1: the lab host's report is missing,
++empty, truncated or of the wrong shape, and nothing is written.
+ 
+ For tests only: XENWAVE_LAB_HOST (default aws; 'local' runs the collect script with local bash) and XENWAVE_RUNS
+ (default /srv/qubes-lab/runs/completion-20261212).
+@@ -35,6 +41,10 @@
+ import xenwave_prompts as xwp  # noqa: E402
+ 
+ LEDGER_VERDICTS = {'clean', 'lead', 'unreachable', 'not-built'}  # VERDICTS in ledger_check.py, next to the trees
++VERIFIER_VERDICTS = {'confirmed-source', 'needs-lab', 'code-note', 'duplicate', 'refuted'}  # verifier brief
++LAB_RESULTS = {'reproduced', 'not-reproduced', 'blocked'}  # lab brief
++SPOT_PLACEHOLDERS = {'none', 'nothing', 'not-reviewed', '-'}  # a verifier's verdict on a row with nothing to sample
++ONE_GO = re.compile(r'(?i)\bledgers? written in one go\b')  # the words the verifier briefs prescribe
+ 
+ COLLECT = r'''python3 - "$@" <<'PY'
+ import glob, json, os, re, sys
+@@ -55,30 +65,30 @@
+     return [row for row in found if row[0].strip().lower() not in ('function', 'lane')]
+ def status(d):
+     return (lines(d + '/STATUS') or [''])[0].strip()
++def lanes(pattern):
++    return [d for d in sorted(glob.glob(R + '/' + pattern)) if os.path.isdir(d)]
+ out = {'finders': {}, 'verifiers': {}, 'labs': {}}
+-for d in sorted(glob.glob(R + '/XF*')):
++for d in lanes('XF*'):
+     if not re.fullmatch(r'XF(44|43|C)-\d{4}(-R\d*)?', os.path.basename(d)):
+         continue
+     ledger = {}
+-    for row in rows(d + '/LEDGER.tsv'):
+-        if len(row) > 6:
+-            word = (row[6].strip().split() or ['?'])[0].lower()
+-            ledger[word] = ledger.get(word, 0) + 1
++    for cell in (row[6].strip()[:60] for row in rows(d + '/LEDGER.tsv') if len(row) > 6):
++        ledger[cell] = ledger.get(cell, 0) + 1
+     out['finders'][os.path.basename(d)] = {
+         'status': status(d), 'ledger': ledger,
+         'leads': [[m[1], m[2].strip(), m[3].strip()[:160]] for m in matches(LEAD, d + '/FINDINGS.md')]}
+-for d in sorted(glob.glob(R + '/XV-*')):
++for d in lanes('XV-*'):
+     out['verifiers'][os.path.basename(d)] = {
+         'status': status(d),
+-        'verdicts': [[m[1], m[2].lower(), m[3].strip()[:160], name] for name in ('VERIFY.md', 'VARIANTS.md')
+-                     for m in matches(r'VERDICT (\S+?): (\S+)(.*)', d + '/' + name)],
+-        'variants': {m[1]: [m[2].strip(), m[3].strip()[:160]] for m in matches(LEAD, d + '/VARIANTS.md')},
+-        'spot': [row[:4] for row in rows(d + '/SPOTCHECK.tsv') if len(row) >= 4],
++        'verdicts': [[m[1], m[2].strip()[:160], name] for name in ('VERIFY.md', 'VARIANTS.md')
++                     for m in matches(r'VERDICT (\S+?): (.*)', d + '/' + name)],
++        'variants': [[m[1], m[2].strip(), m[3].strip()[:160]] for m in matches(LEAD, d + '/VARIANTS.md')],
++        'spot': [[*row[:4], '\t'.join(row[4:])] for row in rows(d + '/SPOTCHECK.tsv') if len(row) >= 4],
+         'redo': [(row + [''])[:3] for row in rows(d + '/REDO.tsv') if len(row) >= 2]}
+-for d in sorted(glob.glob(R + '/XL-*')):
++for d in lanes('XL-*'):
+     out['labs'][os.path.basename(d)] = {
+         'status': status(d),
+-        'results': [[m[1], m[2].lower()] for m in matches(r'(?:#+ )?LAB (\S+?): (\S+)', d + '/LAB.md')],
++        'results': [[m[1], m[2].strip()[:160]] for m in matches(r'(?:#+ )?LAB (\S+?): (.*)', d + '/LAB.md')],
+         'hardware': [m[1] for m in matches(r'(?:#+ )?HARDWARE-NEEDED (\S+?):', d + '/LAB.md')]}
+ print(json.dumps(out))
+ PY
+@@ -96,6 +106,8 @@
+         data = json.loads(result.stdout)
+     except ValueError as error:
+         raise SystemExit(f'collect on {host} gave no complete report: {error}') from None
++    if not isinstance(data, dict) or not data.keys() >= {'finders', 'verifiers', 'labs'}:
++        raise SystemExit(f'collect on {host} gave a report without finder, verifier and lab lanes: not writing counts')
+     if not data['finders']:
+         raise SystemExit(f'collect on {host} found no finder lanes in {runs}: not writing empty counts')
+     return data
+@@ -111,8 +123,10 @@
+ 
+ 
+ def chunk_of(lane):
+-    """The chunk a finder lane reviewed: XF44-0044-R -> X44-0044, XFC-0001 -> C-0001."""
++    """The chunk a finder lane reviewed: XF44-0044-R -> X44-0044, XFC-0001 -> C-0001; None for other lanes."""
+     m = re.fullmatch(r'XF(44|43|C)-(\d{4})(?:-R\d*)?', lane)
++    if not m:
++        return None
+     return ('C-' if m[1] == 'C' else f'X{m[1]}-') + m[2]
+ 
+ 
+@@ -123,7 +137,17 @@
+ 
+ 
+ def first_word(text):
+-    return (text.strip().split() or [''])[0].lower()
++    """The word a verdict cell or line starts with, read as the briefs write it: 'clean,', '**clean**' and 'clean (row
++    text incomplete)' are clean, 'lead(code-note)' is lead, 'not reproduced' is not-reproduced. Text that starts with no
++    word comes back stripped."""
++    m = re.match(r'[\s*_`]*(not reproduced|[a-z]+(?:-[a-z]+)*)', text.lower())
++    return m[1].replace(' ', '-') if m else text.strip().lower()
++
++
++def lab_order(lab):
++    """Sort key of lab lanes: XL-999 before XL-1000, and XL-001 before its retry XL-001B."""
++    m = re.fullmatch(r'XL-(\d+)(.*)', lab)
++    return int(m[1]), m[2]
+ 
+ 
+ class Wave:
+@@ -132,11 +156,18 @@
+     def __init__(self, data):
+         self.data, self.problems, self.shown = data, [], set()
+         self.chunks = {row[0]: row for row in tsv(HERE / 'xenwave-chunks.tsv') if row[0] != 'chunk id'}
+-        self.covers = {fields[0]: next(f for f in fields if f.startswith('after='))[6:].split(',')
+-                       for fields in queue_lines(HERE / 'xenwave.queue')
+-                       if fields[0].startswith('XV-') and any(f.startswith('after=') for f in fields)}
++        self.covers = {}
++        for fields in queue_lines(HERE / 'xenwave.queue'):
++            after = next((field[6:] for field in fields if field.startswith('after=')), None)
++            if fields[0].startswith('XV-') and after is not None:
++                self.covers[fields[0]] = [lane for lane in after.split(',') if chunk_of(lane)]  # finder lanes only
+         state = json.loads((HERE / 'xenwave-secondpass.json').read_text(encoding='utf-8'))
+         self.replaced_by, self.models = state['second_pass'], state['models']
++        for lane in sorted(self.replaced_by):
++            chain = [lane, *self.later_passes(lane)]
++            if self.replaced_by.get(chain[-1]) == lane == min(chain):
++                self.problems.append(f'xenwave-secondpass.json: the second passes form a loop: '
++                                     f'{" -> ".join([*chain, lane])}')
+         self.superseded = {lane for lane in self.replaced_by
+                            if any(self.done('verifiers', later) for later in self.later_passes(lane))}
+         self.active, self.outside_queue = self.verifier_groups()
+@@ -147,20 +178,29 @@
+         for finder, lanes in sorted(self.verified_by.items()):
+             if len(lanes) > 1:
+                 self.problems.append(f'{finder} has more than one finished verifier: {", ".join(lanes)}')
+-        self.verdict = self.verdicts()
+         self.labs_for, self.lab_results = self.lab_briefs()
++        self.verdict = self.verdicts()
+ 
+     def done(self, kind, lane):
+         return self.data[kind].get(lane, {}).get('status', '').startswith('done')
+ 
+     def later_passes(self, lane):
+-        while lane in self.replaced_by:
++        """The passes that replace lane, in order; the walk stops where xenwave-secondpass.json loops back."""
++        seen = [lane]
++        while self.replaced_by.get(lane) not in (None, *seen):
+             lane = self.replaced_by[lane]
++            seen.append(lane)
+             yield lane
+ 
+     def earlier_passes(self, lane):
+-        firsts = [first for first, second in self.replaced_by.items() if second == lane]
+-        return firsts + [earlier for first in firsts for earlier in self.earlier_passes(first)]
++        """The passes that lane replaced, directly or through other passes."""
++        return [first for first in self.replaced_by if first != lane and lane in self.later_passes(first)]
++
++    def queue_line(self, lane):
++        """The queue line that lists the finder lanes a verifier covers: its own, a later pass's, or the line of the
++        lane it retried."""
++        return next((name for name in (lane, *self.later_passes(lane), re.sub(r'-?[A-Z]$', '', lane))
++                     if name in self.covers), None)
+ 
+     def verifier_groups(self):
+         """Finished verifiers that still count, each with the finder lanes it covers."""
+@@ -168,8 +208,7 @@
+         for lane, info in sorted(self.data['verifiers'].items()):
+             if not info['status'].startswith('done') or lane in self.superseded:
+                 continue
+-            line = next((name for name in (lane, self.replaced_by.get(lane), re.sub(r'-?[A-Z]$', '', lane))
+-                         if name in self.covers), None)
++            line = self.queue_line(lane)
+             if line is None:
+                 self.problems.append(f'{lane} is finished, but no queue line lists its finder lanes: '
+                                      'its verdicts are not counted')
+@@ -186,23 +225,32 @@
+         return True if counts.get('other', 0) > 0 else 'unknown'
+ 
+     def verdicts(self):
+-        """(finder lane, lead) or (verifier lane, variant) -> the verdict that counts for it."""
++        """(finder lane, lead) or (verifier lane, variant) -> the verdict that counts for it: those of the verifiers
++        that count, and a replaced pass's verdict on a variant that a finished lab lane has a result for."""
+         verdict = {}
+-        for lane, finders in sorted(self.active.items()):
++        replaced = {lane for lane in self.superseded if self.done('verifiers', lane)}
++        for lane in sorted({*self.active, *replaced}):
+             owners = collections.defaultdict(list)
+-            for finder in finders:
++            for finder in self.active.get(lane, []):
+                 for lead in self.data['finders'].get(finder, {}).get('leads', []):
+                     owners[lead[0]].append(finder)
+-            for lead, word, note, source in self.data['verifiers'][lane]['verdicts']:
+-                if lead.startswith('V-'):
++            for lead, text, source in self.data['verifiers'][lane]['verdicts']:
++                if lead.startswith('V-') and (lane in self.active or self.lab_tested(lane, lead)):
+                     key = (lane, lead)
++                elif lane not in self.active:
++                    continue
+                 elif len(owners[lead]) == 1 and self.done('finders', owners[lead][0]):
+                     key = (owners[lead][0], lead)
+                 else:
+                     self.problems.append(f'{lane}: VERDICT {lead} is not a lead of one finished finder lane it '
+                                          'covers: not counted')
+                     continue
+-                old = verdict.setdefault(key, {'verdict': word, 'verifier': lane, 'note': note, 'source': source,
++                word = first_word(text)
++                if word not in VERIFIER_VERDICTS:
++                    self.problems.append(f'{lane}: VERDICT {lead} reads {text[:60]!r}, which starts with no verdict '
++                                         'word: counted as unrecognized verdict')
++                    word = 'unrecognized verdict'
++                old = verdict.setdefault(key, {'verdict': word, 'verifier': lane, 'source': source,
+                                                'cross_family': self.cross_family(lane)})
+                 if old['verdict'] not in (word, 'conflicting verdicts'):
+                     self.problems.append(f'{lead} has two verdicts: {old["verifier"]} {old["verdict"]}, {lane} {word}')
+@@ -229,8 +277,8 @@
+                 self.problems.append(f'{lab} is finished, but no brief lists its leads: its results are not counted')
+                 continue
+             words = collections.defaultdict(set)
+-            for lead, word in info['results']:
+-                words[lead].add(word)
++            for lead, text in info['results']:
++                words[lead].add(first_word(text))
+             for lead in info['hardware']:
+                 words.setdefault(lead, {'blocked'})
+             results[lab] = {}
+@@ -245,21 +293,34 @@
+                     self.problems.append(f'{lab} gives {lead} more than one result: {", ".join(sorted(words[lead]))}')
+                     results[lab][lead] = 'conflicting lab results'
+                 else:
+-                    results[lab][lead] = words[lead].pop()
++                    word = words[lead].pop()
++                    if word not in LAB_RESULTS:
++                        self.problems.append(f'{lab}: LAB {lead} reads {word!r}, which is no lab result: counted as '
++                                             'unrecognized lab result')
++                        word = 'unrecognized lab result'
++                    results[lab][lead] = word
+         return labs_for, results
+ 
++    def lab_lanes(self, verifier, lead):
++        """The lab lanes briefed for a lead of this verifier or of a pass it replaced, oldest first."""
++        return sorted({lab for name in [verifier, *self.earlier_passes(verifier)]
++                       for lab in self.labs_for.get((name, lead), [])}, key=lab_order)
++
++    def lab_tested(self, verifier, lead):
++        return any(lead in self.lab_results.get(lab, {}) for lab in self.lab_lanes(verifier, lead))
++
+     def lab(self, verifier, lead):
+         """The lab lane and result of a lead, from labs briefed by its verifier or by a pass that verifier replaced."""
+-        lanes = sorted({lab for name in [verifier, *self.earlier_passes(verifier)]
+-                        for lab in self.labs_for.get((name, lead), [])})
++        lanes = self.lab_lanes(verifier, lead)
+         self.shown.update((lab, lead) for lab in lanes)
+         found = {lab: self.lab_results[lab][lead] for lab in lanes if lead in self.lab_results.get(lab, {})}
+         definite = {lab: word for lab, word in found.items() if word != 'blocked'} or found
++        newest = max(definite, key=lab_order, default=None)
+         if len(set(definite.values())) > 1:
+             self.problems.append(f'{lead} has different lab results: {", ".join(sorted(set(definite.values())))}')
+-            return max(definite), 'conflicting lab results'
++            return newest, 'conflicting lab results'
+         if definite:
+-            return max(definite), definite[max(definite)]
++            return newest, definite[newest]
+         return (lanes[-1] if lanes else None), None
+ 
+     def tree_class(self, finders):
+@@ -276,8 +337,18 @@
+         return {'verdict': verdict['verdict'], 'verifier': verdict['verifier'],
+                 'cross_family': verdict['cross_family'], 'lab_lane': lab_lane, 'lab': result}
+ 
++    def variant_headers(self, lane):
++        """A verifier's variants from the ## LEAD headers of its VARIANTS.md (variant -> [where, summary], the first
++        header wins), and the variants that have two different headers."""
++        headers, clashes = {}, set()
++        for lead, where, summary in self.data['verifiers'][lane]['variants']:
++            if lead.startswith('V-') and headers.setdefault(lead, [where, summary]) != [where, summary]:
++                clashes.add(lead)
++        return headers, clashes
++
+     def leads(self):
+-        """Every lead of a finished finder lane, and every variant of a verifier that counts."""
++        """Every lead of a finished finder lane, every variant of a verifier that counts, and every variant of a
++        replaced pass that a finished lab lane has a result for."""
+         rows = []
+         for finder, info in sorted(self.data['finders'].items()):
+             if not self.done('finders', finder):
+@@ -288,25 +359,35 @@
+                 if verdict is None and self.verified_by.get(finder):
+                     self.problems.append(f'{self.verified_by[finder][0]} is finished but has no VERDICT line for {lead}')
+                 rows.append({'finder': finder, 'lead': lead, 'where': where, 'summary': summary, 'tree': tree,
+-                             'class': cls, **self.judged(lead, verdict, bool(self.verified_by.get(finder)))})
+-        for lane, finders in sorted(self.active.items()):
+-            tree, cls = self.tree_class(finders)
+-            headers = {lead: text for lead, text in self.data['verifiers'][lane]['variants'].items()
+-                       if lead.startswith('V-')}
+-            for lead in sorted(set(headers) | {lead for owner, lead in self.verdict if owner == lane}):
++                             'class': cls, 'replaced_by': None,
++                             **self.judged(lead, verdict, bool(self.verified_by.get(finder)))})
++        for lane in sorted({*self.active, *(owner for owner, lead in self.verdict if lead.startswith('V-'))}):
++            tree, cls = self.tree_class(self.covers.get(self.queue_line(lane), []))
++            headers, clashes = self.variant_headers(lane)
++            shown = {lead for owner, lead in self.verdict if owner == lane}
++            if lane in self.active:
++                shown, replaced_by = shown | set(headers), None
++            else:
++                replaced_by = [later for later in self.later_passes(lane) if self.done('verifiers', later)][-1]
++            for lead in sorted(shown):
+                 where, summary = headers.get(lead, ['', '(variant found by the verifier)'])
+                 if (lane, lead) not in self.verdict:
+                     self.problems.append(f'{lane} has a LEAD header but no VERDICT line for {lead}')
++                if lead in clashes:
++                    self.problems.append(f'{lane}: VARIANTS.md has two different LEAD headers for {lead}: the first '
++                                         'is shown')
+                 rows.append({'finder': None, 'lead': lead, 'where': where, 'summary': summary, 'tree': tree,
+-                             'class': cls, **self.judged(lead, self.verdict.get((lane, lead)), True)})
++                             'class': cls, 'replaced_by': replaced_by,
++                             **self.judged(lead, self.verdict.get((lane, lead)), True)})
+         return sorted(rows, key=lambda row: (row['lead'], row['finder'] or '', row['verifier'] or ''))
+ 
+     def chunk_counts(self):
+         """Per (tree, class): chunk counts, and the ledger verdicts of each chunk's latest finished finder lane."""
+         per_class = collections.defaultdict(collections.Counter)
+         functions = collections.defaultdict(collections.Counter)
+-        one_go = {row[0].strip() for lane in self.active for row in self.data['verifiers'][lane]['redo']
+-                  if xwp.ONE_GO_RE.search(row[1] + ' ' + row[2])}
++        one_go = {row[0].strip() for lane in self.active
++                  for row in self.data['verifiers'][lane]['redo'] + self.data['verifiers'][lane]['spot']
++                  if ONE_GO.search(' '.join(row[1:]))}
+         finished = collections.defaultdict(list)
+         for lane in self.data['finders']:
+             if self.done('finders', lane):
+@@ -326,7 +407,13 @@
+             if not lanes:
+                 continue
+             per_class[key]['finder done'] += 1
+-            functions[key].update(self.data['finders'][lanes[-1]]['ledger'])
++            for text, n in sorted(self.data['finders'][lanes[-1]]['ledger'].items()):
++                word = first_word(text)
++                if word not in LEDGER_VERDICTS:
++                    self.problems.append(f'{lanes[-1]}: {n} LEDGER.tsv rows have the verdict {text!r}: counted as '
++                                         'unrecognized verdict')
++                    word = 'unrecognized verdict'
++                functions[key][word] += n
+             if lanes[-1] in one_go:
+                 per_class[key]['ledger written in one go'] += 1
+             if redo_round(lanes[-1]):
+@@ -334,13 +421,22 @@
+         return per_class, functions
+ 
+     def spot_checks(self):
++        """Clean-row spot checks of the verifiers that count. A verifier's own verdict word on a sampled row (code-note,
++        needs-lab, ...) means it found a lead there; a row with nothing to sample is skipped, any other row reported."""
+         spot = collections.Counter()
+         for lane in sorted(self.active):
+-            for row in self.data['verifiers'][lane]['spot']:
+-                theirs, ours = first_word(row[2]), first_word(row[3])
++            for finder, function, theirs, ours, _ in self.data['verifiers'][lane]['spot']:
++                theirs, ours = first_word(theirs), first_word(ours)
++                if ours in SPOT_PLACEHOLDERS:
++                    continue
++                if ours in VERIFIER_VERDICTS - {'refuted'}:
++                    ours = 'lead'
+                 if {theirs, ours} <= LEDGER_VERDICTS:
+                     spot['sampled'] += 1
+                     spot['agree' if theirs == ours else 'disagree'] += 1
++                else:
++                    self.problems.append(f'{lane}: the SPOTCHECK.tsv row for {finder} {function} has the verdicts '
++                                         f'{theirs!r} and {ours!r}: not counted')
+         return spot
+ 
+     def summary(self):
+@@ -370,12 +466,13 @@
+             'second_passes_pending': sorted(lane for lane in self.replaced_by
+                                             if self.done('verifiers', lane) and lane not in self.superseded),
+             'findings': [row for row in wave if row['verdict'] == 'confirmed-source' or row['lab'] == 'reproduced'],
++            'variants_of_replaced_passes': [row for row in wave if row['replaced_by']],
+             'calibration': {**calibration, 'functions': dict(calibration_functions),
+                             'leads': [row for row in rows if row['tree'] == 'calib']},
+             'verifiers_outside_queue': self.outside_queue,
+             'verifiers_without_model_counts': sorted(lane for lane in self.active
+                                                      if self.cross_family(lane) == 'unknown'),
+-            'problems': self.problems,
++            'problems': list(dict.fromkeys(self.problems)),
+         }
+         return summary, wave
+ 
+@@ -394,8 +491,8 @@
+     cols = ['chunks', 'finder done', 'data only, not reviewed', 'ledger written in one go', 'redone']
+     words = sorted({w for v in summary['functions'].values() for w in v})
+     calibration = summary['calibration']
+-    md = [table('Not counted: the counts below leave these out', ['problem'], [[p] for p in summary['problems']])
+-          ] if summary['problems'] else []
++    md = [table('Problems: the counts below leave these out, or count them as unrecognized', ['problem'],
++                [[p] for p in summary['problems']])] if summary['problems'] else []
+     md += [table('Chunks per tree and class', ['tree class'] + cols,
+                  [[k] + [v.get(c, 0) for c in cols] for k, v in summary['per_class'].items()]),
+            table('Calibration chunks (scored separately, and in no other count here)', ['chunks', 'finder done', 'leads'],
+@@ -412,6 +509,13 @@
+                  ['lead', 'where', 'tree', 'verdict', 'lab', 'cross-family'],
+                  [[f['lead'], f['where'], f['tree'], f['verdict'], f['lab'] or '-', f['cross_family']]
+                   for f in summary['findings']])]
++    if summary['variants_of_replaced_passes']:
++        md += [table('Variants of replaced first passes, kept because a lab lane has a result for them',
++                     ['lead', 'where', 'verdict', 'found by', 'replaced by', 'lab lane', 'lab'],
++                     [[v['lead'], v['where'], v['verdict'], v['verifier'], v['replaced_by'], v['lab_lane'], v['lab']]
++                      for v in summary['variants_of_replaced_passes']]),
++               "A second pass doesn't reuse the first pass's variant ids, so it may list one of these defects again "
++               'under its own id.\n']
+     if summary['second_passes_pending']:
+         md.append('Second passes not finished yet, so these first passes still count: '
+                   + ', '.join(summary['second_passes_pending']) + '.\n')
+@@ -422,10 +526,13 @@
+ 
+ 
+ def write(path, text):
+-    """Replace path in one step, so a reader never sees half a file."""
+-    tmp = path.with_name(path.name + '.tmp')
+-    tmp.write_text(text, encoding='utf-8')
+-    os.replace(tmp, path)
++    """Replace path in one step, so a reader never sees half a file; the temporary name is this run's own."""
++    tmp = path.with_name(f'{path.name}.{os.getpid()}.tmp')
++    try:
++        tmp.write_text(text, encoding='utf-8')
++        os.replace(tmp, path)
++    finally:
++        tmp.unlink(missing_ok=True)
+ 
+ 
+ def main(out_dir):
+--- a/tests/test_coverage.py
++++ b/tests/test_coverage.py
+@@ -9,6 +9,7 @@
+ import pytest
+ 
+ SANDBOX = pathlib.Path(__file__).resolve().parent.parent
++SOURCE = pathlib.Path(os.environ.get('COVERAGE_UNDER_TEST', SANDBOX))  # ORIG/ runs these tests on the earlier code
+ HEADERS = {'LEDGER.tsv': 'function\tstart\tend\tcallers\tuntrusted inputs\tchecks\tverdict\treason',
+            'SPOTCHECK.tsv': 'lane\tfunction\treviewer verdict\tyour verdict\treason',
+            'REDO.tsv': 'lane\tfunction\treason'}
+@@ -35,7 +36,7 @@
+         self.here, self.runs, self.out = root / 'orchestrator', root / 'runs', root / 'out'
+         (self.here / 'briefs').mkdir(parents=True)
+         for name in ('xenwave_coverage.py', 'xenwave_prompts.py'):
+-            shutil.copy(SANDBOX / name, self.here / name)
++            shutil.copy(SOURCE / name, self.here / name)
+         self.put(self.here / 'xenwave-chunks.tsv', ['chunk id\ttree\tclass\tfiles and line ranges\tfunctions\tlines']
+                  + [f'{chunk}\t{tree}\t{cls}\txen/f.c:1-90\t2\t90' for chunk, tree, cls in CHUNKS])
+         self.put(self.here / 'xenwave.queue', QUEUE)
+@@ -86,8 +87,8 @@
+         self.verifier('XV-002B', DONE, verdicts=verdicts, spot=[('XF44-0011', 'd1', 'clean', 'clean')],
+                       variants=[('V-002B-01', 'xen/common/d.c:401', 'second-pass variant', 'code-note')])
+ 
+-    def run(self):
+-        env = {**os.environ, 'XENWAVE_LAB_HOST': 'local', 'XENWAVE_RUNS': str(self.runs)}
++    def run(self, **env):
++        env = {**os.environ, 'XENWAVE_LAB_HOST': 'local', 'XENWAVE_RUNS': str(self.runs), **env}
+         return subprocess.run([sys.executable, '-B', str(self.here / 'xenwave_coverage.py'), str(self.out)],
+                               env=env, capture_output=True, text=True, timeout=120)
+ 
+@@ -272,11 +273,21 @@
+     assert (lead(cov, 'X44-0011-02')['verifier'], lead(cov, 'X44-0011-02')['lab']) == ('XV-002B', 'reproduced')
+ 
+ 
+-def test_lab_result_of_a_replaced_variant_is_reported(world):
++def test_variant_of_a_replaced_pass_stays_when_a_lab_has_a_result_for_it(world):
+     world.finish_second_pass()
+     world.lab('XL-002', LAB_DONE, ['## LAB X44-0011-02: reproduced', '## LAB V-002-01: reproduced'])
+     cov, proc = world.coverage()
+-    assert proc.returncode == 2 and any('V-002-01' in p for p in cov['summary']['problems'])
++    row = lead(cov, 'V-002-01')
++    assert (proc.returncode, row['verifier'], row['replaced_by'], row['lab'],
++            [f['lead'] for f in cov['summary']['findings'] if f['replaced_by']]) == (
++        0, 'XV-002', 'XV-002B', 'reproduced', ['V-002-01'])
++
++
++def test_lab_result_for_a_lead_no_row_has_is_reported(world):
++    world.lab_brief('XL-005', 'XV-002', ['V-002-07'])
++    world.lab('XL-005', LAB_DONE, ['## LAB V-002-07: reproduced'])
++    cov, proc = world.coverage()
++    assert proc.returncode == 2 and any('V-002-07' in p for p in cov['summary']['problems'])
+ 
+ 
+ def test_lead_of_a_lab_blocked_on_hardware_shows_blocked(world):
+@@ -345,3 +356,149 @@
+ def test_variant_takes_the_tree_and_class_of_its_verifiers_finder_lanes(world):
+     cov, _ = world.coverage()
+     assert (lead(cov, 'V-002-01')['tree'], lead(cov, 'V-002-01')['class']) == ('r44', 'G')
++
++
++# Second review round: R1, R2 and N1 to N7 of coverage-fix2/REVIEW.md.
++
+<email>('line, result', [('## LAB X44-0001-01: not reproduced', 'not-reproduced'),
++                                          ('## LAB X44-0001-01: reproduced.', 'reproduced')])
++def test_lab_line_is_read_as_the_lab_brief_writes_it(world, line, result):
++    world.lab('XL-001', LAB_DONE, [line])
++    cov, proc = world.coverage()
++    assert (proc.returncode, lead(cov, 'X44-0001-01')['lab']) == (0, result)
++
++
+<email>('text', ['refuted.', '**refuted**'])
++def test_verdict_is_read_as_the_verifier_brief_writes_it(world, text):
++    world.put(world.runs / 'XV-005' / 'VERIFY.md', [f'VERDICT X44-0044-01: {text}'])
++    cov, proc = world.coverage()
++    assert (proc.returncode, lead(cov, 'X44-0044-01')['verdict']) == (0, 'refuted')
++
++
++def test_ledger_verdict_with_punctuation_counts_as_its_word(world):
++    world.finder('XF44-0001', [('a1', 'clean,'), ('a2', 'lead')], [('X44-0001-01', 'xen/common/a.c:10', 'first lead')])
++    cov, proc = world.coverage()
++    assert (proc.returncode, cov['summary']['functions']['r44 G']) == (0, {'clean': 5, 'lead': 7, 'unreachable': 1})
++
++
++def test_unknown_verdict_word_is_counted_as_unrecognized_and_reported(world):
++    world.put(world.runs / 'XV-005' / 'VERIFY.md', ['VERDICT X44-0044-01: refutd'])
++    cov, proc = world.coverage()
++    assert (proc.returncode, lead(cov, 'X44-0044-01')['verdict']) == (2, 'unrecognized verdict')
++
++
++def test_unknown_lab_word_is_counted_as_unrecognized_and_reported(world):
++    world.lab('XL-001', LAB_DONE, ['## LAB X44-0001-01: inconclusive'])
++    cov, proc = world.coverage()
++    assert (proc.returncode, lead(cov, 'X44-0001-01')['lab']) == (2, 'unrecognized lab result')
++
++
++def test_unknown_ledger_word_is_counted_as_unrecognized_and_reported(world):
++    world.finder('XF44-0001', [('a1', 'maybe'), ('a2', 'lead')], [('X44-0001-01', 'xen/common/a.c:10', 'first lead')])
++    cov, proc = world.coverage()
++    assert (proc.returncode, cov['summary']['functions']['r44 G'].get('unrecognized verdict')) == (2, 1)
++
++
++def test_spot_check_rows_with_a_verifier_word_or_punctuation_count(world):
++    world.put(world.runs / 'XV-005' / 'SPOTCHECK.tsv', [
++        HEADERS['SPOTCHECK.tsv'], 'XF44-0044\te1\tclean\tlead(code-note)\tindex unchecked',
++        'XF44-0044\te2\tclean\tcode-note\tindex unchecked', 'XF44-0044\te3\tclean\tclean,\trow is right'])
++    cov, proc = world.coverage()
++    assert (proc.returncode, cov['summary']['spot_checks']) == (0, {'sampled': 7, 'agree': 5, 'disagree': 2})
++
++
++def test_spot_check_rows_with_nothing_to_sample_give_no_problem(world):
++    world.put(world.runs / 'XV-005' / 'SPOTCHECK.tsv', [
++        HEADERS['SPOTCHECK.tsv'], 'XF44-0044\t(no clean rows)\tnone\tnone\t-',
++        'XF44-0044\t(no clean or unreachable rows)\tlead 2, not-built 2\tnothing to sample\t-',
++        'XF44-0044\te1\tclean\t-\tnot sampled'])
++    assert world.run().returncode == 0
++
++
++def test_repeated_bad_verdict_line_is_reported_once(world):
++    world.put(world.runs / 'XV-005' / 'VERIFY.md', ['VERDICT X44-0044-01: refutd', '', 'VERDICT X44-0044-01: refutd'])
++    cov, _ = world.coverage()
++    assert len([p for p in cov['summary']['problems'] if 'X44-0044-01' in p]) == 1
++
++
++def test_spot_check_row_with_an_unknown_verdict_is_reported(world):
++    world.put(world.runs / 'XV-005' / 'SPOTCHECK.tsv',
++              [HEADERS['SPOTCHECK.tsv'], 'XF44-0044\te1\tclean\tmaybe\tunsure'])
++    cov, proc = world.coverage()
++    assert proc.returncode == 2 and any('XF44-0044 e1' in p for p in cov['summary']['problems'])
++
++
++def test_plain_file_named_like_a_lane_is_skipped(world):
++    (world.runs / 'XV-notes.txt').write_text('notes\n')
++    assert world.run().returncode == 0
++
++
++def test_non_finder_lane_in_an_after_list_is_ignored(world):
++    world.put(world.here / 'xenwave.queue',
++              [line.replace('after=XF44-0011', 'after=XF44-0011,PREP-01') for line in QUEUE])
++    cov, proc = world.coverage()
++    assert (proc.returncode, lead(cov, 'V-002-01')['tree']) == (0, 'r44')
++
++
++def test_second_different_lead_header_for_a_variant_is_reported(world):
++    with open(world.runs / 'XV-002' / 'VARIANTS.md', 'a') as f:
++        f.write('## LEAD V-002-01 | xen/common/d.c:999 | another place\n')
++    cov, proc = world.coverage()
++    assert (proc.returncode, lead(cov, 'V-002-01')['where']) == (2, 'xen/common/d.c:400')
++
++
+<email>('finished', [False, True], ids=['labs running', 'labs finished'])
++def test_newest_lab_lane_is_picked_by_number(world, finished):
++    for lab in ('XL-999', 'XL-1000'):
++        world.lab_brief(lab, 'XV-001B', ['X44-0002-01'])
++        if finished:
++            world.lab(lab, 'done: 0 reproduced, 1 not reproduced, 0 blocked', ['LAB X44-0002-01: not-reproduced'])
++    cov, _ = world.coverage()
++    assert lead(cov, 'X44-0002-01')['lab_lane'] == 'XL-1000'
++
++
++def test_first_of_three_passes_takes_the_queue_line_of_the_last(world):
++    world.put(world.here / 'xenwave.queue', [line.replace('XV-005 ', 'XV-077C ') for line in QUEUE])
++    world.state['second_pass'].update({'XV-077': 'XV-077B', 'XV-077B': 'XV-077C'})
++    world.save_state()
++    (world.runs / 'XV-005').rename(world.runs / 'XV-077')
++    cov, proc = world.coverage()
++    assert (proc.returncode, lead(cov, 'X44-0044-01')['verifier']) == (0, 'XV-077')
++
++
++def test_loop_in_the_second_pass_state_is_reported(world):
++    world.finish_second_pass()
++    world.state['second_pass']['XV-002B'] = 'XV-002'
++    world.save_state()
++    cov, proc = world.coverage()
++    assert proc.returncode == 2 and any('loop' in p for p in cov['summary']['problems'])
++
++
++def test_temporary_file_left_by_another_run_does_not_stop_this_one(world):
++    (world.out / 'coverage.json.tmp').mkdir(parents=True)
++    assert world.run().returncode == 0
++
++
++def test_lab_report_of_the_wrong_shape_fails_without_a_traceback(world, tmp_path):
++    fake = tmp_path / 'bin' / 'bash'
++    world.put(fake, ['#!/bin/sh', 'cat > /dev/null', "echo '[]'"])
++    fake.chmod(0o755)
++    proc = world.run(PATH=f'{fake.parent}:{os.environ["PATH"]}')
++    assert (proc.returncode, 'Traceback' in proc.stderr, (world.out / 'coverage.json').exists()) == (1, False, False)
++
++
+<email>('reason, one_go', [
++    ('row is right; ledger written in one go', 1),
++    ("LEDGER.times in 8 batches, not one row per function; not in one go by the brief's test", 0)])
++def test_one_go_ledger_noted_in_a_spot_check_reason_counts(world, reason, one_go):
++    world.put(world.runs / 'XV-001B' / 'SPOTCHECK.tsv',
++              [HEADERS['SPOTCHECK.tsv'], f'XF44-0002\tb1\tclean\tclean\t{reason}'])
++    cov, _ = world.coverage()
++    assert cov['summary']['per_class']['r44 G'].get('ledger written in one go', 0) == one_go
++
++
++def test_redo_row_mentioning_one_go_without_the_briefs_words_is_no_one_go_flag(world):
++    world.put(world.runs / 'XV-001B' / 'REDO.tsv', [
++        HEADERS['REDO.tsv'], 'XF44-0002\tb1\tmarked clean although it misses the index check; not written in one go'])
++    cov, _ = world.coverage()
++    assert cov['summary']['per_class']['r44 G'].get('ledger written in one go', 0) == 0

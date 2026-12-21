@@ -26,7 +26,7 @@ bash /root/xl003/run-msileak.sh TAG LABEL sys-usb PIRQ CALLS     # X44-0011-02
 bash /root/xl003/sysnet-after.sh TAG sys-usb PIRQ                # X44-0011-02, effect on sys-net
 ```
 
-## LAB X44-0020-01: reproduced
+LAB X44-0020-01: reproduced
 
 For a 32-bit PAE guest, `compat_poll()` makes Xen walk the guest page tables for the linear address 0x100000000, and the walker reads PDPT slot 4, one past the four slots PAE has. When the PDPT sits in the last 32 bytes of its page, slot 4 is the first 8 bytes of the next machine frame, and Xen reads it.
 
@@ -57,7 +57,7 @@ Evidence tier: live run of the shipped release hypervisor in a nested Qubes OS R
 
 To test a fix: install the fixed hypervisor in a lab dom0 that has these files in /root/xl003, reboot, then run `bash /root/xl003/run-pae.sh fix`. After a fix, every arm prints `no difference` and the test ends with `Success: no slot beyond the 4 PAE entries made a difference` and `Test result: SUCCESS`.
 
-## LAB V-002-01: reproduced
+LAB V-002-01: reproduced
 
 For a 32-bit PAE guest, `compat_memory_op(XENMEM_exchange)` reads extent `i` at `extent_start + 4 * i` in 64-bit arithmetic. That reaches PDPT slots past 3, up to slot 19, including a slot in the next machine frame.
 
@@ -89,7 +89,7 @@ Normal path: the same exchange with its one pfn (0x7fffffff) in a buffer below 4
 
 Evidence tier: the same as X44-0020-01, from the same runs. To test a fix, run the same command; after a fix, B1-B3 print `no difference`. X44-0066-01 (lane XF44-0066, the same `guest_l3_table_offset()` macro) is covered by these runs too.
 
-## LAB X44-0011-02: reproduced
+LAB X44-0011-02: reproduced
 
 A device-model domain can make Xen allocate host MSI IRQs that are never freed. `PHYSDEVOP_map_pirq` (type MSI, index -1) on a pirq that is already mapped on its target returns 0. The IRQ that `allocate_and_map_msi_pirq()` created for the call stays allocated, also after the calling domain is destroyed. Once the pool (1640 MSI IRQs on this lab) is empty, other qubes can't set up MSI or MSI-X: after a restart, sys-net's network card gets no interrupts.
 

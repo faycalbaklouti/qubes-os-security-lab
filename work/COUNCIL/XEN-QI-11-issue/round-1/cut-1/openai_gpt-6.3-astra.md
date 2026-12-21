@@ -1,0 +1,8 @@
+REPLACE "R4.3, current `xen-hypervisor` 4.19.6-9.fc41. The tests ran on 4.19.6-7.fc41." WITH "R4.3, `xen-hypervisor` 4.19.6-9.fc41 (tested on 4.19.6-7.fc41)." because both versions fit on one line.
+REPLACE "A compromised net qube or USB qube can crash Xen, which stops the whole machine and every qube." WITH "A compromised net or USB qube can crash Xen, stopping the machine and all qubes." because the repeated noun and relative clause add nothing.
+REPLACE "The shipped hypervisor (4.19.6-7.fc41) crashed in 3 of 3 runs," WITH "The shipped hypervisor crashed in all three runs," because the release section already names the tested version.
+REPLACE "The proof page has the setup, the runs and their logs:" WITH "Setup, runs and logs:" because the link immediately follows.
+REPLACE "Xen crashes with a general protection fault, and the whole machine stops. The crash shows the list poison value in one register." WITH "Xen crashes with a general protection fault. One register holds the list poison value." because the summary already states that the whole machine stops.
+REPLACE "There is no upstream fix and no XSA yet (the newest is XSA-552 of 15 Dec)." WITH "No upstream fix or XSA yet (latest: XSA-552, 15 Dec)." because the shorter form keeps the status and date.
+REPLACE "Xen's own rules count a host crash that an unprivileged guest can trigger as a security issue." WITH "Xen treats host crashes triggered by unprivileged guests as security issues." because the shorter sentence preserves the distinction from Qubes OS policy.
+REPLACE "There is no acknowledgement on record as of 21 Dec." WITH "No acknowledgement on record as of 21 Dec." because the introductory words add nothing.
