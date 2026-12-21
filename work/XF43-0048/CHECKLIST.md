@@ -1,0 +1,77 @@
+# Bug-Class Checklist — X43-0048 (`xen/arch/x86/include/asm/irq.h:1-235`)
+
+Chunk: `X43-0048` (`trees/r43`, `xen/arch/x86/include/asm/irq.h:1-235`, 1 function: `arch_move_irqs` at line 228, plus macros, constants, struct definitions, and declarations).
+
+## a. Sizes, counts, and indices from a guest (overflow, truncation, signedness, off-by-one, missing upper bound)
+- Checked `domain_irq_to_pirq(d, irq)` (`xen/arch/x86/include/asm/irq.h:211-214`) and `domain_pirq_to_irq(d, pirq)` (`asm/irq.h:210`) together with `PIRQ_ALLOCATED` (`asm/irq.h:215`), and traced every caller in `r43`: `map_domain_pirq()` (`xen/arch/x86/irq.c:2179-2224`), `unmap_domain_pirq()` (`irq.c:2391,2455-2477`), `allocate_pirq()` (`irq.c:2902-2953`), `allocate_and_map_gsi_pirq()` (`irq.c:2955-2996`), `allocate_and_map_msi_pirq()` (`irq.c:2998-3055`), `prepare_domain_irq_pirq()`/`set_domain_irq_pirq()`/`clear_domain_irq_pirq()`/`cleanup_domain_irq_pirq()` (`irq.c:1297-1339`), `do_IRQ_guest()` (`irq.c:1945`), `irq_guest_eoi_timer_fn()` (`irq.c:1220`), `dump_irqs()` (`irq.c:2557`), `pt_irq_create_bind()` (`xen/drivers/passthrough/x86/hvm.c:228`), and `PHYSDEVOP_map_pirq` / `PHYSDEVOP_unmap_pirq` (`xen/arch/x86/physdev.c:91-162,302-366`). `domain_irq_to_pirq()` uses `0` as its "unmapped" sentinel, while `map_domain_pirq()`, `unmap_domain_pirq()`, `allocate_pirq()`, and `pt_irq_create_bind()` accept `pirq == 0` (`pirq < 0` instead of `pirq <= 0`), and `unmap_domain_pirq()` negates `-pirq` (`-0 == 0`) on forced unbind. This allows a stub domain to alias two PIRQs (`0` and `1`) onto the same physical IRQ and cause a NULL pointer dereference in `clear_domain_irq_pirq()` -> `radix_tree_replace_slot()` or `do_IRQ_guest()`.
+- Checked `domain_emuirq_to_pirq(d, emuirq)` (`asm/irq.h:218-221`), `domain_pirq_to_emuirq(d, pirq)` (`asm/irq.h:216-217`), and constants `IRQ_UNBOUND (-1)`, `IRQ_PT (-2)`, `IRQ_MSI_EMU (-3)` (`asm/irq.h:222-224`) across `map_domain_emuirq_pirq()` (`irq.c:2788-2845`), `unmap_domain_pirq_emuirq()` (`irq.c:2848-2881`), `hvm_inject_msi()` (`xen/arch/x86/hvm/irq.c:373-415`), `physdev_hvm_map_pirq()` (`physdev.c:28-88`), and `PHYSDEVOP_eoi` (`physdev.c:193-204`). `domain_emuirq_to_pirq()` uses `IRQ_UNBOUND (-1)` on miss, so `pirq == 0` does not collide with the not-found sentinel. Noted that `map_domain_emuirq_pirq()`/`unmap_domain_pirq_emuirq()` in `irq.c:2807,2823,2876` only skip `IRQ_PT` and not `IRQ_MSI_EMU`, which inserts `(unsigned long)-3` (`0xfffffffffffffffdUL`) into `d->arch.hvm.emuirq_pirq`; checked `xen/common/radix-tree.c:89-185,570-650,692-710` (`height_to_maxindex[11] == ~0UL`, `path[12]`) and verified no OOB, shift UB, or crash occurs (only functional breakage for a second `IRQ_MSI_EMU` PIRQ and 11 radix-tree nodes bounded per domain).
+- Checked `IO_APIC_IRQ(irq)` (`asm/irq.h:17-19`) and `platform_legacy_irq(irq)` (`asm/irq.h:111`): `platform_legacy_irq(irq)` is `((irq) < 16)` without a lower-bound check, so a negative signed `irq` would take the `1 << (irq)` branch in `IO_APIC_IRQ`. Audited every caller in `r43`: `irq_to_vector()` (`irq.c:369,372`, checked `irq < 0 || irq >= nr_irqs`), `irq_get_used_vector_mask()` (`irq.c:513`, `desc->irq >= 0`), `init_domain_irq_mapping()` (`irq.c:1350,1354`, `i` in `1..15`), `io_apic.c:763,1096,1104,1619,1870,1871,2310,2333,2359` (boot-only, `desc->irq >= 0`, or dom0-only `mp_register_gsi(u32 gsi, ...)` with `setup_gsi.gsi < 0 || setup_gsi.gsi >= nr_irqs_gsi` at `physdev.c:567`), `vpt.c:379` (`irq = earliest_pt->irq` where `pt->irq` is `u8`, `asm/hvm/vpt.h:32`), `hvm/irq.c:745`, `mpparse.c:460,1005,1065`, and `i8259.c:401`. No guest-reachable caller can supply a negative `irq`.
+- Checked `MSI_IRQ(irq)` (`asm/irq.h:21`, unsigned comparison against `unsigned int nr_irqs_gsi`/`nr_irqs` safely handles negative `int`), `LEGACY_VECTOR(irq)` (`asm/irq.h:23`, callers restricted to `0..15`), `vmask_t` (`asm/irq.h:25-27`, `X86_NR_VECTORS`), `vector_irq_t` (`asm/irq.h:99`), `struct arch_irq_desc` fields (`asm/irq.h:69-90`), `struct arch_pirq` (`asm/irq.h:148-156`), and `arch_move_irqs()` (`asm/irq.h:228`, empty stub).
+- Leads produced: `X43-0048-01`.
+
+## b. Guest-controlled array indices without `array_index_nospec()` or `evaluate_nospec()`
+- Checked all indexing and lookup constructs in `xen/arch/x86/include/asm/irq.h:1-235`: `IO_APIC_IRQ`, `MSI_IRQ`, `LEGACY_VECTOR`, `vmask_t`, `vector_irq_t`, `domain_pirq_to_irq`, `domain_irq_to_pirq`, `domain_pirq_to_emuirq`, `domain_emuirq_to_pirq`, `pirq_dpci`, `dpci_pirq`, and `arch_move_irqs`.
+- Traced `domain_pirq_to_irq`, `domain_irq_to_pirq`, `domain_pirq_to_emuirq`, and `domain_emuirq_to_pirq` into `radix_tree_lookup()` -> `radix_tree_lookup_element()` (`xen/common/radix-tree.c:190-222`): every slot offset is bit-masked with `RADIX_TREE_MAP_MASK` (`0x3f` for `slots[64]`), and `height` is read from hypervisor-internal `node->height`, so guest-controlled indices cannot index out of bounds even speculatively.
+- Checked `vector_irq` (`asm/irq.h:99-100`): indexed only by hardware interrupt vectors (`0..255`), not guest-controlled values.
+- Checked `arch_move_irqs()` (`asm/irq.h:228`): empty body.
+- Leads produced: none.
+
+## c. Guest memory read twice (double fetch) and guest handle copy checks
+- Checked the entire header `xen/arch/x86/include/asm/irq.h:1-235` for any `copy_from_guest`, `copy_to_guest`, `__copy_*`, `guest_handle_okay`, or guest pointer dereferences: none exist in this file.
+- Checked all function-like macros in `asm/irq.h` for repeated argument evaluation (`IO_APIC_IRQ` lines 17-19, `MSI_IRQ` line 21, `pirq_dpci` line 158) across every call site in `r43`: all callers pass local variables, struct members, or pure pointer expressions, never guest-memory reads or side-effecting expressions. `domain_pirq_to_irq`, `domain_irq_to_pirq`, `domain_pirq_to_emuirq`, `domain_emuirq_to_pirq`, `dpci_pirq`, `LEGACY_VECTOR`, and `platform_legacy_irq` evaluate each argument once.
+- Checked `arch_move_irqs()` (`asm/irq.h:228`): empty body.
+- Leads produced: none.
+
+## d. Locking (missing lock, lock order, dropped lock, RCU, teardown races, UAF)
+- Checked `lock_vector_lock()` and `unlock_vector_lock()` (`asm/irq.h:193-195`, defined in `xen/arch/x86/irq.c:91-102`): audited all callers in `r43` — only `start_secondary()` (`xen/arch/x86/smpboot.c:414,417`) during AP bringup with local IRQs disabled.
+- Checked `struct arch_irq_desc` (`asm/irq.h:69-90`): verified `u8 move_in_progress : 1` (line 83) and `s8 used` (line 84) reside in separate bytes so 1-byte atomic updates on `used` (`cmpxchg` in `create_irq` at `irq.c:269`, `write_atomic` in `_clear_irq_vector` at `irq.c:243`) do not race with `desc->lock`-protected updates to `move_in_progress`.
+- Checked locking and RCU discipline across all callers of `domain_pirq_to_irq`, `domain_irq_to_pirq`, `domain_pirq_to_emuirq`, and `domain_emuirq_to_pirq` (`asm/irq.h:210-221`): all tree mutations hold `write_lock(&d->event_lock)`; lockless readers (`physdev.c:269-270`, `domctl.c:546,574`, `irq.c:2966`, `common/domctl.c:489`, `iocap.h:67`) run in non-preemptible hypercall context while both `radix_tree_node` (`common/radix-tree.c:73`) and `struct pirq` (`common/domain.c:2131`) are freed via `call_rcu`, and hard-IRQ readers (`irq.c:1220,1945`) hold `desc->lock`.
+- Checked domain teardown interaction for `domain_irq_to_pirq` (`asm/irq.h:211-214`): when `pirq == 0` is forced-unbound and another PIRQ (`1`) aliases the same physical IRQ, teardown runs `domain_kill()` -> `domain_relinquish_resources()` (`arch/x86/domain.c:2417`) -> `pci_release_devices()` (`drivers/passthrough/pci.c:978`) -> `arch_pci_clean_pirqs()` (`drivers/passthrough/x86/hvm.c:1049`) -> `pirq_guest_unbind(d, info0)` (`irq.c:1827-1860`), deleting the shared `d->arch.irq_pirq` slot before `complete_domain_destroy()` -> `arch_domain_destroy()` (`arch/x86/domain.c:938`) -> `free_domain_pirqs()` (`irq.c:2496-2509`) -> `unmap_domain_pirq(d, 1)` dereferences `NULL` in `clear_domain_irq_pirq()` -> `radix_tree_replace_slot()`.
+- Checked `arch_move_irqs()` (`asm/irq.h:228`): takes no locks and accesses no state.
+- Leads produced: `X43-0048-01`.
+
+## e. Reference counts (page, domain, RCU, grant map counts)
+- Checked `xen/arch/x86/include/asm/irq.h:1-235` for any page, domain, RCU, or grant reference operations: none are performed in this header.
+- Checked `struct arch_irq_desc.creator_domid` (`asm/irq.h:89`): weak domain ID reference; verified `destroy_irq()` (`xen/arch/x86/irq.c:321-338`) balances `rcu_lock_domain_by_id()` with `rcu_unlock_domain()`.
+- Checked `arch_move_irqs()` (`asm/irq.h:228`): empty body.
+- Leads produced: none.
+
+## f. Error paths that leave state half-updated
+- Checked `xen/arch/x86/include/asm/irq.h:1-235`: `arch_move_irqs()` has no error paths, and all macros in the header are read-only lookups/predicates.
+- Checked how `domain_irq_to_pirq()` (`asm/irq.h:211-214`) interacts with error and forced-unbind paths in `unmap_domain_pirq()` (`irq.c:2460-2466`) and `map_domain_pirq()` (`irq.c:2186-2224`): on `forced_unbind` of `pirq == 0`, storing `radix_tree_int_to_ptr(-0)` leaves `d->arch.irq_pirq[irq]` indistinguishable from unmapped while `info0->arch.irq == -irq` still references that slot; a subsequent `map_domain_pirq()` bypasses the already-mapped check and ignores `-EEXIST` in `prepare_domain_irq_pirq()`, leaving `info0` and `info1` pointing to the same `irq` slot.
+- Checked `PIRQ_ALLOCATED (-1)` (`asm/irq.h:215`): verified `PHYSDEVOP_get_free_pirq` (`physdev.c:593`) sets `info->arch.irq = PIRQ_ALLOCATED`, and checked that `evtchn_bind_pirq` (`event_channel.c:610,640`), `XEN_DOMCTL_bind_pt_irq` (`domctl.c:546-553`), and `unmap_domain_pirq` (`irq.c:2398`) prevent a `PIRQ_ALLOCATED` PIRQ from reaching `pirq_guest_unbind` where `-pirq->arch.irq` would become `1`.
+- Leads produced: `X43-0048-01`.
+
+## g. Hypercall continuations, preemption, and unbounded guest-controlled work
+- Checked `xen/arch/x86/include/asm/irq.h:1-235`: contains no loops, hypercall continuations, or guest-controlled iteration counts.
+- Checked `arch_move_irqs()` (`asm/irq.h:228`): empty body.
+- Leads produced: none.
+
+## h. `ASSERT()`-only checks and guest-reachable `BUG()`, `BUG_ON()`, `domain_crash()`, or `panic()` paths
+- Checked `xen/arch/x86/include/asm/irq.h:1-235`: contains no `ASSERT()`, `BUG()`, `BUG_ON()`, `domain_crash()`, or `panic()` invocations directly.
+- Checked `radix_tree_ptr_to_int()` (`xen/include/xen/radix-tree.h:174-178`) invoked by `domain_irq_to_pirq()` (`asm/irq.h:213`) and `domain_emuirq_to_pirq()` (`asm/irq.h:220`): its `ASSERT(((long)ptr & 0x3) == 0x2)` holds for every slot because all insertions into `d->arch.irq_pirq` and `d->arch.hvm.emuirq_pirq` use `radix_tree_int_to_ptr()`.
+- Checked crash paths triggered through `domain_irq_to_pirq()` (`asm/irq.h:211-214`): in Qubes release builds (`CONFIG_DEBUG` unset in `trees/r43/xen/.config`), aliasing `pirq == 0` and `pirq == 1` onto the same physical IRQ reaches a deterministic NULL pointer dereference in `clear_domain_irq_pirq()` -> `radix_tree_replace_slot(NULL, ...)` (`irq.c:1329-1331`, `radix-tree.h:158`) and in `do_IRQ_guest()` (`irq.c:1945-1948`).
+- Leads produced: `X43-0048-01`.
+
+## i. Data copied to a guest that was not fully initialized
+- Checked all type definitions in `xen/arch/x86/include/asm/irq.h:1-235` (`vmask_t` lines 25-27, `struct arch_irq_desc` lines 69-90, `vector_irq_t` line 99, `struct arch_pirq` / `struct hvm_pirq` lines 148-156): all are hypervisor-internal structures and none are copied to guest memory.
+- Checked `arch_move_irqs()` (`asm/irq.h:228`): empty body.
+- Leads produced: none.
+
+## j. 32-bit compat translation; PV, HVM, and PVH path differences; other vCPUs
+- Checked `struct arch_pirq` (`asm/irq.h:148-156`), `pirq_dpci()` (`asm/irq.h:158`), `dpci_pirq()` (`asm/irq.h:159`), `domain_pirq_to_emuirq()` (`asm/irq.h:216-217`), and `domain_emuirq_to_pirq()` (`asm/irq.h:218-221`) against PV vs HVM allocation size in `alloc_pirq_struct()` (`xen/arch/x86/irq.c:1377-1393`, which allocates only `offsetof(struct pirq, arch.hvm)` for PV domains). Audited every call site of `pirq_dpci`, `dpci_pirq`, `domain_pirq_to_emuirq`, `domain_emuirq_to_pirq`, and `arch.hvm.*` in `r43`: all are guarded by `is_hvm_domain(d)` (including `dm_op()` at `arch/x86/hvm/dm.c:359`, `domctl.c:539,577`, `physdev.c:145,193,268`, `irq.c:2795,2855`, `domain.c:984`, and `drivers/passthrough/x86/hvm.c:770,1042`).
+- Checked 32-bit compat path (`xen/arch/x86/x86_64/physdev.c` -> `compat_physdev_op`, built for HVM 32-bit guests while `CONFIG_PV32` is unset in `r43`): forwards directly to `physdev_map_pirq()` / `physdev_unmap_pirq()`.
+- Checked PV vs HVM/PVH reachability for `arch_move_irqs(struct vcpu *v)` (`asm/irq.h:228`): called from `vcpu_move_irqs()` (`xen/common/sched/core.c:636`) during `sched_context_switch()` (`core.c:2392`) and `sched_move_irqs()` (`core.c:645`, migrating remote vCPUs); verified x86 performs PV/evtchn PIRQ migration in `evtchn_move_pirqs()` (`core.c:637`) and HVM passthrough PIRQ migration in `hvm_migrate_pirqs()` (`vmx/vmcs.c:1897`, `svm/svm.c:990`).
+- Checked PV stub domain vs HVM/PVH domain reachability for `domain_irq_to_pirq()` (`asm/irq.h:211-214`): an HVM guest calling `PHYSDEVOP_map_pirq` on itself routes to `physdev_hvm_map_pirq()` (`physdev.c:96`), which uses `domain_emuirq_to_pirq()` (returning `IRQ_UNBOUND (-1)`), whereas a PV64 stub domain targeting its HVM driver domain (`sys-net` / `sys-usb`) routes to `allocate_and_map_{gsi,msi}_pirq()` -> `allocate_pirq()` / `map_domain_pirq()` (`irq.c`), which use `domain_irq_to_pirq()` (returning `0`).
+- Leads produced: `X43-0048-01`.
+
+## k. XSM checks on stub-domain and driver-domain paths
+- Checked `xen/arch/x86/include/asm/irq.h:1-235`: contains no hypercall handlers or `xsm_*` calls directly.
+- Audited all XSM checks on hypercall paths reaching `asm/irq.h` PIRQ helpers under Qubes defaults (`CONFIG_XSM` unset -> `xen/include/xsm/dummy.h`): `xsm_map_domain_pirq(XSM_DM_PRIV, d)` (`dummy.h:454`), `xsm_unmap_domain_pirq(XSM_DM_PRIV, d)` (`dummy.h:468`), `xsm_bind_pt_irq(XSM_DM_PRIV, d, bind)` (`dummy.h:475`), `xsm_unbind_pt_irq(XSM_DM_PRIV, d, bind)` (`dummy.h:482`), and `xsm_dm_op(XSM_DM_PRIV, d)` all allow a PV64 stub domain (`src->target == d`, `dummy.h:93-95`) to reach `domain_irq_to_pirq()` / `map_domain_pirq()` / `unmap_domain_pirq()` / `pt_irq_create_bind()`, whereas `xsm_resource_setup_gsi(XSM_PRIV, ...)` and `xsm_irq_permission(XSM_PRIV, ...)` restrict those operations to dom0.
+- Leads produced: `X43-0048-01`.
+
+## l. Chunk XSA history (`XSA-453`)
+- Checked `xsa-history.tsv` line 225: `xen/arch/x86/include/asm/irq.h` was touched by `XSA-453` / CVE-2024-2193 (`197ecd838a2a`, "locking: attempt to ensure lock wrappers are always inline"), which added line 193 `/* Not speculation safe, only used for AP bringup. */` above `lock_vector_lock()` and `unlock_vector_lock()` (`asm/irq.h:194-195`).
+- Verified every caller of `lock_vector_lock()` and `unlock_vector_lock()` in `r43`: only `start_secondary()` in `xen/arch/x86/smpboot.c:414,417` (AP bringup before entering the idle loop; not reachable by guests).
+- Audited every other function declaration in `xen/arch/x86/include/asm/irq.h:113-233` to verify whether any other non-inline lock wrapper is declared here: none exist in this header (`domain_spin_lock_irq_desc` and `pirq_spin_lock_irq_desc` are declared in `xen/include/xen/irq.h:198-201`, outside this chunk).
+- Leads produced: none.

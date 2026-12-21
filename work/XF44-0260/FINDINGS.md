@@ -1,0 +1,25 @@
+No leads
+
+## Review summary
+
+Chunk X44-0260 (`xen/arch/x86/acpi/cpu_idle.c:1422-1712`, tree `r44`, 8 functions, 291 lines) was checked for both attacker reachability (class verification) and clear memory-safety defects under Qubes OS defaults.
+
+### Reachability (class check)
+
+No function in this chunk is reachable by an HVM or PVH qube, a PV stub domain, or a PCI-passthrough driver domain, directly or via dom0-forwarded guest data:
+
+- `pmstat_get_cx_nr`, `pmstat_get_cx_stat`, and `pmstat_reset_cx_stat` are called only by `do_get_pm_info()` (`xen/drivers/acpi/pmstat.c:317,324,330`) via `do_sysctl(XEN_SYSCTL_get_pmstat)` (`xen/common/sysctl.c:171`), gated by `xsm_sysctl(XSM_PRIV, op)` (`xen/common/sysctl.c:44`). With `CONFIG_XSM` disabled in Qubes, `xsm_default_action(XSM_PRIV)` allows only `is_control_domain(current->domain)` (dom0). Toolstack callers (`tools/libs/ctrl/xc_pm.c`, `tools/misc/xenpm.c`) pass no guest-controlled data.
+- `cpuidle_disable_deep_cstate` is called only by `__init tsc_check_writability()` (`xen/arch/x86/time.c:2487`, boot only) and `handle_rtc_once()` (`xen/arch/x86/hpet.c:574`) via `pv_rtc_handler` in `rtc_guest_write()` (`xen/arch/x86/time.c:1529`). `hw_rtc_io()` (`xen/arch/x86/hvm/rtc.c:837`) is registered only when `!has_vrtc(d) && is_hardware_domain(d)` (`rtc.c:848-861`), and `rtc_guest_write()` on the PV `guest_io_write()` path (`xen/arch/x86/pv/emul-priv-op.c:436`) strictly requires `ioports_access_permitted(currd, port - 1, port)` (`time.c:1522`) for legacy CMOS/RTC ports `0x70-0x71`, which only dom0 holds under Qubes defaults.
+- `cpuidle_usable_deep_cstate` is called only by `__init init_hpet()` (`xen/arch/x86/time.c:520`), `_disable_pit_irq()` (`time.c:2684`, from `__initcall disable_pit_irq` or `time_resume()` via dom0 `XENPF_enter_acpi_sleep`), and `lapic_timer_init()` (`cpu_idle.c:123`, from boot or dom0 `XENPF_set_processor_pminfo`, gated by `xsm_platform_op(XSM_PRIV)` at `platform_hypercall.c:254`).
+- `cpu_callback` and `amd_cpuidle_init` run only from `cpuidle_presmp_init()` (boot) and `cpu_up()` (`xen/common/cpu.c:166,174`) during boot AP bring-up (`xen/arch/x86/setup.c:2150`) or dom0 `XSM_PRIV` CPU hotplug, core parking, and S3 resume (`platform_hypercall.c:254,752,806`, `arch/x86/sysctl.c:126`, `acpi/power.c:308`).
+- `cpuidle_presmp_init` is `__init` and invoked once at boot via `presmp_initcall` (`xen/arch/x86/setup.c:2129` -> `do_presmp_initcalls()`).
+
+### Memory-safety and bug-class pass
+
+All 8 functions and lines 1422-1712 were reviewed against bug classes (a)-(l):
+
+- Bounds and indices (a, b): `amd_cpuidle_init` writes at most `states[1..2]` (`nr <= ARRAY_SIZE(fam17) == 2`) inside `states[ACPI_PROCESSOR_MAX_POWER]` (12) and sets `count <= 3` and `safe_state = &states[1..2]`. `pmstat_get_cx_nr` and `pmstat_get_cx_stat` receive `cpu < nr_cpu_ids <= NR_CPUS` and `cpu_online(cpu)` from `do_get_pm_info` (`pmstat.c:228`); `pmstat_get_cx_stat` bounds `nr = min(stat->nr, power->count) <= 12` (all writers cap `power->count <= ACPI_PROCESSOR_MAX_POWER`), and `last_state_idx` comes from `power->states[k].idx` (`0..11`). `PUT_xC` uses fixed compile-time offsets `0..9`. `cpu_callback` receives `cpu` validated by `cpu_up()` (`cpu < nr_cpu_ids && cpu_present(cpu)`).
+- Guest copies and uninitialized data (c, i): `pmstat_get_cx_stat` zero-initializes `usage[12]`, `res[12]`, and `hw_res` (via `memset` in `get_hw_residencies`), assigns every output scalar in `stat`, and uses checked `copy_to_guest`/`copy_to_guest_offset` helpers on dom0 handles.
+- Locking and teardown races (d, e, f): `processor_powers[cpu]` objects are allocated once in `cpuidle_init_cpu` and never freed. `pmstat_get_cx_stat` takes `power->stat_lock` with IRQs disabled while snapshotting `usage`/`time`/`last_state`, and runs non-preemptively inside `do_sysctl`, preventing `cpu_down()` (`stop_machine_run`) from offlining `cpu` before `get_hw_residencies()`'s `on_selected_cpus()` IPI. On AMD/Hygon BSP bring-up in `cpuidle_presmp_init`, `amd_cpuidle_init` sets `vendor_override` to `-1` or `1` before `.init.text` is freed, so the `__init hpet_broadcast_init()` call under `if (!vendor_override)` does not execute post-boot.
+- Continuations, assertions, compat, XSM (g, h, j, k): Work is O(1) bounded; there are no `ASSERT`/`BUG`/`panic` statements in lines 1422-1712; `do_sysctl` is native 64-bit with fixed-size `XEN_GUEST_HANDLE_64` handles; all runtime hypercall paths enforce `XSM_PRIV`.
+- XSA history and upstream comparison (l): `xsa-history.tsv` records XSA-471 (`01429bbb0a61`, `VERW`/`MONITOR` ordering in `mwait_idle_with_hints()` at lines 459-512), which is outside this chunk. Comparing `r44` against newest upstream `QubesOS/xen` (`dev-qubes`) shows only commit `3a5de37037` in this range (dynamic allocation of `processor_powers` in `cpuidle_presmp_init` with NULL guards in `pmstat_get_cx_nr`/`pmstat_get_cx_stat`). Qubes patch 625 (`b80d15b058`) changes only line 1706 (`mwait_idle_init(&cpu_nfb, false)`) in this chunk. No prior tracker entries cover defects in these 8 functions.
