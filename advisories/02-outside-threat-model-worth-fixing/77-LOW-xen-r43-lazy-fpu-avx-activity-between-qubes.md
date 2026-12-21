@@ -13,7 +13,7 @@ The Qubes OS [Data leaks][leaks] page treats side channels between qubes as a kn
 | **How it was proven** | Bare metal: an Intel Xeon E-2386G with KSM off, two boots with `spec-ctrl=eager-fpu=0` and two stock boots with eager switching as the control. The [first record][first] agrees, including its nested Intel Family 15 boot (KSM on at the outer host). A [nested re-check on Xen 4.19.6-9][nested] with a spoofed AMD Zen 2 CPU identity agrees too (KSM off). |
 | **Shown on AMD** | Bare metal: an AMD Ryzen 7 9700X (Zen 5) with Xen 4.19.6-9 and its default lazy switching, in PVH and HVM qubes, with KSM off ([record][amd-zen5]). |
 | **Verified fix** | No patch. The workaround below, `spec-ctrl=eager-fpu=1`, removed the signal in that nested boot and on the AMD host. Eager switching cost nothing measurable on the Xeon, and on the AMD host no load got slower beyond the spread between boots ([cost record][amd-cost]). |
-| **Upstream** | Part of the feature request [QubesOS/qubes-issues#11369][i11369]. Our [comment][c] there gives these results. |
+| **Upstream** | Part of the feature request [QubesOS/qubes-issues#11369][i11369]. Since 21 December 2026 its description has the AMD results and asks for eager switching by default in R4.3. Our [comment][c] has the Intel results. |
 
 The [re-check record][re] lists runs, probes and source lines. The [audit notes][notes] cover all results.
 
@@ -101,7 +101,7 @@ For a direct test, the [re-check record](../../proofs/QubesOS__qubes-issues__113
 
 ## Fix state
 
-No patch was sent. [QubesOS/qubes-issues#11369][i11369] asks which of four Xen settings Qubes OS should change, and eager switching in R4.3 is one of them. A default would belong in the R4.3 build only, in its built-in command line or its GRUB default, because Xen 4.22 doesn't accept the option. The issue has the `security` label. Our [comment of 16 December][c16] recommends eager switching as the one default to change, and no maintainer had commented by 18 December 2026.
+No patch was sent. [QubesOS/qubes-issues#11369][i11369] asks which of four Xen settings Qubes OS should change, and eager switching in R4.3 is one of them. A default would belong in the R4.3 build only, in its built-in command line or its GRUB default, because Xen 4.22 doesn't accept the option. The issue has the `security` label. Our [comment of 16 December][c16] recommends eager switching as the one default to change. On 21 December 2026 the audit added the AMD results and that proposal to the issue's description. No maintainer had commented by then.
 
 The qubes-vmm-xen `release4.3` branch moved to Xen 4.19.6-9 on 15 December 2026. Its [new patches][xsa], for XSA-537, XSA-538 and XSA-552, don't change the FPU code.
 
@@ -114,6 +114,6 @@ The qubes-vmm-xen `release4.3` branch moved to Xen 4.19.6-9 on 15 December 2026.
 
 An earlier source review in this tracker describes the same code as finding 04 of [its report](../../audit/tcb/novel-microarchitectural-flaws-qubes-xen.md). Its statements beyond the `XINUSE` bits were not tested.
 
-Models used: first measurements by Gemini 4 Neon, re-check measurements, source reading and this text by Claude Opus 5.5, a source check by Claude Fable 5.2, review by GPT 6.3 Astra. The nested re-check of 17 December and the lines about it by Claude Opus 5.5, reviewed by GPT 6.3 Astra.
+Models used: first measurements by Gemini 4 Neon, re-check measurements, source reading and this text by Claude Opus 5.5, a source check by Claude Fable 5.2, review by GPT 6.3 Astra. The nested re-check of 17 December and the lines about it by Claude Opus 5.5, reviewed by GPT 6.3 Astra. The 21 December upstream state by Claude Opus 5.5, reviewed by GPT 6.3 Astra.
 
 Written with AI assistance.

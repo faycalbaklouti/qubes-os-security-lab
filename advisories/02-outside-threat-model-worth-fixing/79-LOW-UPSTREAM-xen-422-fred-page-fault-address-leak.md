@@ -52,7 +52,7 @@ sudo xl info | grep xen_commandline       # should contain: fred=0
 
 No upstream fix exists as of 15 December 2026. The faulty line was still in staging at 63ff34b475b8, in `stable-4.22` at 59e7e3917930 and in `stable-4.21` at 5304bfb1577b. It is in `handle_eretu_event()` in `xen/arch/x86/traps.c`, which copies the event data in the wrong direction. A fix has to copy it from the fault frame to the guest frame, the way the four assignments after it copy the other fields.
 
-The bug report went to the Xen security team on 17 December 2026, and there is no reply yet. It describes the fix in words and carries no patch, because the Xen project accepts only patches with a sign-off by a real person ([xen-devel, 15 December](https://lists.xenproject.org/archives/html/xen-devel/2026-12/msg01088.html)). No Qubes OS issue has been filed.
+The bug report went to the Xen security team on 17 December 2026, and the team hadn't replied by 21 December. It describes the fix in words and carries no patch, because the Xen project accepts only patches with a sign-off by a real person ([xen-devel, 15 December](https://lists.xenproject.org/archives/html/xen-devel/2026-12/msg01088.html)). On 21 December the audit reported it to Qubes OS as [QubesOS/qubes-issues#11431](https://github.com/QubesOS/qubes-issues/issues/11431) (`sec:low`).
 
 ## What was not shown
 

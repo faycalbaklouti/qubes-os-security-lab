@@ -8,12 +8,12 @@ The interrupt bug is in the class of earlier Xen advisories, so this audit repor
 
 All of them are still worth fixing: the lock leak turns a refused qube start into a machine that has to be powered off, and the interrupt bug corrupts the hypervisor's memory.
 
-| Status | 18 December 2026 |
+| Status | 21 December 2026 |
 |---|---|
 | Severity | MEDIUM: a Xen toolstack deadlock, and hypervisor and boot hardening. The interrupt bug is a candidate for a Xen security advisory. |
 | Threat model | The interrupt bug is at the boundary between a stubdomain and Xen, but no security impact was shown on Qubes. The rest is outside the QSB bar. |
 | Shown by | The lock leak live on a throwaway nested Xen 4.19, the interrupt crash booted on upstream Xen `staging`, and the rest with builds, a CPU-differential harness and sanitizer suites |
-| Upstream | Lock leak: issue and pull request open. Interrupt bug: reported privately and on xen-devel, no reply. |
+| Upstream | Lock leak: issue and pull request open. Interrupt bug: reported privately and on xen-devel, no reply, and [qubes-issues#11437][i11437] since 21 December. |
 | Fix | Patches in this repository |
 | Workaround | `ask` rules for disposables that untrusted qubes start |
 
@@ -87,10 +87,10 @@ Qubes `qubes-vmm-xen` `4.19.6-7` (`0510-xsa543.patch`) now includes upstream XSA
 
 ## Upstream
 
-| Finding | State on 17 December 2026 |
+| Finding | State on 21 December 2026 |
 |---|---|
 | Lock leak | [qubes-issues#11354][i11354] and the PGP-signed pull request [qubes-vmm-xen#226][pr226] are open. Maintainers labelled the issue `P: default`. No new pull request for the next-release branch, because #226 is open. |
-| Interrupt bug | Reported privately to the Xen security team on 10 December 2026, and as an [RFC on xen-devel][rfc] on 11 December 2026. No reply to either, and no fix in Xen `staging`. The RFC still applies to `staging` `fd1959f8f6f5`. |
+| Interrupt bug | Reported privately to the Xen security team on 10 December 2026, and as an [RFC on xen-devel][rfc] on 11 December 2026. Neither had a reply. Xen `staging` has no fix. The RFC still applies to `staging` `fd1959f8f6f5`. Filed on 21 December: [QubesOS/qubes-issues#11437][i11437] (`sec:mid`), with a [proof page][proof-qi4]. |
 | `pvgrub2` command line | Mailed to the GRUB development list on 12 December 2026 as patch 2 of an RFC. No Qubes pull request. |
 | The rest | No submission recorded |
 
@@ -152,8 +152,10 @@ The hostile reviews are [`01-gemini-review-s1-xen-boot.md`](../../verification/v
 
 [pr226]: https://github.com/QubesOS/qubes-vmm-xen/pull/226
 [i11354]: https://github.com/QubesOS/qubes-issues/issues/11354
+[i11437]: https://github.com/QubesOS/qubes-issues/issues/11437
+[proof-qi4]: ../../proofs/xenproject__xen__pt-irq-device-intx-bounds/README.md
 [i11325]: https://github.com/QubesOS/qubes-issues/issues/11325
 [a00a]: ../01-in-qubes-threat-model-qsb/00a-HIGH-xen-ioreq-p2m-host-page-uaf.md
 [rfc]: https://lore.kernel.org/all/179702198104.2145776.11015581065963018861@proton.me/
 
-Models used: finding by a model the records don't name, review by Gemini 4 Carbon, Claude Opus 5.5 and Claude Fable 5.2, patches by a model the records don't name, text by Claude Opus 5.5, text review by GPT 6.3 Astra.
+Models used: finding by a model the records don't name, review by Gemini 4 Carbon, Claude Opus 5.5 and Claude Fable 5.2, patches by a model the records don't name, text by Claude Opus 5.5, text review by GPT 6.3 Astra. The 21 December upstream state by Claude Opus 5.5, reviewed by GPT 6.3 Astra.

@@ -45,7 +45,7 @@ The fix is [`11325-xen-419-ioreq-p2m-uaf.patch`][p11325]. It was booted and veri
 
 Upstream:
 
-- [`qubes-issues#11325`][i11325] is the issue. The finding was reported to `security@xenproject.org`.
+- [`qubes-issues#11325`][i11325] is the issue. The finding was reported to `security@xenproject.org` on 2 December 2026, with follow-ups on 10 and 21 December. The team hadn't answered the first two when the third went out.
 - [`qubes-vmm-xen#227`][pr227] was declined: "we will apply the official patch when available".
 - The duplicate [`qubes-vmm-xen#228`][pr228] was opened on 11 December 2026 and closed by this audit on 12 December 2026 with an apology.
 - An [RFC patch][rfc11325] was posted publicly to xen-devel on 11 December 2026.

@@ -1,6 +1,6 @@
 # Where the security findings stand upstream
 
-This page lists the confirmed security findings of this audit that are not fixed upstream yet, highest priority first, with what each project has done about them. It was last checked on 18 December 2026 at 05:57 UTC against GitHub, the mailing lists and their archives, the mail of this audit and the code of the projects. GitHub was checked again at 20:30 UTC, on 19 December at 02:52, 09:13, 15:30 and 21:37 UTC, on 20 December at 09:53, 15:53 and 21:56 UTC, and on 21 December at 04:15 UTC. The fixed findings follow at the end.
+This page lists the confirmed security findings of this audit that are not fixed upstream yet, highest priority first, with what each project has done about them. It was last checked on 18 December 2026 at 05:57 UTC against GitHub, the mailing lists and their archives, the mail of this audit and the code of the projects. Eleven more GitHub checks followed, the last on 21 December at 10:30 UTC. The fixed findings follow at the end.
 
 | State | Findings | What it means |
 |---|---:|---|
@@ -12,7 +12,7 @@ This page lists the confirmed security findings of this audit that are not fixed
 | Not reported yet | 3 | Written up here but not sent to the project; the row says why. |
 | Total | 104 | |
 
-Priority is the `[kind:priority]` tag of the report, or its planned tag when the report isn't sent yet. Findings mailed as security reports on 10 to 12 December, before the tags existed, and the reports of 16 December that the Xen security team classifies itself are listed as not rated. The Qubes Forum guides are not rated either, because they get courtesy notes instead of tagged reports. The report on Xen FRED and `spec-ctrl=ibpb-entry` isn't counted. The Xen security team answered on 17 December that it is intended behaviour, not a security issue ([retracted reports][retracted]).
+Priority is the `[kind:priority]` tag of the report, or its planned tag when the report isn't sent yet. A later Qubes issue adds its tag to the row without moving it. Findings mailed as security reports on 10 to 12 December, before the tags existed, and the reports of 16 December that the Xen security team classifies itself are listed as not rated. The Qubes Forum guides are not rated either, because they get courtesy notes instead of tagged reports. The report on Xen FRED and `spec-ctrl=ibpb-entry` isn't counted. The Xen security team answered on 17 December that it is intended behaviour, not a security issue ([retracted reports][retracted]).
 
 ## High (4)
 
@@ -23,7 +23,7 @@ Priority is the `[kind:priority]` tag of the report, or its planned tag when the
 
 ### High: maintainer reaction, no fix (1)
 
-- Xen ioreq: a freed host page stays mapped in a stubdomain.<br>Qubes declined to carry our patch on 10 December (marmarek: "For stuff like this, we will apply the official patch when available."). No reply on xen-devel or from the Xen security team to the private report, and no Xen advisory yet. [QubesOS/qubes-issues#11325], [QubesOS/qubes-vmm-xen#227], [xen-devel RFC][r1], [advisory][a1-00a-high]
+- Xen ioreq: a compromised stubdomain can make Xen free a host page that its HVM qube keeps mapped.<br>Qubes declined to carry our patch on 10 December (marmarek: "For stuff like this, we will apply the official patch when available."). We reported it to the Xen security team on 2 December, followed up on 10 December and asked on 21 December if an advisory was planned. No reply from the team or on xen-devel by 21 December, and no Xen advisory yet. [QubesOS/qubes-issues#11325], [QubesOS/qubes-vmm-xen#227], [xen-devel RFC][r1], [advisory][a1-00a-high]
 
 ### High: no reaction yet (1)
 
@@ -71,7 +71,7 @@ Priority is the `[kind:priority]` tag of the report, or its planned tag when the
 - The OpenBSD template ships an unpatched DNS resolver, and its update check is off.<br>[Nio692001/qubes-bsd-guests#1], [advisory][a4-01-medium]
 - SecureDrop Workstation attaches a USB device with storage and keyboard interfaces whole to sd-devices, and the device's keyboard got root there.<br>No reply yet. Private report to the SecureDrop security team, 17 December, [advisory][a4-10-medium]
 - An HVM guest can crash Xen by racing reads of its MSI-X table against MSI-X disable. For Qubes OS this is a denial of service.<br>No reply yet. Private report to the Xen security team, 17 December, [advisory][a2-85-medium]
-- An x86 PV guest can crash Xen with a grant-table cache flush that runs past the end of its page. For Qubes OS this is a denial of service.<br>No reply yet. Private report to the Xen security team, 18 December, [proof][gnttab-proof]
+- An x86 PV guest can crash Xen with a grant-table cache flush that runs past the end of its page. For Qubes OS this is a denial of service.<br>No reply yet. Xen 4.21 and later no longer implement the operation on x86, but the Xen 4.19 of R4.3 still does. On 21 December we opened a Qubes issue (`bug:low`). Private report to the Xen security team, 18 December, [QubesOS/qubes-issues#11432], [proof][gnttab-proof]
 - virglrenderer amdgpu: a blob size is not checked against its buffer, so a guest can unmap or overwrite host memory next to it. Qubes OS is not affected.<br>No reply to the RFC patch mailed on 16 December, and no related virglrenderer commit or merge request since. RFC patch mailed to the amdgpu native-context authors, Cc virglrenderer-devel, 16 December
 
 ## Low (36)
@@ -121,7 +121,7 @@ Priority is the `[kind:priority]` tag of the report, or its planned tag when the
 - igb: an untrusted VF can take the receive-address filter of the PF and of a sibling VF, and its filters survive a VF reset. Default Qubes OS is not affected.<br>No reply to the RFC patch series mailed on 17 December. [igb RFC patch series][r25], [advisory][a2-69-low]
 - A guest that enables MSI while an MSI-X vector is mapped leaves the device without MSI-X for the next guest.<br>No reply yet. Private report to the Xen security team, 17 December, [advisory][a2-87-low]
 - After a forced PCI detach, the old guest can still read and set the MSI-X mask bits of the device for its new owner.<br>No reply yet. Private report to the Xen security team, 17 December, [advisory][a2-86-low]
-- Xen FRED: a page fault on the return to a PV guest can hand that guest another domain's page-fault address.<br>No reply yet. Private report to the Xen security team, 17 December, [advisory][a2-79-low]
+- Xen FRED: a page fault on the return to a PV guest can hand that guest another domain's page-fault address.<br>No reply yet. On 21 December we opened a Qubes issue for R4.4. Private report to the Xen security team, 17 December, [QubesOS/qubes-issues#11431], [advisory][a2-79-low]
 - xen-netback: when a guest disconnects, a pending zerocopy completion can write to the guest's freed queue, which panics the net qube. The crash was reproduced only with a test delay that holds the race window open. On Linux 6.12 the race showed up only with bridged vifs, not with the routing a Qubes net qube does.<br>No reply yet. Private report to the Xen security team, 17 December, with a follow-up on Linux 6.12 the same day, [proof][netback-proof], [6.12 proof][netback-612-proof]
 
 ## Not rated (20)
@@ -137,8 +137,8 @@ Priority is the `[kind:priority]` tag of the report, or its planned tag when the
 ### Not rated: maintainer reaction, no fix (8)
 
 - Xen vPIC: an HVM guest with two vCPUs can crash the host.<br>The Xen security team answered privately on 16 December and acknowledged the new reports. No advisory or fix is public yet. Private report to the Xen security team, 16 December
-- Xen: a far single-shot timer can stop scheduling on a host CPU (for Qubes OS a denial of service).<br>The Xen security team answered privately on 16 December and acknowledged the new reports. No advisory or fix is public yet. Private report to the Xen security team, 16 December
-- Xen ioreq: a device model can make Xen free a page its guest still maps.<br>The Xen security team answered privately on 16 December and acknowledged the new reports. No advisory or fix is public yet. Private report to the Xen security team, 16 December
+- Xen: a far single-shot timer can stop scheduling on a host CPU (for Qubes OS a denial of service).<br>The Xen security team answered privately on 16 December and acknowledged the new reports. No advisory or fix is public yet. On 21 December we opened a Qubes issue (`bug:mid`). Private report to the Xen security team, 16 December, [QubesOS/qubes-issues#11433]
+- Xen ioreq: a device model can make Xen free a page its guest still maps.<br>The Xen security team answered privately on 16 December and acknowledged the new reports. No advisory or fix is public yet. The High ioreq bug above takes a different path. Its patch doesn't fix this one. On 21 December we opened a Qubes issue (`sec:mid`). Private report to the Xen security team, 16 December, [QubesOS/qubes-issues#11435]
 - libxl: a guest CD-ROM eject crashes the xl monitor, a regression of XSA-175/178. Qubes OS doesn't use this libxl path.<br>The Xen security team answered privately on 16 December and acknowledged the new reports. No advisory or fix is public yet. Private report to the Xen security team, 16 December
 - Alpine template: `git-remote-qubes` ignores the qrexec argument.<br>The author answered privately on 12 December and won't take reports from us. No fix. [ayakael.net/forge/qports][r4], [advisory][a2-62-high]
 - Any guest can stall xenstored watch events.<br>Qubes declined to carry the patch on 11 December: marmarek wrote that "relevant XSA (and other) patches are pulled via point releases". No reply on xen-devel. [QubesOS/qubes-vmm-xen#229], [xen-devel RFC][r5], [advisory][a2-60-medium]
@@ -147,7 +147,7 @@ Priority is the `[kind:priority]` tag of the report, or its planned tag when the
 
 ### Not rated: no reaction yet (7)
 
-- Xen `bind_pt_irq` trusts bounds from a device-model stubdomain.<br>No reply on xen-devel or to the private report, and no fix in Xen staging. [xen-devel RFC][r8], [advisory][a2-37-medium]
+- Xen `bind_pt_irq` trusts bounds from a device-model stubdomain.<br>No reply on xen-devel or to the private report, and no fix in Xen staging. On 21 December we opened a Qubes issue (`sec:mid`). [QubesOS/qubes-issues#11437], [xen-devel RFC][r8], [advisory][a2-37-medium]
 - C xenstored use-after-free after `XS_RELEASE` with a stubdomain.<br>No reply on xen-devel, and no xenstored commit in Xen staging since. [xen-devel RFC][r9], [advisory][a2-26-high]
 - Viridian synthetic timer overflow on release Xen.<br>No reply on xen-devel, and no viridian commit in Xen staging since. [xen-devel RFC][r10]
 - `xen-netback` trusts the control ring producer index.<br>No reply on netdev or xen-devel, and no matching fix in Linux mainline. [netdev and xen-devel RFC][r11], [advisory][a2-39-medium]
@@ -273,6 +273,7 @@ The audit's agents never post on the Qubes Forum. Each guide below has a draft c
 [a2-91-medium]: 02-outside-threat-model-worth-fixing/91-MEDIUM-qube-popup-hides-focused-qrexec-prompt.md
 [a2-85-medium]: 02-outside-threat-model-worth-fixing/85-MEDIUM-xen-msix-descriptor-race-crashes-host.md
 [gnttab-proof]: ../proofs/xenproject__xen__gnttab-cache-flush-page-overrun/README.md
+[QubesOS/qubes-issues#11432]: https://github.com/QubesOS/qubes-issues/issues/11432
 [a4-06-medium]: 04-community-projects/06-MEDIUM-qubes-salt-config-grpc-direct-calls.md
 [a4-10-medium]: 04-community-projects/10-MEDIUM-securedrop-workstation-usb-keyboard-root-in-sd-devices.md
 [QubesOS/qubes-issues#11386]: https://github.com/QubesOS/qubes-issues/issues/11386
@@ -339,6 +340,10 @@ The audit's agents never post on the Qubes Forum. Each guide below has a draft c
 [a4-08-low]: 04-community-projects/08-LOW-fwupd-contrib-qubes-update-heads-unsigned-metadata.md
 [a2-87-low]: 02-outside-threat-model-worth-fixing/87-LOW-xen-msi-enable-leaves-next-qube-without-msix.md
 [a2-79-low]: 02-outside-threat-model-worth-fixing/79-LOW-UPSTREAM-xen-422-fred-page-fault-address-leak.md
+[QubesOS/qubes-issues#11431]: https://github.com/QubesOS/qubes-issues/issues/11431
+[QubesOS/qubes-issues#11433]: https://github.com/QubesOS/qubes-issues/issues/11433
+[QubesOS/qubes-issues#11435]: https://github.com/QubesOS/qubes-issues/issues/11435
+[QubesOS/qubes-issues#11437]: https://github.com/QubesOS/qubes-issues/issues/11437
 [a2-69-low]: 02-outside-threat-model-worth-fixing/69-LOW-OPTIN-linux-igb-vf-mac-filter-takeover-and-reset-leak.md
 [a4-02-low]: 04-community-projects/02-LOW-qubes-mcp-lead-firewall-bypass-by-clone.md
 [a4-03-low]: 04-community-projects/03-LOW-qubes-mcp-menu-items-dom0-png-retint.md

@@ -32,7 +32,7 @@ State on 18 December 2026, from the advisories and [`docs/submissions.md`](../..
 
 | Patch | Upstream |
 |---|---|
-| `11325` | [qubes-issues#11325](https://github.com/QubesOS/qubes-issues/issues/11325) is open. Reported privately to `security@xenproject.org` on 10 December 2026, with no reply recorded. marmarek closed the Qubes pull request [qubes-vmm-xen#227](https://github.com/QubesOS/qubes-vmm-xen/pull/227) the same day: "For stuff like this, we will apply the official patch when available." The RFC went to xen-devel on 11 December. No Xen fix or XSA exists yet. |
+| `11325` | [qubes-issues#11325](https://github.com/QubesOS/qubes-issues/issues/11325) is open. Reported privately to `security@xenproject.org` on 2 December 2026 and again on 10 December, with no reply recorded. On 10 December marmarek closed [qubes-vmm-xen#227](https://github.com/QubesOS/qubes-vmm-xen/pull/227): "For stuff like this, we will apply the official patch when available." The RFC went to xen-devel on 11 December. No Xen fix or XSA exists yet. |
 | `11327-01` | In Qubes as `0510-xsa543.patch` in `qubes-vmm-xen` `v4.19.6-7` (R4.3 `security-testing`, [QSB-126](https://github.com/QubesOS/qubes-secpack/blob/main/QSBs/qsb-126-2026.txt) / `XSA-543`), while `current` ships `4.19.6-5`. Use this file only for `<= 4.19.6-6`. The other `11327-*` fixes and `11325` are not in `4.19.6-7`. |
 | `11327-02` | Not sent ([advisory 08](../../../advisories/02-outside-threat-model-worth-fixing/08-LOW-xen-hypervisor-and-toolstack-fixes.md)) |
 | `11327-03` | Superseded upstream by `XSA-550` / `CVE-2026-142567` on 11 December 2026 (`staging` `5bbc5247c3`, `stable-4.19` `272fc1e923`). Keep it until `qubes-vmm-xen` rebases past `4.19.6-7`. |
