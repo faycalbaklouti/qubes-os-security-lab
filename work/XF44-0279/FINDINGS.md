@@ -1,0 +1,10 @@
+No leads
+
+All 20 functions in `xen/arch/x86/i8259.c` (lines 1-434, tree `r44`) were audited in source order.
+
+- **Class check:** Six functions (`startup_8259A_irq`, `end_8259A_irq`, `_disable_8259A_irq`, `disable_8259A_irq`, `enable_8259A_irq`, `i8259A_irq_pending`) were moved from `D0` to `G` (details in `CLASS.md`) because a PV64 stub domain or driver domain with dom0-granted `irq_access_permitted` for a legacy IRQ (`1..15`) can reach them through `EVTCHNOP_bind_pirq`/`close`, `XEN_DOMCTL_bind_pt_irq`/`unbind_pt_irq`, `PHYSDEVOP_eoi`/`IRQ_UNMASK_NOTIFY`, or HVM virtual EOI whenever that IRQ uses `ioapic_edge_type` or `i8259A_irq_type`. The remaining 14 functions stay non-G (4 hardware-only `do_IRQ` handlers, 5 dom0-only ACPI S3 / boot functions, and 5 `__init` boot-only functions).
+- **Bug-class pass (a–l) and memory-safety check:** Every function (both the 6 G-reclassed functions and the 14 non-G functions) passed all checklist categories in `CHECKLIST.md`. In particular:
+  - Every `irq` / `desc->irq` reaching `1 << irq`, `~(1 << desc->irq)`, or `per_cpu(vector_irq, 0)[LEGACY_VECTOR(irq)]` is strictly bounded to `0..15` by `platform_legacy_irq()`, `i8259A_irq_type` assignment, or `do_IRQ()`'s `FIRST_LEGACY_VECTOR..LAST_LEGACY_VECTOR` guard, and `LEGACY_VECTOR(0..15)` (`0x20..0x2f`) is never allocated to other IRQs on CPU 0 (`xen/arch/x86/irq.c:663-665`).
+  - `i8259A_lock` (`spin_lock_irqsave`) is a leaf lock protecting `cached_irq_mask`, PIC I/O port sequences, `spurious_irq_mask`, and CPU 0 legacy `vector_irq` slots, with consistent lock order (`desc->lock` -> `ioapic_lock` -> `i8259A_lock`).
+  - No `ASSERT`/`BUG`/`BUG_ON`/`panic`, no guest memory copies, no reference counting, no unbounded runtime loops, and no memory-safety defects (including in dom0-only and boot-only code).
+- **Upstream / r43 / history cross-check:** `xen/arch/x86/i8259.c` in `r44` is byte-identical to newest upstream `/srv/qubes-lab/repos/xen/xen/arch/x86/i8259.c`; `r43` differs by only 3 lines (two `#include` paths and `boot_cpu_data.x86_vendor` -> `boot_cpu_data.vendor` in `init_IRQ`); `xsa-history.tsv` has no XSAs for this file.

@@ -1,0 +1,21 @@
+# Class verification: X44-0292
+
+Class changes: 0 (no functions moved to class `G`).
+
+Chunk `X44-0292` (`xen/common/efi/compat.c:1-30;xen/common/efi/runtime.c:1-702`, tree `r44`, 732 lines, 11 functions) was assigned class `D0` by the setup lane. Every function (including the `COMPAT` instantiations compiled via `compat.c`: `efi_compat_get_info`, `efi_compat_runtime_call`, `gwstrlen`, `cast_time`, `cast_guid`) was traced to all direct and indirect callers under Qubes OS defaults (`CONFIG_XSM` disabled, dummy XSM policy in `xen/include/xsm/dummy.h`, `CONFIG_PV32` disabled, PV64 dom0, PVH AppVMs, PV64 stub domains, PCI-passthrough driver domains).
+
+Under Qubes defaults, `xsm_platform_op(XSM_PRIV, op->cmd)` (`xen/arch/x86/platform_hypercall.c:254`) delegates to `xsm_default_action(XSM_PRIV, current->domain, NULL)` (`xen/include/xsm/dummy.h:97-100,606-610`), which permits only `is_control_domain(current->domain)` (`d->is_privileged`, set via `CDF_privileged` solely for dom0 at `xen/arch/x86/setup.c:1077` and `idle_domain` at `xen/common/sched/core.c:3082`). Neither HVM/PVH qubes, PV64 stub domains (`XSM_DM_PRIV`), nor PCI-passthrough driver domains pass `XSM_PRIV`. No toolstack component in `r44/tools/` forwards guest-controlled data to `XENPF_firmware_info(XEN_FW_EFI_INFO)` or `XENPF_efi_runtime_call`.
+
+| Function | Lines | Setup class | Verified class | Reachability path and gate |
+|---|---:|---|---|---|
+| `efi_enabled` | 79-82 | D0 | D0 / BOOT (unchanged) | Called by `__init` boot functions (`setup.c`, `dmi_scan.c`, `mpparse.c`, `efi-boot.h`, `time.c`, `common/efi/boot.c`, `acpi/osl.c`, `shutdown.c`), by `default_reboot_type()` (`shutdown.c:155` <- `reboot_init` `__init` or `machine_restart`), and by `efi_get_info`/`efi_runtime_call` (`XSM_PRIV` dom0 only). |
+| `efi_rs_enter` | 86-139 | D0 | D0 (unchanged) | Called only by `efi_get_time`, `efi_reset_system`, and `efi_runtime_call`/`efi_compat_runtime_call`; all paths are boot-only or dom0-only (`XSM_PRIV` / `hwdom_shutdown`). |
+| `efi_rs_leave` | 141-165 | D0 | D0 (unchanged) | Called only by `efi_get_time`, `efi_reset_system`, and `efi_runtime_call`/`efi_compat_runtime_call`; all paths are boot-only or dom0-only. |
+| `efi_get_time` | 167-186 | D0 | D0 / BOOT (unchanged) | Called only by `__init probe_wallclock` (`time.c:1616`) and `get_wallclock_time` (`time.c:1644`), reached only from `__init init_xen_time` (`time.c:2605`) and `time_suspend`/`time_resume` (`time.c:2750,2779` <- `device_power_down`/`device_power_up` <- dom0 `XSM_PRIV` `XENPF_enter_acpi_sleep`, or unused `pv_shim_shutdown`). |
+| `efi_reset_system` | 188-200 | D0 | D0 (unchanged) | Called only by `machine_restart` (`shutdown.c:606`), reached only from `hwdom_shutdown` (`common/domain.c:1397`, `is_hardware_domain(d)` dom0 only), `panic` (`drivers/char/console.c:1376`), and `reboot_machine` (`common/keyhandler.c:256`, serial console debug key). |
+| `wmemchr` | 204-212 | D0 | D0 / BOOT (unchanged) | Called only by `__init get_argv` (`common/efi/boot.c:370,388`, boot EFI LoadOptions) and `efi_runtime_call`/`efi_compat_runtime_call` (`runtime.c:494,547`, `XSM_PRIV` dom0 only). |
+| `efi_get_info` (`efi_compat_get_info`) | 217-314 | D0 | D0 (unchanged) | Called only by `do_platform_op` (`platform_hypercall.c:469`) and `compat_platform_op` (`x86_64/platform_hypercall.c:14,51`), both gated by `xsm_platform_op(XSM_PRIV, op->cmd)` at `platform_hypercall.c:254`. |
+| `gwstrlen` | 316-331 | D0 | D0 (unchanged) | Static helper called only by `efi_runtime_call`/`efi_compat_runtime_call` (`runtime.c:487,540`), gated by `xsm_platform_op(XSM_PRIV)`. |
+| `cast_time` | 333-349 | D0 | D0 (unchanged) | Static inline helper called only by `efi_runtime_call`/`efi_compat_runtime_call` (`runtime.c:391,413,430,458`), gated by `xsm_platform_op(XSM_PRIV)`. |
+| `cast_guid` | 351-363 | D0 | D0 (unchanged) | Static inline helper called only by `efi_runtime_call`/`efi_compat_runtime_call` (`runtime.c:517,564,603`), gated by `xsm_platform_op(XSM_PRIV)`. |
+| `efi_runtime_call` (`efi_compat_runtime_call`) | 365-701 | D0 | D0 (unchanged) | Called only by `do_platform_op` (`platform_hypercall.c:495`) and `compat_platform_op` (`x86_64/platform_hypercall.c:15,51`), both gated by `xsm_platform_op(XSM_PRIV, op->cmd)` at `platform_hypercall.c:254`. |

@@ -1,0 +1,49 @@
+# Bug-Class Checklist for X44-0281 (`xen/arch/x86/io_apic.c:1-1476`)
+
+Reviewed all 17 functions moved `D0` -> `G` (`CLASS.md`) against items (a)–(l) of `XEN-FINDER.template.md`, and swept all 33 remaining `D0`/`BOOT` functions for clear memory-safety defects.
+
+- **a. Sizes, counts, and indices from a guest:**
+  - Checked `gsi_2_irq(unsigned int gsi)` (`997-1014`, sole function in chunk receiving a raw guest integer pre-XSM from `XEN_DOMCTL_gsi_permission` at `arch/x86/domctl.c:302`): validates `gsi > highest_gsi()` (`-ERANGE`, `:1002`) and `ioapic = mp_find_ioapic(gsi) < 0` (`-EINVAL`, `:1006`). Because `mp_find_ioapic()` matches `gsi_base <= gsi <= gsi_end`, `pin = gsi - io_apic_gsi_base(ioapic)` (`:1009`) cannot underflow and stays within the IO-APIC's redirection entry range. `find_irq_entry()` (`647-659`) and `pin_2_irq()` (`954-995`) bound `mp_irqs[i]` by `mp_irq_entries <= MAX_IRQ_SOURCES`, `mp_bus_id_to_type[bus]` by `unsigned char mpc_srcbus` (`0..255 < MAX_MP_BUSSES = 260`), and `nr_ioapic_entries[0..apic-1]` by `apic < nr_ioapics <= MAX_IO_APICS`.
+  - Checked all 14 passthrough GSI handler/helper functions (`pin_list_next`, `__ioapic_read_entry`, `__ioapic_write_entry`, `__io_apic_eoi`, `modify_IO_APIC_irq`, `__mask_IO_APIC_irq`, `__unmask_IO_APIC_irq`, `__edge_IO_APIC_irq`, `__level_IO_APIC_irq`, `mask_IO_APIC_irq`, `unmask_IO_APIC_irq`, `__eoi_IO_APIC_irq`, `eoi_IO_APIC_irq`, `set_ioapic_affinity_irq`): all receive hypervisor-owned `desc->irq` (`< nr_irqs_gsi`) and `entry->apic`/`entry->pin` from `irq_2_pin[]` (populated at boot or by dom0 within `nr_ioapics` and `nr_ioapic_entries[apic]`). `modify_IO_APIC_irq()` casts `disable` to `uint64_t` before `~` (`:490`), preserving upper 32 bits of `rte.raw`. `int16_t desc->arch.vector` sign-extends cleanly into `unsigned int vector` at `:541` to match `IRQ_VECTOR_UNASSIGNED` (`-1`) at `:350`. No defect found.
+- **b. Guest-controlled array indices without `array_index_nospec()` / `evaluate_nospec()`:**
+  - In `gsi_2_irq()` -> `mp_find_ioapic()` -> `apic_pin_2_gsi_irq()` -> `find_irq_entry()` / `pin_2_irq()`: neither `gsi` nor `pin` is used as an array index; `ioapic` is a bounded loop counter (`0..nr_ioapics-1`) or `-1` (fixed offset on mis-speculation). No Spectre v1 guest-index gadget in chunk `X44-0281`.
+  - All other G-class functions index `irq_2_pin`, `io_apic_pin_eoi`, and `mp_ioapics` exclusively with hypervisor-owned `desc->irq`, `entry->apic`, and `entry->pin`. No defect found.
+- **c. Guest memory double-fetch / `copy_from_guest` / `copy_to_guest`:**
+  - Zero guest memory accesses or guest-handle copies exist in `xen/arch/x86/io_apic.c:1-1476`.
+- **d. Locking, RCU, teardown races, and use-after-free:**
+  - Verified `ioapic_lock` protects every G-class IO-APIC MMIO index/data register pair and `io_apic_pin_eoi[apic][pin]` update (`mask_IO_APIC_irq` `:524`, `unmask_IO_APIC_irq` `:533`, `eoi_IO_APIC_irq` `:554`, `set_ioapic_affinity_irq` `:620`, and `X44-0282` callers `startup_edge_ioapic_irq` `:1505`, `mask_and_ack_level_ioapic_irq` `:1640`, `end_level_ioapic_irq_new` `:1706`).
+  - Verified IRQs are disabled at every caller of `set_ioapic_affinity_irq()` (`pirq_guest_bind`, `move_masked_irq`, `fixup_irqs`, `setup_ioapic_dest`), preventing same-CPU `ioapic_lock` deadlock.
+  - Verified lock hierarchy across all paths: `d->event_lock` -> `desc->lock` (IRQs off) -> `ioapic_lock` -> `vector_lock` / VT-d `iommu->intremap.lock` / AMD `intremap_lock` -> `iommu->lock`; no lock inversion with `assign_irq_vector` (`desc->lock` -> `vector_lock`), `io_apic_set_pci_routing` (`ioapic_lock` dropped before `desc->lock`), or `ioapic_guest_write` (`assign_irq_vector` before `ioapic_lock`).
+  - `irq_2_pin` and `io_apic_pin_eoi` are allocated once in `__init enable_IO_APIC()` (`1326,1348,1358`) and never freed; no `irq_2_pin` list mutation occurs while `desc->action != NULL` (`ioapic_guest_write:2274`, `mp_register_gsi:1082`).
+  - Cross-file interactions already tracked elsewhere: AMD-Vi `flush_command_buffer()` per-CPU `poll_slot` reentrancy reachable through `set_ioapic_affinity_irq` -> `__ioapic_write_entry` -> `amd_iommu_ioapic_update_ire` (`XF44-0153-01`), and `irq_ratelimit_timer_fn()` invoking `unmask_IO_APIC_irq` without checking `IRQ_DISABLED` (`XV-015` / `X44-0144-04`). No locking or UAF defect in `io_apic.c:1-1476`.
+- **e. Reference counts:**
+  - No domain, page, grant, or RCU reference counts are touched in `xen/arch/x86/io_apic.c:1-1476`.
+- **f. Error paths leaving state half-updated:**
+  - `gsi_2_irq()` is read-only.
+  - `set_ioapic_affinity_irq()` skips RTE updates if `set_desc_affinity()` returns `BAD_APICID`; on runtime affinity changes, the pin's IOMMU IRTE slot is already allocated (no allocation failure path).
+  - `alloc_ioapic_entries()` (`249-253`, boot-only) frees `[0..apic-1]` and the outer pointer array cleanly on allocation failure.
+  - No half-updated state defect in this chunk.
+- **g. Hypercall continuations, preemption, and unbounded loops:**
+  - `gsi_2_irq()` -> `mp_find_ioapic()` (`<= MAX_IO_APICS`) and `find_irq_entry()` (`<= MAX_IRQ_SOURCES = 256`) are strictly bounded constant-time scans.
+  - `pin_list_next()` walks acyclic `irq_2_pin` lists bounded by `PIN_MAP_SIZE` (normally 1 node per IRQ; `add_pin_to_irq` sets `entry->next = 0` and forbids duplicates).
+  - `__print_IO_APIC()` (D0 debug key) calls `process_pending_softirqs()` per IO-APIC (`:1192`) and every 32 GSIs (`:1294`). No defect found.
+- **h. `ASSERT()`, `BUG()`, `BUG_ON()`, `panic()`, `domain_crash()`:**
+  - Zero `ASSERT`, `BUG`, `BUG_ON`, `panic`, or `domain_crash` calls exist in any of the 17 G-class functions.
+  - All `BUG_ON`/`panic` sites (`add_pin_to_irq:144,148,152`, `remove_pin_from_irq:170`, `setup_ioapic_dest:743`, `setup_IO_APIC_irqs:1105`, `enable_IO_APIC:1339,1342,1349,1359`) are boot-only or dom0-only (`D0`).
+- **i. Uninitialized data copied to a guest:**
+  - None of the 50 functions copies data to guest memory.
+- **j. 32-bit compat translation; PV / HVM / PVH differences; other vCPUs:**
+  - `XEN_DOMCTL_gsi_permission` uses the fixed-width `struct xen_domctl` across PV64, HVM64, and HVM32 (`CONFIG_PV32` is unset in Qubes `r44/xen/.config`).
+  - Both PV64 stubdom (`XEN_DOMCTL_bind_pt_irq`/`unbind_pt_irq`, `EVTCHNOP_*`) and HVM driver-domain (`vioapic`/`vpic` `hvm_dpci_eoi`, `PHYSDEVOP_eoi`) paths into the 14 IO-APIC IRQ handler/helper functions were traced; no compat or cross-vCPU defect in this chunk.
+- **k. XSM checks:**
+  - `io_apic.c` contains no XSM hooks itself; all callers were verified:
+    - `XEN_DOMCTL_gsi_permission` (`arch/x86/domctl.c:302`) calls `gsi_2_irq(gsi)` before `xsm_irq_permission(XSM_PRIV, d, irq, flags)` (`:309`), letting any unprivileged guest reach `gsi_2_irq`, `find_irq_entry`, and `pin_2_irq` (and reach un-rate-limited `printk(KERN_ERR)` in `arch/x86/mpparse.c:862` on GSI holes). Both defects live outside chunk `X44-0281` and are already recorded and verified in `XF44-0005-04` (`XV-001B`) and `XF44-0018-01`.
+    - `XEN_DOMCTL_bind_pt_irq`/`unbind_pt_irq` (`arch/x86/domctl.c:624,662`) enforce `XSM_DM_PRIV` + `irq_access_permitted(currd, irq)`.
+    - `PHYSDEVOP_apic_read`/`write` (`xsm_apic(XSM_PRIV)`), `PHYSDEVOP_setup_gsi` (`xsm_resource_setup_gsi(XSM_PRIV)`), `XENPF_platform_quirk` (`xsm_platform_op(XSM_PRIV)`), and `XEN_SYSCTL_debug_keys` (`xsm_sysctl(XSM_PRIV)`) restrict all remaining runtime callers to dom0.
+- **l. XSA history and recent upstream commits:**
+  - `xsa-history.tsv` records no XSAs touching `xen/arch/x86/io_apic.c` or `xen/arch/x86/include/asm/io_apic.h`.
+  - Checked newest upstream `xen` (`dev-qubes`): commits `ad8d3d7f40` (infinite loop fix in `io_apic_level_ack_pending`), `739c004d36` (`pin_list_next()` loop conversion), `dc6f5458e9` (`.low`/`.high` RTE accessors), `08149ec555`, and `a1435a677c` (MISRA cleanup) are already in `r44` or non-functional cleanups; all `irq_2_pin` loops in `X44-0281` use `pin_list_next()` cleanly.
+- **Memory-safety sweep of the 33 `D0`/`BOOT` functions:**
+  - Checked `share_vector_maps`, `add_pin_to_irq`, `remove_pin_from_irq`, `replace_pin_at_irq`, `io_apic_get_used_vector_map`, `alloc_ioapic_entries`, `ioapic_read_entry`, `ioapic_write_entry`, `save_IO_APIC_setup`, `mask_IO_APIC_setup`, `restore_IO_APIC_setup`, `free_ioapic_entries`, `clear_IO_APIC_pin`, `clear_IO_APIC`, `find_isa_irq_pin`, `find_isa_irq_apic`, `setup_ioapic_dest`, `EISA_ELCR`, `MPBIOS_polarity`, `MPBIOS_trigger`, `irq_polarity`, `irq_trigger`, `IO_APIC_irq_trigger`, `ioapic_register_intr`, `setup_IO_APIC_irqs`, `setup_ExtINT_IRQ0_pin`, `UNEXPECTED_IO_APIC`, `__print_IO_APIC`, `print_IO_APIC`, `_print_IO_APIC_keyhandler`, `enable_IO_APIC`, `disable_IO_APIC`, and `timer_irq_works`.
+  - Confirmed `enable_IO_APIC()`'s `xvmalloc_array(..., nr_ioapic_entries[apic])` returns non-NULL `ZERO_BLOCK_PTR` via `_xmalloc(0)` (`xen/common/vmap.c:379`) even if an IO-APIC has 0 entries; `free_ioapic_entries()` callers both guard against NULL; `remove_pin_from_irq()` handles head, multi-item head, and non-head removal cleanly; `io_apic_get_used_vector_map()` is only called when `IO_APIC_IRQ(irq)` is true (never when `irq_2_pin == NULL`).
+  - Note: the dom0-only OOB heap accesses when `PHYSDEVOP_apic_read`/`write` supply an out-of-range `reg` occur because `ioapic_guest_read()` (`:2204`) and `ioapic_guest_write()` (`:2230`) fail to bounds-check `reg`/`pin`/`irq` before calling `add_pin_to_irq()`/`__ioapic_write_entry()`; those functions belong to sibling chunk `X44-0282` and are already reported as `X44-0282-01` and `X44-0282-02` (`code-note`). No memory-safety bug exists in `X44-0281` itself.

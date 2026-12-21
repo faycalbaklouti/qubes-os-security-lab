@@ -1,0 +1,24 @@
+lane	function	reviewer verdict	your verdict	reason
+XF44-0255	_talloc_realloc_array	clean	clean	The count >= MAX_TALLOC_SIZE/el_size check (talloc.c:1234) rejects an overflowing size before el_size * count, and every caller passes sizeof of a type.
+XF44-0255	talloc_free	clean	clean	The library logic is consistent: a null-context pin or a reference makes it return -1 without freeing (553-561), the destructor sentinel stops re-entry (568-581), and the chunk is marked free before free() (597). X44-0255-01 and tracker advisory 26 come from callers relying on these rules, not from this function.
+XF44-0255	talloc_asprintf	clean	clean	Thin wrapper around talloc_vasprintf() (1100-1123), which measures with vsnprintf(), returns NULL on a negative length and allocates len+1. Guest strings are bounded by the payload size.
+XF44-0256	process_state_watch	clean	clean	Only the dom0-started live-update restore calls it. Every failure ends in barf(), so the corrupt records of X44-0256-01 stop the restore instead of adding a bad watch.
+XF44-0256	add_watch	clean	clean	domain_memory_add() checks the quota before it charges (domain.c:2071-2098), the nomem path frees the watch without charging, and do_unwatch() and conn_delete_all_watches() (watch.c:307-318) release the same strlen(node)+strlen(token).
+XF44-0256	check_transactions	clean	clean	Reached only through check_store() (dom0 XS_CONTROL, or after corrupt()). It records transaction names in the check table and frees tname on both paths.
+XF43-0001	arch_domain_destroy	clean	clean	Final teardown after the last reference, or on a creation failure. It frees the arch state in order and takes no guest input.
+XF43-0001	arch_vcpu_regs_init	clean	clean	Writes fixed INIT values into the vCPU's own register state and takes no input.
+XF43-0001	free_vcpu_struct	clean	clean	One-line free of the vCPU page at final teardown.
+XF43-0002	__sync_local_execstate	clean	clean	Interrupts are off around the lazy-state check and __context_switch(). No guest input.
+XF43-0002	load_full_gdt	clean	clean	Loads a descriptor Xen builds itself (fixed limit, per-vCPU base). No guest input.
+XF43-0002	domain_relinquish_resources	clean	clean	A PROGRESS phase can rerun after -ERESTART: vcpu_destroy_pagetables(), unmap_guest_area() and vpmu_destroy() are idempotent (put_vpmu() clears VPMU_AVAILABLE on the first call, cpu/vpmu.c:473), and pirq_eoi_map is cleared after its put (domain.c:2494-2500).
+XF43-0003	vcpu_kick_softirq	clean	clean	Empty softirq handler.
+XF43-0005	nmi_oprofile_send_virq	clean	clean	Atomically takes the per-CPU vCPU pointer, which only the NMI handler sets while dom0 runs a profile. It is always NULL under Qubes defaults.
+XF43-0005	passive_domain_destroy	clean	clean	Frees the passive save area only when VPMU_PASSIVE_DOMAIN_ALLOCATED is set. model can't be NULL then, because that flag is only ever set through model.
+XF43-0005	xenoprof_arch_init	clean	clean	Its caller copies the whole struct from the guest first (common/xenoprof.c:652), so the copy back has no uninitialised bytes. The cpu_type NULL check and strlcpy() bound the rest.
+XF43-0006	ppro_is_arch_pmu_msr	clean	clean	A correct range classifier. The missing speculation hardening sits at the array accesses in ppro_load_msr() and ppro_save_msr(), recorded as X43-0005-02 and X43-0006-02.
+XF43-0006	ppro_free_msr	clean	clean	Frees the save area once at vCPU destruction. The stale vpmu->context pointer has no later user while vPMU is off.
+XF43-0007	copy_to_guest_pv	clean	clean	access_ok() comes first, then the masked copy with its fault fixup. Returns the uncopied count.
+XF43-0007	copy_from_guest_ll	clean	clean	The pointer is masked before rep movsb, and the fixup zeroes the uncopied tail. The fixup keeps only the low half of rax across its 32-bit xchg, which matters only if rax is live across the asm. The reviewer checked that in the built object; I did not.
+XF43-0007	copy_from_guest_pv	clean	clean	access_ok() check, the destination is zeroed on rejection, otherwise the masked copy runs.
+XF43-0008	runstate_area_populate	clean	clean	Reached only through VCPUOP_register_runstate_phys_area, which rejects v != current (x86_64/domain.c:77-83), so the populate step always fills the area.
+XF43-0008	compat_vcpu_op	clean	clean	domain_vcpu() bounds the vCPU id, handles pass compat_handle_okay(), the phys-area op is limited to the current vCPU (the XSA-552 fix), and the remaining writes go to guest-chosen addresses in the guest's own memory.

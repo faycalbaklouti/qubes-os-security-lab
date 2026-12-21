@@ -1,0 +1,51 @@
+# Bug-Class Checklist - X44-0297
+
+Chunk: `X44-0297` | tree `r44` | `xen/common/sched/rt.c:1396-1645` (2 functions: `rt_dom_cntl`, `repl_timer_handler`, plus `sched_rtds_def` vtable and `REGISTER_SCHEDULER`). Both functions remain `D0` (dom0 only under Qubes defaults).
+
+- **a. Sizes, counts, and indices (overflow, truncation, signedness, off-by-one, upper bounds):**
+  - `rt_dom_cntl` (`rt.c:1423, 1474`): calls `rt_validate_params(&..., &period, &budget)` (`rt.c:1381-1395`). Both `rtds->period` and `rtds->budget` are `uint32_t` microseconds (`xen/include/public/domctl.h:411-412`). `MICROSECS(_us)` widens to `s_time_t` (`(_us) * 1000ULL`, `xen/include/xen/time.h:60`), max `4,294,967,295,000` ns, well below `STIME_DELTA_MAX` (`(int64_t)(~0ULL >> 2)` = `4.61e18` ns). `rt_validate_params` enforces `RTDS_MIN_PERIOD (10 us) <= period <= RTDS_MAX_PERIOD` and `RTDS_MIN_BUDGET (10 us) <= budget <= period`, preventing zero periods/budgets (no divide-by-zero in `rt_update_deadline`) and negative values.
+  - `rt_dom_cntl` (`rt.c:1438, 1523`): `index` and `op->u.v.nr_vcpus` are `uint32_t`. Loop terminates when `index == op->u.v.nr_vcpus` (`index < op->u.v.nr_vcpus`), so even for `nr_vcpus == UINT32_MAX`, `++index` stops at `UINT32_MAX` without wrapping. `local_sched.vcpuid` is `uint32_t`, bounds-checked against `d->max_vcpus` before indexing `d->vcpu[local_sched.vcpuid]` (`rt.c:1446-1447`).
+  - `rt_dom_cntl` (`rt.c:1507`): `svc->priority_level++` does not guard against `RTDS_MAX_PRIORITY_LEVEL` (`~0U`), unlike `burn_budget()` (`rt.c:992`, added by upstream `410d44fcf3`). Non-memory-safety logic oversight only (requires `2^32 - 1` extratime demotions within one period plus dom0 toggling extratime off and on).
+  - `repl_timer_handler` (`rt.c:1568`): `rt_update_deadline(now, svc)` computes `svc->period << 10`; since `svc->period <= UINT32_MAX * 1000`, `period << 10 <= 4.39e15 < STIME_MAX` (`9.22e18`), no signed shift overflow. `now >= svc->cur_deadline` is guaranteed by line `1564`.
+
+- **b. Speculative array indexing (`array_index_nospec` / `evaluate_nospec`):**
+  - `rt_dom_cntl` (`rt.c:1446-1447, 1456, 1479`) indexes `d->vcpu[local_sched.vcpuid]` without `array_index_nospec()`. Because `rt_dom_cntl` is gated by `xsm_domctl(XSM_PRIV)` (`domctl.c:550`, dom0 only), no untrusted domain supplies `local_sched.vcpuid`. `repl_timer_handler` performs no guest-indexed array accesses.
+
+- **c. Guest memory accesses (`copy_from_guest`, `copy_to_guest`, double fetch):**
+  - `rt_dom_cntl` (`rt.c:1440-1441, 1465-1466`) uses checked `copy_from_guest_offset()` and `copy_to_guest_offset()` (not `__copy_*`) into stack local `local_sched`, returning `-EFAULT` on failure. Each element is copied once per loop iteration into `local_sched` and validated/used from the local copy (no double fetch). `op->u.v.vcpus` is an `XEN_GUEST_HANDLE_64` from dom0.
+  - `repl_timer_handler` performs no guest memory accesses.
+
+- **d. Locking, RCU, races with vCPU/domain teardown or cpupool migration, use-after-free:**
+  - **DEFECT FOUND (`LEAD X44-0297-01`, `code-note`, `rt.c:1428, 1456, 1479`):** `do_domctl(XEN_DOMCTL_scheduler_op)` -> `sched_adjust()` -> `rt_dom_cntl()` holds `domctl_lock` and `rcu_read_lock(&sched_res_rculock)`, NOT `sysctl_lock` or `cpupool_lock`. Concurrent dom0 `do_sysctl(XEN_SYSCTL_cpupool_op, XEN_SYSCTL_CPUPOOL_OP_MOVEDOMAIN)` (or `RMCPU` moving a dying domain at `cpupool.c:552`) holds `sysctl_lock`, `cpupool_lock`, and `rcu_read_lock(&sched_res_rculock)`, calls `sched_move_domain()` (`core.c:712-847`), replaces `d->cpupool`, `d->sched_priv`, `v->sched_unit`, and `d->sched_unit_list` with the destination scheduler's units, and synchronously calls `sched_move_domain_cleanup()` (`core.c:667-683`) -> `rt_free_udata()` (`xfree(svc)` without `prv->lock` in `r44`/`r43`) and `xfree(old_unit)` (without `prv->lock` or RCU grace period in `r44`, `r43`, and `dev-qubes`). This causes (1) use-after-free of `old_unit` and `struct rt_unit` while `rt_dom_cntl` holds `prv->lock`, and (2) cross-scheduler type confusion when `rt_dom_cntl` dereferences the destination pool's `unit->priv` as `struct rt_unit *` (96 bytes), resulting in up to 72-byte heap OOB read/write on `struct null_unit` (24 bytes), 16-byte heap OOB read/write on `struct csched_unit` (80 bytes), or `struct csched2_unit` corruption plus `q_remove()`/`runq_insert()` list corruption of `struct csched2_dom` and `struct sched_unit` at `rt.c:1510-1514`.
+  - **Domain/vCPU teardown check:** `domain_kill()` (`domain.c:1307`) runs under `domctl_lock`, serialized with `do_domctl(XEN_DOMCTL_scheduler_op)`. `complete_domain_destroy()` (`domain.c:1498-1514`) runs only after `d` is unreachable via `rcu_lock_domain_by_id()` and an RCU grace period elapses. `vcpu_create()` (`domain.c:505-511`) runs `sched_init_vcpu(v)` before publishing `d->vcpu[vcpu_id] = v`, and runs under `domctl_lock`.
+  - **`repl_timer_handler` (`rt.c:1539-1614`):** acquires `spin_lock_irq(&prv->lock)` (`1550`) and releases it (`1613`). Units are unlinked from `replq` by `rt_unit_remove()` under `prv->lock` before `rt_free_udata()`, and `domain_pause(d)` prevents `vcpu_wake()` -> `rt_unit_wake()` from re-adding them (`vcpu_runnable(v)` is false). `tmp_replq` (stack-allocated) is always completely drained back to `replq` before return. `cpumask_scratch_cpu(smp_processor_id())` inside `runq_tickle()` is protected by `prv->lock` with local IRQs off. `set_timer()` safely no-ops if `prv->repl_timer` was killed (`timer.c:252`).
+  - **Known AB-BA deadlock (non-memory-safety, caller in `X44-0296`):** `rt_deinit_pdata()` (`rt.c:788-799`) and `rt_move_timers()` (`rt.c:802-817`) hold `prv->lock` while `move_repl_timer()` (`rt.c:778`) calls `kill_timer(&prv->repl_timer)`, which spins waiting for `repl_timer_handler()` to finish while `repl_timer_handler()` spins for `prv->lock` at `rt.c:1550`. Already recorded as `LEAD V-020-02` (`VERDICT: code-note`) in `/srv/qubes-lab/tracker/work/XV-020/VARIANTS.md` and `XF44-0193/FINDINGS.md:114`.
+  - **Ordering logic bug (non-memory-safety):** `deadline_replq_insert` (`rt.c:527`) uses `compare_unit_priority()` (`priority_level` first, then `cur_deadline`), whereas `repl_timer_handler` (`rt.c:1564`) stops at the first entry with `now < svc->cur_deadline`, delaying replenishment of woken extratime-demoted (`priority_level > 0`) units placed behind a `priority_level == 0` unit with a later deadline.
+
+- **e. Reference counts:**
+  - Neither `rt_dom_cntl` nor `repl_timer_handler` acquires or drops domain, page, cpupool, or grant references (`do_domctl` manages `rcu_lock_domain_by_id` / `rcu_unlock_domain`). No leaks or underflows.
+
+- **f. Error paths leaving state half-updated:**
+  - `rt_dom_cntl` (`rt.c:1438-1528`, `XEN_DOMCTL_SCHEDOP_putvcpuinfo`): if iteration `index > 0` fails (`-EFAULT` or `-EINVAL`), earlier entries `0..index-1` remain updated and `op->u.v.nr_vcpus` is not rewritten (`if ( !rc )`). Standard documented domctl partial-progress behavior (not a memory-safety issue); `prv->lock` is unlocked before every `break`.
+  - `repl_timer_handler`: has no early-exit error paths; `tmp_replq` is always completely moved back to `replq` and `prv->lock` is always unlocked at `1613`.
+
+- **g. Hypercall continuations and preemption:**
+  - `rt_dom_cntl` (`rt.c:1523-1528`): checks `if ( (++index > 63) && hypercall_preempt_check() ) break;` and writes `op->u.v.nr_vcpus = index`, returning `0` so `xc_sched_rtds_vcpu_{get,set}` (`tools/libs/ctrl/xc_rt.c:85-93, 119-127`) advances `processed += nr_vcpus` and loops. Bounded work per call (at most 64 vCPUs before checking preemption) for `getvcpuinfo`/`putvcpuinfo`; `putinfo` iterates `for_each_sched_unit` bounded by `d->max_vcpus`.
+
+- **h. `ASSERT()`, `BUG()`, `BUG_ON()`, `domain_crash()`, `panic()`:**
+  - Neither function contains `ASSERT()`, `BUG()`, `BUG_ON()`, `domain_crash()`, or `panic()` directly.
+  - `rt_dom_cntl` (`1512-1513`) and `repl_timer_handler` (`1573-1574`) call `q_remove(svc)` (`ASSERT(unit_on_q(svc))`) and `runq_insert(ops, svc)` (`ASSERT(spin_is_locked(&prv->lock))`, `ASSERT(!unit_on_q(svc))`, `ASSERT(unit_on_replq(svc))`). Under normal single-scheduler operation, `unit_on_q(svc)` implies `unit_on_replq(svc)` (in `repl_timer_handler`, `svc` is on `tmp_replq` so `unit_on_replq(svc)` stays true) and `cur_budget` is refilled to `svc->budget > 0` before `runq_insert`. Under `LEAD X44-0297-01`'s type-confusion race, debug builds would also trip `ASSERT`s inside `runq_insert()` or `rt_schedule()` (in release builds `# CONFIG_DEBUG is not set`, those `ASSERT`s compile out and heap corruption proceeds).
+
+- **i. Uninitialized data copied to caller:**
+  - `XEN_DOMCTL_SCHEDOP_getinfo` (`rt.c:1417-1421`) writes `period` and `budget` into `op`, which `do_domctl()` initialized via `copy_from_guest(op, u_domctl, 1)` (`domctl.c:354`).
+  - `XEN_DOMCTL_SCHEDOP_getvcpuinfo` (`rt.c:1453-1471`) copies `local_sched` back to guest at `1465`, but `local_sched` was fully populated by `copy_from_guest_offset()` at `1440`. No uninitialized Xen stack bytes are copied out.
+
+- **j. 32-bit compat translation; PV/HVM/PVH differences:**
+  - `do_domctl` has no 32-bit compat entry point (dom0 is 64-bit; `XEN_GUEST_HANDLE_64` has fixed 64-bit layout). No PV/HVM/PVH-specific branching in `rt.c:1396-1645`.
+
+- **k. XSM checks:**
+  - `do_domctl()` enforces `xsm_domctl(XSM_PRIV, d, op)` at `xen/common/domctl.c:550` before dispatching `XEN_DOMCTL_scheduler_op` (`domctl.c:783`). Under dummy XSM (`xen/include/xsm/dummy.h:151-175`), this requires `is_control_domain(current->domain)` (dom0 only; rejects stub domains and driver domains).
+  - `do_sysctl()` enforces `xsm_sysctl(XSM_PRIV, op)` at `xen/common/sysctl.c:45` before dispatching `XEN_SYSCTL_cpupool_op` (`sysctl.c:240`), restricting RTDS cpupool creation and pCPU assignment to dom0 only.
+
+- **l. Chunk XSA history:**
+  - `xsa-history.tsv` records no historical XSAs touching `xen/common/sched/rt.c`. Checked recent `r44` fixes vs `r43`: `eec1a570c0` (`rt_validate_params`), `410d44fcf3` (`RTDS_MAX_PRIORITY_LEVEL` in `burn_budget`, missed at `rt_dom_cntl:1507`), `8969e435d4` (`replq` empty assert), and `37b49cb48e` (extratime budget refill in `rt_dom_cntl:1505-1515`, which widens the impact of `LEAD X44-0297-01` by adding `q_remove`/`runq_insert` calls on `svc`).

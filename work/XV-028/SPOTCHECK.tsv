@@ -1,0 +1,31 @@
+lane	function	reviewer verdict	your verdict	reason
+XF43-0009	MACROS.tsv line 28: #undef xen_oprof_passive	clean	clean	Scoped undef right after CHECK_oprof_passive, no code. Sampled from MACROS.tsv (same shuf seed) because LEDGER.tsv has no rows: the chunk has no functions.
+XF43-0009	MACROS.tsv line 14: #undef xen_oprof_init	clean	clean	Scoped undef right after CHECK_oprof_init, no code.
+XF43-0009	MACROS.tsv line 22: CHECK_TYPE(domid)	clean	clean	Compile-time check that domid_t and domid_compat_t match (both uint16_t); compat_xenoprof_op is in the pv32 column only and CONFIG_PV32 is off, so the compat handler is not reachable anyway.
+XF43-0010	domain_unpause	clean	clean	Paired with the domain_pause*() calls; wakes the vCPUs only when pause_count drops to 0; no guest input.
+XF43-0010	get_domain_by_id	clean	clean (row text incomplete)	Takes a reference under the domlist RCU lock and returns NULL for an absent or dying domain, so clean. The row says the domid comes from dom0 only, but any HVM, PVH or PV guest reaches it before the XSM check through XEN_DOMCTL_set_target (domctl.c:513), which drops the reference on every error path (530-531). Verdict unaffected; see REDO.tsv.
+XF43-0010	domain_kill	clean	clean	Only dom0 reaches it (XSM_PRIV destroydomain); starts with domain_pause(); the dying-state switch handles continuations.
+XF43-0011	pirq_get_info	clean	clean	Callers bound pirq by nr_pirqs and hold event_lock; a failed radix-tree insert frees the new struct.
+XF43-0011	vcpu_info_populate	clean	clean	Copies 64 bytes from the domain's own previous vcpu_info (its shared_info slot) or writes zeroes; map_guest_area() validated the target page.
+XF43-0011	update_runstate_area	clean	clean	Writes only the guest's own registered area (map from map_guest_area() or a handle checked at registration) for the vCPU being switched; XSA-552 patches keep the area from being unmapped remotely.
+XF43-0012	iocaps_double_unlock	clean	clean	Mirrors iocaps_double_lock(): skips currd's lock when d == currd, matching read/write mode.
+XF43-0012	domctl_lock_acquire	clean	clean	Two trylocks; the first is released when the second fails.
+XF43-0012	iocaps_double_lock	clean	clean	Locks in ascending domid order, one lock when d == currd.
+XF43-0013	xenoprof_add_sample	clean	clean	Reads head and tail once each and range-checks both against Xen's own event_size before writing event_log[head].
+XF43-0013	active_index	clean	clean	Linear search bounded by adomains (at most MAX_OPROF_DOMAINS), under xenoprof_lock.
+XF43-0013	free_xenoprof_pages	clean	clean	Runs from complete_domain_destroy(); a passive share holds a domain reference until reset_passive_list() unshares. The add_passive_list() error path is X43-0013-09 (dom0-only), and page state left by the X43-0013-01 race is that lead's effect.
+XF43-0014	hvmemul_unmap_linear_addr	clean	clean	Same frame-count formula as hvmemul_map_linear_addr(); drops each page reference once and clears the slots.
+XF43-0014	hvmemul_release_page	clean	clean	put_page() of a page taken by hvmemul_acquire_page().
+XF43-0014	known_gla	clean	clean	Within-page and access-type check against the latched translation.
+XF43-0015	_hvm_emulate_one	clean	clean	Cache enable/disable and completion bookkeeping; hvio->cache exists for every HVM vCPU that can run (see X43-0016-01).
+XF43-0015	hvmemul_rep_outs	clean	clean	Clips and translates the source range before hvmemul_do_pio_addr(); the DF count problem lives in hvmemul_do_io_addr() (X43-0014-02).
+XF43-0015	hvmemul_write_cr	clean	clean	Delegates to hvm_set_cr0/cr3/cr4 with their checks; CR8 is masked; reg is only a switch selector.
+XF43-0016	hvm_dump_emulation_state	clean	clean	Callers pass XENLOG_G_* levels, which are guest rate limited; the %*ph length is insn_buf_bytes, at most 16.
+XF43-0016	hvmemul_read_cache	clean	clean	Checks the cache is enabled first; chunks of at most 8 bytes; loop bounded by num_ents <= max_ents. The overwrite on a partial miss is in hvmemul_write_cache() (X43-0016-02).
+XF43-0016	hvmemul_cache_init	clean	clean	Fixed sizes (235 entries, three 64-byte MMIO buffers); a failed allocation is cleaned up by the caller (hvm.c:1655).
+XF43-0017	migrate_pirq	clean	clean	One-line pt_pirq_iterate() callback into hvm_migrate_pirq() under event_lock.
+XF43-0017	hvm_set_guest_tsc_fixed	clean	clean	Unsigned arithmetic on the vCPU's own TSC offset.
+XF43-0017	hvm_efer_valid	clean	clean	Rejects unknown bits and checks each known bit against the domain's CPU policy and nested-virt setting.
+XF43-0018	hvm_set_cr4	clean	clean	Policy mask, PAE/LMA, CET/WP and PCIDE checks before hvm_update_cr(); effects stay on the calling vCPU.
+XF43-0018	hvm_map_entry	clean	clean	Rejects a descriptor that crosses a page; short-lived mapping; any failure crashes only the calling guest.
+XF43-0018	hvm_set_efer	clean	clean	hvm_efer_valid() plus the LME-with-paging check; clears CS.L when LME goes from 0 to 1.

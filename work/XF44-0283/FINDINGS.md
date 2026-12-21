@@ -1,0 +1,14 @@
+No leads
+
+## Summary of review
+
+Chunk `X44-0283` (`xen/arch/x86/ioport_emulate.c:1-111`, tree `r44`, 2 functions, byte-identical to `r43` and newest upstream `/srv/qubes-lab/repos/xen` at commit `1212af3e8c`) was audited across both functions and all 12 bug classes (a-l):
+
+1. `ioemul_handle_proliant_quirk` (lines 13-35) was reclassified `D0 -> G` (see `CLASS.md`) because on HP ProLiant hosts matching `ioport_quirks_tbl` (`ioemul_handle_quirk == true`), a PV64 Linux stub domain with passed-through PCI I/O BAR permissions (`libxl_dm.c:2251` -> `libxl_pci.c:1352` -> `XEN_DOMCTL_ioport_permission`) reaches `ioemul_handle_proliant_quirk()` through `#GP(0)` -> `pv_emulate_privileged_op()` -> `read_io()`/`write_io()` -> `io_emul_stub_setup()` with guest-controlled `opcode`, `regs->dx`, and `regs->al`.
+2. Full bug-class review (items a-l in `CHECKLIST.md`) found no defect:
+   - `validate()` (`emul-priv-op.c:1260-1264`) restricts full 32-bit `ctxt->opcode` to `0xe4..0xe7` / `0xec..0xef`, so `opcode == 0xee` uniquely identifies 8-bit `OUT %al, %dx` where `x86_emulate.c:2514` checks `admin_io_okay(regs->dx, 1, currd)` on the exact same 16-bit port tested at line 28.
+   - Although the 9-byte quirk stub (`lines 16-24`) runs with `cli` and polls `inb(0xcd4)` without a timeout until bit 7 clears (and neither `io_emul_stub_setup` nor `ioemul_handle_proliant_quirk` restricts the quirk to `is_hardware_domain(currd)`), reaching line 31 requires `ioports_access_permitted(currd, 0xcd4, 0xcd4)`. Under Qubes OS defaults, `0xcd4` is a fixed chipset/SMM port never granted to PV stub domains (only PCI I/O BARs and optionally VGA `0x3B0..0x3BB`/`0x3C0..0x3DF` are granted, and Qubes never configures custom `ioports`). Every reachable call from an untrusted domain under Qubes defaults returns `0` immediately at line 29.
+   - The 9-byte `memcpy` into `io_emul_stub` is checked at compile time (`BUILD_BUG_ON(IOEMUL_QUIRK_STUB_BYTES < sizeof(stub))`, `9 <= 9`) and fits inside `STUB_BUF_SIZE / 2 = 64` bytes (worst-case total stub length 50 bytes including `endbr64`, prologue, calls, quirk stub, epilogue, and return thunk). No memory-safety, integer, locking, speculation, or info-leak bug exists.
+3. `ioport_quirks_init` (lines 94-100) and `ioport_quirks_tbl` (lines 38-92) are boot-only (`__init` / `__initconstrel` / `__initcall`, invoked once from `do_initcalls()` at `xen/arch/x86/setup.c:2173` before `create_dom0()`, reading only boot-scanned firmware DMI tables). The DMI table is properly `{ }`-terminated for `dmi_check_system()` and has no memory-safety defect.
+
+Duplicate check: `xsa-history.tsv` has no XSAs for `xen/arch/x86/ioport_emulate.c`, newest upstream `/srv/qubes-lab/repos/xen` has no diffs against `r44`, and `/srv/qubes-lab/tracker` has no prior security findings on this file.

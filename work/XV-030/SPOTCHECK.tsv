@@ -1,0 +1,29 @@
+lane	function	reviewer verdict	my verdict	reason
+XF43-0027	insn_fetch	clean	clean	Refuses a zero-length fetch, checks the linear address with pv_emul_virt_to_linear() (CS limit below 64-bit, __addr_ok() otherwise) and reports the #PF at the first byte not copied; the zero address size it gets from pv_emulate_sw_interrupt() is XSA-551 (X43-0027-01), not this function.
+XF43-0027	iopl_ok	clean	clean	Compares IOPL(cpl) with the shadowed iopl; cpl is 0 or 1 in guest kernel mode depending on architectural_iopl and 3 in user mode; no guest value indexes anything.
+XF43-0027	write_cr	clean	clean	CR0 accepts only a TS change, CR3 takes a reference on a page of the caller's own domain and lets new_guest_cr3() validate it, CR4 goes through pv_fixup_guest_cr4(); the CR3 page reference is dropped on every path.
+XF43-0028	ptwr_emulated_cmpxchg	clean	clean	Refuses sizes above 8 and sizes that aren't powers of two, then lets ptwr_emulated_update() validate the entry; no emulator path passes a zero size.
+XF43-0028	ptwr_do_page_fault	clean	clean	Takes a page reference with an ownership check and page_lock(), requires PGT_l1_page_table, and releases both on every path.
+XF43-0028	ptwr_emulated_read	clean	clean	__addr_ok() before __copy_from_guest_pv(); ignoring the segment base only reads another address of the guest's own address space.
+XF43-0029	show_guest_stack	clean	clean	For the current vCPU it reads with __get_guest() (exception table) and stops at the stack or page boundary; the branch for another vCPU uses do_page_walk() and is reached only from debug keys (V-030-02).
+XF43-0029	handle_ldt_mapping_fault	clean	clean	pv_map_ldt_shadow_page() validates the LDT page; a failure goes back to the guest as #GP or as #PF with the adjusted address, or to the Xen #PF fixup in hypervisor mode.
+XF43-0029	vector_name	clean	clean	Bounds-checked lookup in a static table.
+XF43-0030	do_debug	clean	clean	Resets DR6, handles the SYSENTER TF window, disables breakpoints hit in Xen context and injects the guest #DB with the merged DR6; the Xen-context message is rate-limited.
+XF43-0030	fixup_page_fault	clean	clean	Dispatches on mode and error code; pv_ro_page_fault() runs only for guest kernel-mode writes; PV32 memory hot-add and shadow paging are off in this build.
+XF43-0030	io_check_error	clean	clean	Runs only for a hardware I/O-check NMI; no guest input.
+XF43-0031	_show_registers	clean	clean	Prints registers; the context index is the caller's enum and vcpu_info is read only when it is mapped.
+XF43-0031	read_registers	clean	clean	Reads control, segment and base registers into the caller's buffer at fixed indices.
+XF43-0031	subarch_percpu_traps_init	clean	clean	CPU bring-up and resume only; sets the SYSCALL and SYSENTER MSRs and stubs.
+XF43-0032	replace_grant_p2m_mapping	clean	clean	With patch 510 (XSA-543) it checks the exact read-only or read-write grant type and the frame under the gfn lock before p2m_remove_page(), and fails without touching references.
+XF43-0033	nr_status_frames	clean	clean	Plain accessor.
+XF43-0033	reduce_status_for_pin	clean	clean	Clears GTF_reading and GTF_writing from the pin counts under the callers' locks and skips a NULL status; the stale status pointer one caller can pass is X43-0033-01 (v2 only).
+XF43-0033	active_entry_acquire	clean	clean	Accessor that takes the entry lock. The row's claim that every guest-facing caller fences the index is wrong for grant_map_exists(), but this lane recorded that as lead X43-0033-03, so it isn't a redo.
+XF43-0034	gnttab_prepare_for_transfer	clean	clean	Bounds check, then shared_entry_header() with block_speculation(), the flags and domid check, and at most five cmpxchg retries, all under the read lock.
+XF43-0034	unmap_grant_ref	clean	clean	It doesn't initialise common->status; the row says so, and this lane recorded the defect as X43-0034-02, which I judge needs-lab.
+XF43-0034	gnttab_setup_table	clean	clean	Checks count, the handle, XSM_TARGET, max_grant_frames and the compat limit under the write lock before growing the table and copying frame numbers.
+XF43-0035	gnttab_copy_lock_domain	clean	clean	RCU lock with DOMID_SELF handling; XSM is checked by gnttab_copy_lock_domains().
+XF43-0035	gnttab_copy_buf_valid	clean	clean	With patch 501 (XSA-523) it compares have_grant with has_gref before it compares the ref or the gmfn.
+XF43-0035	swap_grant_ref	clean	clean	Both refs are bounds-checked under the write lock and followed by block_speculation(); the same ref is a no-op, pinned entries are refused, and every lock is released on every path.
+XF43-0036	gnttab_resource_max_frames	clean	clean	Returns max_grant_frames, or 0 for status frames because GNTTAB_MAX_VERSION is 1 (patch 1015).
+XF43-0036	gnttab_map_frame_end	clean	clean	Drops the page reference and the write lock that gnttab_map_frame_begin() took.
+XF43-0036	gnttab_get_status_frame_mfn	clean	clean	v2 only: overflow checks, growth, a re-check and array_index_nospec(); not reachable with patch 1015.
