@@ -1,0 +1,62 @@
+# Reachability Class Check - X44-0371
+
+- **Chunk:** `X44-0371` (`r44`, Xen 4.22.0 + `qubes-vmm-xen` `main` `9b0525df4bcc`, initial class `BOOT`)
+- **Files:** `xen/drivers/acpi/apei/erst.c:1-843` (36 functions), `xen/drivers/acpi/apei/hest.c:1-200` (4 functions)
+- **Class changes:** `22` built functions moved from `BOOT` to `D0` (`0` functions moved to `G`; `4` built `__init`/boot-only functions and `14` `not-built` functions remain `BOOT`).
+
+No function in chunk `X44-0371` is reachable by an untrusted attacker under the Qubes OS threat model (HVM/PVH qube, PV64 stub domain, or PCI-passthrough driver domain), directly or through data dom0/toolstack passes on. However, 20 built functions in `erst.c` execute at runtime during fatal hardware Machine Check Exception (`#MC`) panics via `xen/arch/x86/cpu/mcheck/mce-apei.c` (classed `D0` in `scope.tsv`), and 2 built functions in `hest.c` execute at runtime during dom0 PCI device management on affected Intel chipsets via `xen/drivers/passthrough/pci.c:pcie_aer_get_firmware_first()`. Those 22 functions are moved from `BOOT` to `D0`.
+
+## Privilege gates verified (why 0 functions move to G)
+
+1. **ERST fatal MCE panic path (`erst_write` and runtime callees):**
+   - `erst_write()` (`erst.c:603`) has a single caller in `r44`: `apei_write_mce()` (`xen/arch/x86/cpu/mcheck/mce-apei.c:88`).
+   - `apei_write_mce()` has a single caller: `x86_mcinfo_apei_save()` (`xen/arch/x86/cpu/mcheck/mce.c:890`), called solely from `x86_mcinfo_dump()` (`mce.c:940`) when `is_mc_panic` is `true`.
+   - `is_mc_panic` is set to `true` only in `mc_panic()` (`mce.c:1697`, called from `mcheck_cmn_handler()` at `mce.c:514,523` during a fatal hardware `#MC` immediately before `panic("HARDWARE ERROR\n")`) and `mce_delayed_action()` (`mce.c:1801`, called from `mce_softirq()` on `MCER_RESET` immediately before `panic("MCE: Software recovery failed for the UCR\n")`).
+   - `do_mca()` (`mce.c:1337`) calls `xsm_do_mca(XSM_PRIV)` at `mce.c:1362` before `copy_from_guest()`. Under Qubes OS defaults (`# CONFIG_XSM is not set` in `xen/.config`), `xsm_default_action(XSM_PRIV, current->domain, NULL)` (`xen/include/xsm/dummy.h:97-100`) permits only `is_control_domain(current->domain)` (dom0).
+   - `apei_write_mce()` constructs a fixed-size `struct cper_mce_record` from hardware CPU MCA MSR values (`mc_global`, `mc_bank`), and `erst_write()` passes constant `offset = 0` to `__erst_write_to_storage(0)`, executing trusted firmware ACPI ERST table actions. No guest, stub-domain, or driver-domain input enters `erst.c`.
+
+2. **HEST runtime PCI AER firmware-first path (`apei_hest_parse` and `hest_esrc_len`):**
+   - `apei_hest_parse()` (`hest.c:91`) has two call sites in `r44`:
+     - `acpi_hest_init()` (`hest.c:194`), which is compiled out because `CONFIG_X86_MCE` is undefined in Xen (`hest.c:160` defines `acpi_disable_cmcff 1`, folding `if (!acpi_disable_cmcff)` at `hest.c:193` to false).
+     - `pcie_aer_get_firmware_first()` (`xen/drivers/passthrough/pci.c:1445`), called solely from `pci_vtd_quirk()` (`xen/drivers/passthrough/vtd/quirks.c:552`).
+   - `pci_vtd_quirk()` is called from `domain_context_mapping()` (`xen/drivers/passthrough/vtd/iommu.c:1848`) and `intel_iommu_enable_device()` (`vtd/iommu.c:2363`), reached via:
+     - boot: `setup_hwdom_device()` (`vtd/iommu.c:2415`, `__hwdom_init`);
+     - dom0 `PHYSDEVOP`: `PHYSDEVOP_pci_device_add` (`xen/drivers/pci/physdev.c:53`), `PHYSDEVOP_manage_pci_add` (`xen/arch/x86/physdev.c:475`), and `PHYSDEVOP_manage_pci_add_ext` (`arch/x86/physdev.c:506`) -> `pci_add_device()` (`drivers/passthrough/pci.c:665`), which enforces `xsm_resource_plug_pci(XSM_PRIV, ...)` at `pci.c:683` (`dummy.h:393-398`, dom0 only);
+     - dom0 `DOMCTL`: `XEN_DOMCTL_assign_device` (`common/domctl.c:921` -> `pci.c:1842`), `XEN_DOMCTL_deassign_device` (`domctl.c:923` -> `pci.c:1872`), and `XEN_DOMCTL_destroydomain` (`domctl.c:755` -> `domain_kill()` -> `domain_relinquish_resources()` -> `pci_release_devices()` at `arch/x86/domain.c:2483` -> `deassign_device()`), all gated by `xsm_domctl(XSM_PRIV, d, op)` at `common/domctl.c:548` (dom0 only; `domain_kill()` has no other caller).
+   - Furthermore, `pci_vtd_quirk()` (`quirks.c:506-552`) only invokes `pcie_aer_get_firmware_first()` for Intel (`0x8086`) Tylersburg/Boxboro (`0x3400..0x3411, 0x3420..0x3421`), JasperForest (`0x3700..0x370f, 0x3720..0x3724`), and Sandybridge-EP (`0x3c00..0x3c0b`) host bridges and root ports, and `apei_hest_parse()` / `hest_esrc_len()` read only the firmware ACPI HEST table `hest_tab`, forwarding `void *data` opaquely to `aer_hest_parse()`.
+
+3. **Unbuilt dead code (`not-built`, 14 functions):**
+   - 13 functions in `erst.c` sit inside `#ifndef NDEBUG /* currently dead code */`. Qubes `r44` `xen/.config` has `# CONFIG_DEBUG is not set`, so `xen/include/xen/config.h:89` defines `NDEBUG` and none of them are compiled (`built=no`). All 13 also have no reachable callers even in debug builds and were deleted upstream in commit `c6bd6cd2db`.
+   - `hest_parse_cmc()` (`hest.c:131-164`, `__init`) is dead and not compiled (`built=no`) because `CONFIG_X86_MCE` is never defined in Xen (`#define acpi_disable_cmcff 1` at `hest.c:160`).
+
+## Functions moved to another class (`BOOT` -> `D0`, 22 functions)
+
+| File | Function | Lines | Initial | Final | Path justifying move |
+|---|---|---:|---|---|---|
+| `xen/drivers/acpi/apei/erst.c` | `erst_errno` | 89-104 | `BOOT` | `D0` | Runtime-only (built caller): `__erst_write_to_storage` (`erst.c:489`) <- `erst_write` (`:636`) <- `apei_write_mce` (`mce-apei.c:88`, `D0`) <- `x86_mcinfo_apei_save` <- `x86_mcinfo_dump` (`is_mc_panic`) during fatal hardware `#MC` panic. |
+| `xen/drivers/acpi/apei/erst.c` | `erst_timedout` | 106-115 | `BOOT` | `D0` | Called at boot (`erst_init` -> `erst_get_erange` -> `erst_exec_stall_while_true`) and at runtime on fatal MCE panic (`erst_write` -> `__erst_write_to_storage` `:478` and `erst_exec_stall_while_true` `:202`). |
+| `xen/drivers/acpi/apei/erst.c` | `erst_exec_load_var1` | 117-121 | `BOOT` | `D0` | Registered in `erst_ins_type[]` (`erst.c:301`), dispatched by `__apei_exec_run` (`apei-base.c:167`) at boot (`erst_get_erange`) and runtime on fatal MCE panic (`erst_write` -> `__erst_write_to_storage`). |
+| `xen/drivers/acpi/apei/erst.c` | `erst_exec_load_var2` | 123-127 | `BOOT` | `D0` | Registered in `erst_ins_type[]` (`erst.c:305`), dispatched by `__apei_exec_run` at boot (`erst_get_erange`) and runtime on fatal MCE panic (`erst_write` -> `__erst_write_to_storage`). |
+| `xen/drivers/acpi/apei/erst.c` | `erst_exec_store_var1` | 129-133 | `BOOT` | `D0` | Registered in `erst_ins_type[]` (`erst.c:309`), dispatched by `__apei_exec_run` at boot (`erst_get_erange`) and runtime on fatal MCE panic (`erst_write` -> `__erst_write_to_storage`). |
+| `xen/drivers/acpi/apei/erst.c` | `erst_exec_add` | 135-140 | `BOOT` | `D0` | Registered in `erst_ins_type[]` (`erst.c:313`), dispatched by `__apei_exec_run` at boot (`erst_get_erange`) and runtime on fatal MCE panic (`erst_write` -> `__erst_write_to_storage`). |
+| `xen/drivers/acpi/apei/erst.c` | `erst_exec_subtract` | 142-147 | `BOOT` | `D0` | Registered in `erst_ins_type[]` (`erst.c:317`), dispatched by `__apei_exec_run` at boot (`erst_get_erange`) and runtime on fatal MCE panic (`erst_write` -> `__erst_write_to_storage`). |
+| `xen/drivers/acpi/apei/erst.c` | `erst_exec_add_value` | 149-161 | `BOOT` | `D0` | Registered in `erst_ins_type[]` (`erst.c:321`), dispatched by `__apei_exec_run` at boot (`erst_get_erange`) and runtime on fatal MCE panic (`erst_write` -> `__erst_write_to_storage`). |
+| `xen/drivers/acpi/apei/erst.c` | `erst_exec_subtract_value` | 163-175 | `BOOT` | `D0` | Registered in `erst_ins_type[]` (`erst.c:325`), dispatched by `__apei_exec_run` at boot (`erst_get_erange`) and runtime on fatal MCE panic (`erst_write` -> `__erst_write_to_storage`). |
+| `xen/drivers/acpi/apei/erst.c` | `erst_exec_stall` | 177-184 | `BOOT` | `D0` | Registered in `erst_ins_type[]` (`erst.c:329`), dispatched by `__apei_exec_run` at boot (`erst_get_erange`) and runtime on fatal MCE panic (`erst_write` -> `__erst_write_to_storage`). |
+| `xen/drivers/acpi/apei/erst.c` | `erst_exec_stall_while_true` | 186-206 | `BOOT` | `D0` | Registered in `erst_ins_type[]` (`erst.c:333`), dispatched by `__apei_exec_run` at boot (`erst_get_erange`) and runtime on fatal MCE panic (`erst_write` -> `__erst_write_to_storage`). |
+| `xen/drivers/acpi/apei/erst.c` | `erst_exec_skip_next_instruction_if_true` | 208-223 | `BOOT` | `D0` | Registered in `erst_ins_type[]` (`erst.c:337`), dispatched by `__apei_exec_run` at boot (`erst_get_erange`) and runtime on fatal MCE panic (`erst_write` -> `__erst_write_to_storage`). |
+| `xen/drivers/acpi/apei/erst.c` | `erst_exec_goto` | 225-230 | `BOOT` | `D0` | Registered in `erst_ins_type[]` (`erst.c:341`), dispatched by `__apei_exec_run` at boot (`erst_get_erange`) and runtime on fatal MCE panic (`erst_write` -> `__erst_write_to_storage`). |
+| `xen/drivers/acpi/apei/erst.c` | `erst_exec_set_src_address_base` | 232-236 | `BOOT` | `D0` | Registered in `erst_ins_type[]` (`erst.c:345`), dispatched by `__apei_exec_run` at boot (`erst_get_erange`) and runtime on fatal MCE panic (`erst_write` -> `__erst_write_to_storage`). |
+| `xen/drivers/acpi/apei/erst.c` | `erst_exec_set_dst_address_base` | 238-242 | `BOOT` | `D0` | Registered in `erst_ins_type[]` (`erst.c:349`), dispatched by `__apei_exec_run` at boot (`erst_get_erange`) and runtime on fatal MCE panic (`erst_write` -> `__erst_write_to_storage`). |
+| `xen/drivers/acpi/apei/erst.c` | `erst_exec_move_data` | 244-276 | `BOOT` | `D0` | Registered in `erst_ins_type[]` (`erst.c:353`), dispatched by `__apei_exec_run` at boot (`erst_get_erange`) and runtime on fatal MCE panic (`erst_write` -> `__erst_write_to_storage`). |
+| `xen/drivers/acpi/apei/erst.c` | `erst_exec_ctx_init` | 357-361 | `BOOT` | `D0` | Called at boot (`erst_init` `:812`, `erst_get_erange` `:368`) and at runtime on fatal MCE panic (`__erst_write_to_storage` `:460`). |
+| `xen/drivers/acpi/apei/erst.c` | `__erst_write_to_storage` | 453-490 | `BOOT` | `D0` | Runtime-only: called solely by `erst_write` (`erst.c:636`) <- `apei_write_mce` (`mce-apei.c:88`, `D0`) during fatal MCE panic. |
+| `xen/drivers/acpi/apei/erst.c` | `__erst_write_to_nvram` | 579-583 | `BOOT` | `D0` | Runtime-only: called solely by `erst_write` (`erst.c:621`) <- `apei_write_mce` (`mce-apei.c:88`, `D0`) during fatal MCE panic. |
+| `xen/drivers/acpi/apei/erst.c` | `erst_write` | 603-640 | `BOOT` | `D0` | Runtime-only: called solely by `apei_write_mce` (`mce-apei.c:88`, `D0`) <- `x86_mcinfo_apei_save` <- `x86_mcinfo_dump` (`is_mc_panic`) during fatal hardware `#MC` panic. |
+| `xen/drivers/acpi/apei/hest.c` | `hest_esrc_len` | 59-89 | `BOOT` | `D0` | Runtime dom0 PCI path: called solely by `apei_hest_parse` (`hest.c:101`) <- `pcie_aer_get_firmware_first` (`drivers/passthrough/pci.c:1445`) <- `pci_vtd_quirk` (`vtd/quirks.c:552`) during boot and dom0 `PHYSDEVOP`/`DOMCTL` PCI management. |
+| `xen/drivers/acpi/apei/hest.c` | `apei_hest_parse` | 91-125 | `BOOT` | `D0` | Runtime dom0 PCI path (boot call in `acpi_hest_init` is dead under `!CONFIG_X86_MCE`): called by `pcie_aer_get_firmware_first` (`drivers/passthrough/pci.c:1445`) <- `pci_vtd_quirk` (`vtd/quirks.c:552`) <- `domain_context_mapping`/`intel_iommu_enable_device` during boot and dom0 `PHYSDEVOP`/`DOMCTL` PCI management. |
+
+## Functions remaining `BOOT` (18 functions, unchanged)
+
+- **4 built boot-only functions:** `erst_get_erange` (`erst.c:363-383`), `erst_check_table` (`erst.c:756-779`, `__init`), `erst_init` (`erst.c:781-843`, `__init`), `acpi_hest_init` (`hest.c:166-200`, `__init`), all invoked exclusively from `acpi_boot_init()` (`xen/arch/x86/acpi/boot.c:758,760`) <- `__start_xen()` (`xen/arch/x86/setup.c:1993`).
+- **14 `not-built` dead functions:** 13 `#ifndef NDEBUG` functions in `erst.c` (`__erst_get_record_count`, `erst_get_record_count`, `__erst_get_next_record_id`, `erst_get_next_record_id`, `__erst_read_from_storage`, `__erst_clear_from_storage`, `__erst_read_to_erange_from_nvram`, `__erst_clear_from_nvram`, `__erst_read_to_erange`, `__erst_read`, `erst_read`, `erst_read_next`, `erst_clear`) excluded because `CONFIG_DEBUG` is unset in Qubes `xen/.config`, and `hest_parse_cmc` (`hest.c:131-164`, `__init`) excluded because `CONFIG_X86_MCE` is undefined in Xen (`acpi_disable_cmcff` is defined to `1`).

@@ -1,0 +1,128 @@
+xen/drivers/cpufreq/cpufreq.c:cpufreq_add_cpu	r43 193-352	r44 263-438	changed lines: 54
+xen/drivers/cpufreq/cpufreq.c:cpufreq_del_cpu	r43 354-420	r44 440-510	changed lines: 20
+    +    int ret;
+    -    struct processor_performance *perf;
+    +    unsigned int shared_type;
+    +    const struct xen_psd_package *domain_info;
+    -    perf = &processor_pminfo[cpu]->perf;
+    -
+    -    if ( !(perf->init & XEN_PX_INIT) )
+    +    if ( !(processor_pminfo[cpu]->init & (XEN_PX_INIT | XEN_CPPC_INIT)) )
+    -    if (perf->shared_type == CPUFREQ_SHARED_TYPE_HW)
+    +    ret = get_psd_info(cpu, &shared_type, &domain_info);
+    +    if ( ret )
+    +        return ret;
+    +
+    +    if ( shared_type == CPUFREQ_SHARED_TYPE_HW )
+    -    dom = perf->domain_info.domain;
+    +    dom = domain_info->domain;
+    -    if (hw_all || (cpumask_weight(cpufreq_dom->map) ==
+    -                   perf->domain_info.num_processors))
+    +    if ( hw_all || cpumask_weight(cpufreq_dom->map) ==
+    +                   domain_info->num_processors )
+xen/drivers/cpufreq/cpufreq.c:set_px_pminfo	r43 460-583	r44 561-681	changed lines: 9
+    -        /* check domain coordination */
+    -        if ( perf->shared_type != CPUFREQ_SHARED_TYPE_ALL &&
+    -             perf->shared_type != CPUFREQ_SHARED_TYPE_ANY &&
+    -             perf->shared_type != CPUFREQ_SHARED_TYPE_HW )
+    +        if ( !check_psd_pminfo(perf->shared_type) )
+    -        if ( pxpt->init == XEN_PX_INIT )
+    +        if ( pmpt->init == XEN_PX_INIT )
+    -        pxpt->init = XEN_PX_INIT;
+    +        pmpt->init = XEN_PX_INIT;
+xen/drivers/cpufreq/cpufreq.c:cpufreq_limit_change	r43 170-191	r44 215-236	changed lines: 0
+xen/drivers/cpufreq/cpufreq_ondemand.c:cpufreq_governor_dbs	r43 220-311	r44 221-312	changed lines: 0
+xen/drivers/cpufreq/cpufreq_ondemand.c:cpufreq_dbs_timer_resume	r43 384-404	r44 385-405	changed lines: 2
+    -            set_timer(t, align_timer(t->expires, dbs_tuners_ins.sampling_rate));
+    +            set_timer(t, align_timer(now, dbs_tuners_ins.sampling_rate));
+xen/drivers/cpufreq/cpufreq_ondemand.c:cpufreq_dbs_timer_suspend	r43 372-382	r44 373-383	changed lines: 0
+xen/drivers/cpufreq/cpufreq_ondemand.c:dbs_timer_init	r43 190-204	r44 191-205	changed lines: 0
+xen/drivers/cpufreq/cpufreq_ondemand.c:dbs_timer_exit	r43 206-218	r44 207-219	changed lines: 0
+xen/drivers/cpufreq/cpufreq_ondemand.c:dbs_check_cpu	r43 97-174	r44 99-176	changed lines: 0
+xen/drivers/cpufreq/utility.c:__cpufreq_set_policy	r43 439-487	r44 235-284	changed lines: 1
+    +    data->policy = policy->policy;
+xen/drivers/cpufreq/utility.c:cpufreq_driver_getavg	r43 375-388	r44 212-225	changed lines: 0
+xen/include/acpi/cpufreq/cpufreq.h:__cpufreq_governor	r43 152-155	r44 286-289	changed lines: 0
+xen/drivers/pci/physdev.c:pci_physdev_op	r43 10-76	r44 11-131	changed lines: 58
+xen/drivers/vpci/header.c:vpci_process_pending	r43 176-248	r44 177-249	changed lines: 2
+    -    struct pci_dev *pdev = v->vpci.pdev;
+    +    const struct pci_dev *pdev = v->vpci.pdev;
+xen/drivers/vpci/header.c:modify_bars	r43 308-529	r44 308-519	changed lines: 24
+    -    struct pci_dev *tmp, *dev = NULL;
+    +    struct pci_dev *tmp;
+    -            if ( tmp == pdev )
+    -            {
+    +            if ( tmp == pdev && !rom_only )
+    -                 * Need to store the device so it's not constified and defer_map
+    -                 * can modify it in case of error.
+    +                 * If memory decoding is toggled avoid checking against the
+    +                 * same device, or else all regions will be removed from the
+    +                 * memory map in the unmap case.
+    -                dev = tmp;
+    -                if ( !rom_only )
+    -                    /*
+    -                     * If memory decoding is toggled avoid checking against the
+    -                     * same device, or else all regions will be removed from the
+    -                     * memory map in the unmap case.
+    -                     */
+    -                    continue;
+    -            }
+    +                continue;
+    -    ASSERT(dev);
+    -
+    -    defer_map(dev->domain, dev, cmd, rom_only);
+    +    defer_map(pdev, cmd, rom_only);
+xen/drivers/vpci/header.c:bar_write	r43 572-622	r44 562-612	changed lines: 0
+xen/drivers/vpci/header.c:defer_map	r43 286-306	r44 287-306	changed lines: 3
+    -static void defer_map(struct domain *d, struct pci_dev *pdev,
+    -                      uint16_t cmd, bool rom_only)
+    +static void defer_map(const struct pci_dev *pdev, uint16_t cmd, bool rom_only)
+xen/drivers/vpci/msi.c:vpci_dump_msi	r43 275-359	r44 336-420	changed lines: 0
+xen/drivers/vpci/msix.c:get_table	r43 206-240	r44 208-242	changed lines: 4
+    -        addr += vmsix_table_addr(vpci, VPCI_MSIX_TABLE);
+    +        addr += vmsix_table_host_addr(vpci, VPCI_MSIX_TABLE);
+    -        addr += vmsix_table_addr(vpci, VPCI_MSIX_PBA);
+    +        addr += vmsix_table_host_addr(vpci, VPCI_MSIX_PBA);
+xen/drivers/vpci/msix.c:init_msix	r43 705-799	r44 712-806	changed lines: 4
+    -    msix_offset = pci_find_cap_offset(pdev->sbdf, PCI_CAP_ID_MSIX);
+    +    msix_offset = pdev->msix_pos;
+    -     * p2m, as MSI-X capability was not yet initialized.  Crave a hole for
+    +     * p2m, as MSI-X capability was not yet initialized.  Carve a hole for
+xen/drivers/vpci/msix.c:get_slot	r43 242-265	r44 244-261	changed lines: 6
+    -
+    -    /*
+    -     * The logic below relies on having the tables identity mapped to the guest
+    -     * address space, or for the `addr` parameter to be translated into its
+    -     * host physical memory address equivalent.
+    -     */
+xen/drivers/vpci/vpci.c:vpci_deassign_device	r43 86-127	r44 90-124	changed lines: 11
+    +    vpci_cleanup_capabilities(pdev, false);
+    +
+    -    if ( pdev->vpci->msix )
+    -    {
+    -        list_del(&pdev->vpci->msix->next);
+    -        for ( i = 0; i < ARRAY_SIZE(pdev->vpci->msix->table); i++ )
+    -            if ( pdev->vpci->msix->table[i] )
+    -                iounmap(pdev->vpci->msix->table[i]);
+    -    }
+    -    xfree(pdev->vpci->msix);
+    -    xfree(pdev->vpci->msi);
+xen/drivers/vpci/vpci.c:vpci_remove_registers	r43: absent	r44: (334, 364)
+tools/xenstored/lu_daemon.c:lu_binary	r43 96-119	r44 25-48	changed lines: 0
+tools/xenstored/lu_daemon.c:lu_exec	r43 84-90	r44 17-23	changed lines: 0
+xen/arch/x86/acpi/cpu_idle.c:acpi_processor_idle	r43 706-909	r44 691-894	changed lines: 8
+    -    if ( max_cstate > 0 && power &&
+    +    if ( max_cstate() > 0 && power &&
+    -                                                         : max_cstate;
+    +                                                         : max_cstate();
+    -                    cx->type == max_cstate &&
+    +                    cx->type == max_allowed_cstate &&
+    -         * Before invoking C3, be aware that TSC/APIC timer may be 
+    +         * Before invoking C3, be aware that TSC/APIC timer may be
+xen/arch/x86/acpi/cpu_idle.c:set_cx_pminfo	r43 1348-1437	r44 1332-1421	changed lines: 2
+    - 
+    +
+xen/drivers/acpi/pmstat.c:cpufreq_statistic_update	r43: absent	r44: (72, 97)
+xen/arch/x86/hvm/intercept.c:hvm_next_io_handler	r43 260-273	r44 251-264	changed lines: 0
+xen/arch/x86/hvm/intercept.c:register_mmio_handler	r43 275-286	r44 266-277	changed lines: 0
+xen/arch/x86/hvm/intercept.c:hvm_find_io_handler	r43 216-238	r44 215-237	changed lines: 0

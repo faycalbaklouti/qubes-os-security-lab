@@ -1,0 +1,11 @@
+# Class check for X44-0367 (`xen/common/zstd/zstd_internal.h:1-376`)
+
+No class changes. All 3 functions in this chunk (`ZSTD_copy8`, `ZSTD_wildcopy`, `ZSTD_highbit32`) remain in class `BOOT`.
+
+## Verification summary
+
+- Compile unit membership (`meta/r44/build/built-files.tsv:658`, `meta/r44/build/dwarf-functions.tsv:9102-9104`): `xen/common/zstd/zstd_internal.h` is included only by `xen/common/zstd/fse_decompress.c:50`, `xen/common/zstd/zstd_common.c:21`, and `xen/common/zstd/decompress.c:35`, all of which are `#include`d into `xen/common/unzstd.c:58-62`. That translation unit is compiled solely as `common/unzstd.init.o` (`xen/common/Makefile:67`, built with `-DINIT_SECTIONS_ONLY` via `xen/Rules.mk:133,276`).
+- Hypervisor call path: every caller of `ZSTD_copy8`, `ZSTD_wildcopy`, and `ZSTD_highbit32` lies in `xen/common/zstd/decompress.c` (and `ZSTD_wildcopy` itself), which is reached solely through:
+  `__start_xen` (`xen/arch/x86/setup.c:1129`) -> `construct_dom0` (`xen/arch/x86/setup.c:1122`, `xen/arch/x86/dom0_build.c:630`) -> `dom0_construct_pv` (`xen/arch/x86/pv/dom0_build.c:429`) or `dom0_construct_pvh` -> `pvh_load_kernel` (`xen/arch/x86/hvm/dom0_build.c:667`) -> `bzimage_parse` (`xen/arch/x86/bzimage.c:130`) -> `decompress` (`xen/common/decompress.c:35`) -> `unzstd` (`xen/common/unzstd.c:145`) -> `decompress_single` (`xen/common/unzstd.c:105,130`).
+- Lifetime and config: `.init.*` sections containing `common/unzstd.init.o` are freed by `init_done()` (`xen/arch/x86/setup.c:832`) before any guest runs. Neither `CONFIG_DOM0LESS_BOOT` nor `CONFIG_HYPERLAUNCH` is enabled in Qubes `xen/.config`. The only input decompressed is the bootloader-provided dom0 kernel module (`bi->mods[0]`), which is trusted under the Qubes threat model.
+- Dom0 tools check: `tools/libs/guest/xg_dom_decompress_unsafe_zstd.c:38` includes `../../xen/common/unzstd.c`, but `tools/libs/guest/Makefile.common:58-66` compiles it only when `CONFIG_LIBXC_MINIOS=y` (MiniOS stubdom build in `stubdom/Makefile:292`), not in the dom0 `libxenguest` build (`meta/r44/tools/` contains no `xg_dom_decompress_unsafe*` objects). In dom0 tools, `tools/libs/guest/xg_dom_bzimageloader.c:548` uses system `libzstd` (`<zstd.h>`), and Qubes uses Linux stub domains and dom0-supplied kernels (`tools-selection.tsv:287`).

@@ -1,0 +1,276 @@
+
+======== xen/drivers/cpufreq/cpufreq.c (r44 -> dev-qubes)
+@@ -65,8 +65,7 @@
+ /* set xen as default cpufreq */
+ enum cpufreq_controller cpufreq_controller = FREQCTL_xen;
+ 
+-enum cpufreq_xen_opt __initdata cpufreq_xen_opts[3] = { CPUFREQ_hwp,
+-                                                        CPUFREQ_xen };
++enum cpufreq_xen_opt __initdata cpufreq_xen_opts[3] = { [0] = CPUFREQ_hwp, [1] = CPUFREQ_xen };
+ unsigned int __initdata cpufreq_xen_cnt = 1;
+ 
+ static int __init cpufreq_cmdline_parse(const char *s, const char *e);
+@@ -219,7 +218,7 @@
+     struct cpufreq_policy policy;
+ 
+     if (!cpu_online(cpu) || !(data = per_cpu(cpufreq_cpu_policy, cpu)) ||
+-        !processor_pminfo[cpu])
++        !processor_pminfo || !processor_pminfo[cpu])
+         return -ENODEV;
+ 
+     perf = &processor_pminfo[cpu]->perf;
+@@ -274,7 +273,7 @@
+     unsigned int shared_type;
+ 
+     /* to protect the case when Px was not controlled by xen */
+-    if ( !processor_pminfo[cpu] || !cpu_online(cpu) )
++    if ( !processor_pminfo || !processor_pminfo[cpu] || !cpu_online(cpu) )
+         return -EINVAL;
+ 
+     if ( !(processor_pminfo[cpu]->init & (XEN_PX_INIT | XEN_CPPC_INIT)) )
+@@ -449,7 +448,7 @@
+     const struct xen_psd_package *domain_info;
+ 
+     /* to protect the case when Px was not controlled by xen */
+-    if ( !processor_pminfo[cpu] || !cpu_online(cpu) )
++    if ( !processor_pminfo || !processor_pminfo[cpu] || !cpu_online(cpu) )
+         return -EINVAL;
+ 
+     if ( !(processor_pminfo[cpu]->init & (XEN_PX_INIT | XEN_CPPC_INIT)) )
+@@ -564,6 +563,9 @@
+     struct processor_pminfo *pmpt;
+     struct processor_performance *pxpt;
+ 
++    if ( !processor_pminfo )
++        return -ENOMEM;
++
+     cpu = get_cpu_id(acpi_id);
+     if ( cpu < 0 || !perf )
+     {
+@@ -727,6 +729,9 @@
+     int ret = 0, cpu_id;
+     struct processor_pminfo *pm_info;
+ 
++    if ( !processor_pminfo )
++        return -ENOMEM;
++
+     cpu_id = get_cpu_id(acpi_id);
+     if ( cpu_id < 0 )
+     {
+@@ -948,6 +953,11 @@
+ 
+ static int __init cf_check cpufreq_presmp_init(void)
+ {
++    if ( !processor_pminfo )
++        processor_pminfo = xvzalloc_array(struct processor_pminfo *, nr_cpu_ids);
++    if ( !processor_pminfo )
++        return -ENOMEM;
++
+     register_cpu_notifier(&cpu_nfb);
+     return 0;
+ }
+@@ -955,6 +965,11 @@
+ 
+ int __init cpufreq_register_driver(const struct cpufreq_driver *driver_data)
+ {
++    if ( !processor_pminfo )
++        processor_pminfo = xvzalloc_array(struct processor_pminfo *, nr_cpu_ids);
++    if ( !processor_pminfo )
++        return -ENOMEM;
++
+    if ( !driver_data || !driver_data->init ||
+         !driver_data->verify || !driver_data->exit ||
+         (!driver_data->target == !driver_data->setpolicy) )
+======== xen/drivers/cpufreq/utility.c (r44 -> dev-qubes)
+@@ -32,7 +32,7 @@
+ #include <public/sysctl.h>
+ 
+ struct cpufreq_driver __read_mostly cpufreq_driver;
+-struct processor_pminfo *__read_mostly processor_pminfo[NR_CPUS];
++struct processor_pminfo **__read_mostly processor_pminfo;
+ DEFINE_PER_CPU_READ_MOSTLY(struct cpufreq_policy *, cpufreq_cpu_policy);
+ 
+ /*********************************************************************
+======== xen/drivers/pci/physdev.c (r44 -> dev-qubes)
+@@ -114,7 +114,7 @@
+             break;
+ 
+         default:
+-            ret = -EINVAL;
++            BUILD_ERROR("PCI_DEVICE_RESET_* inconsistency");
+             break;
+         }
+         write_unlock(&pdev->domain->pci_lock);
+======== xen/drivers/vpci/header.c (r44 -> dev-qubes)
+@@ -585,8 +585,8 @@
+         /* If the value written is the current one avoid printing a warning. */
+         if ( val != (uint32_t)(bar->addr >> (hi ? 32 : 0)) )
+             gprintk(XENLOG_WARNING,
+-                    "%pp: ignored BAR %zu write while mapped\n",
+-                    &pdev->sbdf, bar - pdev->vpci->header.bars + hi);
++                    "%pp: ignored BAR %u write while mapped\n",
++                    &pdev->sbdf, (reg - PCI_BASE_ADDRESS_0) / 4);
+         return;
+     }
+ 
+@@ -646,8 +646,8 @@
+         /* If the value written is the current one avoid printing a warning. */
+         if ( guest_addr != bar->guest_addr )
+             gprintk(XENLOG_WARNING,
+-                    "%pp: ignored guest BAR %zu write while mapped\n",
+-                    &pdev->sbdf, bar - pdev->vpci->header.bars + hi);
++                    "%pp: ignored guest BAR %u write while mapped\n",
++                    &pdev->sbdf, (reg - PCI_BASE_ADDRESS_0) / 4);
+         return;
+     }
+     bar->guest_addr = guest_addr;
+======== xen/drivers/vpci/msix.c (r44 -> dev-qubes)
+@@ -25,6 +25,7 @@
+ 
+ #include <asm/msi.h>
+ #include <asm/p2m.h>
++#include <asm/x86_emulate.h>
+ 
+ #define VMSIX_ADDR_IN_RANGE(addr, vpci, nr)                               \
+     ((addr) >= vmsix_table_addr(vpci, nr) &&                              \
+@@ -157,8 +158,6 @@
+ {
+     struct vpci_msix *msix;
+ 
+-    ASSERT_PDEV_LIST_IS_READ_LOCKED(d);
+-
+     list_for_each_entry ( msix, &d->arch.hvm.msix_tables, next )
+     {
+         const struct vpci_bar *bars = msix->pdev->vpci->header.bars;
+======== xen/drivers/vpci/vpci.c (r44 -> dev-qubes)
+@@ -685,6 +685,8 @@
+ /* Helper function to check an access size and alignment on vpci space. */
+ bool vpci_access_allowed(unsigned int reg, unsigned int len)
+ {
++    const struct domain *currd = current->domain;
++
+     /* Check access size. */
+     if ( len != 1 && len != 2 && len != 4 && len != 8 )
+         return false;
+@@ -695,8 +697,8 @@
+         return false;
+ #endif
+ 
+-    /* Check that access is size aligned. */
+-    if ( (reg & (len - 1)) )
++    /* Refuse unaligned accesses for non-hardware domains. */
++    if ( !is_hardware_domain(currd) && !IS_ALIGNED(reg, len) )
+         return false;
+ 
+     return true;
+======== xen/drivers/acpi/pmstat.c (r44 -> dev-qubes)
+@@ -227,7 +227,7 @@
+ 
+     if ( !op || (op->cpuid >= nr_cpu_ids) || !cpu_online(op->cpuid) )
+         return -EINVAL;
+-    pmpt = processor_pminfo[op->cpuid];
++    pmpt = processor_pminfo ? processor_pminfo[op->cpuid] : NULL;
+ 
+     switch ( op->type & PMSTAT_CATEGORY_MASK )
+     {
+======== xen/drivers/acpi/pm-op.c (r44 -> dev-qubes)
+@@ -104,8 +104,7 @@
+     pmpt = processor_pminfo[op->cpuid];
+     policy = per_cpu(cpufreq_cpu_policy, op->cpuid);
+ 
+-    if ( !pmpt ||
+-         ((pmpt->init & XEN_PX_INIT) && !pmpt->perf.states) ||
++    if ( ((pmpt->init & XEN_PX_INIT) && !pmpt->perf.states) ||
+          /* Avoid NULL deref of pmpt->perf.states[] */
+          ((pmpt->init & XEN_CPPC_INIT) && pmpt->perf.state_count) ||
+          !policy || !policy->governor )
+@@ -369,7 +368,7 @@
+ 
+     if ( op->cpuid >= nr_cpu_ids || !cpu_online(op->cpuid) )
+         return -EINVAL;
+-    pmpt = processor_pminfo[op->cpuid];
++    pmpt = processor_pminfo ? processor_pminfo[op->cpuid] : NULL;
+ 
+     switch ( op->cmd & PM_PARA_CATEGORY_MASK )
+     {
+======== xen/drivers/passthrough/pci.c (r44 -> dev-qubes)
+@@ -1166,11 +1166,11 @@
+     return ret;
+ }
+ 
+-bool __init pci_device_detect(u16 seg, u8 bus, u8 dev, u8 func)
++bool __init pci_device_detect(pci_sbdf_t sbdf)
+ {
+     u32 vendor;
+ 
+-    vendor = pci_conf_read32(PCI_SBDF(seg, bus, dev, func), PCI_VENDOR_ID);
++    vendor = pci_conf_read32(sbdf, PCI_VENDOR_ID);
+     /* some broken boards return 0 or ~0 if a slot is empty: */
+     if ( (vendor == 0xffffffffU) || (vendor == 0x00000000U) ||
+          (vendor == 0x0000ffffU) || (vendor == 0xffff0000U) )
+@@ -1221,7 +1221,7 @@
+         {
+             for ( func = 0; func < 8; func++ )
+             {
+-                if ( !pci_device_detect(pseg->nr, bus, dev, func) )
++                if ( !pci_device_detect(PCI_SBDF(pseg->nr, bus, dev, func)) )
+                 {
+                     if ( !func )
+                         break;
+@@ -1746,7 +1746,7 @@
+ 
+     pdev->broken = true;
+ 
+-    if ( !d->is_shutting_down && printk_ratelimit() )
++    if ( !domain_shutting_down(d) && printk_ratelimit() )
+         printk(XENLOG_ERR "dom%d: ATS device %pp flush failed\n",
+                d->domain_id, &pdev->sbdf);
+     if ( !is_hardware_domain(d) )
+======== xen/arch/x86/physdev.c (r44 -> dev-qubes)
+@@ -512,15 +512,17 @@
+     case PHYSDEVOP_prepare_msix:
+     case PHYSDEVOP_release_msix: {
+         struct physdev_pci_device dev;
++        pci_sbdf_t sbdf;
+ 
++        ret = -EFAULT;
+         if ( copy_from_guest(&dev, arg, 1) )
+-            ret = -EFAULT;
+-        else
+-            ret = xsm_resource_setup_pci(XSM_PRIV,
+-                                         (dev.seg << 16) | (dev.bus << 8) |
+-                                         dev.devfn) ?:
+-                  pci_prepare_msix(dev.seg, dev.bus, dev.devfn,
+-                                   cmd != PHYSDEVOP_prepare_msix);
++            break;
++        
++        sbdf = PCI_SBDF(dev.seg, dev.bus, dev.devfn);
++
++        ret = xsm_resource_setup_pci(XSM_PRIV, sbdf.sbdf);
++        if ( !ret )
++            ret = pci_prepare_msix(sbdf, cmd != PHYSDEVOP_prepare_msix);
+         break;
+     }
+======== xen/common/rangeset.c (r44 -> dev-qubes)
+@@ -239,9 +239,10 @@
+             destroy_range(r, t);
+         }
+ 
+-        x->s = e + 1;
+-        if ( x->s > x->e )
++        if ( x->e <= e )
+             destroy_range(r, x);
++        else
++            x->s = e + 1;
+     }
+ 
+  out:
+======== xen/arch/x86/platform_hypercall.c (r44 -> dev-qubes)
+@@ -295,7 +295,7 @@
+             ret = __copy_field_to_guest(u_xenpf_op, op, u.add_memtype) ?
+                   -EFAULT : 0;
+             if ( ret != 0 )
+-                mtrr_del_page(ret, 0, 0);
++                mtrr_del_page(op->u.add_memtype.reg, 0, 0);
+         }
+         break;

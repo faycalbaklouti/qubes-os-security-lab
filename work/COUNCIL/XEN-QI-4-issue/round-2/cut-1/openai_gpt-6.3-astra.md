@@ -1,0 +1,8 @@
+REPLACE "Also affected: Qubes OS 4.4 development release (Xen 4.22.0-1)." WITH "Also affected: Qubes OS 4.4 development (Xen 4.22.0-1)." because development already distinguishes it from a stable release.
+REPLACE "On both, I verified the affected code and `struct hvm_irq` layout from source only." WITH "For both, I checked only the source for the affected code and `struct hvm_irq` layout." because the shorter wording keeps the source-only qualification.
+REPLACE "The only range check is an `ASSERT`, which release builds compile out, and Qubes ships release builds." WITH "The release builds Qubes ships omit the only range check, an `ASSERT`." because this avoids repeating release builds.
+REPLACE "Xen died with a fatal `#GP`." WITH "Xen hit a fatal `#GP`." because fatal already conveys that Xen stopped.
+REPLACE "An HVM qube that takes over QEMU in its stub domain could crash the whole host." WITH "An HVM qube that compromises its stub domain's QEMU could crash the host." because host already means the whole system.
+REPLACE "In the test, this crashed Xen with a fatal `#GP` in `hvm_dpci_eoi`." WITH "The test crashed Xen with a fatal `#GP` in `hvm_dpci_eoi`." because the test can be the subject directly.
+REPLACE "This code is the same in" WITH "The code is identical in" because it states the comparison directly.
+REPLACE "treats bugs that need the privileges a stub domain has over its target as ordinary bugs to fix in public." WITH "treats bugs requiring a stub domain's privileges over its target as ordinary bugs to fix in public." because the possessive replaces a relative clause without changing the scope.

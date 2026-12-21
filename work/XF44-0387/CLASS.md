@@ -1,0 +1,17 @@
+# Class Check: X44-0387
+
+No class changes (0 of 3 functions moved). All 3 functions in chunk `X44-0387` (`r44`) remain `BOOT`.
+
+## Verification Summary
+
+- `xen/lib/ctors.c:init_constructors` (`7-15`): annotated `void __init`, placed in `.init.text`, and freed before dom0 or any guest runs. On x86 its sole caller is `__start_xen()` (`xen/arch/x86/setup.c:2218`), running once right after `heap_init_late()` and before `console_endboot()` and `init_done()`. Its only inputs are the linker-defined `.init_array*`/`.ctors*` boundaries `__ctors_start` and `__ctors_end` (`xen/arch/x86/xen.lds.S:257-262`); both `CONFIG_COVERAGE` and `CONFIG_UBSAN` are off in Qubes `xen/.config`. No guest, stub domain, or driver domain can reach it.
+- `xen/lib/earlycpio.c:find_cpio_data` (`67-144`): annotated `struct cpio_data __init` and compiled as `earlycpio.init.o` (`xen/lib/Makefile:4`, `-DINIT_SECTIONS_ONLY`), so its code and data live strictly in init sections and are discarded before any domain runs. Its only callers across `r44` are both `__init` functions in `xen/arch/x86/cpu/microcode/core.c`:
+  - `early_microcode_load()` (`core.c:801,859`) <- `early_microcode_init()` (`core.c:960`, `__init`) <- `__start_xen()` (`xen/arch/x86/setup.c:1247`);
+  - `microcode_init_cache()` (`core.c:722`, `__init`, `presmp_initcall` at `core.c:756`) <- `do_presmp_initcalls()` (`xen/arch/x86/setup.c:2129`) <- `__start_xen()`.
+  Runtime microcode updates (`XENPF_microcode_update` / `XENPF_microcode_update2` in `xen/arch/x86/platform_hypercall.c:333,347`) do not call `find_cpio_data()`. Inputs are compile-time vendor path strings (`intel_cpio_path` / `amd_cpio_path`) and trusted bootloader-provided boot modules (`bi->mods[]`). No guest, stub domain, or driver domain can reach it or influence its inputs.
+- `xen/lib/parse-size.c:parse_size_and_unit` (`3-40`): not annotated `__init` (stays in `.text`), so every reference across the entire `r44` tree (hypervisor and tools) was checked. Every caller is an `__init` boot command-line parser invoked only during `__start_xen()` -> `cmdline_parse()` (`xen/arch/x86/setup.c:1217`):
+  - Built in Qubes x86 `r44`:
+    - `parse_params()` (`xen/common/kernel.c:166`, `static int __init`) <- `_cmdline_parse()` (`kernel.c:210`, `__init`) <- `cmdline_parse()` (`kernel.c:218`, `__init`) <- `__start_xen()` (`setup.c:1217`), handling `OPT_SIZE` (`size_param()`) boot options. Runtime hypfs parameter writes (`size_runtime_only_param` in `xen/include/xen/param.h:141-149`) use `XEN_HYPFS_TYPE_UINT` with `hypfs_write_leaf` (binary integer writes, not `parse_size_and_unit`), and no parameter in `r44` uses `size_runtime_param`.
+    - `parse_amt()` (`xen/arch/x86/dom0_build.c:92`, `static int __init`) <- `parse_dom0_mem()` (`dom0_build.c:136,138,140`, `static int __init`, `custom_param("dom0_mem", ...)` at `dom0_build.c:144`) <- `parse_params()`.
+  - Not built in Qubes x86 `r44` (all also `__init` `custom_param` boot parsers): `parse_shim_mem()` (`xen/arch/x86/pv/shim.c:68,70,72`, `CONFIG_XEN_GUEST` off), `parse_crashkernel()` / `parse_crashinfo_maxaddr()` (`xen/common/kexec.c:126,139,159,169,173,175,177,242`, `CONFIG_KEXEC` off), `debugtrace_parse_param()` (`xen/common/debugtrace.c:51`, `CONFIG_DEBUG_TRACE` off), and `xen/arch/arm/domain_build.c:63` (ARM only).
+  No runtime hypercall, hypfs write, xenstore value, device model request, or guest-filled buffer reaches `parse_size_and_unit()`.

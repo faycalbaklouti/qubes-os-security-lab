@@ -1,0 +1,472 @@
+######## xen/arch/x86/cpu/common.c  (--- r44, +++ dev-qubes)
+@@ -20,4 +20,5 @@
+ #include <asm/setup.h>
+ #include <asm/shstk.h>
++#include <asm/time.h>
+ #include <asm/xstate.h>
+ 
+@@ -226,11 +227,11 @@
+ 	char *p, *q;
+ 
+-	if (c->extended_cpuid_level < 0x80000004)
++	if (c->extended_cpuid_level < 0x80000004U)
+ 		return 0;
+ 
+ 	v = (unsigned int *) c->x86_model_id;
+-	cpuid(0x80000002, &v[0], &v[1], &v[2], &v[3]);
+-	cpuid(0x80000003, &v[4], &v[5], &v[6], &v[7]);
+-	cpuid(0x80000004, &v[8], &v[9], &v[10], &v[11]);
++	cpuid(0x80000002U, &v[0], &v[1], &v[2], &v[3]);
++	cpuid(0x80000003U, &v[4], &v[5], &v[6], &v[7]);
++	cpuid(0x80000004U, &v[8], &v[9], &v[10], &v[11]);
+ 	c->x86_model_id[48] = 0;
+ 
+@@ -255,6 +256,6 @@
+ 	unsigned int dummy, ecx, edx, size;
+ 
+-	if (c->extended_cpuid_level >= 0x80000005) {
+-		cpuid(0x80000005, &dummy, &dummy, &ecx, &edx);
++	if (c->extended_cpuid_level >= 0x80000005U) {
++		cpuid(0x80000005U, &dummy, &dummy, &ecx, &edx);
+ 		if ((edx | ecx) >> 24) {
+ 			if (opt_cpu_info)
+@@ -266,8 +267,8 @@
+ 	}
+ 
+-	if (c->extended_cpuid_level < 0x80000006)	/* Some chips just has a large L1. */
++	if (c->extended_cpuid_level < 0x80000006U)	/* Some chips just has a large L1. */
+ 		return;
+ 
+-	cpuid(0x80000006, &dummy, &dummy, &ecx, &edx);
++	cpuid(0x80000006U, &dummy, &dummy, &ecx, &edx);
+ 
+ 	size = ecx >> 16;
+@@ -341,4 +342,5 @@
+ 		       "Unrecognised or unsupported CPU vendor '%.12s'\n",
+ 		       c->x86_vendor_id);
++		break;
+ 	}
+ 
+@@ -412,8 +414,8 @@
+ 	}
+ 
+-	eax = cpuid_eax(0x80000000);
+-	if ((eax >> 16) == 0x8000 && eax >= 0x80000008) {
+-		ebx = eax >= 0x8000001f ? cpuid_ebx(0x8000001f) : 0;
+-		eax = cpuid_eax(0x80000008);
++	eax = cpuid_eax(0x80000000U);
++	if ((eax >> 16) == 0x8000 && eax >= 0x80000008U) {
++		ebx = eax >= 0x8000001fU ? cpuid_ebx(0x8000001fU) : 0;
++		eax = cpuid_eax(0x80000008U);
+ 
+ 		paddr_bits = eax & 0xff;
+@@ -433,8 +435,46 @@
+ 	}
+ 
+-	if (!(c->vendor & (X86_VENDOR_AMD | X86_VENDOR_HYGON)))
+-		park_offline_cpus = opt_mce;
+-
+ 	initialize_cpu_data(0);
++
++	if (!verbose)
++		return;
++
++	/*
++	 * Work which doesn't need repeating after microcode load goes below
++	 * here.
++	 */
++
++	/*
++	 * If nominal freq isn't available, use highest, thus causing NOW()
++	 * output to move more slowly.  See preset_tsc_scale().
++	 */
++	if (c->cpuid_level >= 0x15) {
++		cpuid(0x15, &eax, &ebx, &ecx, &edx);
++
++		if (ecx && ebx && eax)
++			preset_tsc_scale(DIV_ROUND_UP(ecx * 1UL * ebx, eax));
++		else if (c->cpuid_level >= 0x16) {
++			/* Assume CPU base freq ≈ TSC freq. */
++			cpuid(0x16, &eax, &ebx, &ecx, &edx);
++			if (eax)
++				preset_tsc_scale(eax * 1000000UL);
++			else if (ebx)
++				preset_tsc_scale(ebx * 1000000UL);
++		}
++	} else if (c->vendor & (X86_VENDOR_AMD | X86_VENDOR_HYGON)) {
++		unsigned int nom_mhz = 0, hi_mhz = 0;
++
++		amd_process_freq(c, NULL, &nom_mhz, &hi_mhz);
++		if (nom_mhz)
++			preset_tsc_scale(nom_mhz * 1000000UL);
++		else if (hi_mhz)
++			preset_tsc_scale(hi_mhz * 1000000UL);
++	} else if (c->vendor & X86_VENDOR_INTEL) {
++		unsigned int hi_mhz = 0;
++
++		intel_process_freq(c, NULL, &hi_mhz);
++		if (hi_mhz)
++			preset_tsc_scale(hi_mhz * 1000000UL);
++	}
+ }
+ 
+@@ -491,5 +531,5 @@
+ 	c->x86_capability[FEATURESET_1d] = edx;
+ 
+-	eax = cpuid_eax(0x80000000);
++	eax = cpuid_eax(0x80000000U);
+ 	if ((eax >> 16) == 0x8000)
+ 		c->extended_cpuid_level = eax;
+@@ -499,6 +539,6 @@
+ 	 * them early for the CPUID faulting probe code
+ 	 */
+-	if (c->extended_cpuid_level >= 0x80000021)
+-		c->x86_capability[FEATURESET_e21a] = cpuid_eax(0x80000021);
++	if (c->extended_cpuid_level >= 0x80000021U)
++		c->x86_capability[FEATURESET_e21a] = cpuid_eax(0x80000021U);
+ 
+ 	if (actual_cpu.c_early_init)
+@@ -515,17 +555,17 @@
+ 
+ 	/* AMD-defined flags: level 0x80000001 */
+-	if (c->extended_cpuid_level >= 0x80000001)
+-		cpuid(0x80000001, &tmp, &tmp,
++	if (c->extended_cpuid_level >= 0x80000001U)
++		cpuid(0x80000001U, &tmp, &tmp,
+ 		      &c->x86_capability[FEATURESET_e1c],
+ 		      &c->x86_capability[FEATURESET_e1d]);
+ 
+-	if (c->extended_cpuid_level >= 0x80000004)
++	if (c->extended_cpuid_level >= 0x80000004U)
+ 		get_model_name(c); /* Default name */
+-	if (c->extended_cpuid_level >= 0x80000007)
+-		c->x86_capability[FEATURESET_e7d] = cpuid_edx(0x80000007);
+-	if (c->extended_cpuid_level >= 0x80000008)
+-		c->x86_capability[FEATURESET_e8b] = cpuid_ebx(0x80000008);
+-	if (c->extended_cpuid_level >= 0x80000021)
+-		cpuid(0x80000021,
++	if (c->extended_cpuid_level >= 0x80000007U)
++		c->x86_capability[FEATURESET_e7d] = cpuid_edx(0x80000007U);
++	if (c->extended_cpuid_level >= 0x80000008U)
++		c->x86_capability[FEATURESET_e8b] = cpuid_ebx(0x80000008U);
++	if (c->extended_cpuid_level >= 0x80000021U)
++		cpuid(0x80000021U,
+ 		      &c->x86_capability[FEATURESET_e21a], &tmp,
+ 		      &c->x86_capability[FEATURESET_e21c], &tmp);
+######## xen/arch/x86/vm_event.c  (--- r44, +++ dev-qubes)
+@@ -184,5 +184,5 @@
+         break;
+ 
+-    case x86_seg_gdtr:
++    case x86_seg_gdt:
+         reg->gdtr_base = seg.base;
+         reg->gdtr_limit = seg.limit;
+@@ -249,5 +249,5 @@
+     vm_event_pack_segment_register(x86_seg_ds, &req->data.regs.x86);
+     vm_event_pack_segment_register(x86_seg_es, &req->data.regs.x86);
+-    vm_event_pack_segment_register(x86_seg_gdtr, &req->data.regs.x86);
++    vm_event_pack_segment_register(x86_seg_gdt, &req->data.regs.x86);
+ 
+     req->data.regs.x86.shadow_gs = ctxt.shadow_gs;
+######## xen/arch/x86/hvm/emulate.c  (--- r44, +++ dev-qubes)
+@@ -309,4 +309,5 @@
+     {
+     case X86EMUL_OKAY:
++    case X86EMUL_RETRY:
+         vio->req.state = STATE_IOREQ_NONE;
+         break;
+@@ -2350,4 +2351,5 @@
+     case 2:
+         curr->arch.hvm.guest_cr[2] = val;
++        hvm_update_guest_cr(curr, 2);
+         rc = X86EMUL_OKAY;
+         break;
+######## xen/common/keyhandler.c  (--- r44, +++ dev-qubes)
+@@ -29,5 +29,5 @@
+ 
+ static keyhandler_fn_t cf_check show_handlers, cf_check dump_hwdom_registers,
+-    cf_check dump_domains, cf_check read_clocks;
++    cf_check dump_domains, cf_check read_clocks, cf_check show_system_info;
+ static irq_keyhandler_fn_t cf_check do_toggle_alt_key, cf_check dump_registers,
+     cf_check reboot_machine, cf_check run_all_keyhandlers;
+@@ -58,4 +58,5 @@
+         KEYHANDLER('t', read_clocks, "display multi-cpu clock info", 1),
+         KEYHANDLER('0', dump_hwdom_registers, "dump Dom0 registers", 1),
++        KEYHANDLER('?', show_system_info, "show system information", false),
+     IRQ_KEYHANDLER('*', run_all_keyhandlers, "print all diagnostics", 0),
+ 
+@@ -131,6 +132,4 @@
+     printk("'%c' pressed -> showing installed handlers\n", key);
+ 
+-    print_version();
+-
+     for ( i = 0; i < ARRAY_SIZE(key_table); i++ )
+         if ( key_table[i].fn )
+@@ -139,4 +138,13 @@
+ }
+ 
++static void cf_check show_system_info(unsigned char key)
++{
++    printk("'%c' pressed -> showing system information\n", key);
++
++    print_version();
++
++    print_cmdline();
++}
++
+ static cpumask_t dump_execstate_mask;
+ 
+######## xen/common/sched/cpupool.c  (--- r44, +++ dev-qubes)
+@@ -339,5 +339,6 @@
+ 
+     debugtrace_printk("Created cpupool %u with scheduler %s (%s)\n",
+-                      c->cpupool_id, c->sched->name, c->sched->opt_name);
++                      c->cpupool_id, c->sched->ops->name,
++                      c->sched->ops->opt_name);
+ 
+     return c;
+@@ -863,5 +864,5 @@
+             break;
+         op->cpupool_id = c->cpupool_id;
+-        op->sched_id = c->sched->sched_id;
++        op->sched_id = c->sched->ops->sched_id;
+         op->n_dom = c->n_dom;
+         ret = cpumask_to_xenctl_bitmap(&op->cpumap, c->cpu_valid);
+@@ -1295,5 +1296,5 @@
+ 
+     if ( sched_id < 0 )
+-        sched_id = scheduler_get_default()->sched_id;
++        sched_id = scheduler_get_default()->ops->sched_id;
+ 
+     pool = cpupool_create(pool_id, sched_id);
+######## xen/common/sched/null.c  (--- r44, +++ dev-qubes)
+@@ -786,5 +786,4 @@
+ }
+ 
+-#ifndef NDEBUG
+ static inline void null_unit_check(struct sched_unit *unit)
+ {
+@@ -792,4 +791,7 @@
+     struct null_dom * const ndom = unit->domain->sched_priv;
+ 
++    if ( !IS_ENABLED(CONFIG_DEBUG) )
++        return;
++
+     BUG_ON(nvc->unit != unit);
+ 
+@@ -801,8 +803,4 @@
+     SCHED_STAT_CRANK(unit_check);
+ }
+-#define NULL_UNIT_CHECK(unit)  (null_unit_check(unit))
+-#else
+-#define NULL_UNIT_CHECK(unit)
+-#endif
+ 
+ 
+@@ -824,5 +822,5 @@
+ 
+     SCHED_STAT_CRANK(schedule);
+-    NULL_UNIT_CHECK(current->sched_unit);
++    null_unit_check(current->sched_unit);
+ 
+     if ( unlikely(tb_init_done) )
+@@ -941,5 +939,5 @@
+         prev->next_task = sched_idle_unit(sched_cpu);
+ 
+-    NULL_UNIT_CHECK(prev->next_task);
++    null_unit_check(prev->next_task);
+ 
+     prev->next_task->migrated = false;
+@@ -1038,9 +1036,8 @@
+ }
+ 
+-static const struct scheduler sched_null_def = {
++static const struct sched_ops sched_null_def = {
+     .name           = "null Scheduler",
+     .opt_name       = "null",
+     .sched_id       = XEN_SCHEDULER_NULL,
+-    .sched_data     = NULL,
+ 
+     .init           = null_init,
+######## xen/common/domain.c  (--- r44, +++ dev-qubes)
+@@ -59,5 +59,5 @@
+ 
+ /* Protect updates/reads (resp.) of domain_list and domain_hash. */
+-DEFINE_SPINLOCK(domlist_update_lock);
++static DEFINE_SPINLOCK(domlist_update_lock);
+ DEFINE_RCU_READ_LOCK(domlist_read_lock);
+ 
+@@ -192,5 +192,5 @@
+ {
+     info->state = XEN_DOMCTL_GETDOMSTATE_STATE_EXIST;
+-    if ( d->is_shut_down )
++    if ( domain_shutdown_completed(d) )
+         info->state |= XEN_DOMCTL_GETDOMSTATE_STATE_SHUTDOWN;
+     if ( d->is_dying == DOMDYING_dying )
+@@ -279,5 +279,5 @@
+     BUG_ON(!spin_is_locked(&d->shutdown_lock));
+ 
+-    if ( d->is_shut_down )
++    if ( domain_shutdown_completed(d) )
+         return;
+ 
+@@ -286,5 +286,5 @@
+             return;
+ 
+-    d->is_shut_down = 1;
++    d->shutdown_state = DOMSHUTDOWN_complete;
+     domain_changed_state(d);
+     if ( (d->shutdown_code == SHUTDOWN_suspend) && d->suspend_evtchn )
+@@ -300,5 +300,5 @@
+     spin_lock(&d->shutdown_lock);
+ 
+-    if ( d->is_shutting_down )
++    if ( domain_shutting_down(d) )
+     {
+         if ( !v->paused_for_shutdown )
+@@ -317,7 +317,7 @@
+ 
+     v->vcpu_info_area.map =
+-        ((v->vcpu_id < XEN_LEGACY_MAX_VCPUS)
+-         ? (vcpu_info_t *)&shared_info(d, vcpu_info[v->vcpu_id])
+-         : &dummy_vcpu_info);
++        IS_ENABLED(CONFIG_HAS_SHARED_INFO) && v->vcpu_id < XEN_LEGACY_MAX_VCPUS
++        ? (vcpu_info_t *)&shared_info(d, vcpu_info[v->vcpu_id])
++        : &dummy_vcpu_info;
+ }
+ 
+@@ -1359,5 +1359,5 @@
+ void __domain_crash(struct domain *d)
+ {
+-    if ( d->is_shutting_down )
++    if ( domain_shutting_down(d) )
+     {
+         /* Print nothing: the domain is already shutting down. */
+@@ -1397,5 +1397,5 @@
+         hwdom_shutdown(reason);
+ 
+-    if ( d->is_shutting_down )
++    if ( domain_shutting_down(d) )
+     {
+         spin_unlock(&d->shutdown_lock);
+@@ -1403,5 +1403,5 @@
+     }
+ 
+-    d->is_shutting_down = 1;
++    d->shutdown_state = DOMSHUTDOWN_in_progress;
+ 
+     smp_mb(); /* set shutdown status /then/ check for per-cpu deferrals */
+@@ -1438,5 +1438,5 @@
+     spin_lock(&d->shutdown_lock);
+ 
+-    d->is_shutting_down = d->is_shut_down = 0;
++    d->shutdown_state = DOMSHUTDOWN_none;
+ 
+     arch_domain_resume(d);
+@@ -1463,5 +1463,5 @@
+     v->defer_shutdown = 1;
+     smp_mb(); /* set deferral status /then/ check for shutdown */
+-    if ( unlikely(v->domain->is_shutting_down) )
++    if ( unlikely(domain_shutting_down(v->domain)) )
+         vcpu_check_shutdown(v);
+ 
+@@ -1473,5 +1473,5 @@
+     v->defer_shutdown = 0;
+     smp_mb(); /* clear deferral status /then/ check for shutdown */
+-    if ( unlikely(v->domain->is_shutting_down) )
++    if ( unlikely(domain_shutting_down(v->domain)) )
+         vcpu_check_shutdown(v);
+ }
+@@ -2191,5 +2191,5 @@
+     case VCPUOP_down:
+         for_each_vcpu ( d, v )
+-            if ( v->vcpu_id != vcpuid && !test_bit(_VPF_down, &v->pause_flags) )
++            if ( v->vcpu_id != vcpuid && is_vcpu_online(v) )
+             {
+                rc = 1;
+@@ -2325,4 +2325,12 @@
+             break;
+ 
++        /* NULL handle is deregistering the address. */
++        if ( guest_handle_is_null(area.addr.h) )
++        {
++            runstate_guest(v) = area.addr.h;
++            rc = 0;
++            break;
++        }
++
+         if ( !guest_handle_okay(area.addr.h, 1) )
+             break;
+@@ -2331,4 +2339,5 @@
+         runstate_guest(v) = area.addr.h;
+ 
++        /* Update the newly-registered runstate area, best-effort. */
+         if ( v == current )
+         {
+######## xen/common/domctl.c  (--- r44, +++ dev-qubes)
+@@ -85,5 +85,5 @@
+     info->flags = (info->nr_online_vcpus ? flags : 0) |
+         ((d->is_dying == DOMDYING_dead) ? XEN_DOMINF_dying     : 0) |
+-        (d->is_shut_down                ? XEN_DOMINF_shutdown  : 0) |
++        (domain_shutdown_completed(d)   ? XEN_DOMINF_shutdown  : 0) |
+         (d->controller_pause_count > 0  ? XEN_DOMINF_paused    : 0) |
+         (d->debugger_attached           ? XEN_DOMINF_debugged  : 0) |
+@@ -103,7 +103,11 @@
+     info->paged_pages       = atomic_read(&d->paged_pages);
+ #endif
++#ifdef CONFIG_HAS_SHARED_INFO
+     info->shared_info_frame =
+         gfn_x(mfn_to_gfn(d, _mfn(virt_to_mfn(d->shared_info))));
+     BUG_ON(SHARED_M2P(info->shared_info_frame));
++#else
++    info->shared_info_frame = ~0;
++#endif
+ 
+     info->cpupool = cpupool_get_id(d);
+@@ -313,4 +317,18 @@
+ }
+ 
++static inline int is_free_domid(domid_t dom)
++{
++    struct domain *d;
++
++    if ( dom >= DOMID_FIRST_RESERVED )
++        return 0;
++
++    if ( (d = rcu_lock_domain_by_id(dom)) == NULL )
++        return 1;
++
++    rcu_unlock_domain(d);
++    return 0;
++}
++
+ long do_domctl(XEN_GUEST_HANDLE_PARAM(xen_domctl_t) u_domctl)
+ {
+@@ -674,11 +692,21 @@
+     case XEN_DOMCTL_createdomain:
+     {
+-        domid_t domid = domid_alloc(op->domain);
++        domid_t domid;
++        static domid_t rover = 1;
++
++        /* Refuse explicit domid via op->domain */
++        if ( (op->domain > 0) && (op->domain < DOMID_FIRST_RESERVED) )
++            return -EINVAL;
++
++        if ( rover >= DOMID_FIRST_RESERVED ) {
++            printk(XENLOG_ERR
++                   "domctl: out of available domid values, reboot the system\n");
++            return -ENOMEM;
++        }
++
++        domid = rover++;
++        if ( ! is_free_domid(domid) )
++            return -EEXIST;
+ 
+-        if ( domid == DOMID_INVALID )
+-        {
+-            ret = -EEXIST;
+-            break;
+-        }
+ 
+         d = domain_create(domid, &op->u.createdomain, false);

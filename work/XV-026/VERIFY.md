@@ -188,9 +188,9 @@ Reach is judged under Qubes OS defaults: AppVMs are PVH, HVM qubes run with a PV
 
 **What a test should observe.** From one unprivileged test qube on a throwaway Qubes lab, create nodes/transaction copies to raise that qube's XenStore `ACC_MEM` just below 2.5 MiB (verify via `xenstore-control quota-get <domid>` in dom0 if available, or by growing payload size until `XS_WRITE` create stops), then issue `XS_SET_PERMS` adding 4 valid permissions on an existing node owned by the qube (up to twice if `syslog()` alters `errno` on the first hit). Observe `xenstored` terminating with `SIGABRT` and an assertion message naming `conn->in == NULL` at `core.c:2158`, and `xenstore-read` in dom0 failing afterwards.
 
-**Newer code.** `core.c` and `domain.c` in r44 are byte-identical to dev-qubes `119f9b8f47` and upstream Xen `staging`. r43 has the exact same bug (`core.c:623-631, 856-858, 1614-1615, 1860-1861, 2144` and `domain.c:1633-1660`).
+**Newer code.** `core.c` and `domain.c` in r44 are byte-identical to dev-qubes `119f9b8f47` and upstream Xen `staging` (`4d908c5ec8`, 2026-12-18). r43 has the exact same bug (`core.c:623-631, 856-858, 1614-1615, 1860-1861, 2144` and `domain.c:1633-1660`).
 
-**Earlier reports.** None found in the tracker, earlier lanes, or `xsa-history.tsv`.
+**Earlier reports.** None found in the tracker, earlier lanes, or `xsa-history.tsv`. XSA-481 (CVE-2026-23555, Feb 2026) fixed a different path hitting the same `assert(conn->in == NULL)` (`canonicalize()` returning `NULL` with `errno == 0`); r44 already carries that fix (`core.c:1255, 1283-1285`), while this `db_write()`/`write_node_raw()` path remains unfixed.
 
 ## X44-0249-01 | tools/xenstored/core.c:1867 | duplicate
 

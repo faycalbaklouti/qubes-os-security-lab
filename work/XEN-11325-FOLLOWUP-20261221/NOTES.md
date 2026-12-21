@@ -63,3 +63,35 @@ The orchestrator's resume note says the "changes" verdict concerns items 5, 26, 
 - style-check --kind mail, rerun with and without --repo xen-project/xen: 0 FAIL, 1 WARN (the same S6 long_sentence, answered above).
 - build_item.py now builds the item only when the ITEM 1 line says agree. Its notes quote that line, give the orchestrator's context for the first line, and record the resume's model route.
 - Queued at 03:01Z by an atomic rename: /srv/qubes-lab/runs/completion-20261212/JUDGE-QUEUE/items/XEN-11325-followup-mail.json. It is a byte copy of the lane dir's XEN-11325-followup-mail.json, parses as JSON, and its mail_sha256 equals the planned file's sha256.
+
+## Revision (attempt 3, 21 Dec)
+
+skills loaded: none read as files, 2026-12-21T07:51Z, for the same reason as above. The resume note adds "Don't open any other file."
+
+Host and model: qubes-lab-aws2, boot_id e8ad5338-df7d-4ce8-b79d-67546ebeb636; lab host boot_id 01ef7bf1-d7c3-428f-b267-d98f2b13ad88. This session runs on anthropic/claude-opus-5-5 (PI_PROVIDER=anthropic, PI_MODEL=claude-opus-5-5).
+
+### The hold and the two corrections
+
+The mail judge held the item at 05:03 UTC. This lane didn't open the hold note or the verdict. The orchestrator's resume note relayed both points, and says both are errors in the fact sheet it gave this lane:
+
+1. The public-since line was wrong. FACTS.md now reads, as the note gives it: "Public: QubesOS/qubes-issues#11325 since 2 Dec 2026 (https://github.com/QubesOS/qubes-issues/issues/11325), and the xen-devel post since 11 Dec 2026 (https://lists.xenproject.org/archives/html/xen-devel/2026-12/msg00877.html)."
+2. The subject in the fact sheet was cut off. FACTS.md's first line now carries the full subject from the note, and the mail's first line is `Subject: Re: ` plus that text, unchanged.
+
+The mail changed to match. Its first line carries the full subject, and the no-embargo sentence says the bug has been public in the Qubes issue tracker since 2 Dec and on xen-devel since 11 Dec, with the Qubes issue link now listed before the xen-devel link. `diff -u` against the round-1 copies on the lab host showed nothing else had changed before council round 2.
+
+The queued item's notes had grown by 1133 characters at 05:03 UTC, a pure suffix after this lane's notes, and no other field had changed (checked by key names, lengths and a prefix test, without printing it). The rebuilt notes keep that text unread and unchanged at the end.
+
+### Council round 2
+
+council.py ran from 07:53:59Z to 07:55:09Z with `--repo xen-project/xen`, `--author anthropic/claude-opus-5-5`, FACTS.md as `--context`, and a `--question` asking the critic to check every claim against it and to keep the Subject line as it is. openai/gpt-6.3-astra answered both passes: 3 cuts applied, 0 open reader points. Result: clean. The records are in /srv/lanes/council/XEN-11325-followup-mail/round-2 and /srv/qubes-lab/runs/completion-20261212/COUNCIL/XEN-11325-followup-mail/round-2, with RESPONSES.md in both.
+
+The final text is the round's cut text with cut 1 joined back into one sentence, because its split takes the mail to 10 sentences against the brief's limit of 8. Cuts 2 and 3 were taken as written. CRITIC_MODEL stays GPT 6.3 Astra in FACTS.md and in the disclosure line. The final mail.txt has sha256 2c437691226e8abd4c0cdb3e10a73610a5179f6204f1a04cf6cc0ef2ac8f99b3, and FACTS.md c443067d8512b1f73e4bc6a48e2969ae1a52e22609ae89fd2cae53d903df42f3.
+
+### Style check (revision 2)
+
+`style-check --kind mail mail.txt`, with and without `--repo xen-project/xen`: 0 failures, 4 warnings.
+
+- WARN S11 parenthetical, line 1: both parentheses are part of the original report's subject, which the orchestrator asked to keep unchanged so the reply stays in that thread.
+- WARN S6 long_sentence, line 10: this is the council's cut 2, taken as written, and at 23 words it holds who triggers the bug and what happens to the page; splitting it would push the mail past the brief's limit of 8 sentences.
+- WARN W12 possessive, line 10: the two possessives ("an HVM guest's stub domain", "the guest's p2m") come from the same cut 2, and the reader pass restated the sentence correctly.
+- WARN S6 long_sentence, line 15: the sentence about the 16 Dec report is long because 14 of its 31 words are the quoted report title, and splitting it would push the mail past the brief's limit of 8 sentences.

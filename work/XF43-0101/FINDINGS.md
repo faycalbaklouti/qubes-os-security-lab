@@ -1,0 +1,22 @@
+# Findings - Chunk X43-0101
+
+No leads
+
+## Why No Leads Were Filed
+
+1. **No attacker-reachable code (0 G-class functions):**
+   - Eight of the nine functions (`early_error`, `start`, `__efi64_mb2_start`, `x86_32_switch`, `cs32_switch`, `__start`, `trampoline_bios_setup`, `trampoline_setup`) are strictly early BSP boot code (`BOOT`); seven live in `.init.text` and are zeroed and unmapped by `init_done()` (`xen/arch/x86/setup.c:756-771`) before any guest starts, and `start` (`.text.header`) is only a bootloader entry stub jumping to `__start`.
+   - The ninth function, `__high_start` (defined in included `xen/arch/x86/boot/x86_64.S:4-83`, section `.text`), is moved from `BOOT` to `D0` because dom0 can trigger AP bringup at runtime (S3 resume, CPU online/hotadd, SMT enable, core parking unpark). Every runtime entry is gated by `xsm_platform_op(XSM_PRIV, ...)` (`xen/arch/x86/platform_hypercall.c:230`) or `xsm_sysctl(XSM_PRIV, ...)` (`xen/common/sysctl.c:45`), which under Qubes defaults (`# CONFIG_XSM is not set`, `xen/include/xsm/dummy.h:85-104`) allow only `is_control_domain(src)` (dom0) and reject every HVM/PVH qube, PV64 stub domain, and driver domain with `-EPERM`. No guest-controlled input reaches `__high_start`.
+
+2. **No clear memory-safety bugs (0 code-note leads):**
+   - All 888 lines of `xen/arch/x86/boot/head.S` and the included `__high_start` (`xen/arch/x86/boot/x86_64.S:4-83`) were reviewed instruction by instruction together with `trampoline.S`, `wakeup.S`, `reloc.c`, `cmdline.c`, `efi-boot.h`, and `xen.lds.S`.
+   - Stack and BSS handling: `__start:476-485` saves and restores the 4-byte slot at `(%ebx)` used as a temporary stack (`e58a2858d5` is already present in `r43`); `cpu0_stack` lives in `.init.bss.stack_aligned` (`xen/arch/x86/setup.c:154`, `xen.lds.S:219`) outside `[__bss_start, __bss_end)`, so BSS zeroing in `trampoline_setup:658-663` does not overwrite the active stack despite the stale comment (removed upstream in `e1c8a3dc8a`); `__efi64_mb2_start:329-357` maintains 16-byte stack alignment before calling `efi_multiboot2()`.
+   - C ABI calls: `trampoline_setup:614-618` pushes the four arguments to `reloc()` in exact right-to-left `__stdcall` order matching `reloc.c:354`, and `trampoline_setup:851-854` matches `cmdline_parse_early()` at `cmdline.c:344`.
+   - Page-table and trampoline bounds: `XEN_IMG_OFFSET` is `0x200000` (`arch.mk:4`), `xen.lds.S:423-449` asserts 4-byte trampoline alignment, 8-byte BSS alignment, `2 MiB` alignment of `_start`, `(trampoline_end - trampoline_start) < TRAMPOLINE_SPACE - MBI_SPACE_MIN`, and `_end - _start <= 16 MiB`. Thus `l2_xenmap`, `l2_bootmap`, `l2_directmap`, `l1_bootmap` (`trampoline_phys < 1 MiB`), and the trampoline copy stay within bounds, and `l2_bootmap[0] = l1_bootmap` cannot overwrite Xen's mapping.
+   - AP CET shadow-stack setup in `__high_start` (`x86_64.S:34-75`): enables `MSR_S_CET` (with `CET_WRSS_EN`) and `CR4.CET`, preserves `%eax` from `xen_msr_s_cet_value()` across `wrmsr` and `mov %cr4`, clears the supervisor token busy bit with `wrssq %rdx, (%rdx)` (for S3/hotplug), programs `MSR_PL0_SSP`, executes `setssbsy`, and uses `tailcall start_secondary` with no intervening `call`/`ret`.
+   - Non-defect note on trusted-bootloader Multiboot2 parsing: the assembly tag-scanning loops in `__efi64_mb2_start:254-301` and `__start:515-544` check only `offset < total_size` without checking `tag->size >= sizeof(multiboot2_tag_t)` or `offset + tag->size <= total_size` (later tightened for the EFI path when `r44` moved it into C in `xen/arch/x86/efi/mbi2.c:25-28`, while `r44` `__start:442-471` keeps the same assembly loop). Because the Multiboot2 structure is provided solely by the trusted bootloader at early boot, this is not a security defect or a clear bug under a spec-compliant bootloader.
+
+3. **Duplicate and upstream history check:**
+   - `xsa-history.tsv`: no XSAs touch `xen/arch/x86/boot/head.S` (sibling `trampoline.S` had XSA-254 commit `7c508612f7a5`, which intentionally left early-boot indirect branches intact).
+   - Upstream `/srv/qubes-lab/repos/xen` (HEAD `119f9b8f47`): 10 commits modified `head.S` after 4.19.6 (cleanups, EFI/MBI2 C rewrite, earlier BSS init, fastcall, trampoline relocation reuse, `movb` instead of `incb`, discarding MB/PVH in `xen.efi`), none fixing a security or memory-safety bug affecting `r43`.
+   - Tracker `/srv/qubes-lab/tracker`: no prior advisories or proofs targeting `head.S`.
