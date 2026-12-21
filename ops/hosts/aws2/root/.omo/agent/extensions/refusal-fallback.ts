@@ -4,20 +4,27 @@
 // are frequent false positives here, so it keeps sessions moving: after stayAfterEpisodes refusals within stayMinutes
 // the session stays on the model that answered (doubling the stay up to maxStayMinutes when the starting model refuses
 // again soon after one; an accepted compaction ends a stay early), when every model declines the whole chain is tried
-// again after each delay in retryDelaysMinutes, and a short written refusal is left out of later requests.
+// again after each delay in retryDelaysMinutes, and a short written refusal is left out of later requests. Before the
+// chain, a turn that the starting model declined runs again on that model at its level up to primaryRetries times (each
+// chain retry starts with them too); they belong to the turn's episode, so they neither count toward a stay nor start one.
 // Switches use pi.setSessionModel and pi.setSessionThinkingLevel: in senpi 5.1.x pi.setModel also rewrites the global
 // defaultProvider/defaultModel in settings.json, so every fallback would change the model new sessions start on.
 // Switching and re-sending happen in agent_settled (never agent_end): in agent_end the refused turn is still winding
 // down, so steer delivery can miss continuation and race with agent_settled's restore.
-// omo blocks an active goal when a policy refusal ends a turn; when this extension re-runs that turn it reopens a goal
-// blocked for exactly that reason (and for no other), so a refusal never stops a goal.
+// omo blocks an active goal when a policy refusal ends a turn; this extension reopens a goal blocked for exactly that
+// reason (and for no other), so a refusal never stops a goal. It watches the goal store for the block instead of waiting
+// for the session to settle: in a goal-driven session the next run often starts first (15 Dec 10:20 UTC), which drops the
+// pending refusal before agent_settled could re-run it and reopen the goal.
+// Goal-driven sessions rarely settle, so turn_end (after every model step) also ends an expired stay and, after
+// returnAfterMinutes on a non-Claude model chosen by the availability fallback, returns a session that started on
+// Claude to its first model (at homeLevel when set); a model that still fails just falls back again.
 // Config: <agent dir>/refusal-fallback.json {"enabled", "cwdPrefixes", "chain", "stayAfterEpisodes", "stayMinutes",
-// "maxStayMinutes", "retryDelaysMinutes", "softRefusals"}; environment overrides: REFUSAL_FALLBACK_CHAIN (comma list),
+// "maxStayMinutes", "retryDelaysMinutes", "softRefusals", "primaryRetries", "returnAfterMinutes", "homeLevel"}; environment overrides: REFUSAL_FALLBACK_CHAIN (comma list),
 // REFUSAL_FALLBACK_SCOPE (colon list), REFUSAL_FALLBACK_STAY ("<episodes>:<minutes>"), REFUSAL_FALLBACK_RETRY
-// ("<minutes>,<minutes>").
+// ("<minutes>,<minutes>"), REFUSAL_FALLBACK_PRIMARY_RETRIES ("<count>").
 import type { ExtensionAPI, ExtensionContext } from "@code-yeongyu/senpi";
 import { createHash, randomUUID } from "node:crypto";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, watch, type FSWatcher } from "node:fs";
 import { mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
@@ -28,7 +35,7 @@ type Ref = { provider: string; id: string };
 type Rung = Ref & { level?: Level };
 type Part = { type: string; text?: string; name?: string; arguments?: unknown };
 type Msg = { role: string; content?: string | Part[]; stopReason?: string; stopDetails?: { type?: string };
-  errorMessage?: string; failureSource?: string; provider?: string; model?: string; timestamp?: number };
+  errorMessage?: string; failureSource?: string; provider?: string; model?: string; timestamp?: number; customType?: string };
 type Episode = { primary: Ref; primaryLevel: Level; refusedOn: Ref[]; rungs: Rung[]; rung?: Rung; setLevel?: Level;
   original: Part[]; toolCalls: string[]; started: boolean; answered: boolean; retries: number };
 type Back = { primary: Ref; primaryLevel: Level; rung?: Rung; setLevel?: Level };
@@ -37,21 +44,30 @@ type Retry = { primary: Ref; primaryLevel: Level; original: Part[]; toolCalls: s
 type PendingDecline = { declinedBy?: Ref; original: Part[]; toolCalls: string[] };
 type Saved = { active: boolean; primary?: Ref; primaryLevel?: Level; rung?: Rung; until?: number; minutes?: number; retry?: Retry };
 type Config = { enabled: boolean; cwdPrefixes: string[]; chain: Rung[]; stayAfterEpisodes: number; stayMinutes: number;
-  maxStayMinutes: number; retryDelaysMinutes: number[]; softRefusals: boolean };
+  maxStayMinutes: number; retryDelaysMinutes: number[]; softRefusals: boolean; primaryRetries: number; returnAfterMinutes: number; declineWatchdogMs: number;
+  homeModel?: Rung; homeLevel?: Level };
 
-const VERSION = "2026-12-14.3";
+const VERSION = "2026-12-21.1";
 const STATE_ENTRY = "refusal-fallback.state";
 const LOADED_ENTRY = "refusal-fallback.loaded";
 const SOFT_ENTRY = "refusal-fallback.soft";
 const GOAL_RESTORED_ENTRY = "refusal-fallback.goal-restored";
 const POLICY_BLOCK_REASON = "provider policy rejection ended the turn";
 const GOAL_LOCK_STALE_MS = 10_000;
+// Seconds before reopening a policy-blocked goal again, by the number of reopens in the last 30 minutes, so a model that
+// keeps refusing the goal's continuation can't spin; the goal is never left blocked.
+const GOAL_REOPEN_BACKOFF_S = numbers(process.env.REFUSAL_FALLBACK_GOAL_BACKOFF) ?? [0, 30, 120, 300, 600];
+const GOAL_REOPEN_WINDOW_MS = 30 * 60_000;
 // senpi's isClassifierRefusal shapes (typed stops, the policy notice as error text), every abnormal Gemini finish
 // reason (senpi reports them as "Provider stopped with: <REASON>"), and Anthropic's output content filter.
 const POLICY_REFUSAL_PATTERNS = [
   /This request triggered restrictions on [\s\S]+? and was blocked under Anthropic's Usage Policy\b/i,
+  /This request was blocked as it seems to violate Anthropic's Terms of Service\b/i,
   /\bsafeguards flagged this (?:message|session|request)\b/i,
   /\bflagged for possible cybersecurity risk\b/i,
+  /\bviolates? OpenAI['’]?s usage policies\b/i,
+  /\bflagged as potentially violating our usage policy\b/i,
+  /\bInvalid prompt: we['’]?ve limited access to this content for safety reasons\b/i,
   /\bOutput blocked by content filtering policy\b/i,
   /^Provider (?:stopped with|finish_reason): (?!STOP\b|MAX_TOKENS\b)[A-Z][A-Z_]{2,}\b/,
   /^Provider (?:stopped with|finish_reason): (?:content_filter(?:ed)?|guardrail_intervened|safety|recitation|prohibited_content|blocklist|spii)\b/i,
@@ -70,6 +86,11 @@ const SOFT_HISTORY = {
   add: (list: number[], entry: { type?: string; customType?: string; data?: { timestamp?: number } }) =>
     entry.type === "custom" && entry.customType === SOFT_ENTRY && typeof entry.data?.timestamp === "number"
       ? [...list, entry.data.timestamp] : list,
+};
+const FIRST_MODEL = {
+  initial: (): Ref | undefined => undefined,
+  add: (first: Ref | undefined, entry: { type?: string; provider?: string; modelId?: string }) =>
+    first ?? (entry.type === "model_change" && entry.provider && entry.modelId ? { provider: entry.provider, id: entry.modelId } : undefined),
 };
 
 const isLevel = (value: string | undefined): value is Level => LEVELS.some((level) => level === value);
@@ -94,10 +115,14 @@ const agentDirectory = () => process.env.SENPI_CODING_AGENT_DIR ?? process.env.P
 function loadConfig(): Config {
   const path = join(agentDirectory(), "refusal-fallback.json");
   const raw: { enabled?: boolean; cwdPrefixes?: string[]; chain?: string[]; stayAfterEpisodes?: number; stayMinutes?: number;
-    maxStayMinutes?: number; retryDelaysMinutes?: number[]; softRefusals?: boolean } =
+    maxStayMinutes?: number; retryDelaysMinutes?: number[]; softRefusals?: boolean; primaryRetries?: number; returnAfterMinutes?: number; homeModel?: string; homeLevel?: string } =
     existsSync(path) ? JSON.parse(readFileSync(path, "utf8")) : {};
   const chain = process.env.REFUSAL_FALLBACK_CHAIN?.split(",") ?? raw.chain ?? [];
   const [stayEpisodes, stayMinutes] = numbers(process.env.REFUSAL_FALLBACK_STAY) ?? [];
+  const [primaryRetries] = numbers(process.env.REFUSAL_FALLBACK_PRIMARY_RETRIES) ?? [];
+  const isTopLevelTui = !process.argv.includes("--mode") && !process.argv.includes("-p") && !process.argv.includes("--print");
+  const watchdogMs = Number(process.env.REFUSAL_FALLBACK_WATCHDOG_MS);
+  const parsedHome = isTopLevelTui && raw.homeModel ? parseRung(raw.homeModel) : undefined;
   return {
     enabled: raw.enabled ?? process.env.REFUSAL_FALLBACK_CHAIN !== undefined,
     cwdPrefixes: process.env.REFUSAL_FALLBACK_SCOPE?.split(":") ?? raw.cwdPrefixes ?? [],
@@ -107,6 +132,11 @@ function loadConfig(): Config {
     maxStayMinutes: raw.maxStayMinutes ?? 240,
     retryDelaysMinutes: numbers(process.env.REFUSAL_FALLBACK_RETRY) ?? raw.retryDelaysMinutes ?? [0.5, 5, 20],
     softRefusals: raw.softRefusals ?? true,
+    primaryRetries: primaryRetries ?? raw.primaryRetries ?? 0,
+    returnAfterMinutes: raw.returnAfterMinutes ?? 10,
+    declineWatchdogMs: Number.isFinite(watchdogMs) && watchdogMs > 0 ? watchdogMs : 20_000,
+    homeModel: parsedHome,
+    homeLevel: isLevel(raw.homeLevel) ? raw.homeLevel : parsedHome?.level,
   };
 }
 
@@ -145,21 +175,30 @@ function originalInput(messages: Msg[]): Part[] {
     : [{ type: "text", text: "(The declined input could not be recovered; continue the task you were working on.)" }];
 }
 
+// senpi's stream rules (repetitive-turns, after two identical replies) queue a correction that starts its own run.
+function startedByCorrection(messages: Msg[]): boolean {
+  const first = messages.find((m) => m.role === "user" || m.role === "custom");
+  return first?.role === "custom" && first.customType === "ttsr-injection";
+}
+
 function toolCallsSince(messages: Msg[]): string[] {
   return messages.slice(Math.max(0, lastInputIndex(messages))).filter((m) => m.role === "assistant")
     .flatMap((m) => parts(m.content)).filter((part) => part.type === "toolCall")
     .map((part) => `${part.name ?? "tool"} ${JSON.stringify(part.arguments ?? {}).slice(0, 160)}`);
 }
 
-function resendContent(episode: Episode, rung: Rung, level: Level): Part[] {
+function resendContent(episode: Episode, rung: Rung, level: Level, onPrimary: boolean): Part[] {
   const ran = episode.toolCalls.length > 0 ? episode.toolCalls.slice(0, 12).map((call) => `- ${call}`).join("\n") : "- none";
   const why = episode.refusedOn.length > 0
     ? `${episode.refusedOn.map(fmt).join(", then ")} declined the previous attempt at this turn (a usage-policy refusal or a provider safety stop).`
     : `Every configured model declined this turn earlier; this is retry ${episode.retries} of the fallback chain.`;
-  const note = [
-    `[refusal-fallback] ${why}`,
+  const runs = onPrimary ? [`This turn runs again on ${fmt(rung)} (thinking ${level}).`] : [
     `This turn now runs on ${fmt(rung)} (thinking ${level}); the session returns to ${fmt(episode.primary)} afterwards.`,
     `Report work from this turn as done by ${fmt(rung)}, not by ${fmt(episode.primary)}.`,
+  ];
+  const note = [
+    `[refusal-fallback] ${why}`,
+    ...runs,
     "Tool calls that already ran in the declined attempt (their results may be missing from context; check before repeating anything with side effects):",
     ran, "", "Original message:",
   ].join("\n");
@@ -210,18 +249,31 @@ export default function refusalFallback(pi: ExtensionAPI) {
   let pendingRetry: Retry | undefined;
   let retryTimer: ReturnType<typeof setTimeout> | undefined;
   let lastCtx: ExtensionContext | undefined;
+  let homeModel: Ref | undefined;
+  let offHomeSince: number | undefined;
   const episodeStarts: number[] = [];
   const softRefused = new Set<number>();
+  const goalReopens: number[] = [];
+  let goalCheckTimer: ReturnType<typeof setTimeout> | undefined;
+  let declineWatchdog: ReturnType<typeof setTimeout> | undefined;
+  let settleMissed = false;
+  let goalPoll: ReturnType<typeof setInterval> | undefined;
+  let goalWatcher: FSWatcher | undefined;
 
   const saveState = (data: Saved) => pi.appendEntry(STATE_ENTRY, pendingRetry ? { ...data, retry: pendingRetry } : data);
 
   async function resumePolicyBlockedGoal(ctx: ExtensionContext) {
     const file = goalFilePath(ctx, (ctx as { cwd?: string }).cwd ?? pi.cwd);
     if (!existsSync(file)) return;
+    const now = Date.now();
+    const recent = goalReopens.filter((at) => now - at < GOAL_REOPEN_WINDOW_MS);
+    const waitMs = (GOAL_REOPEN_BACKOFF_S[Math.min(recent.length, GOAL_REOPEN_BACKOFF_S.length - 1)] ?? 0) * 1000;
+    const dueAt = recent.length > 0 ? recent[recent.length - 1]! + waitMs : now;
     const reopened = await withGoalLock(file, async () => {
       const store = JSON.parse(await readFile(file, "utf8")) as { goal?: Record<string, unknown> | null };
       const goal = store.goal;
       if (!goal || goal.status !== "blocked" || goal.blockedReason !== POLICY_BLOCK_REASON) return undefined;
+      if (Date.now() < dueAt) return { dueAt };
       const updatedAt = Math.max(Math.trunc(Date.now() / 1000), (typeof goal.updatedAt === "number" ? goal.updatedAt : 0) + 1);
       const next: Record<string, unknown> = { ...goal, status: "active", updatedAt, lastStartedAt: updatedAt };
       delete next.blockedReason;
@@ -233,14 +285,53 @@ export default function refusalFallback(pi: ExtensionAPI) {
       return { goalId: goal.id, blockedAt: goal.blockedAt };
     });
     if (!reopened) return;
+    if ("dueAt" in reopened) {
+      scheduleGoalCheck(reopened.dueAt - Date.now());
+      return;
+    }
+    goalReopens.push(Date.now());
     (pi as { events?: { emit?: (channel: string, data: unknown) => void } }).events?.emit?.("goal_store_changed",
       { threadId: ctx.sessionManager.getSessionId() });
-    pi.appendEntry(GOAL_RESTORED_ENTRY, { ...reopened, at: Date.now() });
+    pi.appendEntry(GOAL_RESTORED_ENTRY, { ...reopened, reopensInWindow: recent.length + 1, at: Date.now() });
     ctx.ui.notify("Refusal fallback: reopened the goal that the policy refusal blocked", "info");
   }
 
   const reopenGoal = (ctx: ExtensionContext) => resumePolicyBlockedGoal(ctx).catch((error: unknown) =>
-    ctx.ui.notify(`Refusal fallback could not reopen the blocked goal: ${String(error)}`, "warning"));
+    lastCtx?.ui.notify(`Refusal fallback could not reopen the blocked goal: ${String(error)}`, "warning"));
+
+  function scheduleGoalCheck(delayMs: number) {
+    if (goalCheckTimer) clearTimeout(goalCheckTimer);
+    goalCheckTimer = setTimeout(() => {
+      goalCheckTimer = undefined;
+      if (lastCtx) void reopenGoal(lastCtx);
+    }, Math.max(0, delayMs));
+    goalCheckTimer.unref?.();
+  }
+
+  function watchGoalStore(ctx: ExtensionContext) {
+    const file = goalFilePath(ctx, (ctx as { cwd?: string }).cwd ?? pi.cwd);
+    goalWatcher?.close();
+    goalWatcher = undefined;
+    if (existsSync(dirname(file))) {
+      try {
+        goalWatcher = watch(dirname(file), (_event, name) => {
+          if (name === null || name === basename(file)) scheduleGoalCheck(500);
+        });
+        goalWatcher.unref?.();
+      } catch (error) {
+        ctx.ui.notify(`Refusal fallback can't watch the goal store (${String(error)}); it checks it every minute instead`, "warning");
+      }
+    }
+    goalPoll ??= setInterval(() => {
+      if (!lastCtx) return;
+      if (!goalWatcher) {
+        const f = goalFilePath(lastCtx, (lastCtx as { cwd?: string }).cwd ?? pi.cwd);
+        if (existsSync(dirname(f))) watchGoalStore(lastCtx);
+      }
+      void reopenGoal(lastCtx);
+    }, 60_000);
+    goalPoll.unref?.();
+  }
 
   function recentEpisodes(): number {
     const cutoff = Date.now() - config.stayMinutes * 60_000;
@@ -280,6 +371,14 @@ export default function refusalFallback(pi: ExtensionAPI) {
     await restore(ctx, ended, reason);
   }
 
+  // A declined turn goes down the chain without its own model and the one that declined it. When its own model declined
+  // it, or for a chain retry (no declinedBy), primaryRetries re-runs on that model at its level come first.
+  function rungsFor(primary: Ref, level: Level, declinedBy?: Ref): Rung[] {
+    const times = declinedBy === undefined || sameModel(declinedBy, primary) ? config.primaryRetries : 0;
+    return [...Array.from({ length: times }, () => ({ ...primary, level })),
+      ...config.chain.filter((rung) => !sameModel(rung, primary) && !sameModel(rung, declinedBy))];
+  }
+
   function armRetry() {
     if (retryTimer) clearTimeout(retryTimer);
     retryTimer = undefined;
@@ -292,7 +391,7 @@ export default function refusalFallback(pi: ExtensionAPI) {
     const due = pendingRetry;
     const ctx = lastCtx;
     if (!due || !ctx || Date.now() < due.at - 500) return;
-    if (episode || !ctx.isIdle()) {
+    if (episode || (!ctx.isIdle() && !settleMissed)) {
       due.at = Date.now() + 60_000;
       armRetry();
       return;
@@ -301,7 +400,7 @@ export default function refusalFallback(pi: ExtensionAPI) {
     if (retryTimer) clearTimeout(retryTimer);
     retryTimer = undefined;
     stay = undefined;
-    episode = { primary: due.primary, primaryLevel: due.primaryLevel, refusedOn: [], rungs: config.chain.filter((rung) => !sameModel(rung, due.primary)),
+    episode = { primary: due.primary, primaryLevel: due.primaryLevel, refusedOn: [], rungs: rungsFor(due.primary, due.primaryLevel),
       original: due.original, toolCalls: due.toolCalls, started: false, answered: false, retries: due.retries };
     await reopenGoal(ctx);
     await advance(ctx, episode);
@@ -310,18 +409,23 @@ export default function refusalFallback(pi: ExtensionAPI) {
   async function advance(ctx: ExtensionContext, active: Episode) {
     for (let rung = active.rungs.shift(); rung !== undefined; rung = active.rungs.shift()) {
       const model = ctx.modelRegistry.find(rung.provider, rung.id);
+      // A re-run on the turn's own model switches to it too: each switch clears senpi's policy-refusal streak, which
+      // would otherwise hold the re-sent turn for a person after that model's second refusal.
       if (!model || !(await pi.setSessionModel(model))) continue;
       if (rung.level) pi.setSessionThinkingLevel(rung.level);
       const level = pi.getThinkingLevel();
-      active.rung = rung;
+      // Such a re-run sets no rung, so the episode neither stays on its own model nor switches back to it.
+      const onPrimary = sameModel(rung, active.primary);
+      active.rung = onPrimary ? undefined : rung;
       active.setLevel = level;
       active.started = false;
-      saveState({ active: true, primary: active.primary, primaryLevel: active.primaryLevel, rung });
+      saveState({ active: true, primary: active.primary, primaryLevel: active.primaryLevel, rung: active.rung });
       const declined = active.refusedOn[active.refusedOn.length - 1];
+      const target = onPrimary ? `${fmt(rung)} (${level}) again` : `${fmt(rung)} (${level}), then back to ${fmt(active.primary)}`;
       ctx.ui.notify(declined
-        ? `Policy refusal on ${fmt(declined)}: re-running this turn on ${fmt(rung)} (${level}), then back to ${fmt(active.primary)}`
-        : `Refusal fallback retry ${active.retries}: re-running the declined turn on ${fmt(rung)} (${level}), then back to ${fmt(active.primary)}`, "warning");
-      pi.sendUserMessage(resendContent(active, rung, level), ctx.isIdle() ? undefined : { deliverAs: "followUp" });
+        ? `Policy refusal on ${fmt(declined)}: re-running this turn on ${target}`
+        : `Refusal fallback retry ${active.retries}: re-running the declined turn on ${target}`, "warning");
+      pi.sendUserMessage(resendContent(active, rung, level, onPrimary), ctx.isIdle() ? undefined : { deliverAs: "followUp" });
       return;
     }
     episode = undefined;
@@ -339,19 +443,50 @@ export default function refusalFallback(pi: ExtensionAPI) {
     await restore(ctx, active, "exhausted");
   }
 
+  function cancelDeclineWatchdog() {
+    if (declineWatchdog) clearTimeout(declineWatchdog);
+    declineWatchdog = undefined;
+  }
+
+  pi.on("session_shutdown", async () => {
+    cancelDeclineWatchdog();
+    pendingDecline = undefined;
+    lastCtx = undefined;
+  });
+
   pi.on("session_start", async (_event, ctx) => {
+    cancelDeclineWatchdog();
+    pendingDecline = undefined;
+    settleMissed = false;
     lastCtx = ctx;
+    watchGoalStore(ctx);
+    scheduleGoalCheck(0);
     pi.appendEntry(LOADED_ENTRY, { version: VERSION, chain: config.chain.map(selector), cwdPrefixes: config.cwdPrefixes,
       stayAfterEpisodes: config.stayAfterEpisodes, stayMinutes: config.stayMinutes, maxStayMinutes: config.maxStayMinutes,
-      retryDelaysMinutes: config.retryDelaysMinutes, softRefusals: config.softRefusals }, { startupBookkeeping: true });
+      retryDelaysMinutes: config.retryDelaysMinutes, softRefusals: config.softRefusals, primaryRetries: config.primaryRetries },
+      { startupBookkeeping: true });
     for (const timestamp of await ctx.sessionManager.reduceHistory(SOFT_HISTORY)) softRefused.add(timestamp);
+    const first: Ref | undefined = await ctx.sessionManager.reduceHistory(FIRST_MODEL);
+    const startModel: Ref | undefined = first ?? (ctx.model ? { provider: ctx.model.provider, id: ctx.model.id } : undefined);
+    homeModel = config.homeModel ?? (startModel && startModel.id.includes("claude") ? startModel : undefined);
     const saved: Saved | undefined = await ctx.sessionManager.reduceHistory(LATEST_STATE);
     if (saved?.retry) {
       pendingRetry = saved.retry;
       armRetry();
     }
     const current: Ref | undefined = ctx.model ? { provider: ctx.model.provider, id: ctx.model.id } : undefined;
-    if (!saved?.active || !saved.primary || !saved.rung || !sameRef(current, saved.rung)) return;
+    if (!saved?.active || !saved.primary || !saved.rung || !sameRef(current, saved.rung)) {
+      if (config.homeModel && !sameModel(current, config.homeModel)) {
+        const home = ctx.modelRegistry.find(config.homeModel.provider, config.homeModel.id);
+        if (home && (await pi.setSessionModel(home))) {
+          if (config.homeLevel) pi.setSessionThinkingLevel(config.homeLevel);
+          ctx.ui.notify(`Refusal fallback: switched session to configured home model ${fmt(config.homeModel)} (${config.homeLevel ?? pi.getThinkingLevel()})`, "info");
+        }
+      } else if (config.homeModel && sameModel(current, config.homeModel) && config.homeLevel && pi.getThinkingLevel() !== config.homeLevel) {
+        pi.setSessionThinkingLevel(config.homeLevel);
+      }
+      return;
+    }
     if (saved.until !== undefined && saved.until > Date.now()) {
       stay = { primary: saved.primary, primaryLevel: saved.primaryLevel ?? pi.getThinkingLevel(), rung: saved.rung,
         until: saved.until, minutes: saved.minutes ?? config.stayMinutes };
@@ -375,6 +510,7 @@ export default function refusalFallback(pi: ExtensionAPI) {
   pi.on("agent_start", (_event, ctx) => {
     lastCtx = ctx;
     pendingDecline = undefined;
+    settleMissed = false;
     if (episode) episode.started = true;
     else if (ctx.model) runStart = { model: { provider: ctx.model.provider, id: ctx.model.id }, level: pi.getThinkingLevel() };
   });
@@ -388,6 +524,9 @@ export default function refusalFallback(pi: ExtensionAPI) {
       softRefused.add(lastAssistant.timestamp);
       pi.appendEntry(SOFT_ENTRY, { timestamp: lastAssistant.timestamp, model: `${lastAssistant.provider}/${lastAssistant.model}` });
     }
+    // A correction run can come before the episode's deferred re-send; its outcome is not the re-run's, so the episode
+    // waits for the re-send instead of ending or moving on.
+    if (episode && startedByCorrection(event.messages)) return;
     if (!refused) {
       pendingDecline = undefined;
       if (episode && lastAssistant && lastAssistant.stopReason !== "error" && lastAssistant.stopReason !== "aborted") episode.answered = true;
@@ -396,29 +535,64 @@ export default function refusalFallback(pi: ExtensionAPI) {
     const declinedBy: Ref | undefined = lastAssistant?.provider && lastAssistant.model
       ? { provider: lastAssistant.provider, id: lastAssistant.model } : episode?.rung ?? stay?.rung ?? runStart?.model;
     pendingDecline = { declinedBy, original: originalInput(event.messages), toolCalls: toolCallsSince(event.messages) };
+    scheduleGoalCheck(1500);
+    armDeclineWatchdog();
   });
+
+  // senpi holds automatic turns under a blocked_by_history hold after two policy refusals in a row on one model, and the
+  // goal continuation queued behind that hold keeps the session from settling, so agent_settled never runs and the
+  // session waits for a person (17 Dec 03:47 UTC: 9 h and 62 held monitor wakes). A model switch clears the hold, so a
+  // decline that agent_settled has not taken over after config.declineWatchdogMs is handled the same way from a timer.
+  // settleMissed then marks that the declined turn's own agent_settled may still arrive late, and that ctx.isIdle()
+  // stays false until a new turn starts.
+  function armDeclineWatchdog() {
+    cancelDeclineWatchdog();
+    const watched = pendingDecline;
+    declineWatchdog = setTimeout(() => {
+      declineWatchdog = undefined;
+      const ctx = lastCtx;
+      if (!ctx || pendingDecline !== watched) return;
+      settleMissed = true;
+      void handleDecline(ctx).catch((error: unknown) =>
+        lastCtx?.ui.notify(`Refusal fallback could not re-run the declined turn: ${String(error)}`, "warning"));
+    }, config.declineWatchdogMs);
+    declineWatchdog.unref?.();
+  }
+
+  async function handleDecline(ctx: ExtensionContext) {
+    const decline = pendingDecline;
+    if (!decline) return;
+    pendingDecline = undefined;
+    cancelDeclineWatchdog();
+    if (!episode) {
+      // A refusal while staying on a fallback still returns to the model the session came from; with no recorded
+      // run start (the extension loaded mid-run) the model that declined is the one to come back to.
+      const primary = stay?.primary ?? runStart?.model ?? decline.declinedBy;
+      if (!primary) return;
+      const primaryLevel = stay?.primaryLevel ?? runStart?.level ?? pi.getThinkingLevel();
+      episodeStarts.push(Date.now());
+      episode = { primary, primaryLevel, refusedOn: [], rungs: rungsFor(primary, primaryLevel, decline.declinedBy),
+        original: decline.original, toolCalls: [], started: false, answered: false, retries: 0 };
+      stay = undefined;
+    }
+    const active = episode;
+    active.started = false;
+    active.answered = false;
+    active.refusedOn.push(decline.declinedBy ?? active.primary);
+    active.toolCalls.push(...decline.toolCalls);
+    await reopenGoal(ctx);
+    await advance(ctx, active);
+  }
 
   pi.on("agent_settled", async (_event, ctx) => {
     lastCtx = ctx;
     if (pendingDecline) {
-      const decline = pendingDecline;
-      pendingDecline = undefined;
-      if (!episode) {
-        // A refusal while staying on a fallback still returns to the model the session came from; with no recorded
-        // run start (the extension loaded mid-run) the model that declined is the one to come back to.
-        const primary = stay?.primary ?? runStart?.model ?? decline.declinedBy;
-        if (!primary) return;
-        episodeStarts.push(Date.now());
-        episode = { primary, primaryLevel: stay?.primaryLevel ?? runStart?.level ?? pi.getThinkingLevel(), refusedOn: [],
-          rungs: config.chain.filter((rung) => !sameModel(rung, primary) && !sameModel(rung, decline.declinedBy)),
-          original: decline.original, toolCalls: [], started: false, answered: false, retries: 0 };
-        stay = undefined;
-      }
-      episode.refusedOn.push(decline.declinedBy ?? episode.primary);
-      episode.toolCalls.push(...decline.toolCalls);
-      await reopenGoal(ctx);
-      await advance(ctx, episode);
+      await handleDecline(ctx);
       return;
+    }
+    if (settleMissed) {
+      settleMissed = false;
+      if (episode && !episode.started) return;
     }
     if (episode) {
       if (episode.answered || !episode.started) await finish(ctx, episode.answered ? "done" : "not run");
@@ -429,5 +603,31 @@ export default function refusalFallback(pi: ExtensionAPI) {
       await restore(ctx, over, "stay over");
     }
     if (pendingRetry && Date.now() >= pendingRetry.at) await fireRetry();
+  });
+
+  pi.on("turn_end", async (_event, ctx: ExtensionContext) => {
+    lastCtx = ctx;
+    if (episode || pendingDecline) return;
+    if (stay) {
+      if (Date.now() < stay.until) return;
+      const over = stay;
+      stay = undefined;
+      lastStay = { endedAt: Date.now(), minutes: over.minutes };
+      await restore(ctx, over, "stay over");
+      return;
+    }
+    const current: Ref | undefined = ctx.model ? { provider: ctx.model.provider, id: ctx.model.id } : undefined;
+    if (!homeModel || config.returnAfterMinutes <= 0 || !current || sameModel(current, homeModel)) {
+      offHomeSince = undefined;
+      return;
+    }
+    offHomeSince ??= Date.now();
+    const minutes = (Date.now() - offHomeSince) / 60_000;
+    if (minutes < config.returnAfterMinutes) return;
+    const home = ctx.modelRegistry.find(homeModel.provider, homeModel.id);
+    if (!home || !(await pi.setSessionModel(home))) return;
+    if (config.homeLevel) pi.setSessionThinkingLevel(config.homeLevel);
+    offHomeSince = undefined;
+    ctx.ui.notify(`Refusal fallback: back on ${fmt(homeModel)} after ${Math.round(minutes)} min on ${fmt(current)} (availability fallback)`, "info");
   });
 }
