@@ -1,0 +1,1 @@
+REPLACE "with no security impact under the Qubes OS threat model, since a compromised stub domain crashing the host is a denial of service." WITH ": a compromised stub domain crashing the host is DoS, not a security issue under the Qubes OS threat model." because the shorter wording keeps the cause, impact and reason for closing.

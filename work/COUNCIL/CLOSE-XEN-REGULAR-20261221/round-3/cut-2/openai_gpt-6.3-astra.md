@@ -1,0 +1,1 @@
+REPLACE "My RFC patches, which keep that qube running, are on xen-devel and linux-block:" WITH "My RFC patches on xen-devel and linux-block prevent that crash:" because the direct verb preserves the result and both mailing lists without a parenthetical.

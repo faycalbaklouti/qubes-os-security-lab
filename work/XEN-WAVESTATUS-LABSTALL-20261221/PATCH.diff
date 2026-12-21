@@ -1,0 +1,431 @@
+--- a/wave_status.py
++++ b/wave_status.py
+@@ -1,7 +1,7 @@
+ #!/usr/bin/env python3
+-"""Report what changed in the Xen wave's finder lanes since the last run.
++"""Report what changed in the Xen wave's finder lanes since the last run, and lanes that stalled.
+ 
+-usage: wave_status.py [--remote HOST] [--lanes-root DIR] [--base DIR] [--state FILE]
++usage: wave_status.py [--remote HOST] [--lanes-root DIR] [--base DIR] [--state FILE] [--agent-lanes DIR]
+ 
+ Finder lanes are R/XF44-NNNN (chunk X44-NNNN), R/XF43-NNNN (X43-NNNN) and
+ R/XFC-NNNN (calibration chunk C-NNNN); a lane dir whose chunk id is not in
+@@ -16,25 +16,34 @@
+   XW-NOSTATUS <lane>                                   lane dir created more than 3 hours ago, no STATUS
+   XW-PROGRESS finished=<n>/<chunks> leads=<n> gatefail=<n>
+                                      after every 25 newly finished lanes, and once when every chunk is finished
++  XW-STALL <lane> <minutes> <reason> ...               any other lane on this host stopped making progress
++                                                       (lane_stall.py describes the line and its rules)
+ 
+ A lane's start is the lane dir's birth time where the filesystem records it,
+ else the dir's own mtime, and never later than the first run that saw it; the
+ files inside the dir play no part.
+ 
+-It never writes to a lane dir. With --remote it reads all lane dirs through a
+-single ssh call to HOST; without it, it reads them locally. The state file
++Every lane with started.at and no ended.at in the agent dir (--agent-lanes,
++default /srv/lanes, read on this host) is watched for stalls, except the finder
++lanes above, which have XW-NOSTATUS.
++
++It never writes to a lane dir. With --remote it reads all lane dirs, and the
++STATUS of the lanes it watches for stalls, through a single ssh call to HOST;
++without it, it reads them locally. The state file
+ (default ~/.cache/xenwave/wave-status.json) remembers what was reported.
+ """
+ import argparse
+ import json
+ import os
+ import re
++import shlex
+ import subprocess
+ import sys
+ import tempfile
+ import time
+ 
+ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
++import lane_stall  # noqa: E402
+ import ledger_check  # noqa: E402
+ 
+ NOSTATUS_SECONDS = 3 * 3600
+@@ -84,21 +93,31 @@
+                                  if line.startswith("## LEAD")]
+     return lane
+ 
++def statuses(root, names):
++    status = {}
++    for name in names:
++        path = os.path.join(root, name, "STATUS")
++        status[name] = None
++        if os.path.isfile(path):
++            with open(path, errors="replace") as f:
++                status[name] = f.readline().strip()
++    return status
++
+ if __name__ == "__main__":
+-    json.dump(collect(sys.argv[1]), sys.stdout)
++    json.dump([collect(sys.argv[1]), statuses(sys.argv[1], sys.argv[2:])], sys.stdout)
+ '''
+ 
+ 
+-def collect_local(root):
++def collect_local(root, names):
+     ns = {"__name__": "collector"}
+     exec(COLLECTOR, ns)
+-    return ns["collect"](root)
++    return ns["collect"](root), ns["statuses"](root, names)
+ 
+ 
+-def collect_remote(host, root):
++def collect_remote(host, root, names):
+     ssh = os.environ.get("XW_SSH", "ssh").split()
+-    r = subprocess.run(ssh + ["-o", "BatchMode=yes", host, "python3", "-", root], input=COLLECTOR,
+-                       capture_output=True, text=True, timeout=600)
++    r = subprocess.run(ssh + ["-o", "BatchMode=yes", host, "python3", "-", root] + [shlex.quote(n) for n in names],
++                       input=COLLECTOR, capture_output=True, text=True, timeout=600)
+     if r.returncode != 0:
+         raise SystemExit(f"remote collection on {host} failed: {r.stderr.strip()[-500:]}")
+     return json.loads(r.stdout)
+@@ -192,16 +211,21 @@
+ 
+ def main(argv=None):
+     here = os.path.dirname(os.path.abspath(__file__))
+-    ap = argparse.ArgumentParser(description="Print what changed in the Xen wave's finder lanes.")
++    ap = argparse.ArgumentParser(description="Print what changed in the Xen wave's finder lanes, and stalled lanes.")
+     ap.add_argument("--remote", help="read the lane dirs on this host through one ssh call")
+     ap.add_argument("--lanes-root", default="/srv/qubes-lab/runs/completion-20261212")
+     ap.add_argument("--base", default=here, help="wave dir with chunks.tsv and chunks/")
+     ap.add_argument("--state", default=os.path.expanduser("~/.cache/xenwave/wave-status.json"))
++    ap.add_argument("--agent-lanes", default="/srv/lanes",
++                    help="the lanes' agent dirs on this host (started.at, ended.at, out.jsonl), watched for stalls")
+     ap.add_argument("--now", type=float, default=None, help=argparse.SUPPRESS)
+     args = ap.parse_args(argv)
+-    lanes = collect_remote(args.remote, args.lanes_root) if args.remote else collect_local(args.lanes_root)
++    names = [n for n in lane_stall.running_lanes(args.agent_lanes) if not LANE_RE.match(n)]
++    lanes, status = (collect_remote(args.remote, args.lanes_root, names) if args.remote
++                     else collect_local(args.lanes_root, names))
+     state = load_state(args.state)
+-    out = update(lanes, state, args.base, args.now if args.now is not None else time.time())
++    now = args.now if args.now is not None else time.time()
++    out = update(lanes, state, args.base, now) + lane_stall.stalls(args.agent_lanes, status, state, now)
+     save_state(args.state, state)
+     for line in out:
+         print(line)
+--- a/lane_stall.py
++++ b/lane_stall.py
+@@ -0,0 +1,134 @@
++"""Stall check that wave_status.py runs for every lane on the lane host; it prints the XW-STALL lines.
++
++A lane is watched while its agent dir A/<lane> has started.at and no ended.at and its STATUS on the lab host
++doesn't start with done or blocked. Activity is any line appended to A/<lane>/out.jsonl except the status
++spinners (extension_ui_request setStatus, setWidget and notify): they go on firing in idle sessions, and
++run_lane_rpc.py doesn't count them either. Only the last 4 MiB of out.jsonl are read.
++
++  XW-STALL <lane> <minutes> <reason> model=<provider/model> stop=<stopReason> state=<lifecycle state>[ error=<kinds>]
++
++<minutes> counts from the last activity. Its time is the file's mtime when a run first sees that line, so a lane
++whose spinners kept writing is counted from that run. model and stop belong to the last assistant message, state
++is the session's last lifecycle state, and each is "-" when the tail doesn't have it. No message text is printed.
++<reason> is one of:
++
++  errors       the last three assistant messages ended in an error and there was no activity for 10 min;
++               error= names their kinds: http-<status>, else the stop detail (refusal) or the provider's
++               category (network, provider_unavailable), else unknown
++  turn-ended   the last assistant message ended the turn (no error, no tool call in or after it), the lane
++               has no STATUS and there was no activity for 10 min
++  no-activity  no activity for 25 min
++
++A session in state waiting_background ended its turn to wait on its own monitor, background command or cell, so
++it gets no turn-ended; no-activity still applies and its line shows state=waiting_background.
++
++Each stall is reported once; a lane is reported again only after new activity and a new stall. state["stalls"]
++keeps, per watched lane, where its last activity ends in out.jsonl ("pos"), when a run
++first saw it ("at") and whether its stall was reported.
++"""
++import json
++import os
++import re
++
++STALL_SECONDS = 25 * 60
++IDLE_SECONDS = 10 * 60
++TAIL_BYTES = 4 << 20
++UI_NOISE = ("setStatus", "setWidget", "notify")
++PARSED = (b'"extension_ui_request"', b'"message_end"', b'"session_lifecycle"', b'"tool_execution_start"')
++
++
++def running_lanes(root):
++    """Lane dirs under root with started.at and no ended.at; none when root doesn't exist (on the lab host)."""
++    if not os.path.isdir(root):
++        return []
++    return sorted(n for n in os.listdir(root) if os.path.isfile(os.path.join(root, n, "started.at"))
++                  and not os.path.exists(os.path.join(root, n, "ended.at")))
++
++
++def read_tail(path):
++    """From the last TAIL_BYTES of out.jsonl: where the last activity line ends, the last lifecycle state, the
++    last three assistant messages and whether a tool started after the last of them."""
++    with open(path, "rb") as f:
++        st = os.fstat(f.fileno())
++        start = max(0, st.st_size - TAIL_BYTES)
++        f.seek(start)
++        lines = f.read(st.st_size - start).split(b"\n")
++    tail = {"mtime": st.st_mtime, "pos": None, "state": None, "assistant": [], "tool_after": False}
++    pos = start
++    for n, line in enumerate(lines[:-1]):  # the last piece is empty or a line still being written
++        pos += len(line) + 1
++        if (n == 0 and start) or not line.strip():  # a tail starts inside a line
++            continue
++        event = None
++        if any(key in line for key in PARSED):
++            try:
++                event = json.loads(line)
++            except ValueError:
++                pass
++        kind = event.get("type") if isinstance(event, dict) else None
++        if kind == "extension_ui_request" and event.get("method") in UI_NOISE:
++            continue
++        tail["pos"] = pos
++        message = event.get("message") if kind == "message_end" else None
++        if kind == "session_lifecycle":
++            tail["state"] = (event.get("lifecycle") or {}).get("state")
++        elif isinstance(message, dict) and message.get("role") == "assistant":
++            tail["assistant"] = tail["assistant"][-2:] + [message]
++            tail["tool_after"] = False
++        elif kind == "tool_execution_start":
++            tail["tool_after"] = True
++    return tail
++
++
++def token(value):
++    """A transcript field as one word of an XW- line: characters outside [A-Za-z0-9._:/+-] become _, unset is -."""
++    return re.sub(r"[^A-Za-z0-9._:/+-]", "_", str(value))[:60] if value else "-"
++
++
++def error_kind(message):
++    """http-<status>, else the stop detail type or the provider's error category; never the message text."""
++    diagnostic = message.get("providerDiagnostic") or {}
++    codes = [(d.get("details") or {}).get("statusCode") for d in message.get("diagnostics") or [] if isinstance(d, dict)]
++    code = diagnostic.get("httpStatus") or next(filter(None, codes), None)
++    if code:
++        return token(f"http-{code}")
++    return token((message.get("stopDetails") or {}).get("type") or diagnostic.get("category") or "unknown")
++
++
++def stalls(root, status, state, now):
++    """XW-STALL lines for the lanes in status ({lane: first line of its STATUS, or None}); updates state["stalls"]."""
++    out, watched = [], {}
++    for name in sorted(status):
++        if (status[name] or "").lower().startswith(("done", "blocked")):
++            continue
++        try:
++            tail = read_tail(os.path.join(root, name, "out.jsonl"))
++        except FileNotFoundError:
++            continue
++        lane = state.get("stalls", {}).get(name)
++        if lane is None or tail["pos"] not in (None, lane["pos"]):
++            lane = {"pos": tail["pos"], "at": tail["mtime"], "reported": False}
++        watched[name] = lane
++        quiet = now - lane["at"]
++        messages = tail["assistant"]
++        last = messages[-1] if messages else {}
++        waiting = tail["state"] == "waiting_background"
++        tool_call = tail["tool_after"] or any(isinstance(c, dict) and c.get("type") == "toolCall"
++                                              for c in last.get("content") or [])
++        errors = ""
++        if len(messages) == 3 and all(m.get("stopReason") == "error" for m in messages) and quiet >= IDLE_SECONDS:
++            reason, errors = "errors", " error=" + ",".join(dict.fromkeys(error_kind(m) for m in messages))
++        elif (last and last.get("stopReason") != "error" and not tool_call and status[name] is None
++              and not waiting and quiet >= IDLE_SECONDS):
++            reason = "turn-ended"
++        elif quiet >= STALL_SECONDS:
++            reason = "no-activity"
++        else:
++            continue
++        if not lane["reported"]:
++            model = "/".join(filter(None, (last.get("provider"), last.get("model"))))
++            out.append(f"XW-STALL {name} {int(quiet // 60)} {reason} model={token(model)} "
++                       f"stop={token(last.get('stopReason'))} state={token(tail['state'])}{errors}")
++            lane["reported"] = True
++    state["stalls"] = watched
++    return out
+--- a/tests/test_wave_status.py
++++ b/tests/test_wave_status.py
+@@ -58,7 +58,8 @@
+ 
+ def run(env, capsys, *extra):
+     rc = wave_status.main(["--lanes-root", str(env["root"]), "--base", str(env["base"]),
+-                           "--state", env["state"]] + list(extra))
++                           "--state", env["state"], "--agent-lanes", str(env["root"].parent / "lanes")]
++                          + list(extra))
+     assert rc == 0
+     return capsys.readouterr().out.splitlines()
+ 
+--- a/tests/test_lane_stall.py
++++ b/tests/test_lane_stall.py
+@@ -0,0 +1,167 @@
++import json
++import os
++import stat
++import sys
++
++import pytest
++
++sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
++import wave_status  # noqa: E402
++
++NOW = 1_800_000_000.0
++SPINNER = {"type": "extension_ui_request", "id": "u1", "method": "setStatus", "statusKey": "memory", "statusText": "*"}
++HTTP_404 = {"errorMessage": "404 Not Found: text that must not be printed",
++            "providerDiagnostic": {"category": "unknown", "httpStatus": 404},
++            "diagnostics": [{"type": "provider_retry_failure", "details": {"kind": "http-status", "statusCode": 404}}]}
++REFUSAL = {"errorMessage": "flagged: text that must not be printed", "stopDetails": {"type": "refusal"},
++           "diagnostics": [{"type": "provider_retry_failure", "details": {"kind": "unknown"}}]}
++GEMINI = {"provider": "ai-gateway", "model": "gemini/gemini-4-neon"}
++XL008_TURN_ENDED = "XW-STALL XL-008 11 turn-ended model=ai-gateway/gemini/gemini-4-neon stop=stop state=done"
++
++
++def assistant(stop, provider="anthropic", model="claude-opus-5-5", tool=False, **fields):
++    content = [{"type": "toolCall", "id": "c1", "name": "bash"}] if tool else [{"type": "text", "text": "I won't."}]
++    return {"type": "message_end", "message": {"role": "assistant", "provider": provider, "model": model,
++                                               "stopReason": stop, "content": content, **fields}}
++
++
++def lifecycle(state, background=()):
++    return {"type": "session_lifecycle",
++            "lifecycle": {"state": state, "waitingOn": {"children": 0, "background": list(background), "human": []}}}
++
++
++TURN_ENDED = [assistant("toolUse", tool=True, **GEMINI), {"type": "tool_execution_start", "toolCallId": "c1"},
++              assistant("stop", **GEMINI), {"type": "agent_settled"}, lifecycle("done"), SPINNER]
++TWO_ERRORS = [assistant("toolUse", tool=True), assistant("error", **HTTP_404), assistant("error", **HTTP_404),
++              lifecycle("failed")]
++
++
+<email>
++def env(tmp_path):
++    (tmp_path / "wave").mkdir()
++    (tmp_path / "wave" / "chunks.tsv").write_text("chunk id\ttree\tclass\tfiles and line ranges\tfunctions\n")
++    (tmp_path / "runs").mkdir()
++    return tmp_path
++
++
++def run(env, capsys, now, *extra):
++    rc = wave_status.main(["--lanes-root", str(env / "runs"), "--base", str(env / "wave"), "--state",
++                           str(env / "state.json"), "--agent-lanes", str(env / "lanes"), "--now", str(now)] + list(extra))
++    assert rc == 0
++    return capsys.readouterr().out.splitlines()
++
++
++def log(lane_dir, events, mtime):
++    path = lane_dir / "out.jsonl"
++    with open(path, "a") as f:
++        f.writelines((e if isinstance(e, str) else json.dumps(e)) + "\n" for e in events)
++    os.utime(path, (mtime, mtime))
++    return lane_dir
++
++
++def agent_lane(env, name, events, mtime, status=None, ended=False):
++    d = env / "lanes" / name
++    d.mkdir(parents=True)
++    (d / "started.at").write_text("2026-12-21T09:00:00Z\n")
++    if ended:
++        (d / "ended.at").write_text("2026-12-21T10:00:00Z\n")
++    if status is not None:
++        (env / "runs" / name).mkdir()
++        (env / "runs" / name / "STATUS").write_text(status + "\n")
++    return log(d, events, mtime)
++
++
++def test_lane_quiet_for_20_minutes_in_a_tool_call_is_not_reported(env, capsys):
++    agent_lane(env, "XL-001", [assistant("stop"), assistant("toolUse", tool=True),
++                               {"type": "tool_execution_start", "toolCallId": "c1"}], NOW - 20 * 60)
++    assert run(env, capsys, NOW) == []
++
++
++def test_lane_without_activity_for_25_minutes_is_reported(env, capsys):
++    agent_lane(env, "XL-006", TWO_ERRORS, NOW - 26 * 60)
++    agent_lane(env, "XL-007", TWO_ERRORS, NOW - 24 * 60)
++    assert run(env, capsys, NOW) == ["XW-STALL XL-006 26 no-activity model=anthropic/claude-opus-5-5 stop=error state=failed"]
++
++
++def test_turn_ended_without_status_is_reported_after_10_minutes(env, capsys):
++    agent_lane(env, "XL-008", TURN_ENDED, NOW - 11 * 60)
++    agent_lane(env, "XL-011", TURN_ENDED, NOW - 9 * 60)
++    assert run(env, capsys, NOW) == [XL008_TURN_ENDED]
++
++
++def test_writer_lane_whose_last_three_turns_failed_is_reported_with_the_error_kind(env, capsys):
++    events = [assistant("toolUse", tool=True)] + [assistant("error", provider="ai-gateway-anthropic", **HTTP_404)] * 2
++    events += [assistant("error", provider="ai-gateway-anthropic", **REFUSAL), lifecycle("failed")]
++    agent_lane(env, "XEN-LABKIT-FIX2-20261221", events, NOW - 12 * 60)
++    assert run(env, capsys, NOW) == ["XW-STALL XEN-LABKIT-FIX2-20261221 12 errors model=ai-gateway-anthropic/claude-opus-5-5 "
++                                     "stop=error state=failed error=http-404,refusal"]
++
++
++def test_lane_with_status_done_or_blocked_is_not_reported(env, capsys):
++    agent_lane(env, "XL-003", TURN_ENDED, NOW - 60 * 60, status="done: 3 reproduced")
++    agent_lane(env, "XL-005", TURN_ENDED, NOW - 60 * 60, status="blocked: needs bare-metal Intel")
++    assert run(env, capsys, NOW) == []
++
++
++def test_lane_with_ended_at_is_not_reported(env, capsys):
++    agent_lane(env, "XL-004", TURN_ENDED, NOW - 60 * 60, ended=True)
++    assert run(env, capsys, NOW) == []
++
++
++def test_stall_is_reported_once(env, capsys):
++    agent_lane(env, "XL-008", TURN_ENDED, NOW - 11 * 60)
++    assert run(env, capsys, NOW) == [XL008_TURN_ENDED]
++    assert run(env, capsys, NOW + 30 * 60) == []
++
++
++def test_lane_is_reported_again_after_progress_and_a_new_stall(env, capsys):
++    lane = agent_lane(env, "XL-008", TURN_ENDED, NOW - 11 * 60)
++    assert run(env, capsys, NOW) == [XL008_TURN_ENDED]
++    log(lane, ['>> {"id": "nudge1", "type": "prompt"}', assistant("stop", **GEMINI), lifecycle("done")], NOW + 60)
++    assert run(env, capsys, NOW + 120) == []
++    assert run(env, capsys, NOW + 60 + 11 * 60) == [XL008_TURN_ENDED]
++
++
++def test_status_spinner_lines_do_not_count_as_activity(env, capsys):
++    lane = agent_lane(env, "XL-008", TURN_ENDED, NOW)
++    assert run(env, capsys, NOW) == []
++    log(lane, [SPINNER] * 200, NOW + 11 * 60)
++    assert run(env, capsys, NOW + 11 * 60) == [XL008_TURN_ENDED]
++
++
++def test_lane_waiting_on_its_own_monitor_is_reported_only_after_25_minutes(env, capsys):
++    monitor = {"source": "terminal-monitors", "activeCount": 1, "items": [{"id": "mon_1", "label": "build"}]}
++    agent_lane(env, "XL-009", [assistant("stop"), lifecycle("waiting_background", [monitor])], NOW - 15 * 60)
++    assert run(env, capsys, NOW) == []
++    assert run(env, capsys, NOW + 11 * 60) == [
++        "XW-STALL XL-009 26 no-activity model=anthropic/claude-opus-5-5 stop=stop state=waiting_background"]
++
++
++def test_finder_lanes_are_left_to_nostatus_but_their_reruns_are_watched(env, capsys):
++    agent_lane(env, "XF44-0001", TURN_ENDED, NOW - 60 * 60)
++    agent_lane(env, "XF44-0001-R", TURN_ENDED, NOW - 11 * 60)
++    assert run(env, capsys, NOW) == [XL008_TURN_ENDED.replace("XL-008", "XF44-0001-R")]
++
++
++def test_state_file_without_a_stalls_key_keeps_its_keys(env, capsys):
++    old = {"lanes": {"XF44-0001": {"first_seen": 1.0, "gate": [0, 0, 0], "leads": [], "malformed": [],
++                                  "nostatus": False}}, "progress_at": 0, "final_done": False}
++    (env / "state.json").write_text(json.dumps(old))
++    agent_lane(env, "XL-008", TURN_ENDED, NOW - 11 * 60)
++    assert run(env, capsys, NOW) == [XL008_TURN_ENDED]
++    saved = json.loads((env / "state.json").read_text())
++    assert {k: saved[k] for k in old} == old
++    assert set(saved) == set(old) | {"stalls"}
++
++
++def test_remote_mode_reads_the_status_of_watched_lanes_in_its_one_ssh_call(env, capsys, monkeypatch):
++    calls = env / "calls"
++    fake = env / "fake-ssh"
++    fake.write_text("#!/bin/sh\necho call >> '%s'\nwhile [ \"$1\" != python3 ]; do shift; done\n"
++                    "exec \"$@\"\n" % calls)
++    fake.chmod(fake.stat().st_mode | stat.S_IXUSR)
++    monkeypatch.setenv("XW_SSH", str(fake))
++    agent_lane(env, "XL-003", TURN_ENDED, NOW - 60 * 60, status="done: 3 reproduced")
++    agent_lane(env, "XL-008", TURN_ENDED, NOW - 11 * 60)
++    assert run(env, capsys, NOW, "--remote", "lab") == [XL008_TURN_ENDED]
++    assert calls.read_text().count("call") == 1

@@ -1,0 +1,3 @@
+GNU tar doesn't store inode flags like immutable, so the restored copies never have it ([original and restored flags](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/f9fb09541693f57f166ac9d10efecb26b33e73de/proofs/QubesOS__qubes-core-admin__dom0-home-chown/live/B-2-backup-immutable.log#L60-L97)). `_handle_dom0()` extracts the archive into a new restore directory and changes the owner of those copies only. The chown this PR removes runs on the live dom0 home instead, where the immutable file is.
+
+Written with AI assistance (code check and reply by Claude Opus 5.5, reviewed by GPT 6.3 Astra).

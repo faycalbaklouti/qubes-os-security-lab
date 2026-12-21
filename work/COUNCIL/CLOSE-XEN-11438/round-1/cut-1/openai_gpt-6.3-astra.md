@@ -1,0 +1,2 @@
+REPLACE "I'm closing this because it's a denial-of-service bug in upstream Xen, not a security issue under the Qubes OS threat model, so it doesn't belong on this tracker." WITH "Closing as out of scope for this tracker. This upstream Xen denial of service isn't a security issue under the Qubes OS threat model." because two short sentences preserve the decision and its grounds without repeating the conclusion.
+REPLACE ", and the proof stays on our public page:" WITH ". Our proof remains public:" because the link already identifies the page.
