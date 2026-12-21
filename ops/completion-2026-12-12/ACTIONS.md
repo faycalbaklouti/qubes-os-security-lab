@@ -1098,3 +1098,4 @@
 - 2026-12-20 22:07 UTC https://github.com/QubesOS/qubes-core-agent-linux/pull/712: pushed signed b67ec93fd5dd (tree 04baea4776d2) and set the body (resubmit_apply, verdict REV-712-MARMAREK-20261219-pr712-revision.json)
 - 2026-12-20 22:20 UTC posted the reply https://github.com/QubesOS/qubes-core-agent-linux/pull/712#discussion_r4995301722 (post_apply, verdict REV-712-MARMAREK-20261219-reply-gpgdir.json)
 - 2026-12-21 00:46 UTC https://github.com/QubesOS/rust-vmm/pull/1: pushed signed 9789b8b7007a (tree 89aaaeca2d67) and set the body (resubmit_apply, verdict REBASE-RUSTVMM1-20261221-PR-1.json)
+- 2026-12-21 08:38 UTC opened https://github.com/QubesOS/qubes-issues/issues/11431 with the Minor bug report (Markdown template) (post_apply, verdict XEN-QI-15-issue.json)

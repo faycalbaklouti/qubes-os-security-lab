@@ -24,13 +24,6 @@
       "command": "python3 -u /home/user/sec/watch_mail.py",
       "filter": "^(MAIL_WATCHER_TRIGGERED| - \\[| {3}Subject:)",
       "persistent": true
-    },
-    {
-      "description": "Radicle node on the lab host over 20 GB (it leaks ~10 GB/day): wakes once; restart it per /srv/qubes-lab/radicle/README.md, then re-arm",
-      "command": "until r=$(ssh -n -o BatchMode=yes -o ConnectTimeout=15 aws 'ps -o rss= -p $(pgrep -x radicle-node | head -1) 2>/dev/null' 2>/dev/null) && [ -n \"$r\" ] && [ \"$r\" -gt 20000000 ]; do sleep 1800; done; echo \"RAD-NODE-BIG rss_kb=$r\"",
-      "filter": "^RAD-NODE-BIG",
-      "persistent": true,
-      "since": "2026-12-21"
     }
   ],
   "loops": [
@@ -145,11 +138,6 @@
       "filter": "^QUEUE-(LAUNCHED|DONE)"
     },
     {
-      "description": "Security writers and owed replies on aws2 while lanes4 is down (max 3); restarts itself after QUEUE-DONE",
-      "command": "cd /home/user/sec/ledger && while true; do python3 -u lane_queue.py /home/user/sec/ledger/security-writers.queue 3 aws2; sleep 300; done",
-      "filter": "^QUEUE-LAUNCHED"
-    },
-    {
       "description": "User's own GitHub posts (no AI disclosure, not in ACTIONS.md): report each once and log it as manual (every 5 min)",
       "command": "python3 -u /home/user/sec/ledger/watch_manual_github.py 2026-12-15T23:00:00Z",
       "filter": "^MANUAL-GITHUB-ACTION|^MANUAL-WATCH-ERROR|Traceback",
@@ -179,23 +167,30 @@
     {
       "description": "Xen per-file wave queue on aws2 (max 30): launches finder, verifier and lab lanes; reports verifier and lab launches and queue errors",
       "command": "cd /home/user/sec/ledger && while true; do python3 -u lane_queue.py /home/user/sec/ledger/xenwave.queue 30 aws2; sleep 300; done",
-      "filter": "^QUEUE-(LAUNCHED (XV|XL)|ERROR)",
+      "filter": "^QUEUE-ERROR",
       "persistent": true,
       "since": "2026-12-19 (Xen per-file wave, plan ledger/briefs/XEN-WAVE-20261219.plan.md)"
     },
     {
-      "description": "Xen wave status (every 5 min): finder gate failures, blocked finders, malformed leads, silent lanes, progress, verifier safeguard declines",
-      "command": "SEEN=\"${SENPI_MONITOR_STATE_DIR:-$HOME/.cache}/xv-errstop.seen\"; touch \"$SEEN\"; while true; do ssh -o BatchMode=yes -o ConnectTimeout=15 aws2 'python3 /srv/lanes/xenwave/wave_status.py --remote aws --base /srv/lanes/xenwave-status' 2>&1 | grep -E '^XW-|Traceback'; ssh -n -o BatchMode=yes -o ConnectTimeout=15 aws 'cd /srv/qubes-lab/runs/completion-20261212 && grep -l \"^blocked\" XF*/STATUS 2>/dev/null' | sed 's#/STATUS$##; s#^#XW-BLOCKED #'; ssh -o BatchMode=yes -o ConnectTimeout=15 aws2 'for d in /srv/lanes/XV-[0-9]*; do n=$(cat $d/out.jsonl $d/attempt-*/out.jsonl 2>/dev/null | grep -ac \"Cyber safeguards flagged\"); [ \"${n:-0}\" -gt 0 ] && echo \"XV-ERRSTOP $(basename $d) $n\"; done; true' 2>&1 | grep -E '^XV-ERRSTOP' | while read -r l; do grep -qxF \"$l\" \"$SEEN\" || { echo \"$l\"; echo \"$l\" >> \"$SEEN\"; }; done; sleep 300; done",
-      "filter": "^XW-(GATE-FAIL|BLOCKED|NOSTATUS|PROGRESS|LEAD-MALFORMED)|^XV-ERRSTOP|Traceback",
+      "description": "Xen wave status (every 5 min): gate failures, blocked finders, malformed leads, silent lanes, progress, verifier declines; also runs the follow-ups (labs, redos) and the radicle-node size check",
+      "command": "SEEN=\"${SENPI_MONITOR_STATE_DIR:-$HOME/.cache}/xv-errstop.seen\"; touch \"$SEEN\"; while true; do ssh -o BatchMode=yes -o ConnectTimeout=15 aws2 'python3 /srv/lanes/xenwave/wave_status.py --remote aws --base /srv/lanes/xenwave-status' 2>&1 | grep -E '^XW-|Traceback'; ssh -n -o BatchMode=yes -o ConnectTimeout=15 aws 'cd /srv/qubes-lab/runs/completion-20261212 && grep -l \"^blocked\" XF*/STATUS 2>/dev/null' | sed 's#/STATUS$##; s#^#XW-BLOCKED #'; ssh -o BatchMode=yes -o ConnectTimeout=15 aws2 'for d in /srv/lanes/XV-[0-9]*; do n=$(cat $d/out.jsonl $d/attempt-*/out.jsonl 2>/dev/null | grep -ac \"Cyber safeguards flagged\"); [ \"${n:-0}\" -gt 0 ] && echo \"XV-ERRSTOP $(basename $d) $n\"; done; true' 2>&1 | grep -E '^XV-ERRSTOP' | while read -r l; do grep -qxF \"$l\" \"$SEEN\" || { echo \"$l\"; echo \"$l\" >> \"$SEEN\"; }; done; (cd /home/user/sec/ledger && python3 -u xenwave_prompts.py followups /home/user/sec/ledger/xenwave-chunks.tsv /home/user/sec/ledger/xenlab.queue /home/user/sec/ledger/xenwave.queue > /home/user/sec/ledger/xenwave-followups.log 2>&1) || { echo FOLLOWUP-ERROR; tail -3 /home/user/sec/ledger/xenwave-followups.log; }; r=$(ssh -n -o BatchMode=yes -o ConnectTimeout=15 aws 'ps -o rss= -p $(pgrep -x radicle-node | head -1) 2>/dev/null' 2>/dev/null | tr -d ' '); F=\"${SENPI_MONITOR_STATE_DIR:-$HOME/.cache}/rad-node-big.flag\"; if [ -n \"$r\" ] && [ \"$r\" -gt 20000000 ]; then [ -e \"$F\" ] || { echo \"RAD-NODE-BIG rss_kb=$r\"; touch \"$F\"; }; else rm -f \"$F\"; fi; sleep 300; done",
+      "filter": "^XW-(GATE-FAIL|BLOCKED|NOSTATUS|PROGRESS|LEAD-MALFORMED)|^XV-ERRSTOP|^FOLLOWUP-ERROR|^RAD-NODE-BIG|Traceback",
       "persistent": true,
       "since": "2026-12-20 (Xen per-file wave pilot)"
     },
     {
       "description": "Xen wave lab queue on aws2 (max 5): launches lab lanes for needs-lab leads",
       "command": "cd /home/user/sec/ledger && while true; do python3 -u lane_queue.py /home/user/sec/ledger/xenlab.queue 5 aws2; sleep 300; done",
-      "filter": "^QUEUE-(LAUNCHED|ERROR)",
+      "filter": "^QUEUE-ERROR",
       "persistent": true,
       "since": "2026-12-21 (Xen per-file wave)"
+    },
+    {
+      "description": "Xen Qubes-issue writers and mail judges on aws2 (max 6): launches lanes from ledger/xenqi.queue",
+      "command": "cd /home/user/sec/ledger && while true; do python3 -u lane_queue.py /home/user/sec/ledger/xenqi.queue 6 aws2; sleep 300; done",
+      "filter": "^QUEUE-(LAUNCHED|ERROR)",
+      "persistent": true,
+      "since": "2026-12-21 (Qubes issues for unpatched Xen problems)"
     }
   ],
   "scheduled_prompts_utc": [
@@ -286,6 +281,28 @@
       "persistent": true,
       "since": "2026-12-21 (Xen per-file wave)",
       "retired": "2026-12-21: merged into the Xen wave status monitor (reports each new error-stop count once)"
+    },
+    {
+      "description": "Security writers and owed replies on aws2 while lanes4 is down (max 3); restarts itself after QUEUE-DONE",
+      "command": "cd /home/user/sec/ledger && while true; do python3 -u lane_queue.py /home/user/sec/ledger/security-writers.queue 3 aws2; sleep 300; done",
+      "filter": "^QUEUE-LAUNCHED",
+      "retired": "2026-12-21: all 15 lanes finished; the loop only repeated QUEUE-DONE"
+    },
+    {
+      "description": "Xen wave follow-ups every 5 min: queue lab lanes for new needs-lab leads and redo finders for wrongly clean rows (xenwave_prompts.py followups); wakes only on errors",
+      "command": "cd /home/user/sec/ledger && while true; do python3 -u xenwave_prompts.py followups /home/user/sec/ledger/xenwave-chunks.tsv /home/user/sec/ledger/xenlab.queue /home/user/sec/ledger/xenwave.queue > /home/user/sec/ledger/xenwave-followups.log 2>&1 || { echo FOLLOWUP-ERROR; tail -3 /home/user/sec/ledger/xenwave-followups.log; }; sleep 300; done",
+      "filter": "^FOLLOWUP-ERROR|Traceback|Error",
+      "persistent": true,
+      "since": "2026-12-21",
+      "retired": "2026-12-21: folded into the Xen wave status loop"
+    },
+    {
+      "description": "Radicle node on the lab host over 20 GB (it leaks ~10 GB/day): wakes once; restart it per /srv/qubes-lab/radicle/README.md, then re-arm",
+      "command": "until r=$(ssh -n -o BatchMode=yes -o ConnectTimeout=15 aws 'ps -o rss= -p $(pgrep -x radicle-node | head -1) 2>/dev/null' 2>/dev/null) && [ -n \"$r\" ] && [ \"$r\" -gt 20000000 ]; do sleep 1800; done; echo \"RAD-NODE-BIG rss_kb=$r\"",
+      "filter": "^RAD-NODE-BIG",
+      "persistent": true,
+      "since": "2026-12-21",
+      "retired": "2026-12-21: folded into the Xen wave status loop"
     }
   ]
 }
