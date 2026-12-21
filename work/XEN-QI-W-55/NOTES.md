@@ -56,3 +56,15 @@ skills loaded: qubes-description-quality, clear-human-communication, qubes-submi
 ## Hold-fix attempt 3 (21 Dec, answer to automatic round 2)
 
 The pre-judge asked for two steps: a Claude docs lane updates Advisory 67 (advisories/02-outside-threat-model-worth-fixing/67-MEDIUM-OPTIN-xenvbd-live-sector-size-change-leaks-windows-qube-memory.md) with the 4.2.2-1 / xenvbd 054c2e534d01 and R4.4 pin db1af4dede92 facts, and then this lane points the advisory permalink in body.md at that commit. On 21 Dec, tracker main (origin and the lab checkout) is 6d30ee71f005, the advisory has no commit after the earlier docs rewrites, and it contains neither 054c2e534d01 nor db1af4dede92. So the target commit doesn't exist yet. This lane has read-only access to the tracker and doesn't write advisories, so the docs update needs the orchestrator to start a docs lane. Once it lands, the only change here is the advisory permalink SHA in planned/body.md (plus body_sha256 in the item, and a re-run of style-check). The rest of the body stays as the judge said. The item file was left untouched, so it isn't re-judged with the same body.
+
+## Hold-fix attempt 4 (21 Dec, Advisory 67 updated at f1890b5f)
+
+skills loaded: qubes-description-quality, clear-human-communication, qubes-submission-council, qubes-code-quality (from attempt-3 context; no new repository read) 2026-12-21T09:45Z
+
+- Model: ai-gateway-anthropic/claude-opus-5-5.
+- Advisory permalink in body.md moved from 583df300 to f1890b5f5f112b6971ae3b5d08d92720a3ec0d61 (tracker main).
+- Checked on that page (git show on the lab tracker): 4.3.0-1 from db1af4dede92 (lines 59, 62); 4.2.2-1 in current from 054c2e534d01, untested (lines 9, 60); its source re-reads the sector size while connected (line 84); the R4.4 development branch pins db1af4dede92 (line 62); master df4cd2c55715 as of 21 Dec (line 77); the win-pv-devel report on 16 Dec (line 17).
+- Dropped "(11 Nov)" after df4cd2c55715. It's in FACTS.md, but neither the advisory nor the proof README shows it.
+- style-check: 0 failures, 1 warning. WARN S6 on the disclosure line: kept as the one required disclosure sentence, as in attempt 2.
+- Council: `council.py --round 4` refused with COUNCIL-ROUND-CAP (stop after round 3), and no critic ran (tmp/council-4.log). Round 3 was clean. I didn't rerun or overwrite it. The only change since round 3 is two lines (R/XEN-QI-W-55/round3-to-final.diff). The orchestrator decides whether round 3 stands; this is recorded in the item's `council_round4` field.
+- Queue item updated in place at 09:46:59Z: body_sha256 eec3fa049537ca88a67d44f1c3f87a168bd9c3c611ea1109497b9b1644fa84bc, advisory, hold_fix_round2, council_round4, style_check, models.hold_fix_round2_link_update.

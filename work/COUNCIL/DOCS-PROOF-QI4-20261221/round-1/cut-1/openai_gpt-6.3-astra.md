@@ -1,0 +1,17 @@
+REPLACE "In a test on upstream Xen this crashed the whole host." WITH "This crashed the whole host on upstream Xen in testing." because the result can come first.
+REPLACE "On Qubes OS, that is the stub domain of any HVM qube with a PCI device, such as `sys-net-dm` or `sys-usb-dm` in a default install." WITH "On Qubes OS, this affects stub domains of all HVM qubes with PCI devices, including `sys-net-dm` and `sys-usb-dm` on default installs." because the affected domains are clearer without the indirect opening.
+REPLACE "The attacker has to compromise QEMU first, and no test here shows that step. The test showed only the crash, not code execution in Xen." WITH "The attacker must compromise QEMU first. The test showed a crash, not that initial compromise or code execution in Xen." because both limits on the evidence fit in one sentence.
+REPLACE "The test booted once on each build." WITH "Each build booted once." because the number of boots is the point.
+DELETE "It had device-model rights over the guest, like a stub domain." because the test setup specifies those rights and the interrupt access.
+REPLACE "Decisive lines of Trace 48, without and with the patch" WITH "Trace 48: unpatched and patched excerpts" because the shorter fold label identifies both runs.
+REPLACE "Lines 259 and 260 of the same run: the fatal trap." WITH "Fatal trap, lines 259 and 260:" because the preceding excerpt already identifies the run.
+REPLACE "What the test ran on" WITH "Test setup" because the shorter heading covers both the environment and domain configuration.
+REPLACE "The test booted upstream Xen inside a QEMU virtual machine on a Linux KVM host, not on Qubes OS." WITH "Upstream Xen ran in a QEMU VM on a Linux KVM host, not on Qubes OS." because the test context is already clear.
+REPLACE "The test domain had the rights a stub domain has:" WITH "The test domain had stub-domain rights:" because the list immediately specifies those rights.
+REPLACE "Its changed lines differ from the upstream diff only in one line break." WITH "Only one line break differs in the changed lines." because the preceding sentence establishes the comparison with upstream.
+REPLACE "The records show no run that binds a real device's interrupt on a patched build." WITH "No recorded run bound a real device's interrupt on a patched build." because this keeps the limitation on the available records.
+REPLACE "The test didn't run on Qubes OS, with a real PV stub domain running QEMU, or with a hardware IOMMU: the only IOMMU was an emulated Intel VT-d." WITH "The test used neither Qubes OS, a real PV stub domain running QEMU, nor a hardware IOMMU." because the setup table already identifies the emulated Intel VT-d.
+REPLACE "Each model comes from the record of its step. Where a record names no model, the table says not recorded." WITH "The table lists each step's recorded model or `not recorded`." because the table needs only one sentence explaining its source and missing entries.
+REPLACE "Steps and the model that did each one" WITH "Show models by step" because the heading already names the contents.
+REPLACE "21 Dec: a source review of the R4.4 Xen found the same bug again, and a second review matched it to this finding" WITH "21 Dec: a source review found the bug in R4.4 Xen. A second review matched it to this finding" because “same” and “again” repeat what the second review established.
+REPLACE "21 Dec: written from the records above, then reviewed" WITH "21 Dec: written from the records above" because the adjacent model column already names the reviewer.

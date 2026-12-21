@@ -15,3 +15,15 @@ style-check final (checks/style-issue.txt, 2026-12-21T08:40:07Z): 0 failures, 2 
 - WARN S6 long_sentence: a false positive, because the checker reads "21 Dec." as an abbreviation and joins "Neither had a reply by 21 Dec." (6 words) with the next sentence (27 words), and neither is long on its own.
 - WARN W12 possessive: the guide sentence has two possessives ("Xen's contributor guide", "a stub domain's privileges"), the second from round 2's last cut; the text is the last council round's artifact and an edit now would need a fourth round, which the council caps, so it stays, since it reads plainly and changes no fact.
 
+
+skills loaded: qubes-submission-council, qubes-description-quality, clear-human-communication 2026-12-21T09:57:11Z (hold-fix session for XEN-QI-4-issue, orchestrator decision 2026-12-21 09:55 UTC)
+model: claude-opus-5-5 provider anthropic
+
+hold fix 2026-12-21T10:03:52Z (orchestrator decision 2026-12-21 09:55 UTC):
+- trace 48 lines read: only the six the judge named, each found with grep -F -m1 at tracker commit 583df300 (trace lines 201, 204, 206, 260, 462, 464); 'FATAL TRAP' first matched the harness header on line 5, so Xen's own line was taken with '(XEN) FATAL TRAP'. The quoted lines are whole-line matches (grep -F -x: 6 of 6).
+- body edits: the proof link is now the proof page at 732556ff ('Trace:' became 'Proof:'), and one fold of the six lines was added after 'No workaround known.'. Nothing else changed.
+- plan round: XEN-QI-4-issue-body round 1 (--kind plan, openai/gpt-6.3-astra) was blocking on two points: whether to file at all (rejected, the user's 21 Dec request) and the proof page's model list (left to the judge). RESPONSES.md is in the round folder.
+- council.py refused round 4 of XEN-QI-4-issue (COUNCIL-ROUND-CAP), so the body review ran as XEN-QI-4-issue-body round 2 (--kind issue), the second route the hold reason gives: clean, 6 cuts, all rejected under the decision's 'Change nothing else' (the sixth replaced the fold summary the decision sets verbatim). Final body = that round's input byte for byte, sha256 c4ce7eecc8abf6014a2c3bf2e0f5cca7eecfe82ee7b19b8a8069cfe9cb6c72e4.
+- style-check (checks/style-issue-holdfix.txt): 0 failures, 2 warnings, both on line 31, which this fix didn't change, the same two as before:
+  - WARN S6 long_sentence: a false positive. The checker reads '21 Dec.' as an abbreviation and joins a 6-word sentence to the next 27-word one.
+  - WARN W12 possessive: the guide sentence has two possessives. The text is unchanged from round 3, and the decision says to change nothing else.

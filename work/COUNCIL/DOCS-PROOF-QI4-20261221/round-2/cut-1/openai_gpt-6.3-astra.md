@@ -1,0 +1,12 @@
+REPLACE "This crashed the whole host on upstream Xen in testing." WITH "The test crashed the whole host on upstream Xen." because the shorter sentence names the test directly.
+DELETE " or `sys-usb-dm`" because one default-install example establishes the affected configuration.
+REPLACE "The test showed a crash, not that initial compromise or code execution in Xen." WITH "The test showed neither the initial compromise nor code execution in Xen." because the preceding paragraph already reports the crash.
+REPLACE "It keeps the bug below the bar for a Qubes security bulletin until a live run on bare-metal Qubes OS with an IOMMU shows it." WITH "It rules out a Qubes security bulletin pending reproduction on bare-metal Qubes OS with an IOMMU." because the shorter sentence retains the evidence requirement.
+DELETE " The guest then signalled two EOIs." because the next table's column heading gives the same information.
+REPLACE "In these lines `d_dm` is the test domain and `d_hvm` is the guest, which Xen's own messages call `d1`." WITH "`d_dm` is the test domain. Xen calls the guest (`d_hvm`) `d1`." because two short sentences make the trace labels easier to follow.
+REPLACE "With the patch, lines 460 to 465: Xen refuses the bind with `-22`, and the guest completes both EOIs." WITH "Patched, lines 460 to 465:" because the results table and the excerpt both give the outcome.
+REPLACE "Upstream Xen ran in a QEMU virtual machine on a Linux KVM host, not on Qubes OS." WITH "Upstream Xen ran in a QEMU VM on Linux KVM, not Qubes OS." because the setup table supplies the virtualization details.
+REPLACE "For Qubes OS R4.3 and R4.4, the audit only read the code and checked the layout of `struct hvm_irq`." WITH "Qubes OS R4.3 and R4.4 checks covered only the source and `struct hvm_irq` layout." because the scope matters more than the review process.
+REPLACE "The second review in the table below checked its bound in a harness against all 65,536 device and INTx pairs, and exactly the 128 valid pairs pass." WITH "The second review tested all 65,536 device and INTx pairs in a harness. Only the 128 valid pairs passed." because the table location is unnecessary and the result deserves its own sentence.
+REPLACE "The test also didn't try to turn the bit clears into more than the crash." WITH "The test attempted nothing beyond a crash." because the preceding sections already explain the bit clears.
+DELETE "## Steps and models" because the adjacent fold is already labelled "Models by step".

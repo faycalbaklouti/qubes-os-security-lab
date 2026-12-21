@@ -53,3 +53,27 @@ The body's last line names the same models: "Written with AI assistance: AI tool
 - As the brief asked, this lane read only FACTS.md. No proof page, log, source file or advisory was opened, so the links and the facts on the linked pages are yours to check: trace 48, the reference patch, xen-devel `msg00879` and section 5.1 of the contributor guide (`AGENTS.md` in xen.git staging).
 - The body claims a live result on upstream Xen but has no trace fold, because FACTS.md quotes no verbatim trace lines. If you want the decisive lines folded under Additional information, they come from trace 48, and that change needs its own review by another model family.
 - The council judged the body. The title is the priority judge's, unchanged, and the style check found no problem with it.
+
+## Hold fix, 21 Dec (pre-judge hold, automatic round 1; orchestrator decision 09:55 UTC)
+
+What changed in the issue body:
+- The proof link in Steps to reproduce now points at the proof page at tracker commit 732556ff (`proofs/xenproject__xen__pt-irq-device-intx-bounds/README.md`). The label changed from "Trace:" to "Proof:".
+- One fold, `Observed trace (decisive lines; full log on the proof page)`, now sits under Additional information after "No workaround known.". It quotes six lines of trace 48 at 583df300 byte for byte: the unpatched bind returning 0, the RIP `hvm_dpci_eoi+0x263`, `rax` 7fff830077d0c470 and Xen's `FATAL TRAP: vec 13, #GP[0000]`; with the patch, the bind returning -22 and the guest completing both EOIs. I read only those lines (grep -F -m1) and checked them as whole-line matches (6 of 6).
+- Nothing else changed. New body sha256: c4ce7eecc8abf6014a2c3bf2e0f5cca7eecfe82ee7b19b8a8069cfe9cb6c72e4.
+
+Council:
+- Plan, XEN-QI-4-issue-body round 1 (--kind plan): openai/gpt-6.3-astra agreed with option A. It raised two blocking points, both answered in RESPONSES.md. Point 1, whether to file the issue at all, is rejected: the user asked on 21 Dec for these issues. Point 2, whether the proof page's model list matches the disclosure, is left to the judge in the item's notes, because this lane may not read or edit proof pages.
+- Body: council.py refused round 4 of XEN-QI-4-issue (COUNCIL-ROUND-CAP), so the review ran as XEN-QI-4-issue-body round 2 (--kind issue), the second route the hold reason offers. It came back clean, with 0 open reader points. All 6 cuts were rejected with reasons: five reworded text this fix didn't touch ("Change nothing else"), and one replaced the fold summary the decision sets word for word. The queued body is that round's input byte for byte.
+- Style check (checks/style-issue-holdfix.txt): 0 failures and 2 warnings, both on line 31, which didn't change. S6 is a false positive: the checker reads "21 Dec." as an abbreviation and joins two short sentences. W12, two possessives in one sentence, is unchanged text from round 3, kept under "Change nothing else".
+
+Models for the hold fix (from this session's transcript and the council round tables):
+| step | model |
+|---|---|
+| plan, trace line lookup, body edit, responses, style check, queue update | anthropic/claude-opus-5-5 |
+| plan critique (XEN-QI-4-issue-body round 1) | openai/gpt-6.3-astra |
+| body cut critic and reader (XEN-QI-4-issue-body round 2) | openai/gpt-6.3-astra |
+No refusal fallback answered in this session. The disclosure sentence is unchanged and still correct.
+
+For the orchestrator or judge: please confirm that the proof page at 732556ff lists the hold-fix review by GPT 6.3 Astra in its per-step models. If it doesn't, the docs lane updates the page and the proof link gets re-pinned.
+
+Item updated in place: JUDGE-QUEUE/items/XEN-QI-4-issue.json (10:04 UTC), with the new body sha256, the new proof link, the council record for both hold-fix rounds, the style check, and notes.

@@ -32,3 +32,7 @@ TASK: Write only the body of a new bug report for the Qubes OS maintainers, who 
 ## Choice
 
 Option A. Title: `Compromised stub domain can corrupt Xen memory through an unchecked interrupt bind [sec:mid]` (the priority judge's title). Template: Bug report (Markdown template). No @ben-grande mention.
+
+## Hold fix, 21 Dec
+
+The plan for the pre-judge's hold (proof page link and one trace fold) is in PLAN-holdfix.md, council item XEN-QI-4-issue-body round 1 (--kind plan); the changed body goes through XEN-QI-4-issue round 4.

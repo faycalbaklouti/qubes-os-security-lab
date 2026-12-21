@@ -27,7 +27,7 @@ Each cell gives "ssh after" and the wall time of one `xenlab start`, in seconds.
 | 09:09 (`80b9ef76`) | 19 / 19.2 | 19 / 19.0 | 18 / 19.3 | 19 / 20.6 |
 | 09:18 (`996e562e`, final) | 18 / 19.3 | 18 / 19.2 | 19 / 20.1 | 18 / 24.7 |
 
-The slow wall times all belong to the third or fourth VM of a run, while three or four VMs of 8 GB each were already allocated. The likely cause is that preallocating the RAM had to reclaim page cache first. The single starts in the other checks took 18 or 19 seconds until ssh.
+The wall times over 20 seconds all belong to the third or fourth VM of a run, started while two or three other kit VMs of 8 GB each were running. The likely cause is that preallocating the RAM had to reclaim page cache first. The single starts in the other checks took 18 or 19 seconds until ssh.
 
 ## The commands
 

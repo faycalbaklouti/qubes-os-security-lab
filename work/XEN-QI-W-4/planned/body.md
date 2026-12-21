@@ -12,7 +12,7 @@ An HVM qube that compromises its stub domain's QEMU could crash the host.
 
 ### Steps to reproduce
 
-Trace: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/583df300cd011b8445a5e78475debf73ca7a2725/traces/48-booted-xen-staging-vtd-bind-pt-irq-ring-minus1-gp.txt
+Proof: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/732556ffc7f355aad0d6fb6a3033e76d8fb50285/proofs/xenproject__xen__pt-irq-device-intx-bounds/README.md
 
 The run boots Xen staging 12bd238473c9 (release build) in a QEMU q35 VM with an emulated Intel VT-d IOMMU. A PVH test domain stands in for the stub domain, with device-model rights over the HVM guest. Qubes stub domains are PV, but the bind path doesn't depend on the domain type. The test domain calls `XEN_DOMCTL_bind_pt_irq` with out-of-range values, then `XEN_DMOP_set_pci_link_route`. After that, the HVM guest sends EOIs to its emulated PIC or IO-APIC.
 
@@ -33,5 +33,25 @@ I reported it to security@xenproject.org on 10 Dec and xen-devel on 11 Dec (msg0
 Reference patch (the bind returns `-EINVAL` and Xen keeps running): https://github.com/faycalbaklouti/qubes-os-security-lab/blob/583df300cd011b8445a5e78475debf73ca7a2725/patches/verified/xen-upstream-staging/staging-03-passthrough-pt-irq-bounds.diff
 
 No workaround known.
+
+<details><summary>Observed trace (decisive lines; full log on the proof page)</summary>
+
+Unpatched Xen staging 12bd238473c9, release build:
+
+```
+[dom0] d_dm finished: done=1 bind_pt_irq(dev=127,intx=3)=0 dm_op(link=2->isa_irq=11)=0
+(XEN) RIP:    e008:[<ffff82d0402805b3>] hvm_dpci_eoi+0x263/0x3d6
+(XEN) rax: 7fff830077d0c470   rbx: 0000000000000004   rcx: 0000000000000000
+(XEN) FATAL TRAP: vec 13, #GP[0000]
+```
+
+With the reference patch:
+
+```
+[dom0] d_dm finished: done=1 bind_pt_irq(dev=127,intx=3)=-22 dm_op(link=2->isa_irq=11)=0
+[dom0] d_hvm survived: stage=3 (3 = completed both EOIs cleanly)
+```
+
+</details>
 
 Written with AI assistance: AI tools analysed the code, ran the test on upstream Xen and wrote the reference patch, and Claude Opus 5.5 wrote this text with a review by GPT 6.3 Astra.

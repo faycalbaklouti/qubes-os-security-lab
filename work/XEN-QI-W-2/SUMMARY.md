@@ -35,7 +35,7 @@ The transcript has 62 assistant turns, all on anthropic/claude-opus-5-5. Two of 
 
 ## For the judge
 
-- The command names `expu19v_set_target` and `test-hvm64-expu19v-ioreq-check` contain an old lane ID. They are the real names on the published proof page, and the brief asks for the command names.
+- The command names `expu19v_set_target` and `test-pv64-expu19v-ioreq-check` contain an old lane ID. They are the real names on the published proof page, and the brief asks for the command names.
 - Round 1 cut 7 (`DELETE " in the guest"`) hit its first occurrence, in Expected, probably not the one in Actual. It is accepted as applied; the meaning stays clear.
 - "I reported the bug publicly without a patch on 16 December" is the account's own report to security@xenproject.org (FACTS.md). The description skill (W10) uses "I" for the author's actions.
 
@@ -63,3 +63,10 @@ Council: plan round 2 blocked on 2 points, which are answered. Text round 3 came
 | Cut pass and reader test, round 3 | openai/gpt-6.3-astra |
 | Responses, style check, queue update | anthropic/claude-opus-5-5 |
 | Facts and priority | XEN-QI-PRIO-20261221 and PRIORITY-qubes-issues-XEN-QI-2-issue (models in their own records) |
+
+## Round-2 hold fix (2026-12-21, Claude Opus 5.5)
+
+- The pre-judge found a wrong test name in Steps to reproduce: `test-hvm64-expu19v-ioreq-check`. The linked proof runs `test-pv64-expu19v-ioreq-check` (scripts/ioreq_run.sh, a PV stub domain). The orchestrator decided at 09:28 UTC to change only that one identifier, with no new council round. body.md now differs from the queued copy by that one line.
+- Style check re-run: 0 failures, 1 warning. It is the same W11 that NOTES.md already answers.
+- New body sha256: 11ad7f798c7b9ac1588ad4874bfeafb98a870e8051a0f182b0db8860c741e5a1. The item file was updated in place (sha256, notes, style_check, hold_fix, models.round2_hold_fix).
+- Models for this step: anthropic/claude-opus-5-5 made the correction, ran the check and re-queued the item. No critic ran, as the orchestrator decided.

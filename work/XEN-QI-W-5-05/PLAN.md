@@ -21,3 +21,19 @@ Leave out: the audit summary link (the proof page is enough), the side remark th
 Decision: option A.
 
 Task line for prose_writer.py: File a minor bug report with the six template headings so the Qubes OS team can track this Xen host crash at its real severity: Brief summary first says who can trigger it, what it controls, the precondition and how common it is, what was shown and "No security impact demonstrated", then what breaks for the user in one plain sentence; Steps to reproduce give only the proof link and the names of the scripts the proof runs, with no exploit steps or code; Additional information gives the cause pointer, the upstream status with its refs, that it was not reported to the Xen security team and why, and "No workaround known"; the last line is "Written with AI assistance: <what the AI did, from the fact sheet>; Claude Opus 5.5 wrote this text and GPT 6.3 Astra reviewed it."
+
+
+## Hold fix 1 (21 Dec, pre-judge hold, orchestrator decision 09:41 UTC)
+
+Problem. The Brief summary claims a live crash of the shipped hypervisor, but the body has no fold with the observed trace (D3.7). The orchestrator let this lane read exactly the judge-quoted lines from two proof logs, found with `grep -F -m1`.
+
+Options.
+- A. One `<details>` fold at the end of Additional information, before the disclosure, with the shipped build's lines first and then the rebuild-with-the-check lines, each in a code block under a short label. Nothing else in the text changes.
+- B. Inline the lines in Actual behavior. This makes the visible text longer and breaks the "change nothing else" decision.
+Maintainers' preference: A. D3.7 asks for "the one fold with the observed trace when the issue claims a live result", and the orchestrator's decision fixes the fold's summary text and its place under Additional information.
+
+Lines. Shipped build (05-shipped-build.log): the stub domain map line, the RIP line, "Panic on CPU 0:", "FATAL PAGE FAULT", "Faulting linear address: 0000000000000000". Rebuild with the check (05-test-build-all-seven.log): the bindmsi rc=-22 line and "pt_irq_create_bind failed (-22) for d3". The judge's "host and sys-net still running" is a paraphrase, not a log string: `grep -F -m1` on its words found no such line, so it stays on the proof page. Reading further into the log would go beyond the grant.
+
+Leave out: everything else in both logs, the third log (05-reverted-build.log), any change to the other sections.
+
+Decision: option A.

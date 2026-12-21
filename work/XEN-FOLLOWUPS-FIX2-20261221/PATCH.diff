@@ -1,0 +1,284 @@
+diff -ru ORIG/xenwave_prompts.py ledger/xenwave_prompts.py
+--- ORIG/xenwave_prompts.py	2026-12-21 09:21:34.000000000 +0000
++++ ledger/xenwave_prompts.py	2026-12-21 09:43:08.147072105 +0000
+@@ -9,13 +9,16 @@
+       wrongly clean row (and one verifier for them), a Claude-only second pass when Gemini made some of its turns, and
+       record chunks whose ledger was only written in one go; with --dry-run, print what it would queue and write nothing
+ 
+-Each prompt is REMOTE-LANE-HEADER.md followed by the filled template, in briefs/<lane>.prompt.md. Finders run on
+-Gemini 4 Neon; verifiers and lab lanes run on Claude Opus 5.5 without the writer marker, so a refused turn falls back to
+-Gemini 4 Neon (user, 21 Dec). Lab lanes write no fix code, and are queued once their verifier is done.
++Each prompt is REMOTE-LANE-HEADER.md followed by the filled template, in briefs/<lane>.prompt.md. Finders and lab lanes
++run on Gemini 4 Neon. Verifiers run on Claude Opus 5.5 without the writer marker, so a refused turn falls back to
++Gemini 4 Neon (user, 21 Dec). Lab lanes write test code only, never a fix, and a live result is evidence whatever model
++ran it; on Claude they kept failing with provider 404 errors after safety declines (21 Dec). They are queued once their
++verifier is done.
+ 
+ For tests, XENWAVE_LAB_HOST (aws), XENWAVE_RUNNER_HOST (aws2), XENWAVE_RUNS (the runs directory on the lab host) and
+ XENWAVE_LANES (the lane directories on the runner host) change where followups reads; the host `local` is this machine.
+ """
++import contextlib
+ import fcntl
+ import json
+ import os
+@@ -27,12 +30,15 @@
+ 
+ BRIEFS = pathlib.Path(__file__).with_name('briefs')
+ FINDER = ('ai-gateway/gemini/gemini-4-neon', 'xhigh')
++LAB = FINDER
+ CLAUDE = ('anthropic/claude-opus-5-5', 'max')
+ LAB_HOST = os.environ.get('XENWAVE_LAB_HOST', 'aws')
+ RUNNER_HOST = os.environ.get('XENWAVE_RUNNER_HOST', 'aws2')
+ RUNS = os.environ.get('XENWAVE_RUNS', '/srv/qubes-lab/runs/completion-20261212')
+ LANES = os.environ.get('XENWAVE_LANES', '/srv/lanes')
+-SSH = ['ssh', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=15', '-o', 'ControlMaster=no', '-o', 'ControlPath=none']
++# with keepalives, a connection that drops silently fails in about 90 s instead of holding the lock until the timeout
++SSH = ['ssh', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=15', '-o', 'ControlMaster=no', '-o', 'ControlPath=none',
++       '-o', 'ServerAliveInterval=30', '-o', 'ServerAliveCountMax=3']
+ 
+ DATA_ONLY = {
+     **{f'X44-{n:04d}': 'font bitmap data, no functions' for n in range(376, 385)},
+@@ -112,10 +118,14 @@
+     if path.exists() and path.read_text(encoding='utf-8') == text:
+         return
+     tmp = path.with_name(f'.{path.name}.{os.getpid()}.tmp')
+-    tmp.write_text(text, encoding='utf-8')
+-    if path.exists():
+-        shutil.copymode(path, tmp)
+-    os.replace(tmp, path)
++    try:
++        tmp.write_text(text, encoding='utf-8')
++        if path.exists():
++            shutil.copymode(path, tmp)
++        os.replace(tmp, path)
++    except BaseException:
++        tmp.unlink(missing_ok=True)
++        raise
+ 
+ 
+ def write(lane, body, prompts=None):
+@@ -204,7 +214,7 @@
+ def lab(number, verifier_lane, leads, prompts=None):
+     lane = f'XL-{int(number):03d}'
+     path = write(lane, fill('XEN-LAB.template.md', LEADS=', '.join(leads), VLANE=verifier_lane, LANE=lane), prompts)
+-    return f'{lane} {CLAUDE[0]} {CLAUDE[1]} {path}'
++    return f'{lane} {LAB[0]} {LAB[1]} {path}'
+ 
+ 
+ LAB_LEADS_RE = re.compile(r'recorded as (.+?)\. For each one')
+@@ -220,6 +230,9 @@
+   grep -h -E "$needs_lab" "$d/VERIFY.md" "$d/VARIANTS.md" 2>/dev/null |
+     awk -v v="$d" '{id = $2; sub(/:.*/, "", id); print "LAB\t" v "\t" id}'
+   tail -n +2 "$d/REDO.tsv" | awk -F'\t' -v v="$d" 'NF > 1 && $1 != "" {print "REDO\t" v "\t" $1 "\t" $2 "\t" $3}'
++  # a one-go ledger whose sampled rows hold up is only in SPOTCHECK.tsv; followups checks the reason with ONE_GO_RE
++  tail -n +2 "$d/SPOTCHECK.tsv" 2>/dev/null |
++    awk -F'\t' -v v="$d" '$1 != "" && index(tolower($5), "one go") {print "ONEGO\t" v "\t" $1 "\t" $5}'
+ done
+ printf 'END\n'
+ '''
+@@ -243,6 +256,7 @@
+                 else:
+                     other += 1
+     print(f'{lane}\t{gemini}\t{other}')
++print('END')
+ PY
+ '''
+ SECOND_PASS_NOTE = (
+@@ -253,12 +267,16 @@
+ 
+ 
+ def run(host, script, *args, timeout):
++    # both scripts print END last, so output cut short on the way stops the run before it writes anything
+     command = ['bash', '-s', '--', *args]
+     result = subprocess.run(command if host == 'local' else SSH + [host] + command, input=script, capture_output=True,
+                             text=True, timeout=timeout)
+     if result.returncode:
+         raise SystemExit(f'followups: the script on {host} exited {result.returncode}: {result.stderr.strip()[-300:]}')
+-    return result.stdout
++    lines = result.stdout.split('\n')
++    if lines[-2:] != ['END', '']:
++        raise SystemExit(f'followups: the output from {host} has no END line, so it may be cut short')
++    return lines[:-2]
+ 
+ 
+ def second_passes(done, wave_queue, state, prompts):
+@@ -266,17 +284,22 @@
+     unknown = [lane for lane in done if lane not in state['models'] and lane not in state['second_pass'].values()]
+     if unknown:
+         counts = run(RUNNER_HOST, MODEL_SCRIPT, LANES, *unknown, timeout=600)
+-        for lane, gemini, other in (line.split('\t') for line in counts.splitlines()):
++        for lane, gemini, other in (line.split('\t') for line in counts):
+             if gemini == other == '0':
+                 print(f'FOLLOWUP-WARNING {lane}: no transcript under {LANES}/{lane} on {RUNNER_HOST}, '
+                       'checked again next run', file=sys.stderr)
+             else:
+                 state['models'][lane] = {'gemini': int(gemini), 'other': int(other)}
+-    queue = [line.split() for line in open(wave_queue, encoding='utf-8') if line.strip() and not line.startswith('#')]
++    queue = [line.split() for line in pathlib.Path(wave_queue).read_text(encoding='utf-8').splitlines()
++             if line.strip() and not line.startswith('#')]
++    queued = {fields[0] for fields in queue}
+     lines = []
+     for lane in done:
+         if (state['models'].get(lane, {}).get('gemini', 0) == 0 or lane in state['second_pass']
+-                or lane in state['second_pass'].values() or lane + 'S' in {fields[0] for fields in queue}):
++                or lane in state['second_pass'].values()):
++            continue
++        if lane + 'S' in queued:
++            state['second_pass'][lane] = lane + 'S'  # the state lost it: a reset, or a run that stopped before saving
+             continue
+         after = next((field[6:] for fields in queue if fields[0] == lane for field in fields[4:]
+                       if field.startswith('after=')), '')
+@@ -290,7 +313,7 @@
+ 
+ 
+ def queued_lanes(*queues):
+-    return {line.split()[0] for queue in queues for line in open(queue, encoding='utf-8')
++    return {line.split()[0] for queue in queues for line in pathlib.Path(queue).read_text(encoding='utf-8').splitlines()
+             if line.strip() and not line.startswith('#')}
+ 
+ 
+@@ -303,75 +326,78 @@
+ 
+ 
+ def followups(chunks_tsv, lab_queue, wave_queue, dry_run=False):
+-    if not dry_run:
+-        # one run at a time: a second run waits here, then reads the queues and the state that the first one left
+-        lock = open(pathlib.Path(wave_queue).with_name('xenwave-followups.lock'), 'a')
+-        try:
+-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+-        except BlockingIOError:
+-            print(f'FOLLOWUP-WAIT another followups run holds {lock.name}', flush=True)
+-            fcntl.flock(lock, fcntl.LOCK_EX)
+-    rows = {row[0]: row for row in (line.rstrip('\n').split('\t') for line in open(chunks_tsv, encoding='utf-8'))}
+-    queued = queued_lanes(lab_queue, wave_queue)
+-    names = queued | {path.name[:-len('.prompt.md')] for path in BRIEFS.glob('*.prompt.md')}
+-    numbers = [int(name[3:]) for name in names if re.fullmatch(r'XL-\d+', name)] + [0]
+-    groups = [int(name[4:]) for name in names if re.fullmatch(r'XV-R\d+', name)] + [0]
+-    covered = set()
+-    for lane in sorted(name for name in queued if name.startswith('XL-')):
+-        path = BRIEFS / f'{lane}.prompt.md'
+-        found = LAB_LEADS_RE.search(path.read_text()) if path.exists() else None
+-        if not found:
+-            raise SystemExit(f'followups: {path} has no lead list, so the leads of {lane} would be queued again')
+-        covered.update(lead.strip() for lead in found.group(1).split(','))
+-    report = run(LAB_HOST, FOLLOWUP_SCRIPT, RUNS, timeout=300).split('\n')
+-    if report[-2:] != ['END', '']:
+-        raise SystemExit(f'followups: the report from {LAB_HOST} has no END line, so it may be cut short')
+-    labs, wrong, one_go, done = {}, {}, set(), []
+-    for line in report[:-2]:
+-        fields = line.split('\t')
+-        if fields[0] == 'DONE' and len(fields) == 2:
+-            done.append(fields[1])
+-        elif fields[0] == 'LAB' and len(fields) == 3:
+-            if fields[2] not in covered:
+-                labs.setdefault(fields[1], []).append(fields[2])
+-                covered.add(fields[2])
+-        elif fields[0] == 'REDO' and len(fields) == 5:
+-            verifier_lane, first_lane, function, reason = fields[1:]
+-            if chunk_id(first_lane) not in rows:
+-                print(f'FOLLOWUP-WARNING {verifier_lane}: REDO.tsv names {first_lane!r}, '
+-                      'which is no finder lane of a known chunk', file=sys.stderr)
+-            elif (ONE_GO_RE.search(reason) and not re.search(r'(?i)\bfail', reason)
+-                  and not re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]*', function.strip())):
+-                one_go.add((verifier_lane, first_lane))  # the row names no function and no failure: nothing to redo
++    with contextlib.ExitStack() as stack:
++        if not dry_run:
++            # one run at a time: a second run waits here, then reads the queues and the state that the first one left
++            lock = stack.enter_context(open(pathlib.Path(wave_queue).with_name('xenwave-followups.lock'), 'a'))
++            try:
++                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
++            except BlockingIOError:
++                print(f'FOLLOWUP-WAIT another followups run holds {lock.name}', flush=True)
++                fcntl.flock(lock, fcntl.LOCK_EX)
++        chunks = pathlib.Path(chunks_tsv).read_text(encoding='utf-8').splitlines()
++        rows = {row[0]: row for row in (line.split('\t') for line in chunks)}
++        queued = queued_lanes(lab_queue, wave_queue)
++        names = queued | {path.name[:-len('.prompt.md')] for path in BRIEFS.glob('*.prompt.md')}
++        numbers = [int(name[3:]) for name in names if re.fullmatch(r'XL-\d+', name)] + [0]
++        groups = [int(name[4:]) for name in names if re.fullmatch(r'XV-R\d+', name)] + [0]
++        covered = set()
++        for lane in sorted(name for name in queued if name.startswith('XL-')):
++            path = BRIEFS / f'{lane}.prompt.md'
++            found = LAB_LEADS_RE.search(path.read_text()) if path.exists() else None
++            if not found:
++                raise SystemExit(f'followups: {path} has no lead list, so the leads of {lane} would be queued again')
++            covered.update(lead.strip() for lead in found.group(1).split(','))
++        report = run(LAB_HOST, FOLLOWUP_SCRIPT, RUNS, timeout=300)
++        labs, wrong, one_go, done = {}, {}, set(), []
++        for line in report:
++            fields = line.split('\t')
++            if fields[0] == 'DONE' and len(fields) == 2:
++                done.append(fields[1])
++            elif fields[0] == 'LAB' and len(fields) == 3:
++                if fields[2] not in covered:
++                    labs.setdefault(fields[1], []).append(fields[2])
++                    covered.add(fields[2])
++            elif fields[0] == 'REDO' and len(fields) == 5:
++                verifier_lane, first_lane, function, reason = fields[1:]
++                if chunk_id(first_lane) not in rows:
++                    print(f'FOLLOWUP-WARNING {verifier_lane}: REDO.tsv names {first_lane!r}, '
++                          'which is no finder lane of a known chunk', file=sys.stderr)
++                elif (ONE_GO_RE.search(reason) and not re.search(r'(?i)\b(?:fail\w*|missing|extra|bad|error)\b', reason)
++                      and not re.fullmatch(r'(?:[A-Za-z0-9_./-]+:)?[A-Za-z_][A-Za-z0-9_]*(?:\(\))?', function.strip())):
++                    one_go.add((verifier_lane, first_lane))  # the row names no function and no failure: nothing to redo
++                else:
++                    wrong.setdefault(first_lane, []).append(function)
++            elif fields[0] == 'ONEGO' and len(fields) == 4:
++                if ONE_GO_RE.search(fields[3]):
++                    one_go.add((fields[1], fields[2]))
+             else:
+-                wrong.setdefault(first_lane, []).append(function)
+-        else:
+-            raise SystemExit(f'followups: unexpected line in the report from {LAB_HOST}: {line!r}')
+-    prompts, lab_lines = {}, []
+-    for verifier_lane in sorted(labs):
+-        leads = labs[verifier_lane]
+-        for start in range(0, len(leads), 4):
+-            numbers.append(max(numbers) + 1)
+-            lab_lines.append(lab(numbers[-1], verifier_lane, leads[start:start + 4], prompts))
+-    redo_lines = [redo(rows[chunk_id(first_lane)], first_lane, sorted(set(functions)), prompts)
+-                  for first_lane, functions in sorted(wrong.items()) if redo_lane(first_lane) not in queued]
+-    if redo_lines:
+-        redo_lanes = [line.split()[0] for line in redo_lines]
+-        redo_lines.append(verifier(f'R{max(groups) + 1:02d}', redo_lanes, prompts=prompts))
+-    state_file = pathlib.Path(wave_queue).with_name('xenwave-secondpass.json')
+-    state = json.loads(state_file.read_text()) if state_file.exists() else {'second_pass': {}, 'models': {}}
+-    second_lines = second_passes(done, wave_queue, state, prompts)
+-    if not dry_run:
+-        for path, text in prompts.items():
+-            replace_file(path, text)
+-        append_lines(lab_queue, lab_lines)
+-        append_lines(wave_queue, redo_lines + second_lines)
+-        replace_file(state_file, json.dumps(state, indent=1, sort_keys=True) + '\n')
+-        replace_file(pathlib.Path(wave_queue).with_name('xenwave-onego.tsv'),
+-                     ''.join(f'{v}\t{lane}\n' for v, lane in sorted(one_go)))
++                raise SystemExit(f'followups: unexpected line in the report from {LAB_HOST}: {line!r}')
++        prompts, lab_lines = {}, []
++        for verifier_lane in sorted(labs):
++            leads = labs[verifier_lane]
++            for start in range(0, len(leads), 4):
++                numbers.append(max(numbers) + 1)
++                lab_lines.append(lab(numbers[-1], verifier_lane, leads[start:start + 4], prompts))
++        redo_lines = [redo(rows[chunk_id(first_lane)], first_lane, sorted(set(functions)), prompts)
++                      for first_lane, functions in sorted(wrong.items()) if redo_lane(first_lane) not in queued]
++        if redo_lines:
++            redo_lanes = [line.split()[0] for line in redo_lines]
++            redo_lines.append(verifier(f'R{max(groups) + 1:02d}', redo_lanes, prompts=prompts))
++        state_file = pathlib.Path(wave_queue).with_name('xenwave-secondpass.json')
++        state = json.loads(state_file.read_text()) if state_file.exists() else {'second_pass': {}, 'models': {}}
++        second_lines = second_passes(done, wave_queue, state, prompts)
++        if not dry_run:
++            for path, text in prompts.items():
++                replace_file(path, text)
++            append_lines(lab_queue, lab_lines)
++            append_lines(wave_queue, redo_lines + second_lines)
++            replace_file(state_file, json.dumps(state, indent=1, sort_keys=True) + '\n')
++            replace_file(pathlib.Path(wave_queue).with_name('xenwave-onego.tsv'),
++                         ''.join(f'{v}\t{lane}\n' for v, lane in sorted(one_go)))
+     for line in lab_lines + redo_lines + second_lines:
+         print('FOLLOWUP', line.split()[0], line.split()[3])
+-    not_redone = [lane for _, lane in one_go if lane not in wrong and redo_lane(lane) not in queued]
++    not_redone = {lane for _, lane in one_go if lane not in wrong and redo_lane(lane) not in queued}
+     print(f'FOLLOWUP-SUMMARY labs={len(lab_lines)} redo={len(redo_lines)} second-pass={len(second_lines)} '
+           f'one-go-not-redone={len(not_redone)}')
+ 

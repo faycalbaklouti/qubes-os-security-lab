@@ -1,0 +1,38 @@
+--- a/xen/common/kernel.c
++++ b/xen/common/kernel.c
+@@ -17,6 +17,12 @@
+ #include <xsm/xsm.h>
+ #include <asm/current.h>
+ #include <public/version.h>
++#ifdef CONFIG_X86
++#include <xen/smp.h>
++#include <asm/msr.h>
++#include <asm/msr-index.h>
++#include <asm/spec_ctrl.h>
++#endif
+ 
+ #ifdef CONFIG_COMPAT
+ #include <compat/version.h>
+@@ -576,6 +582,22 @@
+     {
+         xen_extraversion_t extraversion;
+ 
++#ifdef CONFIG_X86
++        if ( current->domain->domain_id != 0 )
++        {
++            uint64_t msr_sc = 0;
++            const struct cpu_info *ci = get_cpu_info();
++
++            rdmsrl(MSR_SPEC_CTRL, msr_sc);
++            printk(XENLOG_INFO
++                   "XL042_RDMSR dom=d%d mode=%s cpu=%u rdmsr_spec_ctrl=%#010"PRIx64" cpu_info_xen_spec_ctrl=%#010x default_xen_spec_ctrl=%#010x scf=%#04x\n",
++                   current->domain->domain_id,
++                   is_pv_domain(current->domain) ? "PV" : "HVM",
++                   smp_processor_id(), msr_sc,
++                   ci->xen_spec_ctrl, default_xen_spec_ctrl, ci->scf);
++        }
++#endif
++
+         memset(extraversion, 0, sizeof(extraversion));
+         safe_strcpy(extraversion, deny ? xen_deny() : xen_extra_version());
+         if ( copy_to_guest(arg, extraversion, ARRAY_SIZE(extraversion)) )

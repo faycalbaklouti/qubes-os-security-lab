@@ -35,7 +35,7 @@ Input sha256 15b6b5549182ba9a8c82b627456a06732f185dc2b71ef39faf05c3f947575416. C
 
 `style-check --kind issue --repo QubesOS/qubes-issues --title "Compromised stub domain can leave a freed page mapped in its HVM qube [sec:high]" --sec body.md`: 0 failures, 0 warnings (486 visible words; human median 144, p75 225, information only). The four WARNs of the first run were all fixed in the text before the round: S11 on the release line (two parentheticals), W11 on the script list (three names in one item), S6 on the upstream-status paragraph (the detector read "Dec." as an abbreviation and joined three sentences, so the dates now say "December"), and S6 on the disclosure (six clauses in 28 words, now 25 words).
 
-Kept on purpose: the command names `expu19v_set_target` and `test-hvm64-expu19v-ioreq-check` contain an old lane ID. They are the real names on the published proof page, and the brief asks for the names of the commands the proof runs.
+Kept on purpose: the command names `expu19v_set_target` and `test-pv64-expu19v-ioreq-check` contain an old lane ID. They are the real names on the published proof page, and the brief asks for the names of the commands the proof runs.
 
 ## Queue (2026-12-21T08:27Z)
 

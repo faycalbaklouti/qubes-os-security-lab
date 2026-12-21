@@ -1,0 +1,15 @@
+BLOCKING:
+- Qubes-specific evidence is missing from the plan. | “A live crash on upstream Xen” does not establish that the affected configuration runs on Qubes OS. `qubes-maintainer-review` §1.2 requires a live Qubes reproduction or a defect in Qubes-maintained packaging. Marek distinguishes Xen applicability from Qubes applicability in [qubes-secpack#87](https://github.com/QubesOS/qubes-secpack/pull/87). | Confirm that the existing body and proof establish either condition. Otherwise, keep the report upstream rather than filing it in qubes-issues.
+- The disclosure may point to an outdated model list. | “Otherwise it names the critic that reviewed this change” updates the issue but not necessarily the pinned proof page. D6.12 requires the per-step record there. I could not independently retrieve the proposed proof page. | Check the final reviewer against the published model list. If it differs, update the proof page and pin the issue to the updated commit.
+
+NON-BLOCKING:
+- Proof link placement (T2). | Keep “Proof:” rather than “Trace:” for the README permalink, but put it beside the fold in Additional information unless it supplies a required reproduction step. D3.5 and D3.7 distinguish instructions from supporting evidence; see [#11042](https://github.com/QubesOS/qubes-issues/issues/11042).
+- “Observed trace (decisive lines; full log on the proof page)” (S6, T6). | Use “Upstream Xen before and after the reference patch”. It identifies the comparison and its scope without describing the editing process.
+- Trace selection and attribution (W8, T7). | Keep both labelled blocks in source order. Retain the register line only if the visible explanation needs it. Leave boot output, unrelated registers, call traces, harness headers and line numbers in the linked log. Check the excerpts against the original before posting. [#10819](https://github.com/QubesOS/qubes-issues/issues/10819) illustrates the value of selecting the diagnostic output.
+- “The bind returns -EINVAL and Xen keeps running” (W4, S4, T7). | For a particular observed run, use “With the reference patch, the bind returned `-EINVAL` and the guest survived both EOIs.” Avoid implying broader verification than the observation supports.
+- Preserve the existing scope and disclosure placement. | Keep the workaround statement before the fold and the single disclosure sentence last. Do not add a PR-style verification spoiler or an editing history. D3.7 governs the issue; [desktop-linux-manager#338](https://github.com/QubesOS/qubes-desktop-linux-manager/pull/338) supports a concise disclosure.
+- “Maintainers' preference, with evidence” (W4, T7). | Distinguish the submission rules from documented maintainer requests. D3.7 requires one fold, but the supplied evidence does not establish that maintainers explicitly requested that exact layout.
+
+CHOICE: A. One fold with two labelled blocks lets readers compare the observations without opening a second fold. B imports unnecessary PR structure. C omits the evidence for the patched result. Keep the complete logs and reference patch on the proof page.
+
+VERDICT: blocks submission

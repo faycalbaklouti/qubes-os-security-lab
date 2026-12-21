@@ -1,0 +1,8 @@
+# XEN-WAVE-TRIAGE-B2-20261221: lane notes
+
+- skills loaded: qubes-code-quality, qubes-description-quality, clear-human-communication 2026-12-21T08:48:37Z.
+- No repository was edited and no code or public prose was written; all outputs (`TRIAGE.tsv`, `TRIAGE.md`, `FACTS-X44-0011-02.md`, `FACTS-X44-0020-01.md`, `SUMMARY.md`, `NOTES.md`, `STATUS`) are internal lane triage notes and fact sheets for downstream Claude writer lanes.
+- Hosts checked:
+  - `aws2` (`qubes-lab-aws2`): read-only inspection of `/srv/lanes/xenwave/trees/{r44,r43}`, `xsa-history.tsv`, `earlier-reviews.tsv`, and local copies of `XF44-0011`, `XF44-0020`, `XV-002`, `XL-003` (including raw console/dom0 logs and XTF test sources); partial upstream clone of `https://xenbits.xen.org/git-http/xen.git` (`staging` `4d908c5ec815`, `stable-4.22` `59e7e3917930`, `stable-4.19` `f671f965a517`) under `tmp/xen-upstream`, deleted before completion.
+  - `aws`: read-only checks on `/srv/qubes-lab/tracker` (HEAD `5c9e04bb8117`), `/srv/qubes-lab/repos/xen` (`dev-qubes` `119f9b8f47a2`), `/srv/qubes-lab/repos/qubes-vmm-xen` (`main` `9b0525df4bcc`, `release4.3` `60777e871b5a`), `/srv/qubes-lab/repos/qubes-vmm-xen-stubdom-linux`, `R/XV-002B`, `R/XV-007`, `R/XV-011`, `R/XV-015`, `R/XV-016`, `R/XEN-RECHECK-20261221`, `R/JUDGE-QUEUE`, and `R/XEN-WAVE-TRIAGE-B1-20261221`; writes only to `R/XEN-WAVE-TRIAGE-B2-20261221/`.
+- Also fetched public upstream references via web search and `webfetch`: `xen-devel` threads for `3b5ad9efd286` (May 2026 `msg00889`/`msg00980`, Dec 2026 `msg00643`/`msg00660`), upstream QEMU `hw/xen/xen_pt_msi.c` and `hw/i386/xen/xen-hvm.c` (to inspect `XV-002B`'s unverified guest-through-QEMU reachability hypothesis), and public GitHub search API on `QubesOS/qubes-issues`.

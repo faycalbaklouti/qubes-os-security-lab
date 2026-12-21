@@ -1,0 +1,108 @@
+--- round1-test_followups.py	2026-12-21 09:53:07.608977520 +0000
++++ /srv/lanes/xenwave/orchestrator/followups-fix2/tests/test_followups.py	2026-12-21 09:45:06.580682659 +0000
+@@ -4,6 +4,7 @@
+ PATH stands in for a host that fails or cuts its output short, so no test reads or writes anything outside tmp_path.
+ """
+ import fcntl
++import importlib.util
+ import json
+ import os
+ import pathlib
+@@ -161,7 +162,11 @@
+     ('(LEDGER.times)', 'ledger written in one go: all 40 rows within 5 minutes', False),
+     ('(all LEDGER.times rows)', 'ledger written in one go: all 44 rows in 44 s; ledger_check.py passes', False),
+     ('svm_vcpu_destroy', 'marked clean, but it misses the unmap; the ledger was also written in one go', True),
+-], ids=['ledger-check-failure', 'one-go-only', 'one-go-with-passing-ledger-check', 'wrong-clean-row-says-one-go'])
++    ('xen/common/f3.c:my_func', 'marked clean, but it misses a check (the ledger was written in one go)', True),
++    ('my_func()', 'marked clean, but it misses a check; ledger written in one go', True),
++    ('(whole ledger)', 'ledger_check.py reports 5 missing functions; ledger written in one go', True),
++], ids=['ledger-check-failure', 'one-go-only', 'one-go-with-passing-ledger-check', 'wrong-clean-row-says-one-go',
++        'path-and-function-says-one-go', 'function-with-parentheses-says-one-go', 'ledger-check-missing-says-one-go'])
+ def test_redo_row_is_redone_or_recorded_as_one_go(world, function, reason, redone):
+     redo_tsv(world, f'XF44-0003\t{function}\t{reason}')
+     result = followups(world)
+@@ -303,3 +308,84 @@
+     result = followups(world)
+     assert result.returncode == 0, result.stderr
+     assert result.stdout.splitlines()[-1] == 'FOLLOWUP-SUMMARY labs=2 redo=2 second-pass=1 one-go-not-redone=1'
++
++
++def load_script(world):
++    """The world's copy of xenwave_prompts.py as a module; it reads the XENWAVE_* variables when it is loaded."""
++    spec = importlib.util.spec_from_file_location('xenwave_prompts_copy', world / 'ledger' / 'xenwave_prompts.py')
++    script = importlib.util.module_from_spec(spec)
++    spec.loader.exec_module(script)
++    return script
++
++
++def test_lab_lanes_run_on_neon_and_the_other_follow_ups_keep_their_models(world):
++    redo_tsv(world, 'XF44-0004\tdo_thing\tmarked clean, but it misses a bounds check')
++    result = followups(world)
++    assert result.returncode == 0, result.stderr
++    lines = queue_lines(world, 'xenlab.queue') + queue_lines(world, 'xenwave.queue')[-3:]
++    assert [(line.split()[0], ' '.join(line.split()[1:3])) for line in lines] == [
++        ('XL-001', GEMINI), ('XL-002', GEMINI), ('XL-003', GEMINI),
++        ('XF44-0004-R', GEMINI), ('XV-R01', CLAUDE), ('XV-002S', CLAUDE)]
++
++
++def test_model_counts_without_end_line_change_nothing(world):
++    before = snapshot(age(world))
++    result = followups(world, XENWAVE_RUNNER_HOST='fakehost', FAKE_SSH='truncate')
++    assert result.returncode != 0 and 'no END line' in result.stderr
++    assert snapshot(world) == before
++
++
++def test_lock_is_released_when_a_run_stops_while_its_error_is_kept(world, monkeypatch):
++    for key, value in environment(world, XENWAVE_LAB_HOST='fakehost', FAKE_SSH='truncate').items():
++        monkeypatch.setenv(key, value)
++    script, ledger = load_script(world), world / 'ledger'
++    with pytest.raises(SystemExit) as stopped:
++        script.followups(ledger / 'xenwave-chunks.tsv', ledger / 'xenlab.queue', ledger / 'xenwave.queue')
++    with open(ledger / 'xenwave-followups.lock', 'a') as lock:
++        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)  # stopped still holds the frames of the run here
++    assert 'no END line' in str(stopped.value)
++
++
++def test_run_closes_every_file_it_opens(world):
++    result = followups(world, PYTHONWARNINGS='error::ResourceWarning')
++    assert result.returncode == 0, result.stderr
++    assert 'ResourceWarning' not in result.stderr
++
++
++def test_second_pass_in_the_queue_but_lost_from_the_state_is_written_back(world):
++    queue = world / 'ledger' / 'xenwave.queue'
++    queue.write_text(queue.read_text() + f'XV-002S {CLAUDE} /briefs/XV-002S.prompt.md writer after={",".join(GROUP2)}\n')
++    verifier_dir(world / 'runs', 'XV-002S', [])
++    transcript(world / 'lanes' / 'XV-002S' / 'out.jsonl', 'claude-opus-5-5', 'gemini/gemini-4-neon')
++    result = followups(world)
++    assert result.returncode == 0, result.stderr
++    state = json.loads((world / 'ledger' / 'xenwave-secondpass.json').read_text())
++    assert (state['second_pass'], followup_lanes(result.stdout)) == ({'XV-002': 'XV-002S'}, ['XL-002', 'XL-003'])
++
++
++def test_one_go_ledger_noted_only_in_spotcheck_is_recorded(world):
++    (world / 'runs' / 'XV-001' / 'SPOTCHECK.tsv').write_text(
++        'lane\tfunction\treviewer verdict\tyour verdict\treason\n'
++        '# sample: shuf -n 3, and 3 more rows for ledgers written in one go\n'
++        'XF44-0005\tdo_thing\tclean\tclean\tThe caller bounds the index. Ledger written in one go.\n'
++        'XF44-0006\tdo_other\tclean\tclean\tThe caller bounds the index, so none goes past the end.\n')
++    result = followups(world)
++    assert result.returncode == 0, result.stderr
++    assert (world / 'ledger' / 'xenwave-onego.tsv').read_text() == 'XV-001\tXF44-0005\n'
++
++
++def test_one_go_lane_noted_by_two_verifiers_counts_once(world):
++    redo_tsv(world, 'XF44-0003\t(LEDGER.times)\tledger written in one go')
++    verifier_dir(world / 'runs', 'XV-001B', [])
++    (world / 'runs' / 'XV-001B' / 'REDO.tsv').write_text(
++        'lane\tfunction\treason\nXF44-0003\t(LEDGER.times)\tledger written in one go\n')
++    result = followups(world)
++    assert result.returncode == 0, result.stderr
++    assert result.stdout.splitlines()[-1] == 'FOLLOWUP-SUMMARY labs=2 redo=0 second-pass=1 one-go-not-redone=1'
++
++
++def test_failed_write_leaves_no_temporary_file(world):
++    before = snapshot(world)
++    with pytest.raises(UnicodeEncodeError):
++        load_script(world).replace_file(world / 'ledger' / 'xenwave.queue', 'XV-001 \udc80\n')
++    assert snapshot(world) == before

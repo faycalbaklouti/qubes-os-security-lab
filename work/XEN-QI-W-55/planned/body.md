@@ -22,7 +22,7 @@ Use two throwaway qubes. The test sends parts of the Windows qube's memory to th
 
 The proof folder has the programs for steps 4, 5, 8 and 9, a script that runs steps 2 to 9 against an existing Windows qube, and the complete logs: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/c37a852b679c56eaa30c6be2adccb4acee2c1882/proofs/xenproject__xenvbd__live-sector-size-memory-leak/README.md
 
-The advisory: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/583df300cd011b8445a5e78475debf73ca7a2725/advisories/02-outside-threat-model-worth-fixing/67-MEDIUM-OPTIN-xenvbd-live-sector-size-change-leaks-windows-qube-memory.md
+The advisory: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/f1890b5f5f112b6971ae3b5d08d92720a3ec0d61/advisories/02-outside-threat-model-worth-fixing/67-MEDIUM-OPTIN-xenvbd-live-sector-size-change-leaks-windows-qube-memory.md
 
 ### Expected behavior
 
@@ -49,7 +49,7 @@ xenvbd [re-reads the sector size](https://xenbits.xen.org/gitweb/?p=pvdrivers/wi
 
 Qubes OS builds the driver in 4.3.0-1 from xenvbd commit `db1af4dede92`, which `qubes-vmm-xen-windows-pvdrivers` pins. The R4.4 development branch pins `db1af4dede92` too. The 4.2.2-1 package in `current` uses the older commit `054c2e534d01`. Its source also re-reads the sector size while the disk is connected. I don't know whether it leaks memory. 4.3.0-1 could still include a fixed driver before it reaches `current`.
 
-Upstream hasn't fixed it yet. On 21 Dec, xenvbd master was still at `df4cd2c55715` (11 Nov). I checked the affected functions but didn't run that version.
+Upstream hasn't fixed it yet. On 21 Dec, xenvbd master was still at `df4cd2c55715`. I checked the affected functions but didn't run that version.
 
 On 16 Dec I filed a normal bug at https://lists.xenproject.org/archives/html/win-pv-devel/2026-12/msg00083.html because Xen's `SUPPORT.md` says the Windows frontend trusts its backend. The report describes a three-part fix. A test build showed no leak in the same test. Its first part is a weaker version that reads the sector size again each time the disk connects. I found no public reply by 21 Dec.
 

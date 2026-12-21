@@ -1,0 +1,15 @@
+lane	function	reviewer verdict	your verdict	reason
+XF44-0080	x86_emul_pagefault	clean	clean	x86_emulate.h:819-830 only records a #PF (vector, type, error code, CR2) in ctxt->event; every caller raises it once and returns X86EMUL_EXCEPTION. The guest-chosen CR2 is stored, never used as an index or a size.
+XF44-0080	is_x86_system_segment	clean	clean	x86_emulate.h:57-60: seg >= x86_seg_tr && seg < x86_seg_none matches tr, ldtr, gdtr, idtr and sys (enum at 33-49). The segment comes from the decoder or from Xen's own callers, never from a raw guest value.
+XF44-0080	decode_gpr	clean	clean	x86_emulate.h:707-723: modrm &= 15 before indexing the 16-entry offset table, which also bounds speculation (BUILD_BUG_ON keeps the size a power of two).
+XF44-0081	xstate_set_init	clean	clean	xstate.c:1057-1085: mask is a constant from adjust_bnd() (MPX); it is checked against xfeature_mask, XCR0 is widened and restored, CR0.TS is put back. No guest-controlled value reaches it.
+XF44-0081	expand_xsave_states	clean	clean	xstate.c:180-236: callers are XEN_DOMCTL_gethvmcontext/getvcpuextstate, which need XSM_PRIV (dom0). The guest only shapes its own XSAVE area, whose xstate_bv bits the hardware keeps within XCR0|XSS; the size is checked with BUG_ON before the copy.
+XF44-0081	set_xcr0	clean	clean	xstate.c:62-75: writes XCR0 through xsetbv(), whose #GP is caught, and updates the per-CPU cache only on success. handle_xsetbv() validates the guest value before calling it.
+XF44-0083	cpu_policy_xcr0_max	clean	clean	cpu-policy.h:413-416: combines two 32-bit policy words into one value. The policy is Xen's own, not guest-writable.
+XF44-0269	mce_vendor_bank_msr	clean	clean	mce.h:138-163: a read-only predicate on the MSR number and mcg_cap & 0xff. msr.c only routes 0x280-0x29f and the P5 MSRs here; the array access and its missing speculation barrier are in vmce_intel_*() (X44-0270-01, V-003-03).
+XF44-0269	mce_bank_msr	clean	clean	mce.h:165-172: a range test; MSR_IA32_MCx_CTL(0xff) is 0x7fc, so no overflow. No indexing here.
+XF44-0269	vmce_has_lmce	clean	clean	mce.h:174-177: a bit test of mcg_cap, which only Xen, dom0 (context load) or the target's device model (HVM_PARAM_MCA_CAP) sets.
+XF44-0274	is_var_mtrr_overlapped	clean	clean	generic.c:55-85: loops over VCNT ranges from mtrr_cap (8 for guests, fixed by Xen) inside the allocated var_ranges; the guest-written base and mask only feed the bitwise overlap test. ledger written in one go
+XF44-0322	cpu_has_amd_erratum	clean	clean	amd.c:324-363: the guest reaches it only through fsincos emulation (fpu.c:136) and chooses no argument; OSVW ids and model ranges are compile-time constants.
+XF44-0322	amd_ctxt_switch_masking	clean	clean	amd.c:165-206: writes Xen-owned CPUID masks when they differ from the cached values; a PV guest only influences the OSXSAVE bit of its own mask through its CR4.
+XF44-0322	core_set_legacy_ssbd	clean	clean	amd.c:758-782: the per-core count and the MSR write happen under the core lock, and the caller skips calls that wouldn't change state (793-794). The unlocked writer is amd_init_ssbd(), which the same lane reported as X44-0322-01.

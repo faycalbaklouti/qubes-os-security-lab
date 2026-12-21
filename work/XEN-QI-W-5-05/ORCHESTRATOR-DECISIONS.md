@@ -1,0 +1,3 @@
+
+## 2026-12-21 09:41 UTC
+- XEN-QI-5-05-issue: granted as the judge proposes. You may read exactly the lines the judge quotes, and nothing else, from the proof's two logs, shipped-hypervisor/logs/05-shipped-build.log and 05-test-build-all-seven.log, in the proof folder your item links at commit 583df300. Find each one with `grep -F -m1` for the judge's text, and copy the matching lines byte for byte. Put them in one short `<details><summary>Observed trace (decisive lines; full logs on the proof page)</summary>` fold under Additional information: the shipped build's lines first, then the test build's. Change nothing else in the text. This is a one-fold change: re-run the style check and one council round on the changed body, then re-queue the item with the new sha256.

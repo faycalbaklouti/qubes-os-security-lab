@@ -1,0 +1,7 @@
+REPLACE "The program learns only that the registers were in use, never their contents." WITH "It learns only whether they were in use, never their contents." because the previous sentence already names the program and registers.
+REPLACE "I showed this on a bare-metal AMD Ryzen 7 9700X with stock settings (item 1)." WITH "I confirmed this on a bare-metal Ryzen 7 9700X (item 1)." because the preceding sentence specifies AMD and R4.3 defaults.
+DELETE "Other shared CPU resources pose the same concern." because the numbered items identify those resources and their risks.
+REPLACE "I booted the host 3 times with the default and twice with the option." WITH "I tested 3 default boots and 2 eager boots." because the preceding sentence identifies the host and option.
+REPLACE "My Xeon defaults to eager switching, so I forced lazy switching with `spec-ctrl=eager-fpu=0`." WITH "On my Xeon, I overrode the eager default with `spec-ctrl=eager-fpu=0`." because the contrast between the default and the test setting needs only one clause.
+REPLACE "Eager switching had no measurable cost on my Xeon or on the Ryzen." WITH "Eager switching had no measurable cost on either CPU." because the draft identifies both test CPUs.
+REPLACE "Exclude `main`: Xen 4.22, which R4.4 development uses, always switches eagerly since commit 70a6abd2cd and rejects the option." WITH "Exclude `main`: R4.4 development uses Xen 4.22, which always switches eagerly (70a6abd2cd) and rejects the option." because the shorter construction keeps the release, commit and reason for excluding `main`.

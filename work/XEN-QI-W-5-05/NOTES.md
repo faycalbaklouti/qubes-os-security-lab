@@ -38,3 +38,16 @@ The writer's output is kept as body.writer.md. I changed only what the fact shee
 
 - W11 identifier_density on the Steps to reproduce sentence: the brief requires the names of the commands the proof runs, and file names can't be put in words.
 - S6 long_sentence on the disclosure: the rule makes it one sentence naming what the AI did and the writing and reviewing models, so it can't be split.
+
+## Hold fix 1 (pre-judge round 1: missing observed-trace fold)
+
+skills loaded: qubes-submission-council, qubes-description-quality (read again after resume) 2026-12-21T09:45:31Z
+Writer model: anthropic/claude-opus-5-5 (this resumed session).
+
+Lines: I found each judge-quoted line with `grep -F -m1` in the two granted logs at tracker commit 583df300 (`git show`, no checkout read), and nothing else. The RIP line has extra spaces in the log ("RIP:    e008"), so I matched it on its address part. The fold has it as logged. The judge's "host and sys-net still running" is a paraphrase: `grep -F -m1 'still running'` found nothing. A grep for `sys-net` gave only the run header, so that claim stays on the proof page.
+
+Plan round (item XEN-QI-5-05-issue-holdfix1-plan, GPT 6.3 Astra): it chose option A, the fold. Its 3 blocking points were about text outside the fold (the lead, the Steps content, whether to file). I rejected each one with evidence: the body already leads with the impact, the brief fixes the Steps content, and the user's 21 Dec request plus the priority judge's row decide filing.
+
+Council round 2 (fold added): clean with 0 cuts. GPT 6.3 Astra returned an empty body-cut answer, so Gemini 4 Neon reviewed the body. Round 3 then reviewed the disclosure clause that names Gemini 4 Neon: clean, GPT 6.3 Astra, 0 cuts.
+
+Final style check: 0 FAIL and the same 2 WARN as before. W11 is on the Steps command names, which the brief requires. S6 is on the disclosure, which the rule keeps to one sentence. body.md sha256 89b389b5092964891b978fa57a5b6d805ccc4dc49647a53009c79798636ad4a7.

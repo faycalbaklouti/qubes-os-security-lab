@@ -54,3 +54,15 @@ No Gemini or GPT model wrote any part of the text. GPT 6.3 Astra's cuts were del
 The pre-judge asked for two steps: a Claude docs lane updates Advisory 67 (advisories/02-outside-threat-model-worth-fixing/67-MEDIUM-OPTIN-xenvbd-live-sector-size-change-leaks-windows-qube-memory.md) with the 4.2.2-1 / xenvbd 054c2e534d01 and R4.4 pin db1af4dede92 facts, and then this lane points the advisory permalink in body.md at that commit. On 21 Dec, tracker main (origin and the lab checkout) is 6d30ee71f005, the advisory has no commit after the earlier docs rewrites, and it contains neither 054c2e534d01 nor db1af4dede92. So the target commit doesn't exist yet. This lane has read-only access to the tracker and doesn't write advisories, so the docs update needs the orchestrator to start a docs lane. Once it lands, the only change here is the advisory permalink SHA in planned/body.md (plus body_sha256 in the item, and a re-run of style-check). The rest of the body stays as the judge said. The item file was left untouched, so it isn't re-judged with the same body.
 
 Model for this step: ai-gateway-anthropic/claude-opus-5-5 (check of the tracker state, notes only; no text written).
+
+## Attempt 4 (answer to the round-2 hold)
+
+- The advisory link now points at tracker f1890b5f. Every claim the judge listed is on that page. One unlinked date, "(11 Nov)", was dropped. The new body's sha256 is eec3fa04...84bc on both hosts.
+- Open for the orchestrator: council.py refused round 4 (round cap). Round 3 was clean, and the change since then is two lines (round3-to-final.diff). See the item's `council_round4` field.
+- Models: link update and check by ai-gateway-anthropic/claude-opus-5-5 (this lane). No council critic ran in this attempt.
+
+## Attempt 5 (2026-12-21, answer to the round-3 pre-judge hold)
+- The orchestrator accepted round 3 for the two-line change (ORCHESTRATOR-DECISIONS.md, 2026-12-21 09:53 UTC), so no fourth council round ran. The open point from attempt 4 is closed.
+- The body is unchanged: planned/body.md sha256 eec3fa049537ca88a67d44f1c3f87a168bd9c3c611ea1109497b9b1644fa84bc, checked before the re-queue.
+- Updated JUDGE-QUEUE/items/XEN-QI-55-edit.json in place (updated_at 2026-12-21T09:56:51Z): removed `council_round4`, added `orchestrator_decision` (file, entry time, body sha256, diff path) and `hold_fix_round3`. No other field changed.
+- Models: item update by claude-opus-5-5 (this lane, attempt 5). No text was written and no council critic ran in this attempt.

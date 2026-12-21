@@ -30,4 +30,25 @@ I haven't reported this to the Xen Project. The Xen contributor guide (`AGENTS.m
 
 No workaround known.
 
-Written with AI assistance: AI agents read the Xen source, ran the tests and searched xen.git and qubes-issues, Claude Opus 5.5 wrote this text and GPT 6.3 Astra reviewed it.
+<details><summary>Observed trace (decisive lines; full logs on the proof page)</summary>
+
+Shipped `xen-hypervisor-4.19.6-7.fc41`:
+
+```
+stub domain d2: map type=0 bus=0 devfn=0x90 rc=0 pirq=48 entry_nr=1
+(XEN) RIP:    e008:[<ffff82d0402c9546>] msixtbl_pt_register+0x146/0x1c0
+(XEN) Panic on CPU 0:
+(XEN) FATAL PAGE FAULT
+(XEN) Faulting linear address: 0000000000000000
+```
+
+Rebuild with the check:
+
+```
+stub domain d4: bindmsi pirq=48 gflags=0 gtable=0xf0000000 rc=-22
+(XEN) pt_irq_create_bind failed (-22) for d3
+```
+
+</details>
+
+Written with AI assistance: AI agents read the Xen source, ran the tests and searched xen.git and qubes-issues, Claude Opus 5.5 wrote this text, and GPT 6.3 Astra and Gemini 4 Neon reviewed it.

@@ -23,7 +23,7 @@ Tests and scripts:
 - `scripts/wave1.sh`
 - `scripts/wave2.sh`
 - `expu19v_set_target`
-- the XTF test `test-hvm64-expu19v-ioreq-check`
+- the XTF test `test-pv64-expu19v-ioreq-check`
 
 A test domain stands in for the compromised QEMU: an XTF PV domain that got device-model rights over a paused HVM guest through `XEN_DOMCTL_set_target`.
 
