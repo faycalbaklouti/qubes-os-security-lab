@@ -1,0 +1,31 @@
+lane	function	reviewer verdict	your verdict	reason
+XF44-0105	evtchn_port_poll	clean	clean	port_is_valid() before evtchn_from_port(), read lock held, evtchn_usable() gates evtchn_is_pending(); returns -EINVAL otherwise (event.h:290-307).
+XF44-0105	evtchn_usable	clean	clean	Rejects Xen-consumed channels and states at or below ECS_RESERVED; pure predicate on a channel the caller already validated (event.h:173-185).
+XF44-0105	evtchn_read_trylock	clean	clean	One-line read_trylock() wrapper; callers handle failure (event.h:126-129).
+XF44-0106	unmap_domain_page	clean	clean	NULL and directmap addresses return early; mapcache slots are zapped before being marked garbage with IRQs off; other checks are debug ASSERTs on Xen-internal pointers (domain_page.c:168-224).
+XF44-0106	unmap_domain_page_global	clean	clean	Directmap addresses return early, vmap addresses go to vunmap(); input is a Xen pointer from map_domain_page_global() (domain_page.c:312-322).
+XF44-0106	domain_page_map_to_mfn	clean	clean	Dispatches directmap, vmap and mapcache addresses; no guest-chosen pointer (domain_page.c:325-338).
+XF44-0107	put_page_and_type_preemptible	clean	clean	Drops the general reference only when the type put completed (rc == 0), matching every caller's -EINTR/-ERESTART handling (asm/mm.h:432-439).
+XF44-0107	mem_sharing_get_nr_saved_mfns	clean	clean	!CONFIG_MEM_SHARING stub returning 0 (asm/mem_sharing.h:110-113).
+XF44-0107	virt_to_page	clean	clean	Converts Xen image or directmap pointers; callers pass Xen-owned pointers only (asm/mm.h:341-352).
+XF44-0108	p2m_recalc_type	clean	clean	Single-gfn wrapper around p2m_recalc_type_range() (p2m.h:862-867).
+XF44-0108	get_gfn_type_access	clean	clean	Locked wrapper (locked = true) around _get_gfn_type_access() (p2m.h:493-498).
+XF44-0108	p2m_is_nestedp2m	clean	clean	Compares the immutable p2m_class (p2m.h:433-436).
+XF44-0109	pv_l1tf_check_l3e	clean	clean	Level-3 wrapper; the behaviour after domain_crash() is in pv_l1tf_check_pte() (X44-0109-01, code-note) (shadow.h:230-233).
+XF44-0109	paging_update_paging_modes	clean	clean	Calls the per-domain hook, which hap_domain_init() always sets for HVM/PVH; the PV caller in arch_set_info_guest() is guarded by paging_mode_enabled() (paging.h:287-290).
+XF44-0109	cacheattr_to_pte_flags	clean	clean	Masks the 3-bit cache attribute into PAT/PCD/PWT only (page.h:364-367).
+XF44-0110	virt_to_maddr	clean	clean	Correct for mapped directmap and Xen image addresses, which is all its callers pass. Its offset-compression result for an unbacked directmap offset is what X44-0106-01 relies on, but that misuse is in the callers (x86_64/page.h:37-49).
+XF44-0110	get_pte_flags	clean	clean	Pure bit extraction of PTE bits 63:52 and 11:0 (x86_64/page.h:104-107).
+XF44-0110	put_pte_flags	clean	clean	Pure inverse placement of those bits (x86_64/page.h:109-112).
+XF44-0111	promote_l1_table	clean	clean	Each entry is checked by get_page_from_l1e(pl1e[i], d, d) or the L1TF check for non-present entries; MMIO flips are applied; every failure unwinds entries [0, i) (mm.c:1317-1366).
+XF44-0111	get_page_from_l3e	clean	clean	Checks l3_disallow_mask() before get_page_and_type_from_mfn(PGT_l2_page_table, preemptible); the linear fallback is a stub returning 0 in this build (mm.c:1142-1162).
+XF44-0111	get_l2_linear_pagetable	clean	clean	!CONFIG_PV_LINEAR_PT stub that always returns 0 (mm.c:741-748, used at 1116).
+XF44-0112	get_page	clean	clean	page_get_owner_and_reference() then owner comparison, dropping the reference on mismatch (mm.c:2563-2580).
+XF44-0112	page_lock_unsafe	clean	clean	Waits for PGT_locked to clear, requires PGT_validated and a non-zero count without overflow, then takes the lock with cmpxchg (mm.c:2045-2064).
+XF44-0112	cleanup_page_mappings	clean	clean	Runs at general count 0, so no foreign set_bit can race; leaves type_info alone on IOMMU unmap failure; flushes the cache when PGT_non_coherent is set. The lost-bit case of X44-0111-01 happens earlier, in _get_page_type() (mm.c:2462-2515).
+XF44-0113	do_mmuext_op	clean	clean	put_old_guest_table() first, guest_handle_okay(), pg_owner must be PV and pass xsm_mmuext_op(XSM_TARGET), currd == pg_owner for every self-only command, HVM callers limited to pin/unpin, references and old_guest_table kept consistent on -EINTR/-ERESTART. The lead defects sit in its callees (vcpumask_to_pcpumask, put_old_guest_table) (mm.c:3450-3984).
+XF44-0113	get_page_type	clean	clean	Non-preemptible wrapper around _get_page_type(); every caller passes a non-preemptible type (mm.c:3156-3164).
+XF44-0113	new_guest_cr3	clean	clean	put_old_guest_table() first, validates the new root with PTF_preemptible before switching CR3, and keeps the old root in old_guest_table with partial = (rc == -ERESTART), which is correct for a full reference (mm.c:3295-3406).
+XF44-0114	virt_to_xen_l1e	clean	clean	Xen-internal page-table helper; handles allocation failure and racing installs under map_pgdir_lock (mm.c:5322-5358).
+XF44-0114	subpage_mmio_map_page	clean	clean	Double-checked lazy ioremap under subpage_ro_lock, unmapping a racing duplicate; only active with sub-page read-only MMIO ranges, which Qubes does not configure (mm.c:5144-5167).
+XF44-0114	do_update_va_mapping	clean	clean	Passes current->domain to __do_update_va_mapping() and recreates the continuation with the same arguments (mm.c:4571-4581).

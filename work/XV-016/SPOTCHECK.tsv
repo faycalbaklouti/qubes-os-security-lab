@@ -1,0 +1,17 @@
+lane	function	reviewer verdict	your verdict	reason
+XF44-0147	pci_disable_msi	clean	clean	6-line dispatcher on msi_attrib.type (msi.c:1204-1210); no independent defect.
+XF44-0147	alloc_msi_entry	clean	clean	Allocates and initializes entry[0..nr-1] (msi.c:479-498); nr==0 ZERO_BLOCK_PTR crash is already raised on caller msi_capability_init (X44-0147-02), though this row's checks text omits the nr==0 precondition.
+XF44-0147	_pci_cleanup_msix	clean	lead	Disagree: reviewer asserts --used_entries runs only once per mapped descriptor and omits caller __pci_enable_msi (msi.c:1020-1025), which calls __pci_disable_msix -> _pci_cleanup_msix without unlinking old_desc so later unmap decrements used_entries a second time, stripping mmio_ro_ranges and zeroing table.first (EXP-U39-02 / tracker advisory 87); lane missed EXP-U39-02 across __pci_enable_msi, __pci_disable_msix, and _pci_cleanup_msix.
+XF44-0149	watchdog_disable	clean	clean	Single-line atomic_inc(&watchdog_disable_count) (nmi.c:455-458); all non-fatal callers are dom0-gated and paired with watchdog_enable().
+XF44-0150	irq_actor_none	clean	clean	Empty cf_check no-op callback (xen/common/irq.c:49-51); no guest data used.
+XF44-0150	irq_startup_none	clean	clean	Constant return 0 cf_check no-op callback (xen/common/irq.c:53-56); no guest data used.
+XF44-0151	iommu_has_cap	clean	clean	Pure read of boot-cached iommu->cap.header with compile-time bit shifts < 32 (iommu.h:346-349); callers verify non-NULL iommu.
+XF44-0151	set_field_in_reg_u32	clean	clean	Unsigned 32-bit bitfield helper (iommu.h:305-313); the mask-as-shift defect at iommu_cmd.c:213 (X44-0153-02) is a caller bug in another chunk.
+XF44-0151	iommu_get_devid_from_cmd	clean	clean	Extracts 16-bit device ID using IOMMU_CMD_DEVICE_ID_MASK (0xFFFFU) and shift 0 (iommu.h:352-356); fits uint16_t cleanly.
+XF44-0153	amd_iommu_flush_all_pages	clean	clean	1-line wrapper calling _amd_iommu_flush_pages with constant INV_IOMMU_ALL_PAGES_ADDRESS and order 0 (iommu_cmd.c:356-359); callee defects tracked in X44-0153-01 and X44-0153-03.
+XF44-0153	amd_iommu_flush_intremap	clean	clean	2-line wrapper sequencing invalidate_interrupt_table and flush_command_buffer (iommu_cmd.c:381-385); poll_slot reentrancy tracked in X44-0153-01.
+XF44-0153	invalidate_iommu_pages	clean	clean	Correctly encodes INVALIDATE_IOMMU_PAGES for orders 0/9/18 and INV_IOMMU_ALL_PAGES_ADDRESS using IOMMU_INV_IOMMU_PAGES_S_FLAG_SHIFT (0) and zeroing cmd[0] (iommu_cmd.c:104-158).
+XF44-0154	iommu_check_ppr_log	clean	clean	Drains PPR log and re-enables ppr_int_en under iommu->lock (iommu_init.c:644-686); Xen never sets DTE.ppr so guests cannot generate PPR log storms, and S3 ppr_log.head desync is tracked in X44-0154-03.
+XF44-0154	iommu_reset_log	clean	clean	Bounded 1000-step wait for log_run==0, disables log, clears RW1C overflow, resets log->head=0, and re-enables under caller iommu->lock inside serialized amd_iommu_irq_tasklet (iommu_init.c:358-396).
+XF44-0154	iommu_msi_ack	clean	clean	Calls irq_complete_move, iommu_msi_mask, and move_masked_irq under desc->lock (iommu_init.c:431-436); no runtime deadlock with enable_iommu (boot / single-CPU IRQ-disabled S3 resume only).
+XF44-0155	amd_iommu_crash_shutdown	clean	clean	Iterates amd_iommu_head calling disable_iommu (iommu_init.c:1587-1593); crash path disabled in Qubes (CONFIG_KEXEC unset, iommu_crash_disable=false) and S3 caller bug tracked in X44-0155-01.

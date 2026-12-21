@@ -1,0 +1,16 @@
+# Bug-Class Checklist: X44-0225 (`tools/libs/light/libxl_dom.c:1466-1535`, r44)
+
+Scope checked: `libxl_userdata_unlink` (1467-1501), `libxl__domain_set_paging_mempool_size` (1503-1527), and trailing lines 1528-1535 (editor local-variables comment).
+
+- a. Sizes, counts and indices from a guest: Checked `libxl__domain_set_paging_mempool_size` (`libxl_dom.c:1508-1516`), where `shadow_memkb` (`uint64_t` `MemKB` from dom0 config) is shifted left by 10 with an unsigned round-trip overflow check (`(shadow_mem >> 10) != d_config->b_info.shadow_memkb`). Checked `libxl_userdata_unlink` (`libxl_dom.c:1467-1501`), which handles no guest sizes, counts, or indices. Leads: none.
+- b. Guest-controlled array indices without nospec: Checked lines 1466-1535; neither function performs array indexing. Leads: none.
+- c. Guest memory double fetch / guest copy helpers: Checked lines 1466-1535; both functions run in dom0 `libxl` and do not read guest memory, xenstore nodes, or QMP replies (`libxl__userdata_path` reads domain UUID from hypervisor `xc_domain_getinfo_single`). Leads: none.
+- d. Locking: Checked `libxl_userdata_unlink` (`libxl_dom.c:1471,1477,1496-1498`): `CTX_LOCK` pairs with `CTX_UNLOCK` and `libxl__lock_domain_userdata` pairs with `if (lock) libxl__unlock_file(lock)` on every return path. Checked `libxl__domain_set_paging_mempool_size` (`libxl_dom.c:1503-1527`): acquires no locks. Leads: none.
+- e. Reference counts: Checked lines 1466-1535; `GC_INIT(ctx)` / `GC_FREE` are balanced in `libxl_userdata_unlink` (`1470,1499`), and `libxl__domain_set_paging_mempool_size` allocates no resources or refcounts. Leads: none.
+- f. Error paths leaving state half-updated: Checked error returns at `libxl_dom.c:1478,1484,1488` and `1511,1519`. All fail cleanly without leaking locks or leaving partial state (`1512` calls `LOGED` rather than `LOGD` on a non-syscall check, logging stale `errno` only on dom0 config overflow). Leads: none.
+- g. Hypercall continuations and preemption: Checked lines 1466-1535; `xc_set_paging_mempool_size` (`1518`) issues one dom0 `XEN_DOMCTL_set_paging_mempool_size` call with no loops or guest-controlled continuations. Leads: none.
+- h. ASSERT(), BUG(), BUG_ON(), domain_crash(), panic() paths: Checked lines 1466-1535; none appear in this chunk. Leads: none.
+- i. Uninitialized data copied to a guest: Checked lines 1466-1535; neither function copies data to a guest. Leads: none.
+- j. 32-bit compat / PV vs HVM vs PVH / other vCPUs: Checked `libxl_x86.c:525-529`, which invokes `libxl__domain_set_paging_mempool_size` only for non-PV domains (HVM and PVH); no compat translation or cross-vCPU state is touched in this chunk. Leads: none.
+- k. XSM: Checked callers of both functions (`tools/xl/xl_vmcontrol.c:423`; `tools/libs/light/libxl_x86.c:526`); both execute only in dom0 toolstack context, not reachable from stub or driver domains. Leads: none.
+- l. Chunk XSA history: Checked `xsa-history.tsv` entries for `tools/libs/light/libxl_dom.c` in upstream git history: XSA-153 (`e294a0c3af9f`, PoD target) and XSA-160 (`40412e3c9972`, PV bootloader unmap) touch earlier functions outside this chunk; XSA-409 (`7c3bbd940dd8`) introduced `libxl__domain_set_paging_mempool_size` here, and follow-up `8746d3e255` added the `uint64_t` shift overflow check at `1511`. Verified the fix at `1503-1527` is complete. Leads: none.

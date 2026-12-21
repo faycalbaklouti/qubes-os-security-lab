@@ -1,0 +1,41 @@
+# Bug-Class Checklist — X44-0202 (`xen/drivers/char/console.c:1-1415`)
+
+Scope note check (`scope.tsv`): class `G` and the reachability note ("guest debug output reaches the console code") are accurate with one clarification: under Qubes defaults (`!CONFIG_VERBOSE_DEBUG`, `!CONFIG_XSM`, x86 `d->is_console == false`), `do_console_io(CONSOLEIO_write)` is blocked at `xsm_console_io()` (`console.c:827`), while HVM and PVH guests reach `guest_printk()` -> `vprintk_common()` -> `printk_prefix_check()` -> `__printk_ratelimit()` -> `console_send()` -> `conring_puts()` via I/O port `0xE9` (`hvm_print_line()`, `xen/arch/x86/hvm/hvm.c:706`). All guest types also reach `printk()`/`vprintk()` on hypervisor error paths and `console_lock_recursive_irqsave()`/`unlock` on domain crash / triple-fault paths.
+
+- **a. Sizes, counts, and indices from a guest:**
+  - Checked `do_console_io()` (`821-870`): `count > INT_MAX` checked (`843`); `CONSOLEIO_read` computes `idx + len > SERIAL_RX_SIZE` (`851`) which wraps in 32-bit unsigned arithmetic if concurrent dom0 readers advance `serial_rx_cons > serial_rx_prod`. Leads: `X44-0202-04`.
+  - Checked `guest_console_write()` (`753-819`, unreachable under Qubes defaults): `kcount` bounded to `127` (`769`), `cons->idx + (kout - kbuf) < ARRAY_SIZE(cons->buf) - 1` (`799`) cannot overflow (`<= 381`), `count -= kcount` strictly decreases (`kcount >= 1`).
+  - Checked `conring_flush()` (`422-451`): allocates `2 * conring_size` (`428`) but never bounds `sofar` in the `while (c != conringp)` copy loop (`435-444`). Leads: `X44-0202-03`.
+  - Checked `conring_puts()` (`363-372`), `read_console_ring()` (`375-416`), `printk_prefix_check()` (`879-910`), `printk_start_of_line()` (`944-998`), `guest_printk()` (`1068-1078`), `do_inc_thresh()` (`323-327`, dom0 keyhandler uncapped increment handled by `loglvl_str` default), and `__printk_ratelimit()` (`1275-1319`, unsigned `ms - last_msg` underflow at `1289`; `lost_str[10]` at `1302` truncates `>= 10^9` safely via `snprintf`). Leads: `X44-0202-01`, `X44-0202-02`.
+- **b. Guest-controlled array indices without speculation barriers (`array_index_nospec`/`evaluate_nospec`):**
+  - Checked every array indexing site: `con_timestamp_mode_2_string[opt_con_timestamp_mode]` (`117`, dom0/boot), `lvl2opt[lower/upper]` (`189`, dom0/boot), `conring[CONRING_IDX_MASK(...)]` (`368, 399, 441`, internal ring counters), `serial_rx_ring[...]` (`637, 855`, dom0-only), `cons->buf[cons->idx]` (`807`, internal length `0..254`). No guest-controlled array index is present. Leads: none.
+- **c. Guest memory access (`copy_from_guest`, `copy_to_guest`, double fetch, `guest_handle_okay`):**
+  - Checked all guest memory copies: `read_console_ring()` (`399`, `copy_to_guest_offset`, dom0-only), `guest_console_write()` (`770`, `copy_from_guest` once into stack `kbuf[128]`, unreachable under Qubes defaults), `do_console_io()` (`855`, `copy_to_guest_offset`, dom0-only). No unchecked `__copy_*` calls and no double fetches. Leads: `X44-0202-04`.
+- **d. Locking, lock ordering, RCU, and teardown races:**
+  - Checked `console_lock` vs `ratelimit_lock`: `vprintk_common()` (`1014`) -> `printk_prefix_check()` (`909`) -> `__printk_ratelimit()` (`1288`) acquires `console_lock` then `ratelimit_lock`; `__printk_ratelimit()` unlocks `ratelimit_lock` (`1299`) before acquiring `console_lock` (`1306`), avoiding AB-BA deadlock.
+  - Checked `cons->lock` -> `console_lock`: consistent order in `guest_console_write()` (`796-811`) and `hvm_print_line()` (`hvm.c:586-596`), both vCPU context only.
+  - Checked missing locks: `conring_flush()` (`433-446`) reads `conringc`/`conringp` and calls `console_send()` (invoking lockless `video_puts()`) without `console_lock`; `read_console_ring()` (`408`) resets `conringc` using stale local `p` instead of `conringp`; `do_console_io(CONSOLEIO_read)` (`847-862`) updates `serial_rx_cons` without locking.
+  - Checked RCU domain locking in `console_get_domain()` (`546-563`), `console_put_domain()` (`565-569`), and `console_switch_input()` (`595-604`): balanced on all paths. Leads: `X44-0202-03`, `X44-0202-04`.
+- **e. Reference counts:**
+  - Checked RCU domain references in `console_get_domain()` (`553-562`), `__serial_rx()` (`626-660`), and `console_switch_input()` (`595-605`). No page, domain refcount, or grant map counts exist in `console.c`. Leads: none.
+- **f. Error paths leaving state half-updated:**
+  - Checked `_parse_loglvl()` (`245-253`, dom0-only, mutates thresholds before returning `-EINVAL` on trailing text), `conring_flush()` (`429-431`, clean `-ENOMEM`), `guest_console_write()` (`770-771`, clean `-EFAULT`), and `do_console_io(CONSOLEIO_read)` (`855-859`, dom0-only, partial consumption before `-EFAULT`). Leads: none.
+- **g. Hypercall continuations and preemption:**
+  - Checked `guest_console_write()` (`764-767`): preempts after every `<= 127`-byte chunk with `hypercall_create_continuation(__HYPERVISOR_console_io, "iih", CONSOLEIO_write, count, buffer)` and strictly decreasing `count` (`815`); unreachable by untrusted guests under Qubes defaults.
+  - Checked `do_console_io(CONSOLEIO_read)` (`847-862`): bounded to 128 bytes absent `X44-0202-04`. Leads: none.
+- **h. `ASSERT()`, `BUG()`, `BUG_ON()`, `domain_crash()`, `panic()`:**
+  - Checked `ASSERT(rspin_is_locked(&console_lock))` at `365` and `745`: satisfied by all callers (`conring_flush` omits `CONSOLE_RING`).
+  - Checked `BUG_ON(order == 0)` at `476`: `__init` boot-only.
+  - Checked `panic()` (`1338-1377`): fatal abort handler itself, not called on guest input inside `console.c`. Leads: none.
+- **i. Uninitialised data copied to a guest:**
+  - Checked `read_console_ring()` (`399`, dom0) and `do_console_io(CONSOLEIO_read)` (`855`, dom0): normal paths copy only written ring bytes; `X44-0202-04` can read past `serial_rx_ring[128]` into adjacent `.bss`. Leads: `X44-0202-04`.
+- **j. 32-bit compat translation, PV/HVM/PVH paths, and multi-vCPU state:**
+  - Checked `hypercall-defs.c:250`: `do_console_io` uses identical scalar/handle arguments across PV, HVM, PVH, and compat32; blocked at `xsm_console_io` for untrusted guests.
+  - Checked PV vs HVM/PVH: HVM and PVH guests both get port `0xE9` (`hvm_print_line`, `hvm.c:706`) -> `guest_printk()` -> `vprintk_common()`; PV stub domains do not.
+  - Checked multi-vCPU state: `vprintk_common` uses per-CPU `state` (`1007`), while `__printk_ratelimit` reads per-CPU `NOW()` outside `ratelimit_lock` (`1282`). Leads: `X44-0202-01`, `X44-0202-02`, `X44-0202-03`, `X44-0202-04`.
+- **k. XSM checks (stub domains and driver domains):**
+  - Checked `do_console_io()` (`827`) -> `xsm_console_io()` (`xen/include/xsm/dummy.h:257-268`): rejects all non-dom0 domains (HVM, PVH, PV stubdom, PCI driver domains) with `-EPERM` under Qubes defaults (`!CONFIG_XSM`, `!CONFIG_VERBOSE_DEBUG`, x86 `!d->is_console`).
+  - Checked `read_console_ring()` (`sysctl.c:49`) and hypfs/runtime param setters (`hypfs.c:687`): all enforce `XSM_PRIV`.
+  - Checked `hvm_print_line()` (`hvm.c:706`): no XSM check; relies on `XENLOG_G_DEBUG` filtering bypassed by `X44-0202-01`. Leads: `X44-0202-01`.
+- **l. XSA history:**
+  - `xsa-history.tsv` records no prior XSAs for `xen/drivers/char/console.c`. Leads: none.

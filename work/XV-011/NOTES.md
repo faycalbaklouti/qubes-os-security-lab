@@ -30,3 +30,7 @@ completed:
 - Generated reproducible clean-row sample with `shuf -n 3 --random-source=<(yes 011)` for all 10 lanes (22 rows total: XF44-0094 has 2 clean, XF44-0095 has 0 clean, XF44-0101 has 2 clean, other 7 lanes have 3 sampled each). Saved to tmp/mech/spotcheck_sample.tsv.
 - Gathered raw xsa-history.tsv, earlier-reviews.tsv, r43-vs-r44 diffs, dev-qubes (119f9b8f47) diffs, and tracker/earlier-lane grep hits for the 5 target files into tmp/mech/.
 next: ending this fallback turn with a short wake monitor so refusal-fallback restores ai-gateway-anthropic/claude-opus-5-5 (max) to continue lead verification from X44-0095-01.
+
+## Final deliverable sync (2026-12-21T04:11:28Z)
+model: ai-gateway/gemini/gemini-4-carbon (availability fallback during refusal-fallback episode; X44-0094-01..03 verified earlier by ai-gateway-anthropic/claude-opus-5-5)
+deliverables synced to R/XV-011/: VERIFY.md (20 leads), VARIANTS.md (3 variants, 55 xenidx runs in variants/xenidx-runs.txt), SPOTCHECK.tsv (25/25 clean agreement), REDO.tsv (0 redos), SUMMARY.md, followed by STATUS last.

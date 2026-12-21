@@ -1,0 +1,43 @@
+# XV-014: similar-code search for the leads of XF44-0125 to XF44-0134
+
+No lead was refuted, so all 32 got a search. I ran 20 `xenidx.py similar` runs, one per lead function (leads in the same function share it), and 64 `query` runs, two per lead, each `-k 12` on r44. They ran in one index load through `xenidx.Index` and `Encoder`, with the model and index unchanged. All 1,008 hits are in `xenidx-runs.tsv` in this lane dir (columns: kind, lead or function, rank, score, path, function, start, end). I read the top hits of every run and followed each lead's pattern with greps, listed under "Checked and set aside".
+
+Two new locations came out of it. Both are copies of the X44-0134-01 pattern that the Qubes x86 build doesn't compile.
+
+## LEAD V-014-01 | xen/common/page_alloc.c:2098 | alloc_color_heap_page() also skips accumulate_tlbflush() under MEMF_no_tlbflush and then clears need_tlbflush in init_free_page_fields()
+
+VERDICT V-014-01: refuted
+
+- Code: the cache-colouring allocator has the same order as `alloc_heap_pages()`: the flush state is gathered only without `MEMF_no_tlbflush` (`:2098-2099`), and `init_free_page_fields()` then zeroes the union holding `need_tlbflush`. So `populate_physmap()`'s deferred check would see nothing for a coloured domain either.
+- Why refuted: `alloc_color_heap_page()` is built only with `CONFIG_LLC_COLORING`, which only Arm64 can select (`arch/arm/Kconfig:85`). It is `built=no` in `functions/r44/xen/common/page_alloc.c.tsv` and absent from the Qubes `xen/.config`. A fix for X44-0134-01 should still cover it; the XSA-511 patch does (`ed7e656e6c` changes both allocators).
+
+## LEAD V-014-02 | xen/common/page_alloc.c:3030 | prepare_staticmem_pages() skips the TLB flush under MEMF_no_tlbflush, and populate_physmap()'s static-memory branch has no deferred flush at all
+
+VERDICT V-014-02: refuted
+
+- Code: `prepare_staticmem_pages()` gathers the flush state only without `MEMF_no_tlbflush` (`:3030-3032`). In `populate_physmap()`, the static-memory branch (`memory.c:320-341`) never reaches the deferred `accumulate_tlbflush()` loop (`:399-404`), which sits in the other branch. So during creation, reserved pages would get no flush at all.
+- Why refuted: static memory is an Arm dom0less feature (`CONFIG_STATIC_MEMORY`, not in the Qubes `xen/.config`). `prepare_staticmem_pages()` is `built=no` in r44.
+
+## Checked and set aside
+
+- **X44-0125-01/02, X44-0132-03 (free before the deferred P2M flush):** the callers of `guest_remove_page()` are `decrease_reservation()` (`memory.c:618`, no outer P2M lock; fixed by XSA-535 part 1), `p2m_add_foreign()` and `xenmem_add_to_physmap_one()` (XSA-535 parts 3 and 2). The copy "from guest_remove_page()" in `p2m_pod_set_cache_target()` (`p2m-pod.c:242-262`) frees pages from the PoD cache, which are not mapped in the P2M, and only dom0 reaches it (`XENMEM_set_pod_target`, `XSM_PRIV`). The other hits (`p2m_free_ptp`, `hap_free_p2m_page`, `hvm_unmap_guest_frame`, the FIFO event-channel unmap) don't free guest RAM under a deferred flush.
+- **X44-0125-03 (replacing special P2M entries):** `p2m_add_page()`, `set_typed_p2m_entry()` and `p2m_change_type_one()` already refuse special types, and `replace_grant_p2m_mapping()` checks the grant type. Upstream `4565af2182` covers the two functions of the lead.
+- **X44-0125-04 (status frames moved without the grant lock):** the grant-table hits are the status-frame helpers that XSA-540 changes. None is reachable with grant tables v1, the Qubes default.
+- **X44-0125-05 (foreign entry removal without a reference):** `XENMEM_remove_from_physmap` holds a reference. `p2m_teardown()` runs after this loop and frees tables without `p2m_entry_modify()`. The superpage-replacement case belongs to X44-0108-02 (XV-012).
+- **X44-0126-01, X44-0131-01 (domain lookup before XSM):** the same answer comes from `evtchn_alloc_unbound()`, `evtchn_status()`, `XENMEM_exchange`, `XENMEM_current_reservation`, `XENMEM_add_to_physmap` and the grant-table queries. These are the class already recorded as X44-0016-01/02 (XV-002) and V-001B-01/02, not new locations.
+- **X44-0126-02 (M2P write without a reference):** every other runtime `set_gpfn_from_mfn()` caller holds a page reference or the P2M lock (the hits `put_page`, `put_pt_page` and `promote_l1_table` don't write the M2P). Advisory 22 already lists them.
+- **X44-0129-01, X44-0133-01, X44-0130-04, X44-0132-08 (host data without a privilege check):** I checked every `XENMEM_*` case of `do_memory_op()`, `arch_memory_op()` and `subarch_memory_op()`. `XENMEM_machine_memory_map` and `XENMEM_set_pod_target` check `XSM_PRIV` (`mm.c:4846,4938`), `XENMEM_claim_pages` too (`memory.c:1837`). `XENMEM_get_sharing_freed_pages` has no data with `CONFIG_MEM_SHARING` off, and `XENMEM_maximum_ram_page` returns `max_page` by design for PV guests. Only `XENMEM_reserved_device_memory_map` and `XENMEM_machphys_mfn_list` are left, and both are already leads. The IOMMU-side leads of the same call are X44-0157-02, X44-0159-02, X44-0162-01 and X44-0162-02 in other chunks.
+- **X44-0130-02 (unrate-limited host printk):** I grepped plain `printk("` and host-level `printk(XENLOG_ERR|WARNING|INFO` in the memory, grant, event-channel, P2M, HAP, HVM, dm_op and domain code. The other hits are boot, keyhandler and toolstack paths, one-per-domain teardown messages (`p2m.c:2167`, `domain.c:1725`), an invariant warning with `WARN()` (`hap.c:313`), and a message after which the domain crashes (`hvm.c:1955`). None repeats on a guest's request. `gdprintk()` and `dprintk()` are compiled out in release builds, and `gprintk()` is rate-limited.
+- **X44-0130-03 (compat copy missing a native change):** `get_reserved_device_memory()` is the only callback duplicated in `compat/memory.c`. The reverse divergence (compat checks the `nr_exchanged` alignment and native doesn't) is X44-0132-06.
+- **X44-0130-05, -07 (continuation encoding in compat):** the "force it to restart" and "cannot cancel the continuation" paths occur only in `compat/memory.c` (`:527-531,686-688`). `XENMEM_acquire_resource` masks `cmd` correctly (`:444`), and the other compat cases pass progress that their native ops accept.
+- **X44-0130-06 (32-bit end-index wrap):** the hits (`xenmem_add_to_physmap_batch`, `modified_memory`, `evtchn_fifo_expand_array`) bound their counters before adding. V-002-01 (XV-002) covers the large-`nr_exchanged` compat handle arithmetic.
+- **X44-0130-08 (missing copy-back):** among the compat memory cases, only `XENMEM_access_op` returns a value through a translated struct without copying it back. `XENMEM_add_to_physmap` keeps its progress in `cmd`, and `_batch` writes its error array through the original handle.
+- **X44-0131-02 (ring pointer freed under RCU readers):** `vm_event_domctl()` pauses the target before `vm_event_disable()`, so the target's own vCPU paths can't race it. `mem_access_memop()` is the only remote reader.
+- **X44-0132-01 (stash reused after the creation flag flips):** the `hap_set_allocation()` and `paging_set_allocation()` hits are dom0 preemption paths with their own locks. No other user of `pending_scrub` exists.
+- **X44-0132-02, X44-0133-02 (PoD at MAX_ORDER):** `guest_physmap_mark_populate_on_demand()` and `p2m_pod_demand_populate()` are the code EXP-U4-04 already measured.
+- **X44-0132-05 (tot_pages on the exchange fail path):** `gnttab_transfer()` steals with reference counting and corrects `tot_pages` and the domain reference when `assign_pages()` fails (`grant_table.c:2339,2431-2467`). No other caller of `steal_page(..., MEMF_no_refcount)` exists.
+- **X44-0132-06 (rounded-down chunk start):** the range-check hits (xenstored, EFI, NUMA, vPCI) have no rounding between check and use.
+- **X44-0132-07 (partial IOTLB flush):** the IOMMU flush hits are the flush implementations that XSA-537 calls. None suppresses flushes across a batch.
+- **X44-0132-09 (frames without references):** `gnttab_acquire_resource()` and `acquire_vmtrace_buf()` feed the same translated branch of `acquire_resource()`, so they are the same lead. `p2m_add_foreign()` takes the reference with `get_page_from_gfn(fdom)`.
+- **X44-0133-03 (`ASSERT_UNREACHABLE()` on a new error):** the callers of `check_get_page_from_gfn()` are `prepare_ring_for_helper()` (passes the error on), `get_paged_frame()` and `hvmemul_acquire_page()`, which tracker 11327-09 already covers.
+- **X44-0134-01, -02 (TLB flush and scrub order):** the flush-helper hits (`gnttab_flush_tlb`, `p2m_unlock_and_tlb_flush`, `hap` flushes) flush unconditionally. X44-0137-02 (chunk X44-0137, no XV verdict yet) is the same defect as X44-0134-01. The two copies outside `alloc_heap_pages()` are V-014-01 and V-014-02 above.
