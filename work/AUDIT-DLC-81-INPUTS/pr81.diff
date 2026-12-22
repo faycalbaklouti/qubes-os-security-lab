@@ -1,0 +1,1187 @@
+diff --git a/Makefile b/Makefile
+index cd8200c..720db80 100644
+--- a/Makefile
++++ b/Makefile
+@@ -24,6 +24,8 @@ install:
+ 	install -m 0755 qubesappmenus/qubes.SyncAppMenus $(DESTDIR)/etc/qubes-rpc/
+ 	install -m 0755 qubesappmenus/qubes.UpdateAppMenusFor $(DESTDIR)/etc/qubes-rpc/
+ 	install -m 0755 qubesappmenus/qubes.RemoveAppMenusFor $(DESTDIR)/etc/qubes-rpc/
++	install -m 0755 qubesappmenus/qubes.GetAppMenuTemplates $(DESTDIR)/etc/qubes-rpc/
++	install -D -m 0644 qubesappmenus/90-default-appmenus.policy $(DESTDIR)/etc/qubes/policy.d/90-default-appmenus.policy
+ 
+ 	$(MAKE) -C qubes-menus install
+ 
+diff --git a/Makefile.builder b/Makefile.builder
+deleted file mode 100644
+index 271ec44..0000000
+--- a/Makefile.builder
++++ /dev/null
+@@ -1,2 +0,0 @@
+-RPM_SPEC_FILES := rpm_spec/desktop-linux-common.spec
+-DEBIAN_BUILD_DIRS := debian
+diff --git a/debian/control b/debian/control
+index 44fc600..15126ef 100644
+--- a/debian/control
++++ b/debian/control
+@@ -19,7 +19,7 @@ Architecture: any
+ Depends:
+  python3-qubesimgconverter,
+  python3-xdg,
+- qubes-core-admin-client (>= 4.1.14),
++ qubes-core-admin-client (>= 4.4.3),
+  ${python3:Depends},
+  ${misc:Depends}
+ Description: Common code used for multiple desktop environments in Qubes
+diff --git a/debian/qubes-desktop-linux-common.install b/debian/qubes-desktop-linux-common.install
+index d5341f1..dc8cb70 100644
+--- a/debian/qubes-desktop-linux-common.install
++++ b/debian/qubes-desktop-linux-common.install
+@@ -9,3 +9,5 @@ usr/lib/python3/dist-packages/qubesappmenusext/*
+ etc/qubes-rpc/qubes.SyncAppMenus
+ etc/qubes-rpc/qubes.UpdateAppMenusFor
+ etc/qubes-rpc/qubes.RemoveAppMenusFor
++etc/qubes-rpc/qubes.GetAppMenuTemplates
++etc/qubes/policy.d/90-default-appmenus.policy
+diff --git a/doc/tools/qvm-appmenus.rst b/doc/tools/qvm-appmenus.rst
+index 7bbbfec..06de8af 100644
+--- a/doc/tools/qvm-appmenus.rst
++++ b/doc/tools/qvm-appmenus.rst
+@@ -53,7 +53,10 @@ OPTIONS
+     The applications are listed as hyphen-separated pairs consisting of file name and application name.
+ 
+ --file-field FIELDNAME
+-    .desktop file field to append to output for --get-available; can be used multiple times for multiple fields. This option changes output format to pipe-("|") separated.
++    .desktop file field to append to output for --get-available; can be used multiple times for multiple fields. This option changes output format to pipe-("|") separated. An Icon field is given as the path of the icon file.
++
++--export-templates
++    Write a tar archive of the menu templates and icons of the VM to standard output, for the qubes.GetAppMenuTemplates service. Only in dom0, and only for a caller that is or shows the VM or a VM based on it.
+ 
+ AUTHORS
+ =======
+diff --git a/icons/black.png b/icons/black.png
+deleted file mode 100644
+index 9095231..0000000
+Binary files a/icons/black.png and /dev/null differ
+diff --git a/icons/blue.png b/icons/blue.png
+deleted file mode 100644
+index 6a19410..0000000
+Binary files a/icons/blue.png and /dev/null differ
+diff --git a/icons/credits-crystal-icons b/icons/credits-crystal-icons
+deleted file mode 100644
+index 92a54bb..0000000
+--- a/icons/credits-crystal-icons
++++ /dev/null
+@@ -1,10 +0,0 @@
+-++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+-This copyright and license notice covers the images in this directory.
+-************************************************************************
+-
+-TITLE:	Crystal Project Icons
+-AUTHOR:	Everaldo Coelho
+-SITE:	http://www.everaldo.com
+-CONTACT: <email>
+-
+-Copyright (c)  2006-2007  Everaldo Coelho.
+diff --git a/icons/credits-gnome-icons b/icons/credits-gnome-icons
+deleted file mode 100644
+index 867d280..0000000
+--- a/icons/credits-gnome-icons
++++ /dev/null
+@@ -1 +0,0 @@
+-dom0-update-avail icon from gnome-packagekit project distributed under GPLv2
+diff --git a/icons/credits-padlock-icons b/icons/credits-padlock-icons
+deleted file mode 100644
+index 9098c41..0000000
+--- a/icons/credits-padlock-icons
++++ /dev/null
+@@ -1 +0,0 @@
+-Color padlock images downloaded from www.openclipart.org
+diff --git a/icons/dispvm-black.png b/icons/dispvm-black.png
+deleted file mode 100644
+index 2896be7..0000000
+Binary files a/icons/dispvm-black.png and /dev/null differ
+diff --git a/icons/dispvm-blue.png b/icons/dispvm-blue.png
+deleted file mode 100644
+index 77fc3e3..0000000
+Binary files a/icons/dispvm-blue.png and /dev/null differ
+diff --git a/icons/dispvm-gray.png b/icons/dispvm-gray.png
+deleted file mode 100644
+index dfd79c2..0000000
+Binary files a/icons/dispvm-gray.png and /dev/null differ
+diff --git a/icons/dispvm-green.png b/icons/dispvm-green.png
+deleted file mode 100644
+index 55325f1..0000000
+Binary files a/icons/dispvm-green.png and /dev/null differ
+diff --git a/icons/dispvm-orange.png b/icons/dispvm-orange.png
+deleted file mode 100644
+index 68197f6..0000000
+Binary files a/icons/dispvm-orange.png and /dev/null differ
+diff --git a/icons/dispvm-padlock-layers.xcf b/icons/dispvm-padlock-layers.xcf
+deleted file mode 100644
+index 36cf2fb..0000000
+Binary files a/icons/dispvm-padlock-layers.xcf and /dev/null differ
+diff --git a/icons/dispvm-purple.png b/icons/dispvm-purple.png
+deleted file mode 100644
+index 71a9877..0000000
+Binary files a/icons/dispvm-purple.png and /dev/null differ
+diff --git a/icons/dispvm-red.png b/icons/dispvm-red.png
+deleted file mode 100644
+index 43f397d..0000000
+Binary files a/icons/dispvm-red.png and /dev/null differ
+diff --git a/icons/dispvm-yellow.png b/icons/dispvm-yellow.png
+deleted file mode 100644
+index 5fa5326..0000000
+Binary files a/icons/dispvm-yellow.png and /dev/null differ
+diff --git a/icons/dom0-update-avail.png b/icons/dom0-update-avail.png
+deleted file mode 100644
+index 95a86cb..0000000
+Binary files a/icons/dom0-update-avail.png and /dev/null differ
+diff --git a/icons/gray.png b/icons/gray.png
+deleted file mode 100644
+index 3a979eb..0000000
+Binary files a/icons/gray.png and /dev/null differ
+diff --git a/icons/green.png b/icons/green.png
+deleted file mode 100644
+index fb0f549..0000000
+Binary files a/icons/green.png and /dev/null differ
+diff --git a/icons/netvm.png b/icons/netvm.png
+deleted file mode 100644
+index bafb6c6..0000000
+Binary files a/icons/netvm.png and /dev/null differ
+diff --git a/icons/orange.png b/icons/orange.png
+deleted file mode 100644
+index 1ec4231..0000000
+Binary files a/icons/orange.png and /dev/null differ
+diff --git a/icons/purple.png b/icons/purple.png
+deleted file mode 100644
+index 0076bfa..0000000
+Binary files a/icons/purple.png and /dev/null differ
+diff --git a/icons/red.png b/icons/red.png
+deleted file mode 100644
+index 240f7fc..0000000
+Binary files a/icons/red.png and /dev/null differ
+diff --git a/icons/template.png b/icons/template.png
+deleted file mode 100644
+index 996640c..0000000
+Binary files a/icons/template.png and /dev/null differ
+diff --git a/icons/yellow.png b/icons/yellow.png
+deleted file mode 100644
+index 878cc60..0000000
+Binary files a/icons/yellow.png and /dev/null differ
+diff --git a/qubesappmenus/90-default-appmenus.policy b/qubesappmenus/90-default-appmenus.policy
+new file mode 100644
+index 0000000..4d1dfbf
+--- /dev/null
++++ b/qubesappmenus/90-default-appmenus.policy
+@@ -0,0 +1,6 @@
++## Do not modify this file, create a new policy file with a lower number in the
++## filename instead. For example `30-user.policy`.
++
++## qvm-appmenus checks the caller shows the qube
++
++qubes.GetAppMenuTemplates * @anyvm dom0 allow
+diff --git a/qubesappmenus/__init__.py b/qubesappmenus/__init__.py
+index c163a62..3902948 100644
+--- a/qubesappmenus/__init__.py
++++ b/qubesappmenus/__init__.py
+@@ -22,12 +22,16 @@
+ 
+ """Handle menu entries for starting applications in qubes"""
+ import contextlib
++import io
++import re
+ import subprocess
+ import sys
+ import os
+ import os.path
+ import shutil
+ import logging
++import tarfile
++import tempfile
+ 
+ import itertools
+ import importlib.resources
+@@ -41,6 +45,8 @@
+ import qubesimgconverter
+ 
+ basedir = os.path.join(xdg.BaseDirectory.xdg_data_home, 'qubes-appmenus')
++qubes_base_dir = '/var/lib/qubes'
++template_file_re = re.compile(r"\A[a-zA-Z0-9_-][a-zA-Z0-9._-]*\Z")
+ 
+ def vm_name_escape(vm_name: str) -> str:
+     """Escape a VM name for use in a .desktop file name"""
+@@ -72,10 +78,65 @@ class AppmenusSubdirs:
+ class Appmenus(object):
+     """Main class for menu entries handling"""
+ 
++    def __init__(self):
++        self._fetched = set()
++
+     qubes_vm_desktop = 'org.qubes-os.vm'
+     qubes_dispvm_desktop = 'org.qubes-os.dispvm'
+     qubes_vm_desktop_settings = 'org.qubes-os.qubes-vm-settings'
+ 
++    @staticmethod
++    def store_dir(vm):
++        """
++        Directory of a qube in dom0, keeping its menu templates
++        """
++        subdir = 'vm-templates' if vm.klass == 'TemplateVM' else 'appvms'
++        return os.path.join(qubes_base_dir, subdir, vm.name)
++
++    def source_dir(self, vm):
++        """
++        Directory with the menu templates and icons of a qube
++        """
++        if vm.app.local_name == 'dom0':
++            store = self.store_dir(vm)
++            if os.path.isdir(os.path.join(store,
++                    AppmenusSubdirs.templates_subdir)):
++                return store
++        else:
++            self.fetch_templates(vm)
++        return os.path.join(basedir, vm.name)
++
++    def fetch_templates(self, vm):
++        """
++        Refresh the local menu templates and icons of a qube from dom0
++        """
++        if vm.name in self._fetched:
++            return
++        self._fetched.add(vm.name)
++        dest = os.path.join(basedir, vm.name)
++        try:
++            proc = vm.app.run_service(
++                'dom0', 'qubes.GetAppMenuTemplates+' + vm.name,
++                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
++                stderr=subprocess.DEVNULL)
++            data, _ = proc.communicate()
++            if proc.returncode != 0:
++                raise qubesadmin.exc.QubesException(
++                    'Failed to get menu templates of {}'.format(vm.name))
++            os.makedirs(dest, exist_ok=True)
++            with tempfile.TemporaryDirectory(dir=dest, prefix='.fetch-') \
++                    as tmp:
++                extract_templates(io.BytesIO(data), tmp)
++                for subdir in (AppmenusSubdirs.templates_subdir,
++                               AppmenusSubdirs.template_icons_subdir):
++                    path = os.path.join(dest, subdir)
++                    if os.path.exists(path):
++                        os.rename(path, os.path.join(tmp, subdir + '.old'))
++                    os.rename(os.path.join(tmp, subdir), path)
++        except (OSError, tarfile.TarError,
++                qubesadmin.exc.QubesException) as e:
++            vm.log.debug('Using local menu templates of %s: %s', vm.name, e)
++
+     def templates_dirs(self, vm, template=None):
+         """
+ 
+@@ -83,7 +144,7 @@ def templates_dirs(self, vm, template=None):
+         :type template: qubes.vm.qubesvm.QubesVM
+         """
+         dirs = []
+-        my_dir = os.path.join(basedir, vm.name,
++        my_dir = os.path.join(self.source_dir(vm),
+                               AppmenusSubdirs.templates_subdir)
+         dirs.append(my_dir)
+         if template:
+@@ -95,7 +156,7 @@ def templates_dirs(self, vm, template=None):
+     def template_icons_dirs(self, vm):
+         """Directory for not yet colore icons"""
+         dirs = []
+-        my_dir = os.path.join(basedir, vm.name,
++        my_dir = os.path.join(self.source_dir(vm),
+                               AppmenusSubdirs.template_icons_subdir)
+         dirs.append(my_dir)
+         if hasattr(vm, 'template'):
+@@ -220,6 +281,13 @@ def get_available(self, vm, fields=None, template=None):
+                             field_values[field_name] = value
+             if name is None:
+                 continue
++            icon = field_values.get('Icon', '')
++            prefix = '%VMDIR%/' + AppmenusSubdirs.icons_subdir + '/'
++            if icon.startswith(prefix):
++                field_values['Icon'] = os.path.join(
++                    os.path.dirname(os.path.dirname(filename)),
++                    AppmenusSubdirs.template_icons_subdir,
++                    icon[len(prefix):])
+             result = [os.path.basename(filename), name]
+             if fields:
+                 for field in fields:
+@@ -607,15 +675,13 @@ def appmenus_init(self, vm, src=None):
+                 src = vm.template
+             except AttributeError:
+                 pass
+-        own_templates_dir = os.path.join(prefix_dir,
++        own_templates_dir = os.path.join(self.source_dir(vm),
+                                          AppmenusSubdirs.templates_subdir)
+         own_template_icons_dir = os.path.join(
+-            prefix_dir, AppmenusSubdirs.template_icons_subdir)
++            self.source_dir(vm), AppmenusSubdirs.template_icons_subdir)
+         if src is None:
+             os.makedirs(own_templates_dir, exist_ok=True)
+-            os.makedirs(os.path.join(prefix_dir,
+-                                     AppmenusSubdirs.template_icons_subdir),
+-                        exist_ok=True)
++            os.makedirs(own_template_icons_dir, exist_ok=True)
+ 
+             vm.log.info("Creating appmenus directory: {0}".format(
+                 own_templates_dir))
+@@ -627,14 +693,17 @@ def appmenus_init(self, vm, src=None):
+                 qubes_start_f.write(data)
+ 
+         source_whitelist_filename = 'vm-' + AppmenusSubdirs.whitelist
+-        if src and ('default-menu-items' in src.features or os.path.exists(
++        default_menu_items = None
++        if src:
++            default_menu_items = src.features.get_if_allowed(
++                'default-menu-items')
++        if default_menu_items is not None or (src and os.path.exists(
+                 os.path.join(prefix_dir, source_whitelist_filename))):
+             vm.log.info("Creating default whitelisted apps list: {0}".
+                         format(prefix_dir + '/' + AppmenusSubdirs.whitelist))
+             if 'menu-items' not in vm.features:
+-                if 'default-menu-items' in src.features:
+-                    vm.features['menu-items'] = \
+-                        src.features['default-menu-items']
++                if default_menu_items is not None:
++                    vm.features['menu-items'] = default_menu_items
+                 else:
+                     self.set_whitelist(vm, retrieve_list(os.path.join(
+                         prefix_dir, source_whitelist_filename)))
+@@ -777,6 +846,10 @@ def appmenus_update(self, vm, force=False):
+     help='Get default list of applications to include in menu '
+          'for VMs based on this template'
+ )
++parser.add_argument(
++    '--export-templates', action='store_true',
++    help='Write a tar archive of the menu templates and icons of the qube '
++         'to stdout, for the qubes.GetAppMenuTemplates service in dom0')
+ parser.add_argument(
+     '--source', action='store', default=None,
+     help='Source VM to copy data from (for --init option)')
+@@ -804,6 +877,71 @@ def appmenus_update(self, vm, force=False):
+     help='VMs on which perform requested actions')
+ 
+ 
++def extract_templates(stream, dest):
++    """
++    Extract menu templates and icons of a qube from a tar archive
++    """
++    subdirs = (AppmenusSubdirs.templates_subdir,
++               AppmenusSubdirs.template_icons_subdir)
++    for subdir in subdirs:
++        os.makedirs(os.path.join(dest, subdir), exist_ok=True)
++    with tarfile.open(fileobj=stream, mode='r|') as tar:
++        for member in tar:
++            path = member.name.rstrip('/').split('/')
++            if member.isdir() and len(path) == 1 and path[0] in subdirs:
++                continue
++            if not member.isfile() or len(path) != 2 \
++                    or path[0] not in subdirs \
++                    or not template_file_re.match(path[1]):
++                raise qubesadmin.exc.QubesException(
++                    'Invalid archive entry: {!r}'.format(member.name))
++            with tar.extractfile(member) as f_src, \
++                    open(os.path.join(dest, *path), 'wb') as f_dst:
++                shutil.copyfileobj(f_src, f_dst)
++
++
++def templates_archive(source):
++    """
++    Tar archive of the menu templates and icons in a directory
++    """
++    data = io.BytesIO()
++    with tarfile.open(fileobj=data, mode='w') as tar:
++        for subdir in (AppmenusSubdirs.templates_subdir,
++                       AppmenusSubdirs.template_icons_subdir):
++            path = os.path.join(source, subdir)
++            if not os.path.isdir(path):
++                continue
++            for name in sorted(os.listdir(path)):
++                file_path = os.path.join(path, name)
++                if os.path.islink(file_path) \
++                        or not os.path.isfile(file_path) \
++                        or not template_file_re.match(name):
++                    continue
++                info = tar.gettarinfo(file_path, arcname=subdir + '/' + name)
++                info.uid = info.gid = 0
++                info.uname = info.gname = ''
++                with open(file_path, 'rb') as template_file:
++                    tar.addfile(info, template_file)
++    return data.getvalue()
++
++
++def templates_allowed(vm, caller):
++    """
++    Whether caller is or shows vm or a qube based on it
++    """
++    if caller in (None, 'dom0'):
++        return True
++    for qube in vm.app.domains:
++        guivm = getattr(qube, 'guivm', None)
++        if qube.name != caller and (guivm is None or guivm.name != caller):
++            continue
++        while qube is not None:
++            if qube.name == vm.name:
++                return True
++            qube = getattr(qube, 'template', None)
++    return False
++
++
+ def retrieve_list(path):
+     """Helper function to retrieve data from given path, or stdin if '-'
+     specified, then return it as a list of lines.
+@@ -860,6 +998,15 @@ def main(args=None, app=None):
+                     vm = args.app.domains[vm]
+                 except KeyError:
+                     parser.error("'{0}' is not an existing qube".format(vm))
++            if args.export_templates:
++                caller = os.environ.get('QREXEC_REMOTE_DOMAIN')
++                if args.app.local_name != 'dom0' \
++                        or not templates_allowed(vm, caller):
++                    parser.error("Cannot give menu templates of '{}' to "
++                                 "'{}'".format(vm.name, caller))
++                sys.stdout.buffer.write(
++                    templates_archive(appmenus.source_dir(vm)))
++                sys.stdout.buffer.flush()
+             if args.init:
+                 appmenus.appmenus_init(vm, src=args.source)
+             if args.get_whitelist:
+diff --git a/qubesappmenus/qubes.GetAppMenuTemplates b/qubesappmenus/qubes.GetAppMenuTemplates
+new file mode 100755
+index 0000000..0ddc060
+--- /dev/null
++++ b/qubesappmenus/qubes.GetAppMenuTemplates
+@@ -0,0 +1,15 @@
++#!/bin/sh
++
++if [ -z "$1" ]; then
++    echo "Missing argument (VM name)" >&2
++    exit 2
++fi
++
++if [ $(id -u) -eq 0 ]; then
++    user=$(getent group qubes|cut -d: -f4|cut -d, -f1)
++    if [ -n "$user" ]; then
++        exec /usr/sbin/runuser -u "$user" -- /usr/bin/qvm-appmenus --export-templates -- "$1"
++    fi
++else
++    exec /usr/bin/qvm-appmenus --export-templates -- "$1"
++fi
+diff --git a/qubesappmenus/receive.py b/qubesappmenus/receive.py
+index 67dfe5d..2aa107f 100755
+--- a/qubesappmenus/receive.py
++++ b/qubesappmenus/receive.py
+@@ -389,6 +389,25 @@ def retrieve_appmenus_templates(vm, use_stdin=True):
+     return new_appmenus
+ 
+ 
++def queue_guivm_updates(vm):
++    """
++    Queue menu updates of vm and qubes based on it in other GUI VMs
++    """
++    pending = {}
++    todo = [vm]
++    while todo:
++        qube = todo.pop(0)
++        guivm = getattr(qube, 'guivm', None)
++        if guivm is not None and guivm.name != vm.app.local_name:
++            pending.setdefault(guivm.name, []).append(qube.name)
++        todo.extend(getattr(qube, 'appvms', ()))
++    for guivm_name, names in pending.items():
++        guivm = vm.app.domains[guivm_name]
++        queue = guivm.features.get('menu-update-pending-for', '').split()
++        guivm.features['menu-update-pending-for'] = ' '.join(
++            queue + [name for name in names if name not in queue])
++
++
+ def main(args=None):
+     '''Main function of qvm-sync-appmenus tool'''
+     env_vmname = os.environ.get("QREXEC_REMOTE_DOMAIN")
+@@ -420,3 +439,5 @@ def main(args=None):
+         else:
+             process_appmenus_templates(appmenusext, vm, new_appmenus)
+     appmenusext.appmenus_update(vm)
++    if vm.app.local_name == 'dom0':
++        queue_guivm_updates(vm)
+diff --git a/qubesappmenus/tests.py b/qubesappmenus/tests.py
+index 1083f79..8571f9c 100644
+--- a/qubesappmenus/tests.py
++++ b/qubesappmenus/tests.py
+@@ -22,9 +22,11 @@
+ # Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301,
+ # USA.
+ 
++import asyncio
+ import io
+ import os
+ import shutil
++import tarfile
+ import tempfile
+ import sys
+ import types
+@@ -34,6 +36,8 @@
+ 
+ import logging
+ import importlib.resources
++import qubesadmin.exc
++import qubesadmin.features
+ import qubesappmenus
+ import qubesappmenus.receive
+ 
+@@ -68,10 +72,15 @@ def __init__(self, index, color, name):
+ 
+ class TestApp(object):
+     labels = {1: Label(1, '0xcc0000', 'red')}
++    local_name = 'dom0'
+ 
+     def __init__(self):
+         self.domains = {}
+ 
++class TestDomains(dict):
++    def __iter__(self):
++        return iter(self.values())
++
+ class TestVMM(object):
+     offline_mode = False
+ 
+@@ -84,6 +93,9 @@ def __init__(self, vm, **kwargs) -> None:
+         self.vm = vm
+         super().__init__(**kwargs)
+ 
++    def get_if_allowed(self, feature, default=None):
++        return self.get(feature, default)
++
+     def check_with_template(self, feature, default=None):
+         if feature in self:
+             return self[feature]
+@@ -170,12 +182,19 @@ def setUp(self):
+         self.basedir_patch = unittest.mock.patch('qubesappmenus.basedir',
+             self.basedir)
+         self.basedir_patch.start()
++        self.store_obj = tempfile.TemporaryDirectory()
++        self.store = self.store_obj.name
++        self.store_patch = unittest.mock.patch(
++            'qubesappmenus.qubes_base_dir', self.store)
++        self.store_patch.start()
+ 
+     def _make_desktop_name(self, vm, appmenu_basename):
+         return os.path.join(self.ext.appmenus_dir(vm),
+                             self.ext.desktop_name(vm, appmenu_basename))
+ 
+     def tearDown(self):
++        self.store_patch.stop()
++        self.store_obj.cleanup()
+         self.basedir_patch.stop()
+         self.basedir_obj.cleanup()
+         super(TC_00_Appmenus, self).tearDown()
+@@ -1015,6 +1034,394 @@ def test_141_remove_menu_files_missing_dir(self):
+             shutil.rmtree(config_dir)
+ 
+ 
++    def _prepare_store(self, vm):
++        store = self.ext.store_dir(vm)
++        for subdir in ('apps.templates', 'apps.tempicons'):
++            os.makedirs(os.path.join(store, subdir))
++        return store
++
++    def test_150_templates_in_qube_directory(self):
++        tpl_store = self._prepare_store(self.template)
++        self.assertEqual(tpl_store,
++            os.path.join(self.store, 'vm-templates', 'test-template'))
++        self.assertEqual(self.ext.templates_dirs(self.appvm), [
++            os.path.join(self.basedir, 'test-vm', 'apps.templates'),
++            os.path.join(tpl_store, 'apps.templates'),
++        ])
++        vm_store = self._prepare_store(self.appvm)
++        self.assertEqual(vm_store,
++            os.path.join(self.store, 'appvms', 'test-vm'))
++        self.assertEqual(self.ext.template_icons_dirs(self.appvm), [
++            os.path.join(vm_store, 'apps.tempicons'),
++            os.path.join(tpl_store, 'apps.tempicons'),
++        ])
++
++    def test_151_sync_writes_qube_directory(self):
++        store = self._prepare_store(self.template)
++        qubesappmenus.receive.process_appmenus_templates(self.ext,
++            self.template, {'evince': {'Name': 'Document Viewer',
++                                       'Exec': 'evince'}})
++        self.assertPathExists(
++            os.path.join(store, 'apps.templates', 'evince.desktop'))
++        self.assertPathNotExists(
++            os.path.join(self.basedir, 'test-template', 'apps.templates'))
++
++    def test_152_init_in_qube_directory(self):
++        store = self._prepare_store(self.standalone)
++        self.ext.appmenus_init(self.standalone)
++        self.assertPathExists(
++            os.path.join(store, 'apps.templates', 'qubes-start.desktop'))
++        clone = TestVM(name='test-clone', klass='StandaloneVM')
++        clone_store = self._prepare_store(clone)
++        with open(os.path.join(store, 'apps.tempicons', 'xterm.png'),
++                'wb') as f:
++            f.write(b'png')
++        self.ext.appmenus_init(clone, src=self.standalone)
++        self.assertEqual(
++            os.listdir(os.path.join(clone_store, 'apps.templates')),
++            ['qubes-start.desktop'])
++        self.assertEqual(
++            os.listdir(os.path.join(clone_store, 'apps.tempicons')),
++            ['xterm.png'])
++
++    def test_153_prepare_qube_directory(self):
++        home = os.path.join(self.basedir, 'home')
++        old_dir = os.path.join(home, '.local', 'share', 'qubes-appmenus',
++            'test-template', 'apps.templates')
++        os.makedirs(old_dir)
++        with open(os.path.join(old_dir, 'evince.desktop'), 'wb') as f:
++            f.write(b'[Desktop Entry]\n')
++        dir_path = os.path.join(self.store, 'vm-templates', 'test-template')
++        os.makedirs(dir_path)
++        vm = TestVM(name='test-template', klass='TemplateVM',
++            dir_path=dir_path)
++        ext = qubesappmenusext.AppmenusExtension()
++        group = types.SimpleNamespace(gr_mem=['user'], gr_gid=os.getgid())
++        user = types.SimpleNamespace(pw_dir=home, pw_uid=os.getuid())
++        with unittest.mock.patch('grp.getgrnam', return_value=group), \
++                unittest.mock.patch('pwd.getpwnam', return_value=user):
++            ext.on_domain_load(vm, 'domain-load')
++            for subdir in ('apps.templates', 'apps.tempicons'):
++                self.assertEqual(
++                    os.stat(os.path.join(dir_path, subdir)).st_mode & 0o7777,
++                    0o2775)
++            migrated = os.path.join(dir_path, 'apps.templates',
++                'evince.desktop')
++            with open(migrated, 'rb') as f:
++                self.assertEqual(f.read(), b'[Desktop Entry]\n')
++            # Migrated once only
++            os.unlink(migrated)
++            ext.on_domain_load(vm, 'domain-load')
++            self.assertPathNotExists(migrated)
++            ext.on_domain_load(TestVM(name='dom0', klass='AdminVM',
++                dir_path=None), 'domain-load')
++
++    def _templates_tar(self, files, links=()):
++        data = io.BytesIO()
++        with tarfile.open(fileobj=data, mode='w') as tar:
++            for name, content in files.items():
++                info = tarfile.TarInfo(name)
++                info.size = len(content)
++                tar.addfile(info, io.BytesIO(content))
++            for name, target in links:
++                info = tarfile.TarInfo(name)
++                info.type = tarfile.SYMTYPE
++                info.linkname = target
++                tar.addfile(info)
++        return data.getvalue()
++
++    def _guivm_app(self, archives):
++        app = TestApp()
++        app.local_name = 'test-guivm'
++        calls = []
++
++        def run_service(dest, service, **kwargs):
++            calls.append((dest, service))
++            data = archives.get(service.split('+', 1)[1])
++            return types.SimpleNamespace(
++                communicate=lambda: (data or b'', b''),
++                returncode=0 if data is not None else 1)
++
++        app.run_service = run_service
++        return app, calls
++
++    def test_160_guivm_gets_templates_from_dom0(self):
++        app, calls = self._guivm_app({
++            'test-vm': self._templates_tar({}),
++            'test-template': self._templates_tar({
++                'apps.templates/evince.desktop': b'[Desktop Entry]\n',
++                'apps.tempicons/evince.png': b'png'}),
++        })
++        template = TestVM(name='test-template', klass='TemplateVM', app=app)
++        appvm = TestVM(name='test-vm', klass='AppVM', app=app,
++            template=template)
++        dirs = self.ext.templates_dirs(appvm)
++        self.assertEqual([os.listdir(d) for d in dirs],
++            [[], ['evince.desktop']])
++        icons = self.ext.template_icons_dirs(appvm)
++        self.assertEqual(os.listdir(icons[1]), ['evince.png'])
++        self.assertEqual(calls, [
++            ('dom0', 'qubes.GetAppMenuTemplates+test-vm'),
++            ('dom0', 'qubes.GetAppMenuTemplates+test-template'),
++        ])
++        # kept where qubes-manager looks for icons, refreshed at each run
++        self.assertEqual(dirs[1], os.path.join(self.basedir, 'test-template',
++            'apps.templates'))
++        app.run_service = self._guivm_app({
++            'test-template': self._templates_tar({
++                'apps.templates/xterm.desktop': b'[Desktop Entry]\n'}),
++        })[0].run_service
++        dirs = qubesappmenus.Appmenus().templates_dirs(appvm)
++        self.assertEqual(os.listdir(dirs[1]), ['xterm.desktop'])
++        self.assertEqual(sorted(os.listdir(os.path.join(self.basedir,
++            'test-template'))), ['apps.tempicons', 'apps.templates'])
++
++    def test_161_guivm_falls_back_to_local_templates(self):
++        app, calls = self._guivm_app({})
++        appvm = TestVM(name='test-vm', klass='AppVM', app=app)
++        self.assertEqual(self.ext.source_dir(appvm),
++            os.path.join(self.basedir, 'test-vm'))
++        self.assertEqual(calls, [
++            ('dom0', 'qubes.GetAppMenuTemplates+test-vm')])
++
++    def test_162_extract_invalid_templates(self):
++        for files, links in (
++                ({'../bad.desktop': b''}, ()),
++                ({'apps.templates/../../bad.desktop': b''}, ()),
++                ({'/apps.templates/bad.desktop': b''}, ()),
++                ({'apps/bad.desktop': b''}, ()),
++                ({'apps.templates/sub/bad.desktop': b''}, ()),
++                ({'apps.templates/.hidden': b''}, ()),
++                ({}, (('apps.templates/bad.desktop', '/etc/passwd'),)),
++        ):
++            with self.subTest(files=files, links=links), \
++                    tempfile.TemporaryDirectory() as dest:
++                with self.assertRaises(qubesadmin.exc.QubesException):
++                    qubesappmenus.extract_templates(
++                        io.BytesIO(self._templates_tar(files, links)), dest)
++                self.assertEqual(sorted(os.listdir(dest)),
++                    ['apps.tempicons', 'apps.templates'])
++
++    def test_163_templates_given_to_their_guivm_only(self):
++        app = TestApp()
++        guivm = TestVM(name='test-guivm', klass='AppVM', app=app)
++        other = TestVM(name='test-other', klass='AppVM', app=app)
++        template = TestVM(name='test-template', klass='TemplateVM', app=app,
++            guivm=None)
++        dvm = TestVM(name='test-dvm', klass='AppVM', app=app,
++            template=template, guivm=other)
++        dispvm = TestVM(name='test-disp', klass='DispVM', app=app,
++            template=dvm, guivm=guivm)
++        app.domains = TestDomains((vm.name, vm) for vm in
++            (guivm, other, template, dvm, dispvm))
++        allowed = qubesappmenus.templates_allowed
++        for vm in (dispvm, dvm, template):
++            self.assertTrue(allowed(vm, 'test-guivm'))
++            self.assertTrue(allowed(vm, 'dom0'))
++        self.assertTrue(allowed(dvm, 'test-other'))
++        self.assertFalse(allowed(dispvm, 'test-other'))
++        self.assertFalse(allowed(template, 'test-unknown'))
++
++    def test_165_own_templates(self):
++        app = TestApp()
++        template = TestVM(name='test-gui-template', klass='TemplateVM',
++            app=app, guivm=None)
++        guivm = TestVM(name='test-guivm', klass='AppVM', app=app,
++            template=template, guivm=None)
++        other = TestVM(name='test-other', klass='AppVM', app=app, guivm=None)
++        app.domains = TestDomains((vm.name, vm) for vm in
++            (template, guivm, other))
++        allowed = qubesappmenus.templates_allowed
++        self.assertTrue(allowed(guivm, 'test-guivm'))
++        self.assertTrue(allowed(template, 'test-guivm'))
++        self.assertFalse(allowed(guivm, 'test-other'))
++        self.assertFalse(allowed(template, 'test-other'))
++        self.assertFalse(allowed(other, 'test-guivm'))
++
++    def test_166_available_icon_path(self):
++        store = self._prepare_store(self.template)
++        with open(os.path.join(store, 'apps.templates', 'evince.desktop'),
++                'w', encoding='utf-8') as f:
++            f.write('[Desktop Entry]\nName=%VMNAME%: Document Viewer\n'
++                    'Icon=%VMDIR%/apps.icons/evince.png\n')
++        available = list(self.ext.get_available(self.appvm, fields=['Icon']))
++        self.assertEqual(available, [['evince.desktop', 'Document Viewer',
++            os.path.join(store, 'apps.tempicons', 'evince.png')]])
++
++    def test_164_export_templates(self):
++        store = self._prepare_store(self.template)
++        with open(os.path.join(store, 'apps.templates', 'evince.desktop'),
++                'wb') as f:
++            f.write(b'[Desktop Entry]\n')
++        os.symlink('/etc/passwd',
++            os.path.join(store, 'apps.templates', 'bad.desktop'))
++        self.app.domains['test-template'] = self.template
++        for caller in ('dom0', 'test-guivm'):
++            stdout = io.TextIOWrapper(io.BytesIO())
++            with self.subTest(caller=caller), \
++                    unittest.mock.patch('sys.stdout', stdout), \
++                    unittest.mock.patch.dict(os.environ,
++                        {'QREXEC_REMOTE_DOMAIN': caller}), \
++                    unittest.mock.patch('qubesappmenus.templates_allowed',
++                        return_value=caller == 'dom0'):
++                if caller == 'dom0':
++                    qubesappmenus.main(['--force-root', '--export-templates',
++                        'test-template'], app=self.app)
++                    with tempfile.TemporaryDirectory() as dest:
++                        qubesappmenus.extract_templates(
++                            io.BytesIO(stdout.buffer.getvalue()), dest)
++                        self.assertEqual(os.listdir(
++                            os.path.join(dest, 'apps.templates')),
++                            ['evince.desktop'])
++                else:
++                    with self.assertRaises(SystemExit):
++                        qubesappmenus.main(['--force-root',
++                            '--export-templates', 'test-template'],
++                            app=self.app)
++                    self.assertEqual(stdout.buffer.getvalue(), b'')
++
++    def test_170_queue_guivm_updates_after_sync(self):
++        app = TestApp()
++        app.local_name = 'dom0'
++        dom0 = TestVM(name='dom0', klass='AdminVM', app=app)
++        guivm = TestVM(name='test-guivm', klass='AppVM', app=app)
++        guivm.features['menu-update-pending-for'] = 'test-other test-vm'
++        guivm2 = TestVM(name='test-guivm2', klass='AppVM', app=app)
++        dispvm = TestVM(name='test-disp', klass='DispVM', app=app,
++            guivm=guivm2, appvms=[])
++        dvm = TestVM(name='test-dvm', klass='AppVM', app=app,
++            guivm=guivm, appvms=[dispvm])
++        appvm = TestVM(name='test-vm', klass='AppVM', app=app,
++            guivm=guivm, appvms=[])
++        local = TestVM(name='test-local', klass='AppVM', app=app,
++            guivm=dom0, appvms=[])
++        template = TestVM(name='test-template', klass='TemplateVM', app=app,
++            guivm=dom0, appvms=[appvm, local, dvm])
++        app.domains = {vm.name: vm for vm in
++            (dom0, guivm, guivm2, dispvm, dvm, appvm, local, template)}
++        qubesappmenus.receive.queue_guivm_updates(template)
++        self.assertEqual(guivm.features['menu-update-pending-for'],
++            'test-other test-vm test-dvm')
++        self.assertEqual(guivm2.features['menu-update-pending-for'],
++            'test-disp')
++        self.assertNotIn('menu-update-pending-for', dom0.features)
++
++    def test_171_pending_updates_while_guivm_runs(self):
++        ext = qubesappmenusext.AppmenusExtension()
++        guivm = TestVM(name='test-guivm', klass='AppVM',
++            app=TestAppmenusExtApp())
++        for running in (False, True):
++            guivm.running = running
++            with self.subTest(running=running), \
++                    unittest.mock.patch.object(ext, 'update_pending',
++                        unittest.mock.Mock(return_value='update-task')), \
++                    unittest.mock.patch('asyncio.ensure_future') \
++                        as ensure_future:
++                ext.on_feature_set_menu_update_pending(guivm, None,
++                    'menu-update-pending-for', 'test-vm')
++                if running:
++                    ensure_future.assert_called_once_with('update-task')
++                else:
++                    ensure_future.assert_not_called()
++
++    def test_172_update_pending(self):
++        app = TestApp()
++        app.domains = {'test-vm': self.appvm}
++        guivm = TestVM(name='test-guivm', klass='AppVM', app=app)
++        guivm.features['menu-update-pending-for'] = 'test-vm test-gone'
++        ext = qubesappmenusext.AppmenusExtension()
++        updated = []
++
++        async def update_appmenus(vm):
++            # Taken before the updates run
++            self.assertNotIn('menu-update-pending-for', guivm.features)
++            updated.append(vm.name)
++
++        with unittest.mock.patch.object(ext, 'update_appmenus',
++                side_effect=update_appmenus):
++            asyncio.run(ext.update_pending(guivm))
++        self.assertEqual(updated, ['test-vm'])
++
++
++    def test_180_clone_menu_in_its_guivm(self):
++        src = TestVM(name='test-src', klass='AppVM', template=self.template)
++        for guivm, create in (
++                (TestVM(name='test-guivm', klass='AppVM'), False),
++                (TestVM(name='dom0', klass='AdminVM'), True)):
++            with self.subTest(klass=guivm.klass):
++                clone = TestVM(name='test-clone', klass='AppVM',
++                    template=self.template, guivm=guivm)
++                ext = qubesappmenusext.AppmenusExtension()
++                with unittest.mock.patch.object(ext, 'run_as_user') \
++                            as run_as_user, \
++                        unittest.mock.patch.object(ext, 'update_appmenus') \
++                            as update_appmenus:
++                    asyncio.run(ext.clone_disk_files(clone, None, src))
++                command = run_as_user.call_args.args[0]
++                self.assertIn('--init', command)
++                self.assertIn('--source=test-src', command)
++                self.assertEqual('--create' in command, create)
++                if create:
++                    update_appmenus.assert_not_called()
++                else:
++                    update_appmenus.assert_called_once_with(clone)
++
++    def test_181_create_sets_default_menu_items(self):
++        self.template.features['default-menu-items'] = 'a.desktop b.desktop'
++        for menu_items, expected in ((None, 'a.desktop b.desktop'),
++                                     ('c.desktop', 'c.desktop'),
++                                     ('', '')):
++            with self.subTest(menu_items=menu_items):
++                vm = TestVM(name='test-new', klass='AppVM',
++                    template=self.template)
++                if menu_items is not None:
++                    vm.features['menu-items'] = menu_items
++                ext = qubesappmenusext.AppmenusExtension()
++                with unittest.mock.patch.object(ext, 'update_appmenus') \
++                        as update_appmenus:
++                    asyncio.run(ext.create_on_disk(vm, None))
++                self.assertEqual(vm.features['menu-items'], expected)
++                update_appmenus.assert_called_once_with(vm)
++        del self.template.features['default-menu-items']
++        vm = TestVM(name='test-new', klass='AppVM', template=self.template)
++        standalone = TestVM(name='test-standalone2', klass='StandaloneVM')
++        for qube in (vm, standalone):
++            ext = qubesappmenusext.AppmenusExtension()
++            with unittest.mock.patch.object(ext, 'update_appmenus'):
++                asyncio.run(ext.create_on_disk(qube, None))
++            self.assertNotIn('menu-items', qube.features)
++
++    @unittest.mock.patch('subprocess.check_call')
++    def test_182_menu_without_template_access(self, mock_subprocess):
++        template = TestVM(name='test-template', klass='TemplateVM')
++        template.qubesd_call = unittest.mock.Mock(
++            side_effect=qubesadmin.exc.QubesDaemonAccessError('Refused'))
++        template.features = qubesadmin.features.Features(template)
++        evince_data = importlib.resources.files(__package__).joinpath(
++            'test-data/evince.desktop.template').read_bytes()
++        store = self._prepare_store(template)
++        with open(os.path.join(store, 'apps.templates', 'evince.desktop'),
++                'wb') as f:
++            f.write(evince_data)
++        appvm = TestVM(name='test-vm', klass='AppVM', template=template,
++            virt_mode='pvh', updateable=False, provides_network=False,
++            label=self.app.labels[1])
++        self.ext.appmenus_init(appvm)
++        self.assertNotIn('menu-items', appvm.features)
++        appvm.features['menu-items'] = 'evince.desktop'
++        self.ext.appmenus_create(appvm, refresh_cache=False)
++        self.assertPathExists(
++            self._make_desktop_name(appvm, 'evince.desktop'))
++
++    def test_183_no_default_user(self):
++        group = types.SimpleNamespace(gr_mem=[], gr_gid=os.getgid())
++        ext = qubesappmenusext.AppmenusExtension()
++        with unittest.mock.patch('grp.getgrnam', return_value=group), \
++                unittest.mock.patch('asyncio.create_subprocess_exec') as run:
++            asyncio.run(ext.run_as_user(['qvm-appmenus', '--help']))
++        run.assert_not_called()
++
++
+ def list_tests():
+     return (TC_00_Appmenus,)
+ 
+diff --git a/qubesappmenusext/__init__.py b/qubesappmenusext/__init__.py
+index 50a521f..7847c82 100644
+--- a/qubesappmenusext/__init__.py
++++ b/qubesappmenusext/__init__.py
+@@ -22,6 +22,9 @@
+ import grp
+ import logging
+ import asyncio
++import os
++import pwd
++import shutil
+ from collections import defaultdict
+ 
+ import qubes.ext
+@@ -42,20 +45,73 @@ async def run_as_user(self, command):
+         :param command: list for subprocess.Popen
+         :return: None
+         """
+-        try:
+-            qubes_group = grp.getgrnam('qubes')
+-            user = qubes_group.gr_mem[0]
+-        except KeyError as e:
+-            self.log.warning('Default user not found: ' + str(e))
++        user, _ = self.default_user()
++        if user is None:
++            self.log.warning('Default user not found')
+             return
+ 
+         proc = await asyncio.create_subprocess_exec(
+-            'runuser', '-u', user, '--', 'env', 'DISPLAY=:0',
++            'runuser', '-u', user.pw_name, '--', 'env', 'DISPLAY=:0',
+             *command)
+         await proc.wait()
+         if proc.returncode != 0:
+             self.log.warning('Command \'%s\' failed', ' '.join(command))
+ 
++    @staticmethod
++    def default_user():
++        """
++        Default normal user and the qubes group, None if not found
++        """
++        try:
++            qubes_group = grp.getgrnam('qubes')
++            return pwd.getpwnam(qubes_group.gr_mem[0]), qubes_group
++        except (KeyError, IndexError):
++            return None, None
++
++    def prepare_store(self, vm):
++        """
++        Let appmenus tools keep menu templates in the directory of vm
++        """
++        dir_path = getattr(vm, 'dir_path', None)
++        if not dir_path or not os.path.isdir(dir_path):
++            return
++        user, qubes_group = self.default_user()
++        if user is None:
++            return
++        old_dir = os.path.join(user.pw_dir, '.local', 'share',
++            'qubes-appmenus', vm.name)
++        for subdir in ('apps.templates', 'apps.tempicons'):
++            path = os.path.join(dir_path, subdir)
++            try:
++                if not os.path.isdir(path):
++                    os.mkdir(path)
++                    self.migrate_templates(os.path.join(old_dir, subdir),
++                        path, user.pw_uid, qubes_group.gr_gid)
++                os.chown(path, -1, qubes_group.gr_gid)
++                os.chmod(path, 0o2775)
++            except OSError as e:
++                self.log.warning("Failed to prepare '%s': %s", path, e)
++
++    @staticmethod
++    def migrate_templates(old_dir, new_dir, uid, gid):
++        """
++        Copy menu templates kept in the user's home before
++        """
++        if not os.path.isdir(old_dir):
++            return
++        for name in os.listdir(old_dir):
++            old_path = os.path.join(old_dir, name)
++            if os.path.islink(old_path) or not os.path.isfile(old_path):
++                continue
++            new_path = os.path.join(new_dir, name)
++            shutil.copyfile(old_path, new_path)
++            os.chown(new_path, uid, gid)
++            os.chmod(new_path, 0o664)
++
++    @qubes.ext.handler('domain-load')
++    def on_domain_load(self, vm, event):
++        self.prepare_store(vm)
++
+     async def update_appmenus(self, vm):
+         guivm = vm.guivm
+         if not guivm:
+@@ -111,10 +167,25 @@ async def remove_appmenus(self, vm_name, guivm):
+ 
+     @qubes.ext.handler('domain-create-on-disk')
+     async def create_on_disk(self, vm, event):
++        self.prepare_store(vm)
++        template = getattr(vm, 'template', None)
++        if template is not None and 'menu-items' not in vm.features \
++                and 'default-menu-items' in template.features:
++            # A GUI VM may not read the template
++            vm.features['menu-items'] = \
++                template.features['default-menu-items']
+         await self.update_appmenus(vm)
+ 
+     @qubes.ext.handler('domain-clone-files')
+     async def clone_disk_files(self, vm, event, src):
++        self.prepare_store(vm)
++        guivm = getattr(vm, 'guivm', None)
++        if guivm and guivm.klass != 'AdminVM':
++            await self.run_as_user(
++                ['qvm-appmenus', '--quiet', '--init', '--source=' + src.name,
++                vm.name])
++            await self.update_appmenus(vm)
++            return
+         await self.run_as_user(
+             ['qvm-appmenus', '--quiet', '--init', '--create', '--source=' + src.name,
+             vm.name])
+@@ -240,25 +311,42 @@ def on_feature_set_internal(self, vm, event, feature, value,
+             self.vm_tasks[vm.name].append(
+                 asyncio.ensure_future(self.remove_appmenus(vm.name, vm.guivm)))
+ 
++    async def update_pending(self, vm):
++        """
++        Update menus queued for GUI VM vm
++        """
++        pending_update = vm.features.get('menu-update-pending-for', '').split()
++        if not pending_update:
++            return
++        # please no async code between those two calls
++        del vm.features['menu-update-pending-for']
++        vm.log.info("Processing pending menu updates")
++        for to_update in pending_update:
++            if to_update not in vm.app.domains:
++                # removed in the meantime, and should be handled
++                # by pending removals
++                continue
++            await self.update_appmenus(vm.app.domains[to_update])
++
++    @qubes.ext.handler('domain-feature-set:menu-update-pending-for')
++    def on_feature_set_menu_update_pending(self, vm, event, feature,
++            value, oldvalue=None):
++        if vm.app.vmm.offline_mode or not vm.is_running():
++            return
++        self.collect_done_tasks(vm)
++        self.vm_tasks[vm.name].append(
++            asyncio.ensure_future(self.update_pending(vm)))
++
+     @qubes.ext.handler('domain-start')
+     async def on_domain_start(self, vm, event, **kwargs):
+         """Process queued menu updates"""
+         pending_remove = vm.features.get('menu-remove-pending-for', '').split()
+-        pending_update = vm.features.get('menu-update-pending-for', '').split()
+         if pending_remove:
+             vm.log.info("Processing pending menu removals")
+             for to_remove in pending_remove:
+                 await self.remove_appmenus(to_remove, guivm=vm)
+             del vm.features['menu-remove-pending-for']
+-        if pending_update:
+-            vm.log.info("Processing pending menu updates")
+-            for to_update in pending_update:
+-                if to_update not in vm.app.domains:
+-                    # removed in the meantime, and should be handled
+-                    # by the loop above
+-                    continue
+-                await self.update_appmenus(vm.app.domains[to_update])
+-            del vm.features['menu-update-pending-for']
++        await self.update_pending(vm)
+ 
+     @qubes.ext.handler('domain-shutdown')
+     async def on_domain_shutdown(self, vm, event, **kwargs):
+diff --git a/rpm_spec/desktop-linux-common.spec.in b/rpm_spec/desktop-linux-common.spec.in
+index 2e1a175..a9f520b 100644
+--- a/rpm_spec/desktop-linux-common.spec.in
++++ b/rpm_spec/desktop-linux-common.spec.in
+@@ -22,8 +22,8 @@ BuildRequires: desktop-file-utils >= %{desktop_file_utils_version}
+ Requires:	xdotool
+ Requires:	xprop
+ Requires:	python%{python3_pkgversion}-qubesimgconverter
+-# for --force-root support
+-Requires:	python%{python3_pkgversion}-qubesadmin >= 4.1.14
++# for defaults of refused feature reads
++Requires:	python%{python3_pkgversion}-qubesadmin >= 4.4.3
+ Requires:	python%{python3_pkgversion}-pyxdg
+ Requires:	xdg-utils
+ 
+@@ -71,6 +71,16 @@ make -C doc DESTDIR=$RPM_BUILD_ROOT MANDIR=%{_mandir} PYTHON=%{__python3} instal
+ make -C wayland-config DESTDIR=$RPM_BUILD_ROOT install
+ 
+ %post
++if [ "$1" -gt 1 ] ; then
++    # Remove icons no longer shipped
++    for i in dom0-update-avail netvm template ; do
++        xdg-icon-resource uninstall --noupdate --size 48 $i
++    done
++    for i in black blue gray green orange purple red yellow ; do
++        xdg-icon-resource uninstall --noupdate --size 48 $i
++        xdg-icon-resource uninstall --noupdate --size 48 dispvm-$i
++    done
++fi
+ for i in /usr/share/qubes/icons/*.png ; do
+     xdg-icon-resource install --noupdate --novendor --size 48 $i
+ done
+@@ -119,6 +129,8 @@ fi
+ /etc/qubes-rpc/qubes.SyncAppMenus
+ /etc/qubes-rpc/qubes.UpdateAppMenusFor
+ /etc/qubes-rpc/qubes.RemoveAppMenusFor
++/etc/qubes-rpc/qubes.GetAppMenuTemplates
++%config(noreplace) /etc/qubes/policy.d/90-default-appmenus.policy
+ /usr/share/qubes/icons/*.png
+ /usr/share/icons/hicolor/scalable/apps/qubes-vm-settings.svg
+ /usr/bin/qvm-sync-appmenus

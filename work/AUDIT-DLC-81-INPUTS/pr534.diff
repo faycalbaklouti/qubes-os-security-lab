@@ -1,0 +1,303 @@
+diff --git a/qubesadmin/devices.py b/qubesadmin/devices.py
+index 935063b7..14dfebf2 100644
+--- a/qubesadmin/devices.py
++++ b/qubesadmin/devices.py
+@@ -222,9 +222,12 @@ def get_attached_devices(self) -> Iterable[DeviceAssignment]:
+             yield from self._attachment_cache
+             return
+         new_cache = []
+-        assignments_str = self._vm.qubesd_call(
+-            None, "admin.vm.device.{}.Attached".format(self._class)
+-        ).decode()
++        try:
++            assignments_str = self._vm.qubesd_call(
++                None, "admin.vm.device.{}.Attached".format(self._class)
++            ).decode()
++        except qubesadmin.exc.QubesDaemonAccessError:
++            return
+         for assignment_str in assignments_str.splitlines():
+             head, _, untrusted_rest = assignment_str.partition(" ")
+             device = VirtualDevice.from_qarg(
+@@ -254,9 +257,12 @@ def get_assigned_devices(
+                     yield assignment
+             return
+         new_cache = []
+-        assignments_str = self._vm.qubesd_call(
+-            None, "admin.vm.device.{}.Assigned".format(self._class)
+-        ).decode()
++        try:
++            assignments_str = self._vm.qubesd_call(
++                None, "admin.vm.device.{}.Assigned".format(self._class)
++            ).decode()
++        except qubesadmin.exc.QubesDaemonAccessError:
++            return
+         for assignment_str in assignments_str.splitlines():
+             head, _, untrusted_rest = assignment_str.partition(" ")
+             device = VirtualDevice.from_qarg(
+@@ -277,9 +283,12 @@ def get_exposed_devices(self) -> Iterable[DeviceInfo]:
+         """
+         List devices exposed by this vm.
+         """
+-        devices: bytes = self._vm.qubesd_call(
+-            None, "admin.vm.device.{}.Available".format(self._class)
+-        )
++        try:
++            devices: bytes = self._vm.qubesd_call(
++                None, "admin.vm.device.{}.Available".format(self._class)
++            )
++        except qubesadmin.exc.QubesDaemonAccessError:
++            return
+         for dev_serialized in devices.splitlines():
+             yield DeviceInfo.deserialize(
+                 serialization=dev_serialized,
+diff --git a/qubesadmin/exc.py b/qubesadmin/exc.py
+index 6b374ee9..abc7d8ce 100644
+--- a/qubesadmin/exc.py
++++ b/qubesadmin/exc.py
+@@ -177,18 +177,30 @@ class DeviceNotAssigned(QubesException, KeyError):
+     Trying to unassign not assigned device.
+     """
+ 
++    def __str__(self) -> str:
++        # KeyError overrides __str__ method
++        return QubesException.__str__(self)
++
+ 
+ class DeviceAlreadyAttached(QubesException, KeyError):
+     """
+     Trying to attach already attached device.
+     """
+ 
++    def __str__(self) -> str:
++        # KeyError overrides __str__ method
++        return QubesException.__str__(self)
++
+ 
+ class DeviceAlreadyAssigned(QubesException, KeyError):
+     """
+     Trying to assign already assigned device.
+     """
+ 
++    def __str__(self) -> str:
++        # KeyError overrides __str__ method
++        return QubesException.__str__(self)
++
+ 
+ class UnrecognizedDevice(QubesException, ValueError):
+     """
+diff --git a/qubesadmin/features.py b/qubesadmin/features.py
+index 216c88de..ab30180e 100644
+--- a/qubesadmin/features.py
++++ b/qubesadmin/features.py
+@@ -25,7 +25,7 @@
+ from typing import TypeVar
+ from collections.abc import Iterator, Generator
+ 
+-from qubesadmin.exc import QubesFeatureNotFoundError
++from qubesadmin.exc import QubesDaemonAccessError, QubesFeatureNotFoundError
+ 
+ if typing.TYPE_CHECKING:
+     from qubesadmin.vm import QubesVM
+@@ -139,9 +139,26 @@ def get(self, item: str, default: object = None) -> object:
+             return default
+ 
+     @typing.overload
+-    def check_with_template(self, item: str) -> str | None: ...
++    def get_if_allowed(self, item: str) -> str | None: ...
+     @typing.overload
+-    def check_with_template(self, item: str, default: T) -> str | T: ...
++    def get_if_allowed(self, item: str, default: T) -> str | T: ...
++    # Overloaded to handle default None return type
++    def get_if_allowed(self, item: str, default: object = None) -> object:
++        '''
++        Get a feature, as :py:meth:`get` does. Return default value if the
++        feature is missing and also if the policy refuses to read it.
++        '''
++        try:
++            return self.get(item, default)
++        except QubesDaemonAccessError:
++            return default
++
++    @typing.overload
++    def check_with_template(self, feature: str, *,
++                            active: bool = True) -> str | None: ...
++    @typing.overload
++    def check_with_template(self, feature: str, default: T,
++                            active: bool = True) -> str | T: ...
+     # Overloaded to handle default None return type
+     def check_with_template(self, feature: str, default: object = None,
+                             active: bool = True) -> object:
+@@ -160,3 +177,23 @@ def check_with_template(self, feature: str, default: object = None,
+             if default is self.NO_DEFAULT:
+                 raise
+             return default
++
++    @typing.overload
++    def check_with_template_if_allowed(self, feature: str, *,
++                                       active: bool = True) -> str | None: ...
++    @typing.overload
++    def check_with_template_if_allowed(self, feature: str, default: T,
++                                       active: bool = True) -> str | T: ...
++    # Overloaded to handle default None return type
++    def check_with_template_if_allowed(self, feature: str,
++                                       default: object = None,
++                                       active: bool = True) -> object:
++        '''
++        Check if the vm's template has the specified feature, as
++        :py:meth:`check_with_template` does. Return default value if the
++        feature is missing and also if the policy refuses to read it.
++        '''
++        try:
++            return self.check_with_template(feature, default, active)
++        except QubesDaemonAccessError:
++            return default
+diff --git a/qubesadmin/tags.py b/qubesadmin/tags.py
+index 56375ea2..4a9b40b3 100644
+--- a/qubesadmin/tags.py
++++ b/qubesadmin/tags.py
+@@ -109,3 +109,13 @@ def __contains__(self, elem: str) -> bool:
+         if self.vm.app.cache_enabled:
+             self._membership_cache[elem] = is_present
+         return is_present
++
++    def contains_if_allowed(self, elem: str) -> bool:
++        '''
++        Does the VM have a tag, as ``in`` does. Return False also if the
++        policy refuses to read it.
++        '''
++        try:
++            return elem in self
++        except qubesadmin.exc.QubesDaemonAccessError:
++            return False
+diff --git a/qubesadmin/tests/devices.py b/qubesadmin/tests/devices.py
+index 28217fa4..9eacc049 100644
+--- a/qubesadmin/tests/devices.py
++++ b/qubesadmin/tests/devices.py
+@@ -341,6 +341,21 @@ def test_060_attached(self):
+         self.assertEqual(devs[1].port_id, 'dev2')
+         self.assertAllCalled()
+ 
++    def test_061_list_refused(self):
++        self.app.cache_enabled = True
++        collection = self.vm.devices['test']
++        for method, get in (
++                ('Available', collection.get_exposed_devices),
++                ('Assigned', collection.get_assigned_devices),
++                ('Attached', collection.get_attached_devices)):
++            with self.subTest(method):
++                self.app.expected_calls[
++                    ('test-vm', 'admin.vm.device.test.' + method, None,
++                     None)] = b''
++                self.app.actual_calls.clear()
++                self.assertEqual([list(get()) for _ in range(2)], [[], []])
++                self.assertEqual(len(self.app.actual_calls), 2)
++
+     _test_class_modes = {
+         'test': {'assignment_modes': 'ask-to-attach,auto-attach,required'}}
+ 
+diff --git a/qubesadmin/tests/errors.py b/qubesadmin/tests/errors.py
+index c4157471..3c619970 100644
+--- a/qubesadmin/tests/errors.py
++++ b/qubesadmin/tests/errors.py
+@@ -51,6 +51,18 @@ def test_002_exception_with_numbers(self):
+             self.fail('TypeError: {!s}'.format(e))
+         self.assertEqual(str(context.exception), 'An error occurred: 1, 2')
+ 
++    def test_003_key_error_exception(self):
++        for name in ('DeviceNotAssigned', 'DeviceAlreadyAttached',
++                'DeviceAlreadyAssigned'):
++            with self.subTest(name):
++                self.app.expected_calls[
++                    ('dom0', 'admin.vm.List', None, None)] = \
++                    b'2\x00' + name.encode() + b'\x00\x00Device %s\x00toto\x00'
++                with self.assertRaises(getattr(qubesadmin.exc, name)) \
++                        as context:
++                    list(self.app.domains)
++                self.assertEqual(str(context.exception), 'Device toto')
++
+     def test_010_empty(self):
+         self.app.expected_calls[('dom0', 'admin.vm.List', None, None)] = b''
+         with self.assertRaises(qubesadmin.exc.QubesDaemonNoResponseError) \
+diff --git a/qubesadmin/tests/features.py b/qubesadmin/tests/features.py
+index 967c3cda..ba43a176 100644
+--- a/qubesadmin/tests/features.py
++++ b/qubesadmin/tests/features.py
+@@ -25,7 +25,8 @@
+ from unittest.mock import patch
+ 
+ import qubesadmin.features
+-from qubesadmin.exc import PermissionDenied, QubesFeatureNotFoundError
++from qubesadmin.exc import PermissionDenied, QubesDaemonAccessError, \
++    QubesFeatureNotFoundError
+ import qubesadmin.tests
+ 
+ 
+@@ -78,6 +79,41 @@ def test_013_get_default(self):
+         self.assertEqual(self.vm.features.get('feature1', 'other'), 'other')
+         self.assertAllCalled()
+ 
++    def test_014_get_if_allowed(self):
++        self.app.expected_calls[
++            ('test-vm', 'admin.vm.feature.Get', 'feature1', None)] = b''
++        self.app.expected_calls[
++            ('test-vm', 'admin.vm.feature.Get', 'feature2', None)] = \
++            b'2\x00QubesFeatureNotFoundError\x00\x00feature2\x00'
++        self.app.expected_calls[
++            ('test-vm', 'admin.vm.feature.Get', 'feature3', None)] = \
++            b'0\0value3'
++        with self.assertRaises(QubesDaemonAccessError):
++            self.vm.features.get('feature1', 'other')
++        self.assertEqual(
++            self.vm.features.get_if_allowed('feature1', 'other'), 'other')
++        self.assertIsNone(self.vm.features.get_if_allowed('feature1'))
++        self.assertEqual(
++            self.vm.features.get_if_allowed('feature2', 'other'), 'other')
++        self.assertEqual(
++            self.vm.features.get_if_allowed('feature3', 'other'), 'value3')
++        self.assertAllCalled()
++
++    def test_015_check_with_template_if_allowed(self):
++        self.app.expected_calls[
++            ('test-vm', 'admin.vm.feature.CheckWithTemplate', 'feature1',
++             None)] = b''
++        self.app.expected_calls[
++            ('test-vm', 'admin.vm.feature.CheckWithTemplate', 'feature2',
++             None)] = b'0\0value2'
++        with self.assertRaises(QubesDaemonAccessError):
++            self.vm.features.check_with_template('feature1', 'other')
++        self.assertEqual(self.vm.features.check_with_template_if_allowed(
++            'feature1', 'other'), 'other')
++        self.assertEqual(self.vm.features.check_with_template_if_allowed(
++            'feature2', 'other'), 'value2')
++        self.assertAllCalled()
++
+     def test_020_set(self):
+         self.app.expected_calls[
+             ('test-vm', 'admin.vm.feature.Set', 'feature1', b'value')] = \
+diff --git a/qubesadmin/tests/tags.py b/qubesadmin/tests/tags.py
+index d9cddd20..043cc73a 100644
+--- a/qubesadmin/tests/tags.py
++++ b/qubesadmin/tests/tags.py
+@@ -201,6 +201,22 @@ def test_errors_not_cached(self) -> None:
+                                 contains(self.vm.tags, tag)
+                     self.assertEqual(len(self.app.actual_calls), 2)
+ 
++    def test_contains_if_allowed(self) -> None:
++        for response, is_present in ((b'0\x001', True), (b'0\x000', False),
++                                     (b'', False)):
++            with self.subTest(response=response):
++                self.vm.tags.clear_cache()
++                self.app.actual_calls.clear()
++                self.expect_read('Get', response, 'tag')
++                values = [self.vm.tags.contains_if_allowed('tag')
++                          for _ in range(2)]
++                self.assertEqual(values, [is_present, is_present])
++                calls = 2 if response == b'' else 1
++                self.assertEqual(len(self.app.actual_calls), calls)
++        self.expect_read('Get', b'', 'tag')
++        with self.assertRaises(qubesadmin.exc.QubesDaemonAccessError):
++            contains(self.vm.tags, 'tag')
++
+     def test_list_decoding_errors_not_cached(self) -> None:
+         self.expect_read('List', b'0\0\xff')
+         for _ in range(2):
