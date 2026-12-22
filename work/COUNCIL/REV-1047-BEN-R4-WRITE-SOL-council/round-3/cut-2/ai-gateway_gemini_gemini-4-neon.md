@@ -1,0 +1,2 @@
+DELETE "and collection of `FACTS-1047-BEN-R4.md`" because `FACTS-1047-BEN-R4.md` is an internal lane fact-sheet filename with an internal round identifier that is not published in the proof directory, and the preceding items in that cell already cover the benchmark and profiling work (the preceding list punctuation can be adjusted as needed when removing it).
+DELETE "council" because in `Cross-family council review` it is internal review-process terminology for outside readers, and removing it keeps the cross-family review disclosure intact.

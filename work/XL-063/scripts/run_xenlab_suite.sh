@@ -157,9 +157,11 @@ echo "=== STEP 2 STARTING ==="
     "$XENLAB" xtf XL-063-fep test-hvm64-xl063-pextr || rc_dbg_pextr=$?
     echo "debug test-hvm64-xl063-pextr exit_code=$rc_dbg_pextr"
     "$XENLAB" ssh XL-063-fep "cat /var/log/xen/console/guest-test-hvm64-xl063-pextr.log" < /dev/null
-    "$XENLAB" xtf XL-063-fep test-hvm64-xl063-fpu-check
+    rc_dbg_fpu=0
+    "$XENLAB" xtf XL-063-fep test-hvm64-xl063-fpu-check || rc_dbg_fpu=$?
+    echo "debug test-hvm64-xl063-fpu-check exit_code=$rc_dbg_fpu"
     "$XENLAB" ssh XL-063-fep "cat /var/log/xen/console/guest-test-hvm64-xl063-fpu-check.log" < /dev/null
-    "$XENLAB" xtf XL-063-fep test-hvm64-example
+    "$XENLAB" xtf XL-063-fep test-hvm64-example || true
     "$XENLAB" dmesg XL-063-fep | tail -n 45
     "$XENLAB" stop XL-063-fep
 } > "$L/03-xen44-fep-3x-and-normal.log" 2>&1
@@ -191,10 +193,11 @@ echo "=== STEP 3 STARTING ==="
     " < /dev/null
 
     echo "--- Stock xen43 release normal-use & native checks ---"
-    "$XENLAB" xtf XL-063-r43 test-hvm64-example
-    "$XENLAB" xtf XL-063-r43 test-pv64-example
+    "$XENLAB" xtf XL-063-r43 test-hvm64-example || true
+    "$XENLAB" xtf XL-063-r43 test-pv64-example || true
     "$XENLAB" xtf XL-063-r43 test-hvm64-xl063-pextr || true
-    "$XENLAB" xtf XL-063-r43 test-hvm64-xl063-fpu-check
+    "$XENLAB" xtf XL-063-r43 test-hvm64-xl063-fpu-check || true
+    "$XENLAB" ssh XL-063-r43 "cat /var/log/xen/console/guest-test-hvm64-xl063-pextr.log /var/log/xen/console/guest-test-hvm64-xl063-fpu-check.log" < /dev/null
 
     echo "--- Rebuilding xen43 release with CONFIG_HVM_FEP=y ---"
     "$XENLAB" ssh XL-063-r43 "
@@ -224,9 +227,12 @@ echo "=== STEP 3 STARTING ==="
         echo "xen43 test-hvm64-xl063-pextr exit_code=$rc_pextr"
         "$XENLAB" ssh XL-063-r43 "cat /var/log/xen/console/guest-test-hvm64-xl063-pextr.log" < /dev/null
     done
-    "$XENLAB" xtf XL-063-r43 test-hvm64-xl063-fpu-check
-    "$XENLAB" xtf XL-063-r43 test-hvm64-example
-    "$XENLAB" xtf XL-063-r43 test-pv64-example
+    rc_r43_fpu=0
+    "$XENLAB" xtf XL-063-r43 test-hvm64-xl063-fpu-check || rc_r43_fpu=$?
+    echo "xen43 fep test-hvm64-xl063-fpu-check exit_code=$rc_r43_fpu"
+    "$XENLAB" ssh XL-063-r43 "cat /var/log/xen/console/guest-test-hvm64-xl063-fpu-check.log" < /dev/null
+    "$XENLAB" xtf XL-063-r43 test-hvm64-example || true
+    "$XENLAB" xtf XL-063-r43 test-pv64-example || true
     "$XENLAB" stop XL-063-r43
 } > "$L/04-xen43-stock-and-fep.log" 2>&1
 

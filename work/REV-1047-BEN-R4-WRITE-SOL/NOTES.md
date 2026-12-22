@@ -34,3 +34,12 @@ and github on 2026-12-22 at 12:29 UTC.
 - The benchmark lane's assistant transcript records 87 turns with provider
   `ai-gateway`, model `gemini/gemini-4-neon`. This writer's transcript records
   provider `openai`, model `gpt-6.2-sol`. No other model wrote this lane's prose.
+
+## Round 4
+
+Gemini 4 Neon passed the `--kind reply` reader test with no open
+reader points. The writer's draft matches the round-four input
+byte for byte. The cut-only copy and the reasons for retaining the
+required facts are in the council record. The proof README is
+unchanged from the round-three input; its reader passed that round.
+Both final style checks reported zero failures and zero warnings.
