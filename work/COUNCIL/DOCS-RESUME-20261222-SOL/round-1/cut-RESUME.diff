@@ -1,0 +1,46 @@
+diff --git a/ops/RESUME.md b/ops/RESUME.md
+--- a/ops/RESUME.md
++++ b/ops/RESUME.md
+@@ -261 +261,20 @@
+-13. Writer gate (14 Dec ~22:5x UTC, changed 15 Dec): `ops/tools/fable_gate.sh` (always-on monitor) probes the writer models on aws2 with `--no-model-fallback`, every 3 minutes, and writes `ledger/fable.state` plus each runner's `/srv/lanes/.fable.state` as `up|down <epoch> <writer model>`. Since 15 Dec the order is Claude Fable 5.1, then Claude Opus 5.5, because Fable 5.2 access is constrained (user: "replacing its use with either Opus 5.5 or Fable 5.1"); put `anthropic/claude-fable-5-2` back in front of `WRITERS` when the user says it is back. `run_lane2.sh` starts every lane queued on Fable on the writer model (`lane.conf` keeps the queued model, so each resume asks the gate again), and the runners' `settings.json` retry chains go Fable 5.2 -> Fable 5.1 -> Opus 5.5 (backup `settings.json.bak-20261215-writer-chain`). `lane_exit_watch.sh` (8 counted attempts, 20 runs; resumes ranked by `resume-priority.globs`) and `lane_queue.py` hold Fable lanes only while no writer model answers; a state older than 30 minutes counts as unknown.
++13. Writer gate (updated 22 Dec): Claude Fable 5.1 is retired. Its routes
++    are gone from `fable_gate.sh`, `run_lane2.sh`, `writer_gemini_guard.py`,
++    `docs_publish.py` and `settings.json`.
++
++    The `ops/tools/fable_gate.sh` monitor probes these routes in order with
++    model fallback off:
++
++    - `anthropic/claude-opus-5-5`
++    - `ai-gateway-anthropic/claude-opus-5-5`
++    - `ai-gateway-bedrock/bedrock/global.anthropic.claude-opus-5-5`
++
++    The gate writes the status and selected model to `ledger/fable.state`
++    and each runner's `/srv/lanes/.fable.state`. The runners chain those
++    Claude routes in `settings.json` for availability fallback.
++
++    When Anthropic is unavailable, a lane marked both `writer` and
++    `prose-writer` may write public prose on GPT 6.2 Sol
++    (`openai/gpt-6.2-sol`) or GPT 6.3 Astra (`openai/gpt-6.3-astra`).
++    Another model family must still review the text. Gemini never writes
++    public prose, and upstream fix code remains Claude-only.
+@@ -268 +287,9 @@
+-16. VPN exit rotation (16 Dec ~02:26Z): when the workstation's VPN exit address changes, the lab host's AWS security group and aws2's Hetzner firewall refuse SSH (their ids are in `ledger/egress.conf`, which only the encrypted secrets bundle carries), so every remote lane loses the model tunnels. `ops/tools/egress_allow.py` runs as an always-on loop: every 2 minutes it reads the exit address and adds it as a /32 SSH source to both when it is missing. Start it with the other loops after a restart.
++16. VPN exit rotation (updated 21–22 Dec): The primary KVM lab host
++    runs on OVH bare metal. Its network firewall is listed under
++    `ovh_firewalls` in `egress.conf`. The Hetzner runner uses Hetzner's
++    firewall. The OVH setup needs no AWS security group, and `boto3` is
++    only needed if the configuration includes an AWS security group.
++
++    The `ops/tools/egress_allow.py` loop updates both firewalls when the
++    VPN exit address changes, so SSH and the model tunnels keep working.
++    Start it with the other loops after a restart.
+@@ -269,0 +297,9 @@
++
++18. Source clone inventory (22 Dec): To restore the 259 audited upstream
++    clones under `/srv/qubes-lab/repos/`, use both recorded inventories:
++
++    - `work/A-coverage/aws-repos.txt`
++    - `work/LHF-SWEEP-C-20261217/repos-added-20261217.txt`
++
++    Restore `linux-next` separately as a blobless clone under
++    `/srv/qubes-lab/forks/`.
