@@ -8,8 +8,11 @@ script that is shipped and loaded, because the pipe breaks as soon as the functi
 ## Options
 A. Static file /usr/share/whonix-firewall/lockdown.nft with the nine statements of today's firewall_lockdown(), and
    firewall_lockdown() becomes `${nftables_cmd} --file /usr/share/whonix-firewall/lockdown.nft`. on_failure() goes
-   back to master's `firewall_lockdown || true`. No fallback: one nft transaction is all or nothing, and the cases
-   where it fails (no nf_tables, broken package) would fail the single commands too. Plus one AppArmor read rule.
+   back to master's `firewall_lockdown || true`. Plus one AppArmor read rule.
+   No fallback, as an explicit decision put to the maintainer in the PR text: if nft cannot read the file, the
+   lockdown installs no rules (the old ruleset stays; at boot nothing is loaded), the unit still fails and
+   failed.status is still written. The file ships in the same package as enable-firewall, so it is missing only on
+   a damaged install. A fallback would be a second copy of the ruleset, which adrelanos's comment asks to avoid.
 B. As A, but keep the nine single commands as a fallback when `nft --file` fails. Two copies of the ruleset, which
    is what the earlier review of this PR removed; adrelanos asked for the static script instead of shell output.
 C. Ship the file executable under /usr/libexec/whonix-firewall/ with a `#!/usr/sbin/nft -f` shebang and run it.
@@ -36,15 +39,17 @@ nothing loaded; lockdown over a loaded ruleset; Qubes' own nft tables untouched;
 dry-run suite rulesets byte-identical; AppArmor profile parses.
 
 ## Tests
-A separate commit after the fix adds one test to tests/test_firewall_dry_run.sh: `nft --check --file` on the shipped
-lockdown.nft with the suite's timeout wrapper (catches a broken file; atomicity stays in the proof).
+A separate commit after the fix adds one test to tests/test_firewall_dry_run.sh that reuses nft_syntax_check (the
+suite's timeout wrapper and nft --check) on the shipped lockdown.nft (catches a broken file; atomicity stays in the
+proof).
 
 ## Verification (after council round 1)
 1. Namespace on the lab host (nft 1.0.9, kernel 6.8, KSM off): a ruleset whose output chain drops 192.0.2.0/24 plus a
    foreign table; a sender floods UDP to 192.0.2.1 through a veth, the peer namespace counts arrivals; run
    enable-firewall without a marker file (lockdown path) on master, this revision and this revision reverted; count
    `# new generation` lines of nft monitor; diff final rulesets; foreign table kept; a separate arm with nothing loaded;
-   an arm with lockdown.nft missing (ruleset left, diagnostic, failed.status).
+   arms with lockdown.nft missing, once with nothing loaded and once with a ruleset loaded (ruleset left,
+   diagnostic, failed.status); one arm with extra echo/printf output added inside firewall_lockdown().
 2. Debian 13 container (nftables 1.1.3, as Whonix 18): dpkg-buildpackage, dpkg -c, lintian, install the .deb, run the
    lockdown, apparmor_parser -Q on the profile, both repository test suites on master and on the branch.
 3. Throwaway Qubes-Whonix gateway on a bare-metal Qubes OS 4.3.2 host, stock package vs built package: failed restart,

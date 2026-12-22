@@ -1,0 +1,247 @@
+import json
+from pathlib import Path
+import re
+import subprocess
+import sys
+import time
+
+import pytest
+
+HERE = Path(__file__).parent
+OPUS = "anthropic/claude-opus-5-5"
+FABLE = "anthropic/claude-fable-5-2"
+SOL = "openai/gpt-6.2-sol"
+ASTRA = "openai/gpt-6.3-astra"
+GEMINI = "ai-gateway/gemini/gemini-4-neon"
+
+
+@pytest.mark.parametrize("script", sorted(HERE.glob("*.sh")), ids=lambda p: p.name)
+def test_shell_syntax(script: Path) -> None:
+    subprocess.run(["bash", "-n", script], check=True, timeout=5)
+
+
+@pytest.fixture
+def lab(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Run one pass against temporary lane and ledger trees. No network or agent starts."""
+    roots = {"/home/user/sec/ledger": "ledger", "/srv/lanes": "lanes",
+             "/srv/qubes-lab/runs/completion-20261212": "runs", "/root/.omo/agent": "agent"}
+    for folder in roots.values():
+        (tmp_path / folder).mkdir()
+    for source in HERE.iterdir():
+        if source.suffix not in {".sh", ".py"} or source.name.startswith("test_"):
+            continue
+        script = re.sub("|".join(map(re.escape, roots)), lambda m: str(tmp_path / roots[m[0]]), source.read_text())
+        (tmp_path / "ledger" / source.name).write_text(script)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("PATH", f"{tmp_path}:/usr/bin:/bin")
+    for key in ("WRITER_LANE", "PROSE_WRITER_LANE", "LANE_HOST", "LANE_RUNNERS",
+                "REFUSAL_FALLBACK_CHAIN", "SENPI_NO_FALLBACK", "FABLE_RESUME_CAP"):
+        monkeypatch.delenv(key, raising=False)
+    scripts = {
+        "ssh": r'''
+            host=${@: -2:1}
+            cmd=${!#}
+            [[ $host != lanes4 ]] || exit 255
+            case "$cmd" in
+              "setsid "*) exit 0 ;;
+              "cd /tmp "*) echo "$cmd" >> probes; [[ $cmd == *" --model ai-gateway-anthropic/"* ]] && echo pong ;;
+              *) bash -c "$cmd" ;;
+            esac''',
+        "scp": 'dest=${!#}; cp "${@: -2:1}" "${dest#*:}"',
+        "lanes/run_lane_rpc.py": 'echo "$2 $3 ${SENPI_NO_FALLBACK:-0} ${REFUSAL_FALLBACK_CHAIN:-}"',
+        "ledger/remote_resume.sh": 'echo "$1 $2 $3" >> resumed',
+    }
+    for name, body in scripts.items():
+        path = tmp_path / name
+        path.write_text("#!/bin/bash\n" + body + "\n")
+        path.chmod(0o755)
+    (tmp_path / "agent/refusal-fallback.json").write_text(json.dumps({"chain": [GEMINI + ":high", OPUS + ":max"]}))
+    for name in ("lane_status.watch", "resume-priority.globs", "brief.md"):
+        (tmp_path / "ledger" / name).touch()
+    return tmp_path
+
+
+def gate(state: str, age: int = 0) -> None:
+    report = f"{state} {int(time.time()) - age} {OPUS}\n"
+    Path("ledger/fable.state").write_text(report)
+    Path("lanes/.fable.state").write_text(report)
+
+
+def run(*args: str) -> str:
+    return subprocess.run(args, text=True, capture_output=True, check=True, timeout=10).stdout
+
+
+def one_pass(script: str) -> str:
+    return run("bash", "-c", 'sleep() { exit 0; }; source "$1"', "test", "ledger/" + script)
+
+
+def test_gate_probes_opus_routes_and_mirrors_first_answer(lab: Path) -> None:
+    one_pass("fable_gate.sh")
+    probes = (lab / "probes").read_text().splitlines()
+    assert [s.split("--model ")[1].split()[0] for s in probes] == [OPUS, "ai-gateway-" + OPUS]
+    assert all("OMO_REFUSAL_FALLBACK=0" in s and "--no-model-fallback" in s for s in probes)
+    for path in ("ledger/fable.state", "lanes/.fable.state"):
+        assert (lab / path).read_text().split()[::2] == ["up", "ai-gateway-" + OPUS]
+
+
+@pytest.mark.parametrize("age", [0, 1800])
+def test_queue_holds_only_unavailable_routes_and_marks_prose(lab: Path, age: int) -> None:
+    gate("down", age)
+    queue = lab / "jobs"
+    queue.write_text(f"CODE {OPUS} max ledger/brief.md writer\n"
+                     f"VERIFY-ver {FABLE} max ledger/brief.md\n"
+                     f"PROSE {OPUS} max ledger/brief.md prose-writer\n"
+                     f"WAIT {SOL} high ledger/brief.md prose-writer after=CODE\n"
+                     f"GPT {ASTRA} high ledger/brief.md\n"
+                     f"OTHER {GEMINI} high ledger/brief.md\n")
+    run(sys.executable, "-c", "import runpy,sys,time; "
+        "sys.argv=sys.argv[1:]; time.sleep=lambda seconds: sys.exit(0); "
+        "runpy.run_path(sys.argv[0])", "ledger/lane_queue.py", "jobs", "3" if not age else "5")
+    started = (lab / "ledger/lane_status.watch").read_text().splitlines()
+    assert started == (["CODE", "VERIFY-ver"] if age else []) + ["PROSE", "GPT", "OTHER"]
+    prose = lab / "lanes/PROSE"
+    assert (prose / "writer").exists() and (prose / "prose-writer").exists()
+    assert (prose / "lane.conf").read_text().strip() == (f"{OPUS} max" if age else f"{SOL} high")
+    assert not (lab / "lanes/GPT/writer").exists()
+    if age:
+        assert (lab / "lanes/CODE/writer").exists() and not (lab / "lanes/CODE/prose-writer").exists()
+
+
+def test_prose_flag_alone_installs_both_markers(lab: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("PROSE_WRITER_LANE", "1")
+    run("bash", "ledger/remote_lane.sh", "TEXT", SOL, "high", "ledger/brief.md")
+    for name in ("writer", "prose-writer"):
+        assert (lab / "lanes/TEXT" / name).is_file()
+
+
+def test_input_cannot_promote_a_code_writer(lab: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("WRITER_LANE", "1")
+    (lab / "prose-writer").touch()
+    with pytest.raises(subprocess.CalledProcessError) as failed:
+        run("bash", "ledger/remote_lane.sh", "CODE", OPUS, "max", "ledger/brief.md", "prose-writer")
+    assert failed.value.returncode == 2
+    assert not (lab / "lanes/CODE/prose-writer").exists()
+
+
+def test_verifier_conflict_cannot_persist_gemini_for_a_writer(lab: Path) -> None:
+    (lab / "lanes/BASE").mkdir()
+    (lab / "lanes/BASE/out.jsonl").write_text('{"model":"claude-opus-5-5"}\n')
+    d = lab / "lanes/BASE-ver"
+    d.mkdir()
+    (d / "writer").touch()
+    (d / "lane.conf").write_text(f"{OPUS} max\n")
+    with pytest.raises(subprocess.CalledProcessError) as failed:
+        run("bash", "ledger/run_lane2.sh", "BASE-ver", OPUS, "max")
+    assert failed.value.returncode == 2
+    assert (d / "lane.conf").read_text() == f"{OPUS} max\n"
+    assert not (d / "started.at").exists()
+
+
+@pytest.mark.parametrize("model,prose", [(SOL, False), (GEMINI, True), ("gpt-6.3-astra-other", True)])
+def test_forbidden_primary_never_starts(lab: Path, model: str, prose: bool) -> None:
+    d = lab / "lanes/JOB"
+    d.mkdir()
+    (d / "writer").touch()
+    if prose:
+        (d / "prose-writer").touch()
+    with pytest.raises(subprocess.CalledProcessError) as failed:
+        run("bash", "ledger/run_lane2.sh", "JOB", model, "high")
+    assert failed.value.returncode == 2
+    assert not (d / "started.at").exists()
+
+
+@pytest.mark.parametrize("age", [0, 1800])
+def test_resume_holds_do_not_consume_attempts(lab: Path, age: int) -> None:
+    gate("down", age)
+    for lane, model in [("CODE", OPUS), ("CHECK-ver", FABLE), ("CHECK-XFAM", OPUS),
+                        ("TEXT", FABLE), ("GPT", ASTRA), ("GOOGLE", GEMINI)]:
+        d = lab / "lanes" / lane
+        d.mkdir()
+        (d / "exit.code").write_text("1\n")
+        (d / "started.at").write_text("start\n")
+        (d / "lane.conf").write_text(f"{model} high\n")
+        if lane in {"CODE", "TEXT"}:
+            (d / "writer").touch()
+        if lane == "TEXT":
+            (d / "prose-writer").touch()
+    one_pass("lane_exit_watch.sh")
+    expected = {f"GPT {ASTRA} high", f"GOOGLE {GEMINI} high", f"TEXT {FABLE if age else SOL} high"}
+    if age:
+        expected.update({f"CODE {OPUS} high", f"CHECK-ver {FABLE} high", f"CHECK-XFAM {OPUS} high"})
+    assert set((lab / "resumed").read_text().splitlines()) == expected
+    assert set((lab / "ledger/lane_exit.state").read_text().splitlines()) == {
+        line.split()[0] + " start" for line in expected}
+
+
+@pytest.mark.parametrize("model,prose,st,age,chosen,thinking", [
+    (FABLE, False, "up", 0, OPUS, "max"), (OPUS, False, "down", 0, OPUS, "max"),
+    (OPUS, True, "up", 0, OPUS, "max"), (OPUS, True, "down", 1800, OPUS, "max"),
+    (OPUS, True, "down", 0, SOL, "high"), (FABLE, True, "down", 0, SOL, "high"),
+    (ASTRA, True, "up", 0, ASTRA, "high"), (SOL, True, "down", 0, SOL, "high"),
+])
+def test_runner_primary_and_refusal_routes(lab: Path, model: str, prose: bool, st: str,
+                                           age: int, chosen: str, thinking: str) -> None:
+    gate(st, age)
+    d = lab / "lanes/JOB"
+    d.mkdir()
+    (d / "writer").touch()
+    if prose:
+        (d / "prose-writer").touch()
+    result = run("bash", "ledger/run_lane2.sh", "JOB", model, "high" if model in {ASTRA, SOL} else "max")
+    primary, level, disabled, chain = result.split()
+    assert (primary, level, disabled) == (chosen, thinking, "0")
+    claude = [OPUS + ":max", "ai-gateway-" + OPUS + ":max",
+              "ai-gateway-bedrock/bedrock/global.anthropic.claude-opus-5-5:max"]
+    gpt = [prefix + route + ":high" for route in (ASTRA, SOL) for prefix in ("", "ai-gateway-responses/")]
+    expected = (claude if chosen == OPUS else []) + (gpt if prose else ["ai-gateway-" + FABLE + ":max"])
+    assert chain.split(",") == expected
+    if model != chosen:
+        assert chosen in (d / "family.note").read_text()
+
+
+def test_outage_does_not_restore_excluded_verifier_family(lab: Path) -> None:
+    gate("down")
+    d = lab / "lanes/VERIFY"
+    d.mkdir()
+    (d / "exclude_family").write_text("google\n")
+    assert run("bash", "ledger/run_lane2.sh", "VERIFY", ASTRA, "high").split() == [ASTRA, "high", "1"]
+
+
+@pytest.mark.parametrize("model,prose,stop", [
+    ("claude-opus-5-5", False, False), (ASTRA, False, True), ("gpt-6.2-sol", False, True),
+    (GEMINI, False, True), (GEMINI, True, True), (OPUS, True, False),
+    ("gpt-6.3-astra", True, False), (SOL, True, False), ("ai-gateway-responses/" + ASTRA, True, False),
+    ("gpt-6.2-sol-preview", True, True), ("other", True, True), ("gpt-6x3-astra", True, True),
+])
+def test_guard_reports_only_the_disallowed_span(lab: Path, model: str, prose: bool, stop: bool) -> None:
+    d = lab / "lanes/JOB"
+    d.mkdir()
+    for marker in ("started.at", "writer"):
+        (d / marker).touch()
+    if prose:
+        (d / "prose-writer").touch()
+    turns = [(GEMINI, "stop"), (ASTRA if prose else OPUS, "stop"), (model, "stop"), (GEMINI, "error")]
+    (d / "out.jsonl").write_text("".join(json.dumps({
+        "type": "message_end", "message": {"role": "assistant", "model": route,
+                                          "stopReason": reason, "timestamp": n * 1000}
+    }) + "\n" for n, (route, reason) in enumerate(turns, 1)))
+    result = run(sys.executable, "ledger/writer_gemini_guard.py")
+    assert result == ("ON-GEMINI JOB 1970-01-01T00:00:03Z\n" if stop else "")
+
+
+@pytest.mark.parametrize("age", [0, 1800])
+def test_docs_refresh_records_one_prose_launch(lab: Path, age: int) -> None:
+    gate("down", age)
+    (lab / "runs/OLD").mkdir()
+    (lab / "runs/OLD/STATUS").write_text("done\n")
+    (lab / "runs/OLD/PUBLISHED.md").touch()
+    (lab / "ledger/docs.queue").write_text(f"OLD {OPUS} max brief writer\n")
+    (lab / "ledger/briefs").mkdir()
+    for name in ("REMOTE-LANE-HEADER.md", "DOCS-REFRESH.template.md", "DOCS-FABLE.template.md"):
+        (lab / "ledger/briefs" / name).touch()
+    one_pass("docs_loop.sh")
+    _, _, lane = (lab / "ledger/docs_loop.state").read_text().split()
+    d = lab / "lanes" / lane
+    assert (d / "writer").exists() and (d / "prose-writer").exists()
+    assert (d / "lane.conf").read_text().strip() == (f"{FABLE} max" if age else f"{SOL} high")
+    assert not (lab / "ledger/docs_loop.launch").exists()

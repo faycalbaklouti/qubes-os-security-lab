@@ -1,0 +1,35 @@
+--- a/run_lane2.sh
++++ b/run_lane2.sh
+@@ -64,14 +64,15 @@
+    ! [[ $FTS =~ ^[0-9]+$ ]] || ! (( (age = $(date +%s) - 10#$FTS) >= 0 && age < 1800 )); then
+   FST=unknown
+ fi
+-# Keep the queued model in lane.conf so each resume asks the gate again.
+-if [[ $MODEL == *claude* ]]; then
++claude='^((ai-gateway-)?anthropic/|ai-gateway-bedrock/bedrock/(global\.)?anthropic\.)?claude-(opus-5-5|fable-5-2)$'
++# An invalid writer request must not become valid through a gate substitution.
++if [[ $MODEL =~ $claude || ( ! -e writer && ! -e prose-writer && $MODEL == *claude* ) ]]; then
+   queued=$MODEL
+   if [[ $FST == down && -e prose-writer ]]; then
+     MODEL=openai/gpt-6.2-sol
+     THINK=high
+-  elif [[ $FST == up && ( $MODEL == *claude-fable* || ( $MODEL == *claude-opus-5-5 && $FWM == */claude-opus-5-5 ) ) &&
+-          $FWM =~ ^(ai-gateway-)?anthropic/claude-(opus-5-5|fable-5-2)$ ]]; then
++  elif [[ $FST == up && $FWM == */* && $FWM =~ $claude &&
++          ( $MODEL == *claude-fable* || ( $MODEL == *claude-opus-5-5 && $FWM == *claude-opus-5-5 ) ) ]]; then
+     MODEL=$FWM
+   elif [[ $MODEL == *claude-fable* && $MODEL != *claude-fable-5-2 ]]; then
+     MODEL=anthropic/claude-opus-5-5
+@@ -81,10 +82,10 @@
+   fi
+ fi
+ if [ -e writer ] || [ -e prose-writer ]; then
+-  opus=anthropic/claude-opus-5-5:max,ai-gateway-anthropic/claude-opus-5-5:max
++  opus=anthropic/claude-opus-5-5:max,ai-gateway-anthropic/claude-opus-5-5:max,ai-gateway-bedrock/bedrock/global.anthropic.claude-opus-5-5:max
+   gpt=openai/gpt-6.3-astra:high,ai-gateway-responses/openai/gpt-6.3-astra:high,openai/gpt-6.2-sol:high,ai-gateway-responses/openai/gpt-6.2-sol:high
+   unset SENPI_NO_FALLBACK
+-  if [[ ${MODEL##*/} == claude-* ]]; then
++  if [[ $MODEL =~ $claude ]]; then
+     if [ -e prose-writer ]; then
+       export REFUSAL_FALLBACK_CHAIN="$opus,$gpt"
+     else

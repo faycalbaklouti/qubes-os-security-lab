@@ -1,9 +1,8 @@
 # Standalone Xen proof pages
 
-The candidate patch adds two date-free proof pages and four matching
-result logs. It changes no historical proof, advisory, index, or Xen
-code. Nothing was sent upstream or published by this lane. Hold the
-corrected candidate until it receives a clean final prose review.
+The patch adds two date-free proof pages and four matching result logs.
+It changes no historical proof, advisory, index, or Xen code. Nothing
+was sent upstream or published by this lane.
 
 | Page | Recorded result |
 | --- | --- |
@@ -31,8 +30,7 @@ status) from the ordinary transfer (payload integrity) and distinguishes
 the log result from the source-only verbose-print finding. The round 3
 reader caught an error in the count's type. Xen declares `int insiz = 0`
 at the tested commit. The corrected page calls the count signed. Both
-are
-functional bugs under Xen `AGENTS.md` §5.1, checked
+are functional bugs under Xen `AGENTS.md` §5.1, checked
 at `28bd01fa26a37e9ecf51449b078dc04dcbc37eac`. The HypFS read needs the
 control domain's privilege; the proxy abort was local to the tested
 control-domain process. Neither test showed a privilege crossing.
@@ -55,9 +53,11 @@ search, and the patch does not authorize sending either draft.
 
 ## Checks
 
-- `render_md.py --check` and `style-check --kind issue` both reported
-  zero errors or failures and zero warnings on each README. The passive
-  source-check phrasing produced only informational prompts.
+- `render_md.py --check` and `style-check --kind issue --repo
+  faycalbaklouti/qubes-os-security-lab` were rerun on both READMEs
+  applied from the exact candidate. Both reported zero errors or
+  failures and zero warnings. The passive source-check phrasing
+  produced only informational prompts.
 - Both themes were inspected at 1280 and 390 pixels, with folds closed
   and open. Neither page nor its tables overflowed. At phone width the
   verbatim abort line scrolls inside its own code block. The before
@@ -65,7 +65,9 @@ search, and the patch does not authorize sending either draft.
   page existed at the base.
 - `git diff --cached --check`, fresh-index apply and reverse checks, and
   read-only `git apply --check --whitespace=error` on the lab tracker
-  passed. The patch contains only the six additions listed in `FILES.txt`.
+  passed. The latter check was repeated against the current tracker
+  head, `a91df2bc632c8f91e5e4465d0b8583517fbd8659`. The patch contains
+  only the six additions listed in `FILES.txt`.
   Git binary hunks preserve the log line endings and whitespace; the
   applied blobs match the published originals.
   The candidate SHA-256 is
@@ -82,10 +84,14 @@ input, SHA-256
 `d11c30264c1567149c28cbbc97c15aa5cd8097d8ee8395182022a1cf78b3105e`,
 but the reader caught the signedness error. The correction also
 clarifies the HypFS debug-write evidence and drops a repeated sentence.
-The exact corrected candidate passed the mechanical checks and has not
-been cleared by the council. The tool caps this item at round 3 unless
-the orchestrator grants one more round. Do not publish on the prior
-verdict. Each round's findings have a response in `RESPONSES-*.md`.
+With the orchestrator's grant, Gemini 4 Neon reviewed the exact
+corrected patch in round 4: `RESULT: clean (0 open reader points)`.
+The lab's `COUNCIL/DOCS-PROOF-XEN-N8-N9-SOL/round-4/inputs/docs.patch`
+matches the handoff `docs.patch` byte for byte. No edit followed that
+review. Each round's findings have a response in `RESPONSES-*.md`.
+Round 4's context staging kept one of the three desktop screenshots
+because the basenames collided. The complete render set is in
+`renders/`; see `RESPONSES-4.md` for the review dispositions.
 
 ## Models used
 
@@ -96,7 +102,7 @@ verdict. Each round's findings have a response in `RESPONSES-*.md`.
 | Original live tests | Claude Opus 5.5, per the historical proof |
 | Source and archive checks, proof writing, render and patch checks | GPT 6.2 Sol (`openai/gpt-6.2-sol`) |
 | Plan council | Gemini 4 Neon (`gemini/gemini-4-neon` in the council record); four points answered in `RESPONSES-1.md` |
-| Prose council on the prior drafts | Gemini 4 Neon; rounds 2 and 3 were clean, but neither reviewed the corrected candidate |
+| Prose council | Gemini 4 Neon; round 4 was clean on the exact corrected candidate |
 
 Skills loaded at `2026-12-22T14:22:02Z`: clear-human-communication,
 qubes-description-quality, qubes-code-quality, qubes-submission-council

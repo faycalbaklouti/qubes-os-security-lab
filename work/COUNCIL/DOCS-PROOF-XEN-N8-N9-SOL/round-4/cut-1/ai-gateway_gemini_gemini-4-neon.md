@@ -1,0 +1,1 @@
+DELETE "The tested fix leaves the input buffer count unchanged when the socket has no data ready." because in proofs/xenproject__xen__vchan-socket-proxy-read-size/README.md the next paragraph already states that the fix skips the buffer-count update on EAGAIN and the test section below shows the fix was tested.

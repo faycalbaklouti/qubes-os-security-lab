@@ -26,3 +26,4 @@ Not asked for: other ruleset changes, flush ruleset, touching ip6 nat, tests, ch
 2. Existing helper: none in enable-firewall; firewall-common's nft_load is `nft --file "${firewall_script}"` (same call shape, other file); not sourced here.
 3. Siblings: the flavour scripts write a whole ruleset to a file and load it with one `nft --file` (firewall-common nft_load).
 4. Places this patch will change: enable-firewall firewall_lockdown() body, on_failure() back to master's line; new usr/share/whonix-firewall/lockdown.nft; one AppArmor read rule.
+skills loaded: qubes-code-quality qubes-description-quality clear-human-communication qubes-submission-council 2026-12-22T15:08:05Z (resumed session, ai-gateway-anthropic/claude-opus-5-5)
