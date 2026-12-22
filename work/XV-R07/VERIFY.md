@@ -1,7 +1,7 @@
 VERDICT X44-0248R-01: duplicate X44-0248-01 (same defect; my reading: needs-lab)
 VERDICT X44-0248R-02: duplicate tracker advisories/02-outside-threat-model-worth-fixing/60-MEDIUM-xenstored-send-event-stall-xsa514-pad-and-xenconsoled-log-cap.md item 1, fix patches/verified/ecosystem-xenstored-20261211/05-xen-staging-xenstored-0003-charge-watch-events-before-scan-v2.patch, QubesOS/qubes-vmm-xen#229 (closed by the maintainer; my reading: needs-lab, availability only)
 VERDICT X44-0248R-03: needs-lab
-VERDICT X44-0248-01: duplicate R/XV-026/VERIFY.md X44-0248-01 (needs-lab, also R/XV-026S and R/XV-R03; my reading: needs-lab)
+NOTE X44-0248-01: duplicate R/XV-026/VERIFY.md X44-0248-01 (needs-lab, also R/XV-026S and R/XV-R03; my reading: needs-lab)
 
 # XV-R07: second review of the X44-0248 leads (tools/xenstored/core.c:1-1500, r44)
 
