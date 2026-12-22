@@ -552,3 +552,4 @@ normal-use check, what was not covered, and the raw logs. The pull request descr
 | QubesOS/qubes-core-admin#1047 | qubes-core-admin#1047: dom0's virt_mode keeps its first read | see README | [README.md](QubesOS__qubes-core-admin__1047-virt-mode-cache/README.md) |
 | QubesOS/qubes-core-admin#1047 | qubes-core-admin#1047: first listing against later listings, at 8 to 30 running qubes | see README | [README.md](QubesOS__qubes-core-admin__1047-first-listing/README.md) |
 | QubesOS/qubes-issues#11425 | Arch Linux template update still fails on Qubes OS R4.3 (20 Dec 2026) | see README | [README.md](QubesOS__qubes-issues__11425-r43-still-fails/README.md) |
+| QubesOS/qubes-core-admin#1047 | Block and PCI timings for qubes-core-admin #1047 | see README | [README.md](QubesOS__qubes-core-admin__1047-r4-pvh-concurrent/README.md) |
