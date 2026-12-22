@@ -1,0 +1,308 @@
+diff --git a/proofs/xenproject__xen__x86emul-pextr-vpcmpestri/README.md b/proofs/xenproject__xen__x86emul-pextr-vpcmpestri/README.md
+new file mode 100644
+index 00000000..54493d25
+--- /dev/null
++++ b/proofs/xenproject__xen__x86emul-pextr-vpcmpestri/README.md
+@@ -0,0 +1,53 @@
++# Wrong results in Xen x86 emulation
++
++Xen can leave old bits in the destination register when it emulates a byte or word extract. In 32-bit mode, it can also return the wrong string comparison index or mask.
++
++## Byte and word extracts
++
++Native `PEXTRB` and `PEXTRW` cleared the destination bits above the extracted byte or word. The emulator kept those bits in 14 of 14 tested register cases: seven legacy, VEX and EVEX encodings in both 32-bit and 64-bit modes. For example, the byte extract returned `0xdeadbe42` rather than `0x42`.
++
++The [extract path](https://github.com/xen-project/xen/blob/779c0514aa27b5d6dc996d39f4c333fde9fa49fd/xen/arch/x86/x86_emulate/x86_emulate.c#L7206-L7233) runs the memory form in a stub even for a register destination. The stub writes only the extracted byte or word before the emulator writes back four bytes.
++
++## String comparisons in 32-bit mode
++
++Native 32-bit execution returned the same results with `VEX.W` set or clear. The [emulator path](https://github.com/xen-project/xen/blob/779c0514aa27b5d6dc996d39f4c333fde9fa49fd/xen/arch/x86/x86_emulate/x86_emulate.c#L7591-L7652) kept `VEX.W=1` in the stub and disagreed with hardware in all four tested cases, covering register and memory operands.
++
++With the test inputs, `VPCMPESTRI` returned index 1 with carry set instead of index 16 with carry clear. `VPCMPESTRM` returned mask `0xfffe` instead of zero.
++
++## What was tested
++
++A userspace harness linked unmodified Xen emulator objects and compared the results with native execution on an Intel Xeon 6527P. The tests ran on December 22, 2026, with GCC 13.3.0 and KSM off.
++
++Both mismatches appeared on [Xen staging `779c0514aa27`](staging.txt) and on [Xen 4.22.0 with Qubes packaging at `9b0525df4bcc`](qubes-build.txt). All 12 focused controls matched hardware on both builds, including memory-destination extracts and string comparisons with the expected operand width.
++
++<details>
++<summary>Native 32-bit results and focused test totals</summary>
++
++```text
++NATIVE 32-bit HW: VEX.W=1 -> VPCMPESTRI ECX=16 CF=0, VPCMPESTRM XMM0=0x0000
++NATIVE 32-bit HW: VEX.W=0 -> VPCMPESTRI ECX=16 CF=0, VPCMPESTRM XMM0=0x0000
++PEXTR SUMMARY: bugs_reproduced=14/14 controls_ok=8 controls_fail=0
++VPCMPESTR SUMMARY: bugs_reproduced=4/4 controls_ok=4 controls_fail=0
++```
++
++</details>
++
++The [upstream emulator suite](upstream-suite.txt) logged 159 passes and 11 skips before stopping at a separate EVEX `vmovq` failure. That [test case](https://github.com/xen-project/xen/blob/779c0514aa27b5d6dc996d39f4c333fde9fa49fd/tools/tests/x86_emulator/test_x86_emulator.c#L3998-L4023) sets `%xmm11`, but its encoded store reads `%xmm1`.
++
++The focused traces omit run headers and internal labels. The suite transcript is unchanged.
++
++## Limits
++
++These tests show instruction-result mismatches in userspace. They did not exercise a running guest, test a fix or demonstrate a security impact.
++
++## Models used
++
++| Step | Model |
++| --- | --- |
++| Source checks, harness and tests | Neon |
++| Proof page and log checks | Sol |
++| Council review | Neon |
++
++Models used: Neon is `ai-gateway/gemini/gemini-4-neon` and Sol is `openai/gpt-6.2-sol`.
++
++Written with AI assistance: the models ran the diagnostic tests, checked the retained output against the source logs, and wrote and reviewed this page.
+diff --git a/proofs/xenproject__xen__x86emul-pextr-vpcmpestri/qubes-build.txt b/proofs/xenproject__xen__x86emul-pextr-vpcmpestri/qubes-build.txt
+new file mode 100644
+index 00000000..8058a39f
+--- /dev/null
++++ b/proofs/xenproject__xen__x86emul-pextr-vpcmpestri/qubes-build.txt
+@@ -0,0 +1,13 @@
++Tue Dec 22 12:48:30 UTC 2026
++ksm=0
++
++-- Guest mode: 64-bit (addr_size=64, lma=1) --
++  legacy 66 0f3a 14 pextrb $0,%xmm0,%ebx         rc=0 native=0x0000000000000042 emul=0x00000000deadbe42 => MISMATCH_STALE_UPPER_BITS
++  legacy 66 0f3a 15 pextrw $0,%xmm0,%ebx         rc=0 native=0x0000000000003342 emul=0x00000000dead3342 => MISMATCH_STALE_UPPER_BITS
++PEXTR SUMMARY: bugs_reproduced=14/14 controls_ok=8 controls_fail=0
++
++  32-bit VPCMPESTRI reg VEX.W=1 (EAX=EDX=-1)   rc=0 ECX =0x0001 CF=1 (arch_expected: 0x0010 CF=0) => MISMATCH_VEX_W_HONORED
++  32-bit VPCMPESTRM reg VEX.W=1 (EAX=EDX=-1)   rc=0 XMM0=0xfffe CF=1 (arch_expected: 0x0000 CF=0) => MISMATCH_VEX_W_HONORED
++  32-bit VPCMPESTRI mem VEX.W=1 (EAX=EDX=-1)   rc=0 ECX =0x0001 CF=1 (arch_expected: 0x0010 CF=0) => MISMATCH_VEX_W_HONORED
++  32-bit VPCMPESTRM mem VEX.W=1 (EAX=EDX=-1)   rc=0 XMM0=0xfffe CF=1 (arch_expected: 0x0000 CF=0) => MISMATCH_VEX_W_HONORED
++VPCMPESTR SUMMARY: bugs_reproduced=4/4 controls_ok=4 controls_fail=0
+diff --git a/proofs/xenproject__xen__x86emul-pextr-vpcmpestri/staging.txt b/proofs/xenproject__xen__x86emul-pextr-vpcmpestri/staging.txt
+new file mode 100644
+index 00000000..a2b66f1e
+--- /dev/null
++++ b/proofs/xenproject__xen__x86emul-pextr-vpcmpestri/staging.txt
+@@ -0,0 +1,46 @@
++Tue Dec 22 12:47:37 UTC 2026
++ksm=0
++gcc: gcc (Ubuntu 13.3.0-6ubuntu2~24.04.2) 13.3.0
++xen-staging HEAD: 779c0514aa27b5d6dc996d39f4c333fde9fa49fd (xen/riscv: use the SBI SRST extension to power off in machine_halt())
++cpu: model name	: Intel(R) Xeon(R) 6527P
++
++NATIVE 32-bit HW: VEX.W=1 -> VPCMPESTRI ECX=16 CF=0, VPCMPESTRM XMM0=0x0000
++NATIVE 32-bit HW: VEX.W=0 -> VPCMPESTRI ECX=16 CF=0, VPCMPESTRM XMM0=0x0000
++NATIVE 32-bit HW CONFIRMED: VEX.W=1 is ignored outside 64-bit mode!
++
++-- Guest mode: 64-bit (addr_size=64, lma=1) --
++  legacy 66 0f3a 14 pextrb $0,%xmm0,%ebx         rc=0 native=0x0000000000000042 emul=0x00000000deadbe42 => MISMATCH_STALE_UPPER_BITS
++  legacy 66 0f3a 15 pextrw $0,%xmm0,%ebx         rc=0 native=0x0000000000003342 emul=0x00000000dead3342 => MISMATCH_STALE_UPPER_BITS
++  VEX 0f3a 14 vpextrb $0,%xmm0,%ebx              rc=0 native=0x0000000000000042 emul=0x00000000deadbe42 => MISMATCH_STALE_UPPER_BITS
++  VEX 0f3a 15 vpextrw $0,%xmm0,%ebx              rc=0 native=0x0000000000003342 emul=0x00000000dead3342 => MISMATCH_STALE_UPPER_BITS
++  EVEX 0f3a 14 vpextrb $0,%xmm0,%ebx             rc=0 native=0x0000000000000042 emul=0x00000000deadbe42 => MISMATCH_STALE_UPPER_BITS
++  EVEX 0f3a 15 vpextrw $0,%xmm0,%ebx             rc=0 native=0x0000000000003342 emul=0x00000000dead3342 => MISMATCH_STALE_UPPER_BITS
++  EVEX 0f c5 vpextrw $0,%xmm0,%ebx               rc=0 native=0x0000000000003342 emul=0x00000000dead3342 => MISMATCH_STALE_UPPER_BITS
++  CONTROL legacy 66 0f c5 pextrw $0,%xmm0,%ebx   rc=0 native=0x0000000000003342 emul=0x0000000000003342 => MATCH_HW
++  CONTROL VEX 0f c5 vpextrw $0,%xmm0,%ebx        rc=0 native=0x0000000000003342 emul=0x0000000000003342 => MATCH_HW
++  CONTROL legacy 66 0f3a 16 pextrd $0,%xmm0,%ebx rc=0 native=0x0000000066553342 emul=0x0000000066553342 => MATCH_HW
++-- Guest mode: 32-bit (addr_size=32, lma=0) --
++  legacy 66 0f3a 14 pextrb $0,%xmm0,%ebx         rc=0 native=0x0000000000000042 emul=0x00000000deadbe42 => MISMATCH_STALE_UPPER_BITS
++  legacy 66 0f3a 15 pextrw $0,%xmm0,%ebx         rc=0 native=0x0000000000003342 emul=0x00000000dead3342 => MISMATCH_STALE_UPPER_BITS
++  VEX 0f3a 14 vpextrb $0,%xmm0,%ebx              rc=0 native=0x0000000000000042 emul=0x00000000deadbe42 => MISMATCH_STALE_UPPER_BITS
++  VEX 0f3a 15 vpextrw $0,%xmm0,%ebx              rc=0 native=0x0000000000003342 emul=0x00000000dead3342 => MISMATCH_STALE_UPPER_BITS
++  EVEX 0f3a 14 vpextrb $0,%xmm0,%ebx             rc=0 native=0x0000000000000042 emul=0x00000000deadbe42 => MISMATCH_STALE_UPPER_BITS
++  EVEX 0f3a 15 vpextrw $0,%xmm0,%ebx             rc=0 native=0x0000000000003342 emul=0x00000000dead3342 => MISMATCH_STALE_UPPER_BITS
++  EVEX 0f c5 vpextrw $0,%xmm0,%ebx               rc=0 native=0x0000000000003342 emul=0x00000000dead3342 => MISMATCH_STALE_UPPER_BITS
++  CONTROL legacy 66 0f c5 pextrw $0,%xmm0,%ebx   rc=0 native=0x0000000000003342 emul=0x0000000000003342 => MATCH_HW
++  CONTROL VEX 0f c5 vpextrw $0,%xmm0,%ebx        rc=0 native=0x0000000000003342 emul=0x0000000000003342 => MATCH_HW
++  CONTROL legacy 66 0f3a 16 pextrd $0,%xmm0,%ebx rc=0 native=0x0000000066553342 emul=0x0000000066553342 => MATCH_HW
++-- Normal-use memory-destination PEXTRB/PEXTRW --
++  CONTROL mem pextrb $0,%xmm0,(%rcx)           rc=0 dst[0..3]=42 aa aa aa => OK
++  CONTROL mem pextrw $0,%xmm0,(%rcx)           rc=0 dst[0..3]=42 33 aa aa => OK
++PEXTR SUMMARY: bugs_reproduced=14/14 controls_ok=8 controls_fail=0
++
++  32-bit VPCMPESTRI reg VEX.W=1 (EAX=EDX=-1)   rc=0 ECX =0x0001 CF=1 (arch_expected: 0x0010 CF=0) => MISMATCH_VEX_W_HONORED
++  32-bit VPCMPESTRM reg VEX.W=1 (EAX=EDX=-1)   rc=0 XMM0=0xfffe CF=1 (arch_expected: 0x0000 CF=0) => MISMATCH_VEX_W_HONORED
++  32-bit VPCMPESTRI mem VEX.W=1 (EAX=EDX=-1)   rc=0 ECX =0x0001 CF=1 (arch_expected: 0x0010 CF=0) => MISMATCH_VEX_W_HONORED
++  32-bit VPCMPESTRM mem VEX.W=1 (EAX=EDX=-1)   rc=0 XMM0=0xfffe CF=1 (arch_expected: 0x0000 CF=0) => MISMATCH_VEX_W_HONORED
++  CONTROL 32-bit VPCMPESTRI reg VEX.W=0        rc=0 ECX =0x0010 CF=0 (arch_expected: 0x0010 CF=0) => MATCH_HW
++  CONTROL 32-bit VPCMPESTRM reg VEX.W=0        rc=0 XMM0=0x0000 CF=0 (arch_expected: 0x0000 CF=0) => MATCH_HW
++  CONTROL 64-bit VPCMPESTRI reg VEX.W=1        rc=0 ECX =0x0001 CF=1 (arch_expected: 0x0001 CF=1) => MATCH_HW
++  CONTROL 64-bit VPCMPESTRM reg VEX.W=1        rc=0 XMM0=0xfffe CF=1 (arch_expected: 0xfffe CF=1) => MATCH_HW
++VPCMPESTR SUMMARY: bugs_reproduced=4/4 controls_ok=4 controls_fail=0
+diff --git a/proofs/xenproject__xen__x86emul-pextr-vpcmpestri/upstream-suite.txt b/proofs/xenproject__xen__x86emul-pextr-vpcmpestri/upstream-suite.txt
+new file mode 100644
+index 00000000..a585e9cc
+--- /dev/null
++++ b/proofs/xenproject__xen__x86emul-pextr-vpcmpestri/upstream-suite.txt
+@@ -0,0 +1,172 @@
++Testing addl %ecx,(%eax)...             okay
++Testing addl %ecx,%eax...               okay
++Testing xorl (%eax),%ecx...             okay
++Testing movl (%eax),%ecx...             okay
++Testing lock cmpxchgb %cl,(%ebx)...     okay
++Testing lock cmpxchgb %cl,(%ebx)...     okay
++Testing xchgl %ecx,(%eax)...            okay
++Testing xchg %bl,%ah...                 okay
++Testing lock cmpxchgl %ecx,(%ebx)...    okay
++Testing notb (%edi)...                  okay
++Testing rcll $2,(%edi)...               okay
++Testing shrdl $8,%ecx,(%edi)...         okay
++Testing btrl $0x1,(%edi)...             okay
++Testing btrl $0x21,(%edi)...            okay
++Testing btrl %eax,(%edi)...             okay
++Testing btcq %r8,(%r11)...              okay
++Testing xadd %ax,(%ecx)...              okay
++[Switching to read-modify-write mode]
++Testing addl %ecx,(%eax)...             okay
++Testing addl %ecx,%eax...               okay
++Testing xorl (%eax),%ecx...             okay
++Testing movl (%eax),%ecx...             okay
++Testing lock cmpxchgb %cl,(%ebx)...     okay
++Testing lock cmpxchgb %cl,(%ebx)...     okay
++Testing xchgl %ecx,(%eax)...            okay
++Testing xchg %bl,%ah...                 okay
++Testing lock cmpxchgl %ecx,(%ebx)...    okay
++Testing notb (%edi)...                  okay
++Testing rcll $2,(%edi)...               okay
++Testing shrdl $8,%ecx,(%edi)...         okay
++Testing btrl $0x1,(%edi)...             okay
++Testing btrl $0x21,(%edi)...            okay
++Testing btrl %eax,(%edi)...             okay
++Testing btcq %r8,(%r11)...              okay
++Testing xadd %ax,(%ecx)...              okay
++Testing rep movsw...                    okay
++Testing cmpxchg8b (%edi) [succeeding]...okay
++Testing cmpxchg8b (%edi) [failing]...   okay
++Testing cmpxchg8b (%edi) [opsize]...    okay
++Testing movsxbd (%eax),%ecx...          okay
++Testing movzxwd (%eax),%ecx...          okay
++Testing movsxd (%rax),%rcx...           okay
++Testing swapgs...                       okay
++Testing lkgs 2(%rdx)...                 okay
++Testing dec %ax...                      okay
++Testing lea 8(%ebp),%eax...             okay
++Testing imull -4(%ecx)...               okay
++Testing imul $3,-4(%edx),%ecx...        okay
++Testing cmovz %ecx,%eax...              okay
++Testing retw [AMD]...                   okay
++Testing retw $16 [AMD]...               okay
++Testing jmpw .+16 [AMD]...              okay
++Testing jmpw .+128 [AMD]...             okay
++Testing callw .+16 [AMD]...             okay
++Testing jzw .+16 [AMD]...               okay
++Testing jzw .+128 [AMD]...              okay
++Testing jnzw .+16 [AMD]...              okay
++Testing jnzw .+128 [AMD]...             okay
++Testing loopqw .+16 (RCX>1) [AMD]...    okay
++Testing looplw .+16 (ECX=1) [AMD]...    okay
++Testing jrcxzw .+16 (RCX>0) [AMD]...    okay
++Testing jecxzw .+16 (ECX=0) [AMD]...    okay
++Testing jmpw *(%rsp) [AMD]...           okay
++Testing callw *(%rsp) [AMD]...          okay
++Testing retw [Intel]...                 okay
++Testing retw $16 [Intel]...             okay
++Testing jmpw .+16 [Intel]...            okay
++Testing jmpw .+128 [Intel]...           okay
++Testing callw .+16 [Intel]...           okay
++Testing jzw .+16 [Intel]...             okay
++Testing jzw .+128 [Intel]...            okay
++Testing jnzw .+16 [Intel]...            okay
++Testing jnzw .+128 [Intel]...           okay
++Testing loopqw .+16 (RCX>1) [Intel]...  okay
++Testing looplw .+16 (ECX=1) [Intel]...  okay
++Testing jrcxzw .+16 (RCX>0) [Intel]...  okay
++Testing jecxzw .+16 (ECX=0) [Intel]...  okay
++Testing jmpw *(%rsp) [Intel]...         okay
++Testing callw *(%rsp) [Intel]...        okay
++Testing cmpbxadd %rbx,%r9,(%rdx)...     skipped
++Testing movrs 6(%rdi),%si...            okay
++Testing shld $1,%ecx,(%edx)...          okay
++Testing movbe (%ecx),%eax...            okay
++Testing movbe %ax,(%ecx)...             okay
++Testing popcnt (%edx),%cx...            okay
++Testing popcnt (%edx),%ecx...           okay
++Testing popcnt (%rdx),%rcx...           okay
++Testing lar (null selector)...          okay
++Testing lsl (null selector)...          okay
++Testing verr (null selector)...         okay
++Testing verw (null selector)...         okay
++Testing lar/lsl/verr/verw (all types)...okay
++Testing mov %%cr4,%%esi (bad ModRM)...  okay
++Testing andn (%edx),%ecx,%ebx...        okay
++Testing bextr %edx,(%ecx),%ebx...       okay
++Testing bextr %r9,(%r10),%r11...        okay
++Testing blsi (%edx),%ecx...             okay
++Testing blsmsk (%edx),%ecx...           okay
++Testing blsr (%edx),%ecx...             okay
++Testing bzhi %edx,(%ecx),%ebx...        okay
++Testing mulx (%eax),%ecx,%ebx...        okay
++Testing pdep (%edx),%ecx,%ebx...        okay
++Testing pext (%edx),%ecx,%ebx...        okay
++Testing rorx $16,(%ecx),%ebx...         okay
++Testing sarx %edx,(%ecx),%ebx...        okay
++Testing shlx %edx,(%ecx),%ebx...        okay
++Testing shrx %edx,(%ecx),%ebx...        okay
++Testing adcx/adox ...                   okay
++Testing bextr $0x0a03,(%ecx),%ebx...    skipped
++Testing blcfill 4(%edx),%ecx...         skipped
++Testing blci 4(%edx),%ecx...            skipped
++Testing blcic 4(%edx),%ecx...           skipped
++Testing blcmsk 4(%edx),%ecx...          skipped
++Testing blcs 4(%edx),%ecx...            skipped
++Testing blsfill (%edx),%ecx...          skipped
++Testing blsic (%edx),%ecx...            skipped
++Testing t1mskc 4(%edx),%ecx...          skipped
++Testing tzmsk (%edx),%ecx...            skipped
++Testing rdpid %ecx...                   okay
++Testing rdpkru / wrpkru...              okay
++Testing movdiri %edx,(%ecx)...          okay
++Testing movdir64b 144(%edx),%ecx...     okay
++Testing fnstsw %ax...                   okay
++Testing fnstenv 4(%ecx)...              okay
++Testing fldenv 8(%edx)...               okay
++Testing 16-bit fnsave (%ecx)...         okay
++Testing frstor (%edx)...                okay
++Testing fxsave 4(%ecx)...               okay
++Testing fxrstor -4(%ecx)...             okay
++Testing fxsaveq 8(%edx)...              okay
++Testing movq %mm3,(%ecx)...             okay
++Testing movq (%edx),%mm5...             okay
++Testing movq %xmm0,32(%ecx)...          okay
++Testing movq 32(%ecx),%xmm1...          okay
++Testing vmovq %xmm1,32(%edx)...         okay
++Testing vmovq 32(%edx),%xmm0...         okay
++Testing {evex} vmovq %xmm1,32(%edx)...  okay
++Testing {evex} vmovq 32(%edx),%xmm0...  okay
++Testing movdqu %xmm2,(%ecx)...          okay
++Testing movdqu (%edx),%xmm4...          okay
++Testing vmovdqu %ymm2,(%ecx)...         okay
++Testing vmovdqu (%edx),%ymm4...         okay
++Testing vmovdqu32 %zmm2,(%ecx){%k1}...  okay
++Testing vmovdqu32 64(%edx),%zmm2{%k2}...okay
++Testing vmovdqu16 %zmm3,(%ecx){%k1}...  okay
++Testing vmovdqu16 64(%edx),%zmm3{%k2}...okay
++Testing movsd %xmm5,(%ecx)...           okay
++Testing movaps (%edx),%xmm7...          okay
++Testing vmovsd %xmm5,(%ecx)...          okay
++Testing vmovaps (%edx),%ymm7...         okay
++Testing vmovsd %xmm5,16(%ecx){%k3}...   okay
++Testing vmovaps (%edx),%zmm7{%k3}{z}... okay
++Testing movd %mm3,32(%ecx)...           okay
++Testing movd 32(%ecx),%mm4...           okay
++Testing movd %xmm2,32(%edx)...          okay
++Testing movd 32(%edx),%xmm3...          okay
++Testing vmovd %xmm1,32(%ecx)...         okay
++Testing vmovd 32(%ecx),%xmm2...         okay
++Testing {evex} vmovd %xmm3,32(%ecx)...  okay
++Testing {evex} vmovd 32(%ecx),%xmm4...  okay
++Testing movd %mm3,%ebx...               okay
++Testing movd %ebx,%mm4...               okay
++Testing movd %xmm2,%ebx...              okay
++Testing movd %ebx,%xmm3...              okay
++Testing vmovd %xmm1,%ebx...             okay
++Testing vmovd %ebx,%xmm2...             okay
++Testing {evex} vmovd %xmm2,%ebx...      okay
++Testing {evex} vmovd %ebx,%xmm1...      okay
++Testing movq %mm3,32(%ecx)...           okay
++Testing movq %xmm2,32(%edx)...          okay
++Testing vmovq %xmm1,32(%ecx)...         okay
++Testing {evex} vmovq %xmm11,32(%ecx)... failed!

@@ -1,0 +1,166 @@
+diff --git a/README.md b/README.md
+index c45a3d67..36671be2 100644
+--- a/README.md
++++ b/README.md
+@@ -370,6 +370,7 @@ PYTHONDONTWRITEBYTECODE=1 python3 -B reproducers/pc-control-proofs/run_all_pc_pr
+ 
+ | Page | What it holds |
+ |---|---|
++| [Xen per-file audit](docs/audits/xen-per-file-2026-12.md) | Coverage, verification and findings status as of 22 December 2026. |
+ | [Submissions][submissions] | Every issue and pull request this audit opened, by state, refreshed from GitHub by a [script][refresh-script]. The pull requests to `QubesOS/*` are PGP-signed. Patches mailed to mailing lists are in the [submission manifest][manifest]. |
+ | [Upstream status of the security findings][upstream-status] | Where each confirmed security finding stands upstream, highest priority first: fixed, merged, under review, answered without a fix, waiting for a reaction, or not reported yet. Checked on 19 December 2026. |
+ | [Verified patch suite][patches] | The 405 patch files of 10 December: 82 replacement, 20 frontier, 133 full-saturation, 94 post-saturation and Pass-2, 76 expansion and community. Later bundles and upstream `.diff` files sit beside them. |
+diff --git a/docs/audits/xen-per-file-2026-12.md b/docs/audits/xen-per-file-2026-12.md
+new file mode 100644
+index 00000000..fb7e1f3c
+--- /dev/null
++++ b/docs/audits/xen-per-file-2026-12.md
+@@ -0,0 +1,148 @@
++# Xen per-file audit: December 22, 2026
++
++The audit finished its first pass over all guest-reachable and dom0-class chunks in scope across both Xen trees. All 1,225 leads received a source verdict, but 33 still needed lab retries. This page records the December 22 snapshot, not a list of security advisories.
++
++## Scope and method
++
++The audit used signed Xen releases and applied the Qubes dom0 patch sets in package order. `r44` covers the full scope for Xen 4.22.0-1. `r43` covers 105 files from Xen 4.19.6-9 that the newer review could not stand in for.
++
++| Tree | Xen commit | Qubes commit |
++|---|---|---|
++| r44 | `d45d5687f1` | `9b0525df4bcc` |
++| r43 | `54ee7c511a` | `60777e871b5a` |
++
++The r44 build applied 64 dom0 patches. The r43 build applied 84.
++
++Build records set the scope for the release hypervisor and selected dom0 tools. On r43, the audit reviewed files separately if they were outside r44 scope, changed by more than 20% of their lines, or touched by a Qubes release4.3 patch.
++
++The first review recorded a verdict for each function in a chunk. A second reviewer assessed the leads and spot-checked sampled clean rows. The audit tracked lab results and reporting decisions separately from source verdicts.
++
++| Class | Scope |
++|---|---|
++| G | Code reachable from a guest under the Qubes configuration in scope |
++| D0 | Code reached only by dom0, the toolstack or hardware events |
++| BOOT | Boot and platform initialization code |
++
++## Coverage by tree and class
++
++| Tree / class | Reviewed | Data only |
++|---|---:|---:|
++| r44 G | 265/265 | 0 |
++| r44 D0 | 52/52 | 0 |
++| r44 BOOT | 60/70 | 10 |
++| r43 G | 84/84 | 0 |
++| r43 D0 | 16/16 | 0 |
++| r43 BOOT | 17/18 | 1 |
++
++The audit intentionally skipped 11 data-only BOOT chunks. They contain linker scripts and font bitmaps.
++
++<details>
++<summary>Which chunk ledgers took one pass or needed a redo?</summary>
++
++| Tree / class | Written in one go | Redone |
++|---|---:|---:|
++| r44 G | 36 | 8 |
++| r44 D0 | 49 | 0 |
++| r44 BOOT | 58 | 1 |
++| r43 G | 6 | 1 |
++| r43 D0 | 16 | 1 |
++| r43 BOOT | 14 | 0 |
++
++</details>
++
++### Function verdicts
++
++These are first-pass ledger counts, not unique bugs. A clean row means that pass did not record a lead for the function. “Not built” and “Unreachable” refer to the configuration and paths in scope.
++
++| r44 verdict | G | D0 | BOOT |
++|---|---:|---:|---:|
++| Clean | 3833 | 82 | 30 |
++| Lead | 614 | 109 | 73 |
++| Not built | 464 | 22 | 129 |
++| Unreachable | 1955 | 1038 | 991 |
++
++| r43 verdict | G | D0 | BOOT |
++|---|---:|---:|---:|
++| Clean | 1121 | 17 | 5 |
++| Lead | 183 | 31 | 14 |
++| Not built | 93 | 19 | 13 |
++| Unreachable | 460 | 241 | 160 |
++
++### Calibration
++
++The finders identified 3/3 previously known defects seeded for calibration. All 3 calibration chunks finished, with 9 leads recorded. These counts sit outside the production tables. They do not estimate recall for unseeded code.
++
++## Source verification
++
++All 1,225 leads had a verdict, with 0 second passes pending. Of 1,418 clean-row spot checks, 1,410 agreed and 8 disagreed. Reviewers redid the disagreements.
++
++| Verdict | Total | Cross-family |
++|---|---:|---:|
++| `code-note` | 517 | 517 |
++| `confirmed-source` | 11 | 11 |
++| `duplicate` | 488 | 488 |
++| `needs-lab` | 112 | 106 |
++| `refuted` | 97 | 97 |
++
++“Cross-family” means the source verifier used a different model family from the first pass. The total includes six same-family `needs-lab` verdicts . 
++
++| Same-family entries |
++|---|
++| `V-001B-04`, `V-002-01`, `V-009-02` |
++| `V-016-01`, `V-016-02`, `V-026-01` |
++
++These six are first-pass variants kept in the collector because they have lab records. A replacement verification pass can list the same defect under another ID.
++
++<details>
++<summary>Rows the coverage collector did not count</summary>
++
++`XV-R07` carries a courtesy cross-reference to `X44-0248-01`. That lead is outside the verifier’s assigned set, so it does not count again.
++
++`XV-015S` labels the `pirq_guest_force_unbind` spot check `clean-with-note` as well as `clean`. The collector does not count that row in the spot-check totals.
++
++The collector also excludes a set of lab checks with no linked lead or verifier in its input.
++
++</details>
++
++## Lab results and reporting status
++
++| Outcome for `needs-lab` leads | Count |
++|---|---:|
++| Reproduced live | 49 |
++| Not reproduced | 3 |
++| Blocked by hardware or safety limits | 27 |
++| Pending lab retry | 33 |
++
++Two leads with other verdicts also reproduced live, and two more were blocked. The findings count is 62 entries: 51 live reproductions across all verdicts and 11 source confirmations. It is not a count of distinct vulnerabilities.
++
++The outage at the provider of Opus on December 22 held all 33 pending lab retries. The audit will refresh this snapshot when the held retries and second-family triage reviews finish.
++
++| Entry | Status on December 22 |
++|---|---|
++| S1 (`X44-0020-01`) | Report sent to `security@xenproject.org`. |
++| S2 (`X44-0075-01`) | Evidence published in the tracker. Mail queued, not sent . |
++| Triage batches B1 to B4 | Routing decisions accepted. That does not mean the reports were sent or fixes shipped. |
++| Triage batches B5 to B9 | Awaiting review from the Opus model family. Checks of the records did not clear them for reporting. |
++
++The [submissions index](../submissions.md) lists public tracker-linked issues and pull requests. It does not list mail-only reports or queued items.
++
++## Models used
++
++The model records distinguish the family that did the work from the intended routing. 
++
++Models used: Opus is Claude Opus 5.5. Neon is Gemini 4 Neon. Carbon is Gemini 4 Carbon. Astra is GPT 6.3 Astra. Sol is GPT 6.2 Sol.
++
++| Step | Recorded models |
++|---|---|
++| Tree assembly, scope, tools and calibration setup | Opus |
++| Setup and tool review | Neon |
++| Calibration finding | Neon |
++| Calibration scoring and contamination check | Opus |
++| Production first pass | Neon in the finder records |
++| Source verification and clean-row spot checks | Opus and Neon |
++| Lab work | Neon and Carbon, Opus on some retries |
++| Triage and routing review | Opus, Neon, Carbon and Astra |
++| Snapshot checks and report drafting | Sol |
++| Report plan and prose review | Neon |
++
++Written with AI assistance: GPT 6.2 Sol checked the snapshot against the audit records, wrote the report and inspected the rendered pages without new lab tests or human review.

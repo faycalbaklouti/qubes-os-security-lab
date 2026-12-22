@@ -1,0 +1,1 @@
+DELETE "The suite did not run to completion." because the opening sentence of the same paragraph already states that the upstream emulator suite stopped at the separate EVEX vmovq failure, so repeating that it did not finish adds no new claim.
