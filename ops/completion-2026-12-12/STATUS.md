@@ -1,4 +1,4 @@
-# Status of the 12 December completion pass (regenerated 2026-12-22 19:23 UTC)
+# Status of the 12 December completion pass (regenerated 2026-12-22 20:43 UTC)
 Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main lab host and writes `SUMMARY.md` when it finishes. Lanes without a SUMMARY.md were still running (or stopped) at this time; read their newest files to see where they were.
 
 | Lane dir | Last change (UTC) | SUMMARY.md | Status file | First line of SUMMARY.md |
@@ -51,7 +51,7 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `COMMENTS-20261214` | 2026-12-21 17:06 | yes |  | COMMENTS-20261214: comments by others on GitHub threads we contributed to |
 | `COMMUNITY-SEC-DRAFT` | 2026-12-21 17:06 | yes |  | COMMUNITY-SEC-DRAFT: reports of six security findings in three community projects |
 | `CORRECTIONS-20261217` | 2026-12-21 17:06 | yes |  | CORRECTIONS-20261217: four texts behind the facts |
-| `COUNCIL` | 2026-12-22 19:21 | no |  |  |
+| `COUNCIL` | 2026-12-22 20:35 | no |  |  |
 | `COVERAGE-A1-UNLISTED-20261217` | 2026-12-21 17:06 | yes |  | COVERAGE-A1-UNLISTED-20261217: the three repositories without a PLAN.md line |
 | `COVERAGE-A1-UNLISTED-20261217-ver` | 2026-12-21 17:06 | yes |  | COVERAGE-A1-UNLISTED-20261217-ver: independent verification of COVERAGE-A1-UNLISTED-20261217 |
 | `COVERAGE-GAPS-20261214` | 2026-12-21 17:06 | no |  |  |
@@ -86,7 +86,7 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `DOCS-PATCHES-1-A2` | 2026-12-21 17:06 | yes |  | DOCS-PATCHES-1-A2: rewrite of the 23 patch-note pages |
 | `DOCS-PATCHES-2-A2` | 2026-12-21 17:06 | yes |  | DOCS-PATCHES-2-A2: rewrite of 23 patch-folder READMEs |
 | `DOCS-PROOF-B4-SOL` | 2026-12-22 12:32 | yes |  | Xen proof pages: blocked |
-| `DOCS-PROOF-DLC-81-FUNC-SOL` | 2026-12-22 19:22 | yes |  | Functional proof for desktop-linux-common #81 |
+| `DOCS-PROOF-DLC-81-FUNC-SOL` | 2026-12-22 19:24 | yes |  | Functional proof for desktop-linux-common #81 |
 | `DOCS-PROOF-QI4-20261221` | 2026-12-21 17:06 | yes |  | DOCS-PROOF-QI4-20261221: proof page for the unchecked interrupt bind in Xen |
 | `DOCS-PROOF-VIRTGPU-20261221` | 2026-12-21 17:06 | yes |  | DOCS-PROOF-VIRTGPU-20261221: summary |
 | `DOCS-PROOF-X0020-20261221` | 2026-12-21 17:06 | yes |  | DOCS-PROOF-X0020-20261221: proof page for the Xen PAE PDPT read |
@@ -132,6 +132,8 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `DOCS-REFRESH-20261221-2200` | 2026-12-22 11:48 | no |  |  |
 | `DOCS-REFRESH-20261222-0401` | 2026-12-22 11:48 | no |  |  |
 | `DOCS-REFRESH-20261222-1003` | 2026-12-22 11:48 | no |  |  |
+| `DOCS-RESUME-20261222-SOL` | 2026-12-22 19:50 | yes |  | Rebuild guide update |
+| `DOCS-UPSTREAM-DELTA-20261222-SOL` | 2026-12-22 20:40 | yes |  | 22 December upstream audit note |
 | `DOCS-UPSTREAM-STATUS-20261217-1430` | 2026-12-21 17:06 | yes |  | DOCS-UPSTREAM-STATUS-20261217-1430: summary |
 | `DOCS-WORKAROUNDS` | 2026-12-21 17:06 | yes |  | DOCS-WORKAROUNDS: rewrite of `advisories/WORKAROUNDS.md` |
 | `DOCS-XEN-WAVE-C7-SOL` | 2026-12-22 13:52 | yes |  | Xen audit coverage page handoff |
@@ -450,7 +452,7 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `G-e2e-usbip2` | 2026-12-21 17:06 | yes | verdicts.json | SUMMARY: usbip 4-patch series, end-to-end run |
 | `G-linux-rfc` | 2026-12-21 17:06 | yes | verdicts.json | Lane G: unsent Linux fixes, verified against current mainline |
 | `G-review-carbon` | 2026-12-21 17:06 | yes | verdicts.json | Lane G-review-carbon: Hostile Review of 6 Linux Kernel RFC Patch Series |
-| `GITHUB-SNAPSHOT` | 2026-12-22 18:47 | no |  |  |
+| `GITHUB-SNAPSHOT` | 2026-12-22 19:51 | no |  |  |
 | `GOAL-AUDIT-20261217` | 2026-12-21 17:06 | yes |  | GOAL-AUDIT-20261217: summary |
 | `GOAL-AUDIT-20261218` | 2026-12-21 17:06 | no |  |  |
 | `GR-e2e` | 2026-12-21 17:06 | yes | verdicts.json | Lane GR-e2e2: Booted End-to-End Verification of Two Mailed GRUB Fixes |
@@ -1310,9 +1312,11 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `TRACKER-SCAN-B3-20261217` | 2026-12-21 17:06 | yes |  | TRACKER-SCAN-B3-20261217 |
 | `UNBLOCK-TRAY` | 2026-12-21 17:06 | yes | results.json | UNBLOCK-TRAY: Bare-Metal XFCE Panel Live Verification Summary |
 | `UNBLOCK-VNC` | 2026-12-21 17:06 | yes |  | UNBLOCK-VNC: live sys-gui-vnc-style test of `qubes-run-x11vnc -localhost` |
-| `UPSTREAM-DELTA` | 2026-12-22 18:25 | no |  |  |
+| `UPSTREAM-DELTA` | 2026-12-22 19:33 | no |  |  |
 | `UPSTREAM-DELTA-20261217T0257Z` | 2026-12-21 17:06 | yes |  | UPSTREAM-DELTA-20261217T0257Z: review of the 17 Dec 02:57 UTC refresh |
 | `UPSTREAM-DELTA-20261221T1030Z` | 2026-12-21 17:06 | yes |  | UPSTREAM-DELTA-20261221T1030Z: review of the 21 Dec 10:30 UTC refresh |
+| `UPSTREAM-DELTA-20261222` | 2026-12-22 19:53 | yes |  | UPSTREAM-DELTA-20261222 Summary |
+| `UPSTREAM-DELTA-20261222-VER-ASTRA` | 2026-12-22 20:07 | yes |  | One of six leads showed a wrong value in a stock command with normal inputs. In R4, `qvm-ls` showed zero instead of 512 MiB until the cached sample expired. The |
 | `UPSTREAM-DELTA-GAP-20261216` | 2026-12-21 17:06 | yes |  | Upstream delta gap review, 16 Dec 2026 (08:55 to 21:45 UTC) |
 | `UPSTREAM-DELTA-REVIEW-20261214` | 2026-12-21 17:06 | yes |  | Upstream delta review, 14 Dec 2026 |
 | `UPSTREAM-DELTA-REVIEW-20261214-ver` | 2026-12-21 17:06 | yes |  | Adversarial Verification: UPSTREAM-DELTA-REVIEW-20261214 |

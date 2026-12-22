@@ -258,12 +258,48 @@ The user asked for the user-facing documents of the tracker to be rewritten by C
 
 13. Authorship guards (14 Dec): `matrix_bot.py` note, edit and post refuse to send when the calling omo turn runs on a non-Claude model (it reads the newest assistant message in `PI_SESSION_FILE`), because the refusal fallback can keep the orchestrator on Gemini for a stay of up to four hours. `proof_step.py` and `docs_publish.py` hold any proof README or docs patch with a line that appears in text a Gemini model wrote in the lane (`ops/tools/gemini_text_check.py`, run on the lane host).
 
-13. Writer gate (14 Dec ~22:5x UTC, changed 15 Dec): `ops/tools/fable_gate.sh` (always-on monitor) probes the writer models on aws2 with `--no-model-fallback`, every 3 minutes, and writes `ledger/fable.state` plus each runner's `/srv/lanes/.fable.state` as `up|down <epoch> <writer model>`. Since 15 Dec the order is Claude Fable 5.1, then Claude Opus 5.5, because Fable 5.2 access is constrained (user: "replacing its use with either Opus 5.5 or Fable 5.1"); put `anthropic/claude-fable-5-2` back in front of `WRITERS` when the user says it is back. `run_lane2.sh` starts every lane queued on Fable on the writer model (`lane.conf` keeps the queued model, so each resume asks the gate again), and the runners' `settings.json` retry chains go Fable 5.2 -> Fable 5.1 -> Opus 5.5 (backup `settings.json.bak-20261215-writer-chain`). `lane_exit_watch.sh` (8 counted attempts, 20 runs; resumes ranked by `resume-priority.globs`) and `lane_queue.py` hold Fable lanes only while no writer model answers; a state older than 30 minutes counts as unknown.
+13. Writer gate (updated 22 Dec): Claude Fable 5.1 is retired. Its routes
+    are gone from `fable_gate.sh`, `run_lane2.sh`, `writer_gemini_guard.py`,
+    `docs_publish.py` and `settings.json`.
+
+    The `ops/tools/fable_gate.sh` monitor probes these routes in order with
+    model fallback off:
+
+    - `anthropic/claude-opus-5-5`
+    - `ai-gateway-anthropic/claude-opus-5-5`
+    - `ai-gateway-bedrock/bedrock/global.anthropic.claude-opus-5-5`
+
+    The gate writes the status and selected model to `ledger/fable.state`
+    and each runner's `/srv/lanes/.fable.state`. The runners chain those
+    Claude routes in `settings.json` for availability fallback.
+
+    When Anthropic is unavailable, a lane marked both `writer` and
+    `prose-writer` may write public prose on GPT 6.2 Sol
+    (`openai/gpt-6.2-sol`) or GPT 6.3 Astra (`openai/gpt-6.3-astra`).
+    Another model family must still review the text. Gemini never writes
+    public prose, and upstream fix code remains Claude-only.
 
 14. lanes4 outage (15 Dec ~19:59 UTC): the second cloud account's access key is refused (EC2 `AuthFailure`; the same SigV4 call works with the main account), so `aws3` and `aws4` (and with it the runner `lanes4`) are unreachable. Changes made for it: `ops/tools/remote_lane.sh` lets a lane start on `aws2` when the other runner can't be reached (ssh exit 255) and `ops/state/lane_hosts.map` never placed that lane there; `prejudge_launcher.py` defaults to `aws2`; the seven lanes4-only loops are parked in `omo-always-on.json` (`paused_while_lanes4_down`, commands also in `ops/state/lanes4-paused-monitors.json`), and `findings.queue` (max 4) and `security-writers.queue` (max 3) run on `aws2` instead. Lanes stranded on lanes4 that owed replies or carried security work continue as `<LANE>-A2` on `aws2`; the old lane's STATUS on the lab host says `blocked: moved to <LANE>-A2`, so it is never resumed. When lanes4 answers: first copy `/srv/lanes/run_lane2.sh` (Claude-only writer refusal chain, 15 Dec 21:5x UTC) and `/srv/lanes/writer_gemini_guard.py` (stops a writer lane on any model outside Claude) from `aws2` to it with their modes, then restart the parked loops unchanged, stop the two aws2 queue loops, and leave the `-A2` lanes where they are. The user chose (21:3x UTC, "continue with whatever is left") to go on with aws2 only, with no replacement runner.
     Repositories Marta maintains (`qubes-manager`, `qubes-desktop-linux-manager`, `qubes-desktop-linux-menu`): ben asked (status room, 15 Dec 17:18 UTC) that the user write PR descriptions and commit messages there, and marmarta asked for rewrites by a person on qubes-manager#485, #487 and #488. `ops/tools/hold_marta_repos.sh`, run every 2 minutes by the hold-watcher loop with a REASON, holds every JUDGE-QUEUE item aimed at those repositories (held/<id>.md); release only on the user's word. Since 16 Dec ~01:5xZ the three old rework queues (`resubmit-wave1.queue`, `resubmit-wave2.queue`, `resubmit-prose.queue`, renamed to `*.superseded-20261216`) are retired, not parked: the v3 rework on aws2 (`rework-v3.queue`, `rework-v3-issues.queue`) replaced them, and restarting them would write competing old-standard items for the same PRs. Their entries moved to `retired_20261216` in both lists; restart only the remaining parked loops when lanes4 answers again.
 
 15. The user's own GitHub posts (15 Dec): the user posts by hand through their userscript as faycalbaklouti, and those comments never carry an AI disclosure. `ops/tools/watch_manual_github.py` (always-on loop) reads the account's public events every 5 minutes and reports each comment, review, issue or PR action that has no AI disclosure and isn't in ACTIONS.md. It logs each one there as posted manually by the user (state `ops/state/manual_github_state.json`). Posting checks run on aws2 through `ops/tools/style_check_remote.sh`, because spaCy isn't installed here.
 
-16. VPN exit rotation (16 Dec ~02:26Z): when the workstation's VPN exit address changes, the lab host's AWS security group and aws2's Hetzner firewall refuse SSH (their ids are in `ledger/egress.conf`, which only the encrypted secrets bundle carries), so every remote lane loses the model tunnels. `ops/tools/egress_allow.py` runs as an always-on loop: every 2 minutes it reads the exit address and adds it as a /32 SSH source to both when it is missing. Start it with the other loops after a restart.
+16. VPN exit rotation (updated 21–22 Dec): The primary KVM lab host
+    runs on OVH bare metal. Its network firewall is listed under
+    `ovh_firewalls` in `egress.conf`. The Hetzner runner uses Hetzner's
+    firewall. The OVH setup needs no AWS security group, and `boto3` is
+    only needed if the configuration includes an AWS security group.
+
+    The `ops/tools/egress_allow.py` loop updates both firewalls when the
+    VPN exit address changes, so SSH and the model tunnels keep working.
+    Start it with the other loops after a restart.
 17. Granted lane resumes and round grants (16 Dec ~05:3x UTC): when a council stops at round 3 or a lane needs another run after an orchestrator decision, the orchestrator writes `GRANT-ROUND-<n>` in `/srv/lanes/council/<item>/` on aws2, a decision line in `R/<lane>/ORCHESTRATOR-DECISIONS.md`, a note in `ledger/briefs/RESUME-<lane>-*.md` and a request `ledger/resume-requests/<name>.json` ({lane, model, note, max_wait}). `holds_step.py` (pipeline, every 5 min) starts each request once no item of that lane still waits for a pre-judge (or after max_wait), writes `<name>.done`, and gives up after 4 h (`.gaveup`). ops_sync copies the folder to `ops/state/resume-requests/`; after a restart, copy back the requests without a `.done` or `.gaveup` file. Both pre-judge templates accept the decision lines, and the models step lists a rework item's per-step models before any judge sees it (the launcher waits for its notes marker).
+
+18. Source clone inventory (22 Dec): To restore the 259 audited upstream
+    clones under `/srv/qubes-lab/repos/`, use both recorded inventories:
+
+    - `work/A-coverage/aws-repos.txt`
+    - `work/LHF-SWEEP-C-20261217/repos-added-20261217.txt`
+
+    Restore `linux-next` separately as a blobless clone under
+    `/srv/qubes-lab/forks/`.
