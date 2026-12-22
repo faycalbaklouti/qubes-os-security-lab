@@ -1,0 +1,210 @@
+diff --git a/proofs/xenproject__xen__amd-iommu-intremap-rid/README.md b/proofs/xenproject__xen__amd-iommu-intremap-rid/README.md
+new file mode 100644
+index 0000000..e006e06
+--- /dev/null
++++ b/proofs/xenproject__xen__amd-iommu-intremap-rid/README.md
+@@ -0,0 +1,27 @@
++# AMD IOMMU: Xen uses the wrong ID for interrupt remapping
++
++Xen can stop during interrupt setup when a PCI device behind a bridge uses a different requestor ID from its own PCI address.
++
++The interrupt setup uses the device's PCI address instead of the requestor ID to allocate the remapping entry. The call is in `update_intremap_entry_from_msi_msg()` in `iommu_intr.c`. Source inspection found the same ID mismatch in `amd_setup_hpet_msi()`. The live runs did not test HPET.
++
++## Observed result
++
++The unmodified release build reported `FATAL PAGE FAULT`. The unmodified debug build reported `Assertion 'va >= XEN_VIRT_START' failed`. The lab report records that dom0 booted in the non-aliased debug control.
++
++[Selected serial output](observations.txt) shows the two failures and IOMMU initialization in the control. The excerpts omit the trigger setup and address dumps.
++
++## Test environment
++
++Nested x86-64 Xen 4.22.0 (`RELEASE-4.22.0`, `qubes-vmm-xen` revision `9b0525df4bcc`), with Debian 13 dom0 and QEMU 8.2.2. KSM was off on both the host and dom0 (`0`). QEMU memory merging was off.
++
++The test demonstrated no security boundary crossing under the Xen or Qubes OS threat models. It did not cover physical AMD hardware, a shipped Qubes OS installation, or a fix.
++
++## Models used
++
++| Step | Model |
++| --- | --- |
++| Source inspection and live tests | Neon |
++| Proof page and excerpt checks | Sol |
++| Independent prose review | Neon |
++
++Written with AI assistance: GPT 6.2 Sol wrote the page and checked its excerpts against the logs, and Gemini 4 Neon ran the lab tests and reviewed the prose.
+diff --git a/proofs/xenproject__xen__amd-iommu-intremap-rid/observations.txt b/proofs/xenproject__xen__amd-iommu-intremap-rid/observations.txt
+new file mode 100644
+index 0000000..dc1b075
+--- /dev/null
++++ b/proofs/xenproject__xen__amd-iommu-intremap-rid/observations.txt
+@@ -0,0 +1,9 @@
++Unmodified release build, device with a requestor alias:
++(XEN) [    2.974332] FATAL PAGE FAULT
++
++Unmodified debug build, device with a requestor alias:
++(XEN) [    2.961208] Assertion 'va >= XEN_VIRT_START' failed at /usr/src/xen-4.22.0/xen/arch/x86/include/asm/mm.h:345
++
++Unmodified debug build, device without a requestor alias:
++dom0_ksm_run: 0
++(XEN) [    0.294238] AMD-Vi: IOMMU 0 Enabled.
+diff --git a/proofs/xenproject__xen__hvm-pinned-cacheattr-flush-on-err/README.md b/proofs/xenproject__xen__hvm-pinned-cacheattr-flush-on-err/README.md
+new file mode 100644
+index 0000000..b51a24e
+--- /dev/null
++++ b/proofs/xenproject__xen__hvm-pinned-cacheattr-flush-on-err/README.md
+@@ -0,0 +1,27 @@
++# HVM: Xen flushes after failed pinned cache attribute requests
++
++Xen can still run memory-type maintenance after a request to pin a cache attribute fails. Depending on CPU self-snoop support, Xen evicts CPU caches or updates memory types in the guest's physical memory map (P2M).
++
++In `hvm_set_mem_pinned_cacheattr()`, errors can reach the common exit path that runs memory-type maintenance. The function is in `xen/arch/x86/hvm/mtrr.c`. Errors that return before the common exit did not cause a flush.
++
++## Observed result
++
++In a debug build with diagnostic logging, four failed calls reached `memory_type_changed()` in each run. Without self-snoop, the counters recorded four cache evictions on failed calls. With self-snoop, Xen entered the P2M update path instead. Valid pin, update and delete requests returned success in both runs.
++
++[Selected output](observations.txt) contains cache and P2M diagnostics and the successful return status. The excerpts omit address ranges and the test harness.
++
++## Test environment
++
++Nested x86-64 Xen 4.22.0 (`RELEASE-4.22.0`, `qubes-vmm-xen` revision `9b0525df4bcc`), with Debian 13 dom0 and QEMU 8.2.2. The two runs used Xeon 6527P with self-snoop and a virtual CPU configuration without it. KSM was off on both the host and dom0 (`0`). QEMU memory merging was off.
++
++The test did not measure performance or demonstrate security impact under the Xen or Qubes OS threat models. It did not cover a shipped Qubes OS installation or a fix.
++
++## Models used
++
++| Step | Model |
++| --- | --- |
++| Source inspection and live tests | Neon |
++| Proof page and excerpt checks | Sol |
++| Independent prose review | Neon |
++
++Written with AI assistance: GPT 6.2 Sol wrote the page and checked its excerpts against the logs, and Gemini 4 Neon ran the lab tests and reviewed the prose.
+diff --git a/proofs/xenproject__xen__hvm-pinned-cacheattr-flush-on-err/observations.txt b/proofs/xenproject__xen__hvm-pinned-cacheattr-flush-on-err/observations.txt
+new file mode 100644
+index 0000000..a8dd071
+--- /dev/null
++++ b/proofs/xenproject__xen__hvm-pinned-cacheattr-flush-on-err/observations.txt
+@@ -0,0 +1,15 @@
++Valid pin, update and delete calls all returned the same status in both runs:
++  Line fragment: rc=0 errno=0 (Success)
++
++Without self-snoop:
++  Line fragments: flush_all(FLUSH_CACHE_EVICT) EXECUTING […] rc=-16
++  Line fragments: flush_all(FLUSH_CACHE_EVICT) EXECUTING […] rc=-28
++  Count from the captured summary: 4 cache eviction calls with rc<0.
++
++With self-snoop:
++  Line fragment: direct (flush=0) rc=-16 ret=1
++  Line fragment: direct (flush=0) rc=-28 ret=1
++  Count from the captured summary: 0 cache eviction calls with rc<0.
++
++In each run the captured summary counted 6 failed requests at the
++common exit and 4 entries into memory_type_changed() with rc<0.
+diff --git a/proofs/xenproject__xen__msix-pba-longs-bytes/README.md b/proofs/xenproject__xen__msix-pba-longs-bytes/README.md
+new file mode 100644
+index 0000000..bd17663
+--- /dev/null
++++ b/proofs/xenproject__xen__msix-pba-longs-bytes/README.md
+@@ -0,0 +1,27 @@
++# MSI-X: Xen leaves the last PBA page out of the read-only range
++
++When an MSI-X pending bit array (PBA) spans two pages, Xen can leave the last page out of its read-only range.
++
++In `xen/arch/x86/msi.c`, Xen uses the count of `unsigned long` values as a byte length. That count can put the recorded end of the array too low.
++
++## Observed result
++
++A debug build with diagnostic logging recorded a mismatch for the two-page array. Its last page did not appear in `mmio_ro_ranges`. The single-page control showed no mismatch and its page appeared in that list. In the unmodified debug build, Xen logged read-only enforcement on the first page and on the single-page control.
++
++[Selected log output](observations.txt) separates the range diagnostics from the messages emitted by the unmodified build. The excerpts omit memory locations and probe details.
++
++## Test environment
++
++Nested x86-64 Xen 4.22.0 (`RELEASE-4.22.0`, `qubes-vmm-xen` revision `9b0525df4bcc`), with Debian 13 dom0 and QEMU 8.2.2. KSM was off on both the host and dom0 (`0`). QEMU memory merging was off.
++
++The test demonstrated no security boundary crossing under the Xen or Qubes OS threat models. It did not cover a shipped Qubes OS installation or a fix.
++
++## Models used
++
++| Step | Model |
++| --- | --- |
++| Source inspection and live tests | Neon |
++| Proof page and excerpt checks | Sol |
++| Independent prose review | Neon |
++
++Written with AI assistance: GPT 6.2 Sol wrote the page and checked its excerpts against the logs, and Gemini 4 Neon ran the lab tests and reviewed the prose.
+diff --git a/proofs/xenproject__xen__msix-pba-longs-bytes/observations.txt b/proofs/xenproject__xen__msix-pba-longs-bytes/observations.txt
+new file mode 100644
+index 0000000..d7aca1c
+--- /dev/null
++++ b/proofs/xenproject__xen__msix-pba-longs-bytes/observations.txt
+@@ -0,0 +1,11 @@
++Diagnostic debug build, two-page pending bit array:
++  Line fragment: mismatch=1
++  Last page absent (address omitted): in_mmio_ro(expected_last=[omitted])=0
++
++Diagnostic debug build, single-page pending bit array:
++  Line fragment: mismatch=0
++  Last page present (address omitted): in_mmio_ro(expected_last=[omitted])=1
++
++Unmodified debug build:
++  For both the first page of the two-page array and the single-page control,
++  Xen logged this line fragment: Forcing read-only access to MFN
+diff --git a/proofs/xenproject__xen__xenconsoled-shared-ts-flag/README.md b/proofs/xenproject__xen__xenconsoled-shared-ts-flag/README.md
+new file mode 100644
+index 0000000..6ec6d28
+--- /dev/null
++++ b/proofs/xenproject__xen__xenconsoled-shared-ts-flag/README.md
+@@ -0,0 +1,27 @@
++# xenconsoled: one guest's output disrupts another log's timestamps
++
++When two guests write interleaved console output, Xen's console daemon can skip a timestamp in one log and insert one mid-line in the other.
++
++In `tools/console/daemon/io.c`, `log_time_guest_needts` tracks whether the next output starts a new line. The daemon shares that flag across guest logs instead of tracking each log separately.
++
++## Observed result
++
++In the two-guest test, one log opened with `Logfile Opened` and no timestamp. The other log had a timestamp between `GUEST_A_PART1` and `GUEST_A_PART2` on the same line. The result was the same in guest-only and all-console timestamp modes. In the single-guest control, all seven lines had a timestamp in both modes.
++
++[Selected console output](observations.txt) shows the affected lines and the corresponding control lines for both modes.
++
++## Test environment
++
++Unmodified release build of nested x86-64 Xen 4.22.0 (`RELEASE-4.22.0`, `qubes-vmm-xen` revision `9b0525df4bcc`). The dom0 ran Debian 13, and the two 64-bit PV guests used Xen Test Framework revision `453490df6f65`. KSM was off on both the host and dom0 (`0`). QEMU memory merging was off.
++
++The test demonstrated no security impact under the Xen or Qubes OS threat models. It did not cover a shipped Qubes OS installation or a fix.
++
++## Models used
++
++| Step | Model |
++| --- | --- |
++| Source inspection and live tests | Neon |
++| Proof page and excerpt checks | Sol |
++| Independent prose review | Neon |
++
++Written with AI assistance: GPT 6.2 Sol wrote the page and checked its excerpts against the logs, and Gemini 4 Neon ran the lab tests and reviewed the prose.
+diff --git a/proofs/xenproject__xen__xenconsoled-shared-ts-flag/observations.txt b/proofs/xenproject__xen__xenconsoled-shared-ts-flag/observations.txt
+new file mode 100644
+index 0000000..b4b38f7
+--- /dev/null
++++ b/proofs/xenproject__xen__xenconsoled-shared-ts-flag/observations.txt
+@@ -0,0 +1,19 @@
++Guest-only timestamp mode, selected lines from the single-guest control:
++     1	[2026-12-22 13:38:54] Logfile Opened
++     5	[2026-12-22 13:38:54] GUEST_B_LINE1
++     6	[2026-12-22 13:38:54] GUEST_B_LINE2
++     7	[2026-12-22 13:38:54] Test result: SUCCESS
++
++Guest-only timestamp mode, selected lines from two separate guest logs:
++     1	Logfile Opened
++     5	[2026-12-22 13:38:54] GUEST_A_PART1 [2026-12-22 13:38:54] GUEST_A_PART2
++
++All-console timestamp mode, selected lines from the single-guest control:
++     1	[2026-12-22 13:38:56] Logfile Opened
++     5	[2026-12-22 13:38:56] GUEST_B_LINE1
++     6	[2026-12-22 13:38:56] GUEST_B_LINE2
++     7	[2026-12-22 13:38:56] Test result: SUCCESS
++
++All-console timestamp mode, selected lines from two separate guest logs:
++     1	Logfile Opened
++     5	[2026-12-22 13:38:56] GUEST_A_PART1 [2026-12-22 13:38:56] GUEST_A_PART2

@@ -1,0 +1,1 @@
+DELETE "The separate normal-use run checked the payload in both directions." because in proofs/xenproject__xen__vchan-socket-proxy-read-size/README.md it repeats what the preceding paragraph and the third row of the table immediately above already state (a separate normal-use transfer of 1 MiB each way with matching SHA-256 digests).

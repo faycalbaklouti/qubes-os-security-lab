@@ -1,0 +1,272 @@
+diff --git a/proofs/xenproject__xen__hypfs-shared-path-buffer/README.md b/proofs/xenproject__xen__hypfs-shared-path-buffer/README.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..eed603839aeeb87496ffe0e056452aded24b8e65
+--- /dev/null
++++ b/proofs/xenproject__xen__hypfs-shared-path-buffer/README.md
+@@ -0,0 +1,79 @@
++# Concurrent HypFS reads can return the wrong value
++
++Tools in Xen's control domain can get the wrong value or an error when
++they read different HypFS paths at the same time. Giving each call its
++own path buffer eliminated the errors in the recorded tests.
++
++In `xen/common/hypfs.c`, `do_hypfs_op()` uses one static path buffer
++under a shared read lock. The read lock allows concurrent callers, so
++one call can overwrite the path before another finishes looking it up.
++
++The source history traces the bug to `5b5ccafb0c42`, present in Xen
++4.14.0. Stable branches 4.17 through 4.22 were checked in source only.
++
++## Concurrent read test
++
++Two threads read different paths 200,000 times each. The test counted
++both wrong values and failed reads as errors.
++
++| Build and full log | Errors in 400,000 reads |
++| --- | ---: |
++| [Stock release](stock-debugn-e2e.log) | 12,215 |
++| [Patched release](patched-debugn-e2e.log) | 0 |
++| [Patched debug](patched-debugy-e2e.log) | 0 |
++
++The record has no stock debug run. Only the patched builds ran the
++ordinary-use checks: `xenhypfs` listing, reading and writing, plus the
++Xen Test Framework selftests. Both builds passed.
++
++<details>
++<summary>Error totals from the three builds</summary>
++
++Stock release:
++
++```text
++TOTAL_ERRORS=12215
++```
++
++Patched release and patched debug each logged:
++
++```text
++TOTAL_ERRORS=0
++```
++
++</details>
++
++## Environment and scope
++
++The tests booted Xen `4.23-unstable` from staging at `fd1959f8f6f5`,
++built with GCC 13.3.0. Xen ran inside x86-64 KVM with an Ubuntu 24.04 control
++domain. KSM was on in the outer host and off in Xen dom0. These runs
++checked correctness, not timing or memory use.
++
++This is a functional bug under [Xen `AGENTS.md` §5.1][xen-scope].
++HypFS reads require `XSM_PRIV`. The test used that privilege in the
++control domain and did not cross a privilege boundary.
++
++Two early runs used a harness that deliberately supplied a bad path
++length in half its calls. Those runs are not part of these results.
++The [original test record][original] has the serial logs. The tests
++did not cover bare metal or Qubes OS packages.
++
++[xen-scope]: https://github.com/xen-project/xen/blob/28bd01fa26a37e9ecf51449b078dc04dcbc37eac/AGENTS.md#51-is-it-a-security-issue-decide-in-this-order
++[original]: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/7aa9765817721365bdbc62be77855b9d8e049244/proofs/xen__staging-rfc-e2e%2D2026-12-12/README.md
++
++<details>
++<summary>Models used</summary>
++
++| Step | Model |
++| --- | --- |
++| Original finding and fix | Not recorded |
++| Patch kit preparation | Gemini 4 Carbon, Claude Opus 5.5 |
++| Patch kit review | Gemini 4 Carbon |
++| Live tests | Claude Opus 5.5 |
++| Standalone proof rewrite and evidence checks | GPT 6.2 Sol |
++| Council review of the proof page | Gemini 4 Neon |
++
++</details>
++
++Written with AI assistance: Claude Opus 5.5 ran the tests, GPT 6.2 Sol checked the logs and wrote this page, and Gemini 4 Neon reviewed it.
+diff --git a/proofs/xenproject__xen__hypfs-shared-path-buffer/patched-debugn-e2e.log b/proofs/xenproject__xen__hypfs-shared-path-buffer/patched-debugn-e2e.log
+new file mode 100644
+index 0000000000000000000000000000000000000000..4f3023fe978fdbe1735ff71fb68964c2ee5773f4
+GIT binary patch
+literal 2033
+zcmbVNTW{((5Ppx;|1eKmkO(9p+@eFJ6{YHt=tTu~yE;0G9LEGNi5=Mv(3kz~J5HdN
+zQ)w%05Q#lAp6fT`t<+}vEhmY)#nlzqcbrIRVxCSDZ$d|5I&#NsJaEI14c+l(G;$eX
+zqs^EO$9<nPCw97+`p%z32`;h-9+@hLV8Y}tK+=?@aQVXzMqLko{?8}~CSGs}t@(8@
+z82FPm7zt*}Am`eE+`vxAgQykj?uC=e!h3aT6eeM?2}3vRhd#PAq%KL&FUI^a>rZ?#
+zm<*skVO{c^BNOqSDb1yTcTWUiH|V>S(1s*AtHr1+(CIYif}JI!MpeNux<P+<*D1&`
+zs#hllImUZhR(cu&l|sv$O;L@Ho5G*^{vhzY&RF=sQFk@<JLpOxH3K0Pvsrd1jZwDb
+zIa6n&_8UP)DYVu}B}@f=zuWJ6?y#!2!9PLR_0a$JiQ%}e3o|Kbr4;5ImUoZvJim``
+z|9ZSx#t)CNVk8AcD1(-D$n!klhACn&D;kavVD_zyhAD(60ZQ^*w*gf<3DL}E<%jnZ
+zdP&9el#7k*o&0{kj*}N~ui&zA6f2xFF&(wvH27a?NQq&!jwLa0%_#T*c#|mbqrni?
+zs~H4dFg$4vCT-_wzFaR>bv$~C(cu$0a0<wS)|U>qBPh5oh@o4irye9EjTOa(CPkUE
+z_@Jc7rk9uJz2&_c@V_)*<N04ERu8M+7xDb*>EUUK7Hy61CAL-WRtO-)GR3robp(j<
+z?Mu1Qkn0W@#aIU@F&#K4tTOxt&#N223T_O;_Ob>2mU4AvVWwPot>*_SV!D(v|3E8=
+zB87H(82sxYy8)nEA~L3#X?6{sYh2U>6lh2Yk6#EjJHL`-LAdxxRP`1+Y{Rp9d1~p#
+zJODcyMNUTw^0#c{0Sk+bhV)Z7jktF{rLp3vn<-+gHPM~oX<9ipyug$p40NsAcKCrK
+zPMVz}dh4bvsj}w1V@-7Q9b<dIS@cPK$BvBBBK^cDiQx1T^<c4?$|iDFHd)ScnIINQ
+zf{CwBWWwMqi*Z858!XgkYC%fO65V}ZR~TTN%PimLwU&3wlJeB~uP$^PAqDFlnyK$N
+zI5B$ocbrFp16O2rBx1o}qhtX+Q<Obzx^$D(Sbk;#Ru+&q*4cwpI}6PVXD;>}JFdV%
+z7QyWwcQ6bSZlJZmE`&m+3_{4+p5bu1a4fQyCuHjj$Lfn<ex#TrJMdR_wx7vsjn_bF
+zhoH@VWd+Wx`}JZ0mB0j*EIkv~0#Tjjcz3-iyp?iy=D$&EGjLl=t2296X@g;Zzg_``
+zqF&DQYsC?~IAt`azy&v);I&te;<LzJi&Al6Hmx=w-nKA%THK)5hz{HEXEDqmnoxEY
+g5cC@0Mph!V7ZXpxZ={f?s~nTET+e3n<?_P$7tk|-djJ3c
+
+literal 0
+HcmV?d00001
+
+diff --git a/proofs/xenproject__xen__hypfs-shared-path-buffer/patched-debugy-e2e.log b/proofs/xenproject__xen__hypfs-shared-path-buffer/patched-debugy-e2e.log
+new file mode 100644
+index 0000000000000000000000000000000000000000..933fca2321d7bf59e1d41de41f5ccc745884d548
+GIT binary patch
+literal 2028
+zcmbVNTW{((5Ppx;|1eKmkO(B<jt-Spl&VLf7Zup;>gXtPY!kdBc4Rw1U-q}}IDuYH
+zrLD9<B=*dBuHTHe%Gl|*j3oXRS6ATPaiWxs1)C<pm=1ev=#TiQ@ArCq;Ey)Lq0b2)
+zZbo!4>V~8~u`~HJ^!_AT3Ykvek?WjDE^YP#gfY(G@<$jA+X4Q<pOYvW2hk-o=GRfb
+zAC8+~71%9@Oc)Dl13Re>vQli?7ami2@ahs74M}g<>-*g?LzhNu<c}Fm@YU@O2<eUq
+z37|URTnfA+m+_u!Bb0=9&jfnysOy)~SdwJC5~C_dr&%T>KTA$(RXNA#`rW}@D<{WE
+zwK_4#G2YXnG}9hXC5_7X6xD>d$-`+F_M;$ZjbsP{b(hnyg{~yZaF9xKmt~LA7-b8Q
+zaeX%Gz7t3(g~mE5r7a=sw!7`XAC%QL`X}nO1N6UnVtBsq!%Rt9YK=LE<=rDZ&+p^g
+zzaDRv@xx=RIbom)<<M{r1wjD9a!o8|#lR6F%)XN`FooVpfRZdTO+eLNLJW6V`4Rkt
+zPEv}D3As_7li%;xaq<HG6<pSiVudp<r^Du(hVV-bj96ajSP~1@oI)5uFh<Bs!V#=j
+zGl+s{aMB!&o8HrWxn8WQc+3=|!)M~bDWCuvUpm~JKrT#9EZuT54Im*b))W_p<VD8g
+zgH|$~US6K}j`wOH{L+An=YN@4J*<9T#Pg@8ho>c4bTz(L*jAZeB7ihcH8&2{6F`h_
+zUy6-^%(TF2&Ral<ZNWifmEkvdUflpzaAP^Pmn-NuCiInqnfBqeo*$@)=|ZXO1FayM
+z<i_h@@UMs527qpfOu6B<-qm=na8VIZpe7+aej&K*{7O<e5%MEZS6l3`jYzBIsikZ4
+z0Q_h*IUUK#->Q}eEG#w}(of;k;=%cp!HP3K)x=q=qdUb@w{mPnjwwSJm`b<n@Pj~{
+z)H_Yg)@M8^)B3&Rb#(L{V|&0^^htcjkDSt+ePR?u3i^q9aM)z3j+_^DmeWinh=qb+
+z;;R#>v^dLRoKW!w3-y_rlLE6ucOTd#1{h~5&GuQP<=wKNf_eYdg`S5qqJ#f;i${X9
+zR;F$mVy$4KRSq4S7ae2Ubdy#ve&!NZ4vRO=&x6uChsq0YF82bPEyo!)f!jasV9-m1
+zg~kFK5OT#h^dRGVj&te4bD&<HKy5BOr*8uDBgOo<S-)~){Y+jPya5U~|6JlrCvaxn
+zuNMm_CFZ8!>`Yus1T@R=+ImxXtJLnyf1_4r;I@+1XZEZ#7Q_C2y#fqHzntmUS|Dz5
+zz!*V6NMQxR8?TzeXOX>;g%;9o8cjf`ZDIDbxIwQG7_QgPVwgcRq1_lD=rzENDkXDw
+Xl3)<lQphu9hDlkjXS4ZodExyFM?`<E
+
+literal 0
+HcmV?d00001
+
+diff --git a/proofs/xenproject__xen__hypfs-shared-path-buffer/stock-debugn-e2e.log b/proofs/xenproject__xen__hypfs-shared-path-buffer/stock-debugn-e2e.log
+new file mode 100644
+index 0000000000000000000000000000000000000000..8987fea35fb91561a208d46e85cb259f73a3e43d
+GIT binary patch
+literal 913
+zcmaixOK;;K5P<KN_CL%miBwX+_z`QVwA%L8RaZ%>JyewiW|CO7Au@JfhyCqKUTt>|
+zTP&GDz&9T=8|QoZwNaXELUaMUf2p18%i2gyXH_OlMsmy(A_S%+Uu79Vh1n{v(mZDB
+zaO1(Zl10B%XKTAI;3syivS|C}1(Y#pV06cLHl^WX_XX!O%11E1y5vd1W)tWg^c#ex
+z_C2^2JXrT+_h3K$5*gRhHzi|?Ug=m9YA_}uUBx7bBxIK4oT3ms&Kc})?38HqjJABl
+z&ezVuhf#o-@|X<P_ewXoKUTRmNSmg%csf}eP%VbnC2{)WtX0p&K00ow=kl@I4qghV
+zob|3j889p?S|%AwIHhN~Wl#t9AlX?^(as}S*Ws?pQB{@U?6z*OJ0;!C1+1$I#<zN~
+z{QxYU##2htVZY?RxtP-6KRIqhT6x@Q-_d(G*F)Wy+OFLB5&SVO^$U;-7#&EV1r1u6
+zP2LIYQ-V=F?imZ!!zEV0IM7+a(t=aCU492nd3q%C*(91@EpD%uQ1_t=GSnlCB7)HG
+z4wa!W{#1BUKwJA(_0<Nwj72O!D^qq=pd|vlYPSuRPo1-CIr^UzjD7uzGDwY1w*rLl
+vHyie;&F=Ak`v{u8`=n`nA|HJYg+6A^{!P5RS$?}Nujccc`9d<zSrYvL@o*ha
+
+literal 0
+HcmV?d00001
+
+diff --git a/proofs/xenproject__xen__vchan-socket-proxy-read-size/README.md b/proofs/xenproject__xen__vchan-socket-proxy-read-size/README.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..a54a84d9ba21988627c001f256259b27b3528b95
+--- /dev/null
++++ b/proofs/xenproject__xen__vchan-socket-proxy-read-size/README.md
+@@ -0,0 +1,73 @@
++# The vchan socket proxy can abort on EAGAIN
++
++The Xen vchan socket proxy can stop forwarding when a local socket read
++returns `EAGAIN`. The tested fix leaves the input buffer count unchanged
++when the socket has no data ready.
++
++When the socket would block, `read()` returns `-1`. The proxy adds that
++result to the unsigned count of buffered bytes even though it read
++nothing. The fix in `tools/vchan/vchan-socket-proxy.c` skips the update
++and the verbose print on `EAGAIN`. The print path was checked in source
++only.
++
++The source history traces the bug to `14fe3ace50c3`, present in Xen
++4.14.0. Stable branches 4.17 through 4.22 were checked in source only.
++
++## Socket and transfer tests
++
++The test exercised a real kernel `EAGAIN` on the local socket side of
++the proxy. A real Xen vchan connected the control domain to a Linux PV
++guest. The [full run log](e2e-vchan.log) records both builds and the
++separate normal-use transfer.
++
++| Run | Result |
++| --- | --- |
++| Stock proxy on `EAGAIN` | Aborted with `SIGABRT` |
++| Patched proxy on `EAGAIN` | Survived and exited 0 |
++| Patched proxy, normal use | 1 MiB each way; matching SHA-256 digests |
++
++The patched `EAGAIN` run checked survival, not payload integrity. The
++separate normal-use run checked the payload in both directions.
++
++<details>
++<summary>Stock proxy abort output</summary>
++
++```text
++*** buffer overflow detected ***: terminated
++```
++
++</details>
++
++## Environment and scope
++
++The tests booted Xen `4.23-unstable` from staging at `fd1959f8f6f5`,
++built with GCC 13.3.0. Xen ran inside x86-64 KVM with an Ubuntu 24.04 control
++domain. KSM was on in the outer host and off in Xen dom0. These runs
++checked correctness, not timing or memory use.
++
++This is a functional bug under [Xen `AGENTS.md` §5.1][xen-scope].
++The trigger was local to the control domain. The proxy aborted there,
++and the test did not show a guest triggering it across a privilege
++boundary.
++
++The [original test record][original] has the serial log. The tests
++did not cover bare metal or Qubes OS packages.
++
++[xen-scope]: https://github.com/xen-project/xen/blob/28bd01fa26a37e9ecf51449b078dc04dcbc37eac/AGENTS.md#51-is-it-a-security-issue-decide-in-this-order
++[original]: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/7aa9765817721365bdbc62be77855b9d8e049244/proofs/xen__staging-rfc-e2e%2D2026-12-12/README.md
++
++<details>
++<summary>Models used</summary>
++
++| Step | Model |
++| --- | --- |
++| Original finding and fix | Not recorded |
++| Patch kit preparation | Gemini 4 Carbon, Claude Opus 5.5 |
++| Patch kit review | Gemini 4 Carbon |
++| Live tests | Claude Opus 5.5 |
++| Standalone proof rewrite and evidence checks | GPT 6.2 Sol |
++| Council review of the proof page | Gemini 4 Neon |
++
++</details>
++
++Written with AI assistance: Claude Opus 5.5 ran the tests, GPT 6.2 Sol checked the logs and wrote this page, and Gemini 4 Neon reviewed it.
+diff --git a/proofs/xenproject__xen__vchan-socket-proxy-read-size/e2e-vchan.log b/proofs/xenproject__xen__vchan-socket-proxy-read-size/e2e-vchan.log
+new file mode 100644
+index 0000000000000000000000000000000000000000..0495dee8ffa133c3377366deec74e193ffd838ee
+GIT binary patch
+literal 2316
+zcmb_d+iu%95PcW0|1fV&g2*AMyHOR$CdM{sn+Drtw?G>R6gjem$dn;bj{UOVz9ZSW
+zI1LssHcDWT;>?-D!<pf%Zf*L$lDRvh(Ff>%v%IctR_ZioiHdw3xiQ9p>-!kGaS=r>
+zN{otFg|Wxw#^bJ?r`-8lHl{SwF<fCYmj;ck)*!V;4ex$%5seuA@!PQw3G?2;!Q@;7
+z0Z$IW)?jA{RoPmo3%E1&y%~Vp(Ql5f=j@S^j>CXqoVd!1Jl8KIcVl0BL@A1*1id)Y
+zF$^9(CFZQqWJ_$?vNrJS8G}C(p4*w$%DlqCOx1HDt*g@DgXMSwHAmWA;Duj~=W;b3
+zM%x9s%9d);wW$xPHf>#DN-&%zbDnY@2*!?M!=WVXF6GBWC9hiqQ#aVF>?oCy?V_x(
+zc?jCS$1qh24sP<!*bcZi@<z-JyJ0H+5&nn~|HJKqb0ukmX4+FI$|)30J%<xJUz{wK
+z?o!R98L49GT>S-~OVh33yq@1cgHo@D{n0^lIIyW`4;|NaH_Im)mnS41(7RMUVT~=&
+zvSVv2D_}p3Ztho&+yD2B1+f0rKaYdWl!pw?Q2`gggE5a`^wKwZa@qCu*e|~1teSfw
+z(m#Cw{;D%)#~?y~H!v=(nwfn7f?a^Ap}kkN+6N;11%f2q2f*6}n5`GsD59|shS<ee
+zH04sw^&SX8vWq~ek$3G+Gx>gTo&9-6m6oO{@DY5w{(ANahOBejTHT>_7frodLruBg
+zXI%x~DXj(rIG|Ky@ZSBfNjiQAozV|wci0%LU~>A$>BS`wyz^r)Z!N*T7J+KncI~Z0
+z39s9kyh947uv}968A?J`CAB0t;1T3&i|yeU&OTpEF0Zq*ua}pTv+K#Zb98hBc~=xf
+zq9<Hb^*xn<MP&(v7RO+zx0OcH+#x0v^_KxG^>_lqPBUGi&UDvMNoFXgvNTj+xGKpd
+zWy64KUSsNVXv?XQ6@BLeZbtJo9QJv$m1s-)VJEkJJG{x7)i$bN0e^W4Vgy&G*JmFm
+z=dY>sX6LYwR86GHD`)){C$TGTlKh9d8&L-pdzm-tvL|ublelajad}LgYAd(Jl}%qN
+z?Tz5FrmL=UJ8J3;P8)3dt7c4H=}Y-L<fSg@<Sc!ny#My`)D=Mp3%Rapsb8&#KFuj4
+z%j_zn947Nrc)7y75P=TzD2dRM=*z?pI8UO4V<HMJeHJ6;p&y2RB!%|02$=}TGURN7
+z_n0x9`Ed}1n+uG-Zlff0)ze*^1Y9sF63vr552PQ)ei36NDVit>#baIQkoAk`CxK3M
+guD#p~gLspdPptnh-jnj1@_I&lNdGqy=lO~L3m;3VNB{r;
+
+literal 0
+HcmV?d00001
+
