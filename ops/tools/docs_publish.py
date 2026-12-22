@@ -125,6 +125,8 @@ WRITERS = {
     'claude-fable-5-1': 'Claude Fable 5.1',
     'claude-fable-5-2': 'Claude Fable 5.2',
     'claude-opus-5-5': 'Claude Opus 5.5',
+    'gpt-6.3-astra': 'GPT 6.3 Astra',
+    'gpt-6.2-sol': 'GPT 6.2 Sol',
 }
 
 
@@ -137,7 +139,9 @@ def commit_message(lane: str, summaries: dict | None) -> str | None:
             return None
         for entry in header.group(1).split(', '):
             # A draft can credit different writers for different pages.
-            model = re.fullmatch(r'(?:(?:ai-gateway-)?anthropic/)?([\w-]+)(?: \([^()]*\))?', entry)
+            model = re.fullmatch(r'(?:(?:ai-gateway-)?anthropic/(?=claude-)|'
+                                 r'(?:ai-gateway-responses/)?openai/(?=gpt-))?'
+                                 r'([\w.-]+)(?: \([^()]*\))?', entry)
             if not model or model[1] not in WRITERS:
                 return None
             name = WRITERS[model[1]]
@@ -213,7 +217,7 @@ def main(lane):
         return fail(lane, 'no docs.patch')
     gchk = ssh(rhost, f'python3 - {lane} {d}/docs.patch patch', GEMINI_TEXT_CHECK).stdout.strip()
     if gchk != 'OK':
-        return fail(lane, f'on {rhost}: {gchk or "authorship check failed"}; needs a Claude rewrite first')
+        return fail(lane, f'on {rhost}: {gchk or "authorship check failed"}; needs an approved prose writer')
     records = {}
     for host in (rhost, 'aws2', 'aws'):
         out = ssh(host, 'python3 -', COUNCIL_RECORD % {'lane': lane}).stdout.strip()

@@ -17,7 +17,8 @@ import ops_sync  # noqa: E402
 import public_scan  # noqa: E402
 
 DOT, AT, TICK = ".", "@", "`"
-OWN, OWN_LISTED, OWN_HOST = (DOT.join(("10", "99", "254", last)) for last in ("254", "253", "252"))
+OWN, OWN_LISTED, OWN_HOST, OWN_ASSIGNED = (DOT.join(("10", "99", "254", last)) for last in ("254", "253", "252", "251"))
+OWN_V6 = ":".join(("2001", "db8", "", "5"))
 GLOBAL = DOT.join(("9", "9", "9", "9"))
 HOST = "ip-" + "-".join(("10", "99", "255", "255"))
 REGION = DOT.join(("", "eu-central-1", "compute", "internal"))
@@ -196,22 +197,44 @@ class OwnAddressTest(unittest.TestCase):
         self.assertTrue(ops_sync._identifying(GLOBAL))
 
     def test_our_address_list_is_read_whole_or_the_run_stops(self):
-        # The lab host prints the list's mode and size, its name as hostname gives it (bare or qualified), then the list.
+        # The lab host prints the list's mode and size, its name as hostname gives it (bare or qualified), its addresses
+        # as hostname -I gives them, then the list.
         name = "ip-" + OWN_HOST.replace(DOT, "-")
         body = f"# retired hosts\n{OWN_LISTED}\n{DOCKER}\n{LIBVIRT}\n".encode()
+        mine = " ".join((OWN_ASSIGNED, DOCKER, OWN_V6, "")).encode()
 
-        def lab(listed=body, mode=b"600", size=None, host=name.encode()):
-            return b"%s %d\n%s\n" % (mode, len(listed) if size is None else size, host) + listed
+        def lab(listed=body, mode=b"600", size=None, host=name.encode(), assigned=b""):
+            return b"%s %d\n%s\n%s\n" % (mode, len(listed) if size is None else size, host, assigned) + listed
         with mock.patch.object(ops_sync, "_LAB_ADDRS", {OWN}):
-            for host in (name, name + ".ec2.internal", name + REGION):
-                with self.subTest(host=host), mock.patch.object(ops_sync.subprocess, "run", answer(0, lab(host=host.encode()))):
+            good = {f"EC2 {host} {'with' if assigned else 'without'} addresses": (lab(host=host.encode(), assigned=assigned), found)
+                    for host in (name, name + ".ec2.internal", name + REGION)
+                    for assigned, found in ((b"", ()), (mine, (OWN_ASSIGNED, OWN_V6)))}
+            good.update({f"outside EC2 {host}": (lab(host=host.encode(), assigned=mine), (OWN_ASSIGNED, OWN_V6))
+                         for host in ("xenlab", DOT.join(("xenlab", "example", "net")))})
+            for why, (out, found) in good.items():
+                with self.subTest(why=why), mock.patch.object(ops_sync.subprocess, "run", answer(0, out)):
                     rx = ops_sync.own_pattern()
-                    for value in (OWN, OWN_LISTED, OWN_HOST):
+                    for value in (OWN, OWN_LISTED, *found, *((OWN_HOST,) if why.startswith("EC2") else ())):
                         self.assertTrue(rx.search(f"at {value} now"), value)
                     for value in (DOCKER, LIBVIRT):
                         self.assertIsNone(rx.search(f"at {value} now"), value)
             bad = {"missing": answer(1, b""),
+                   "the answer of the command before hostname -I":
+                       answer(0, b"600 %d\n%s\n" % (len(body), name.encode()) + body),
+                   "a host outside EC2 without addresses": answer(0, lab(host=b"xenlab")),
+                   "a host outside EC2 with loopback addresses only": answer(0, lab(
+                       host=b"xenlab", assigned=DOT.join(("127", "0", "0", "1")).encode() + b" ::1")),
+                   "a host outside EC2 with a scoped link-local address only": answer(0, lab(
+                       host=b"xenlab", assigned=b"fe80::1%eth0")),
+                   "a host outside EC2 with shared addresses only": answer(0, lab(
+                       host=b"xenlab", assigned=" ".join((DOCKER, LIBVIRT, "fe80::1")).encode())),
+                   "a host outside EC2 with an address that isn't one": answer(0, lab(
+                       host=b"xenlab", assigned=mine + b"not-an-address")),
+                   "an EC2 host with an address that isn't one": answer(0, lab(assigned=b"not-an-address")),
+                   "an address for a host name": answer(0, lab(host=OWN_HOST.encode(), assigned=mine)),
+                   "a host name with a slash": answer(0, lab(host=b"xen/lab", assigned=mine)),
                    "short read": answer(0, lab(size=len(body) + 5)),
+                   "oversized body": answer(0, lab(size=len(body) - 1)),
                    "readable by others": answer(0, lab(mode=b"644")),
                    "no host name": answer(0, lab(host=b"")),
                    "addresses for a host name": answer(0, lab(host=" ".join((OWN_HOST, DOCKER, LIBVIRT)).encode())),
@@ -226,7 +249,7 @@ class OwnAddressTest(unittest.TestCase):
                 with self.subTest(why=why), mock.patch.object(ops_sync.subprocess, "run", run):
                     with self.assertRaises(SystemExit) as stop:
                         ops_sync.own_pattern()
-                    for value in (OWN, OWN_LISTED, OWN_HOST, name, "not-an-address"):
+                    for value in (OWN, OWN_LISTED, OWN_HOST, OWN_ASSIGNED, OWN_V6, name, "not-an-address"):
                         self.assertNotIn(value, str(stop.exception))
         with mock.patch.object(ops_sync, "_LAB_ADDRS", set()), mock.patch.object(ops_sync.subprocess, "run", answer(0, lab())), \
                 self.assertRaises(SystemExit):

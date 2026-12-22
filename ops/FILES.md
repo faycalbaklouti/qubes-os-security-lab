@@ -12,8 +12,8 @@ machines is published once, and its entry lists the other places it goes. See `o
 
 ## ops/agents/
 
-- `global-AGENTS.md`: workstation `~/.config/opencode/AGENTS.md`
-- `workspace-AGENTS.md`: workstation `~/AGENTS.md`
+- `global-AGENTS.md`: workstation `~/.config/opencode/AGENTS.md`; also aws2 `/root/.omo/agent/AGENTS.md`
+- `workspace-AGENTS.md`: workstation `~/AGENTS.md`; also aws2 `/srv/lanes/AGENTS.md`
 
 ## ops/completion-2026-12-12/
 
@@ -60,6 +60,7 @@ machines is published once, and its entry lists the other places it goes. See `o
 - `gate-commit-push.py`: aws `/srv/qubes-lab/scripts/gate-commit-push.py`
 - `install-qubes-vm.sh`: aws `/srv/qubes-lab/scripts/install-qubes-vm.sh`
 - `prep-qubes-iso.sh`: aws `/srv/qubes-lab/scripts/prep-qubes-iso.sh`
+- `public_scan.py`: aws `/srv/qubes-lab/scripts/public_scan.py`
 - `run-static-analysis.sh`: aws `/srv/qubes-lab/scripts/run-static-analysis.sh`
 - `screendump.py`: aws `/srv/qubes-lab/scripts/screendump.py`
 
@@ -74,7 +75,6 @@ machines is published once, and its entry lists the other places it goes. See `o
 
 ## ops/hosts/aws2/root/.omo/agent/
 
-- `AGENTS.md`: aws2 `/root/.omo/agent/AGENTS.md`
 - `refusal-fallback.json`: aws2 `/root/.omo/agent/refusal-fallback.json`
 - `settings.json`: aws2 `/root/.omo/agent/settings.json`
 
@@ -93,7 +93,6 @@ machines is published once, and its entry lists the other places it goes. See `o
 
 ## ops/hosts/aws2/srv/lanes/
 
-- `AGENTS.md`: aws2 `/srv/lanes/AGENTS.md`
 - `DOCS-FABLE.template.md`: aws2 `/srv/lanes/DOCS-FABLE.template.md`
 - `council.py`: aws2 `/srv/lanes/council.py`
 - `lane_idle.sh`: aws2 `/srv/lanes/lane_idle.sh`
@@ -529,7 +528,7 @@ One-off experiment scripts from 10 to 12 December, kept for the record. They are
 - `proof_step.py`: workstation `~/sec/ledger/proof_step.py`
 - `prose_ab_blind.py`: workstation `~/sec/ledger/prose_ab_blind.py`
 - `prose_writer.py`: workstation `~/sec/ledger/prose_writer.py`
-- `public_scan.py`: workstation `~/sec/ledger/public_scan.py`; also aws `/srv/qubes-lab/scripts/public_scan.py`
+- `public_scan.py`: workstation `~/sec/ledger/public_scan.py`
 - `publish_and_push.py`: workstation `/tmp/opencode/completion-20261212/publish_and_push.py`
 - `publish_proof.py`: workstation `/tmp/opencode/completion-20261212/publish_proof.py`
 - `qmp_backup.py`: workstation `/tmp/opencode/completion-20261212/qmp_backup.py`

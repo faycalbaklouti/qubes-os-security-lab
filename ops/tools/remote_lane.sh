@@ -12,6 +12,9 @@ shift 4
 SSHO=(-o BatchMode=yes -o ConnectTimeout=15 -o ControlMaster=no -o ControlPath=none)
 HOST=${LANE_HOST:-aws2}
 case "$LANE" in *[!A-Za-z0-9._-]*|'') echo "bad lane name" >&2; exit 2 ;; esac
+for f in "$@"; do
+  case "${f##*/}" in prose-writer) echo "reserved lane marker: prose-writer" >&2; exit 2 ;; esac
+done
 # A lane exists once across both runners: a second copy on the other runner wrote into the same lab-host lane dir (15 Dec).
 # When the other runner can't be reached (ssh exit 255), our own launch record decides: lanes4 went away on 15 Dec
 # and blocked every new aws2 lane. LANE_RUNNERS lists the runners that exist (lanes4 is gone: 15 s timeout per start).
@@ -31,7 +34,15 @@ if ! ssh "${SSHO[@]}" "$HOST" "test ! -e /srv/lanes/$LANE/started.at && test ! -
   exit 1
 fi
 echo "$LANE $HOST" >> /home/user/sec/ledger/lane_hosts.map
-if [ "${WRITER_LANE:-0}" = 1 ]; then ssh "${SSHO[@]}" "$HOST" "touch /srv/lanes/$LANE/writer"; fi
+if [ "${PROSE_WRITER_LANE:-0}" = 1 ] || [ "${WRITER_LANE:-0}" = 1 ]; then
+  marker=/srv/lanes/$LANE/prose-writer
+  if [ "${PROSE_WRITER_LANE:-0}" = 1 ]; then
+    mark="touch /srv/lanes/$LANE/writer $marker"
+  else
+    mark="test ! -e $marker && touch /srv/lanes/$LANE/writer"
+  fi
+  ssh "${SSHO[@]}" "$HOST" "$mark"
+fi
 scp -q "${SSHO[@]}" "$PROMPT" "$HOST:/srv/lanes/$LANE/prompt.md"
 for f in "$@"; do
   scp -q "${SSHO[@]}" "$f" "$HOST:/srv/lanes/$LANE/$(basename "$f")"

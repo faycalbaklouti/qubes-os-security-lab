@@ -2,7 +2,14 @@
 import glob
 import json
 import os
+import re
 import time
+
+
+def allowed(model: str, prose: bool) -> bool:
+    if model.rsplit('/', 1)[-1].startswith('claude-'):
+        return True
+    return prose and re.fullmatch(r'(?:(?:ai-gateway-responses/)?openai/)?gpt-(?:6\.3-astra|6\.2-sol)', model) is not None
 
 
 def assistant_messages(path, tail_bytes):
@@ -22,19 +29,21 @@ def assistant_messages(path, tail_bytes):
 
 for d in sorted(glob.glob('/srv/lanes/*/')):
     out = d + 'out.jsonl'
-    if not (os.path.exists(d + 'writer') and os.path.exists(d + 'started.at') and os.path.exists(out)):
+    prose = os.path.exists(d + 'prose-writer')
+    if not (prose or os.path.exists(d + 'writer')):
+        continue
+    if not (os.path.exists(d + 'started.at') and os.path.exists(out)):
         continue
     if os.path.exists(d + 'exit.code'):
         continue
     last = None
     for m in assistant_messages(out, 400_000):
         last = m.get('model') or ''
-    # Only Claude writes what we submit: any other family on a writer lane (Gemini, or GPT through an old refusal chain) stops it.
-    if not last or 'claude' in last:
+    if last is None or allowed(last, prose):
         continue
     span_start = None
     for m in assistant_messages(out, 0):
-        if 'claude' not in (m.get('model') or 'claude'):
+        if not allowed(m.get('model') or '', prose):
             span_start = span_start or (m.get('timestamp') or 0) / 1000
         else:
             span_start = None

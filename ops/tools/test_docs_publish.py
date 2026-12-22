@@ -12,6 +12,14 @@ CLEAN_REVIEW = ("# Council DOCS-PAGES, round 2 (prose, owner/repo), author anthr
 @pytest.mark.parametrize("author, credit", [
     ("anthropic/claude-opus-5-5", "Claude Opus 5.5"),
     ("ai-gateway-anthropic/claude-fable-5-1", "Claude Fable 5.1"),
+    ("gpt-6.3-astra", "GPT 6.3 Astra"),
+    ("openai/gpt-6.3-astra", "GPT 6.3 Astra"),
+    ("ai-gateway-responses/openai/gpt-6.3-astra", "GPT 6.3 Astra"),
+    ("gpt-6.2-sol", "GPT 6.2 Sol"),
+    ("openai/gpt-6.2-sol", "GPT 6.2 Sol"),
+    ("ai-gateway-responses/openai/gpt-6.2-sol", "GPT 6.2 Sol"),
+    ("openai/gpt-6.2-sol (page 1), claude-opus-5-5 (page 2), gpt-6.2-sol (page 3)",
+     "GPT 6.2 Sol and Claude Opus 5.5"),
     ("anthropic/claude-fable-5-2 (pages 0-13), anthropic/claude-opus-5-5 (pages 14-25)",
      "Claude Fable 5.2 and Claude Opus 5.5"),
 ])
@@ -38,6 +46,13 @@ def test_findings_keep_the_section_and_credit_each_writer_once() -> None:
     ("prose", "", "clean"),
     ("prose", "anthropic/claude-fable-5-1, unknown", "clean"),
     ("prose", "ai-gateway/gemini/gemini-4-neon", "clean"),
+    ("prose", "openai/gpt-6x3-astra", "clean"),
+    ("prose", "gpt-6.2-sol-preview", "clean"),
+    ("prose", "anthropic/gpt-6.2-sol", "clean"),
+    ("prose", "openai/claude-opus-5-5", "clean"),
+    ("prose", "other/gpt-6.3-astra", "clean"),
+    ("prose", "gpt-6.3-astra, gemini-4-carbon", "clean"),
+    ("prose", "openai/gpt-6.2-sol", "blocking"),
 ])
 def test_no_commit_for_unsupported_credit_or_missing_approval(kind: str, author: str, result: str) -> None:
     summary = (f"# Council DOCS-PAGES, round 2 ({kind}, owner/repo), author {author}\n"

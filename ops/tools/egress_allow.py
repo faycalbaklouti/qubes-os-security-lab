@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""Keep this workstation's VPN exit address allowed for SSH on the lab host (AWS security group) and the lane runner aws2
-(Hetzner firewall). The exit rotated on 16 Dec ~02:26Z and both refused SSH, which cut every remote lane off from the models.
-The bare-metal servers perf2bm, perf3bm and amd1bm (OVH network firewalls) get the same rule. A dynamic address is soon
+"""Keep this workstation's VPN exit address allowed for SSH on the lab host and the lane runner aws2 (Hetzner firewall).
+The exit rotated on 16 Dec ~02:26Z and both refused SSH, which cut every remote lane off from the models. The bare-metal
+servers in ovh_firewalls (OVH network firewalls) get the same rule; the lab host is one of them when it runs at OVH, and
+is reached through its AWS security group only when egress.conf names one in aws_security_group. A dynamic address is soon
 someone else's, so when the exit changes, the new address is added and confirmed everywhere first, and only then is the
 previous one from egress.state revoked."""
 import functools
@@ -14,15 +15,28 @@ import time
 import urllib.parse
 import urllib.request
 
-import boto3
+try:
+    import boto3
+except ImportError:
+    boto3 = None
 
 sys.path.insert(0, '/home/user/perf2/bm')
 import cloud  # the signed OVH API client that infra-amd-hybrid-bm/ovh_fw.py uses
 
 # The firewall ids are lab identifiers, kept out of the public tracker; the encrypted secrets bundle carries this file.
 CONF = json.load(open('/home/user/sec/ledger/egress.conf'))
-AWS_SG, AWS_REGION, HZ_FIREWALL = CONF['aws_security_group'], CONF['aws_region'], CONF['hetzner_firewall']
-OVH_FIREWALLS = CONF['ovh_firewalls']  # server name -> server IP; its OVH network firewall sits on that IP's /32 block
+AWS_SG = CONF.get('aws_security_group')
+AWS_REGION = CONF.get('aws_region') if AWS_SG else None
+HZ_FIREWALL = CONF.get('hetzner_firewall')
+OVH_FIREWALLS = CONF.get('ovh_firewalls')  # server name -> server IP; its OVH network firewall sits on that IP's /32 block
+if AWS_SG and not callable(getattr(boto3, 'Session', None)):
+    raise SystemExit('aws_security_group requires boto3')
+if AWS_SG and not AWS_REGION:
+    raise SystemExit('aws_security_group requires aws_region')
+if not HZ_FIREWALL:
+    raise SystemExit('hetzner_firewall is required')
+if not isinstance(OVH_FIREWALLS, dict):
+    raise SystemExit('ovh_firewalls must be a JSON object')
 OVH_CRED = '/home/user/ovh3'
 STATE = '/home/user/sec/ledger/egress.state'
 PERIOD = 120
@@ -191,11 +205,19 @@ def revoke_on_ovh(server, ip):
     return bool(old)
 
 
+targets = []
+if AWS_SG:
+    targets.append(('lab host', allow_on_aws, revoke_on_aws))
+targets.append(('aws2', allow_on_hetzner, revoke_on_hetzner))
+for server in OVH_FIREWALLS:
+    targets.append((server, functools.partial(allow_on_ovh, server), functools.partial(revoke_on_ovh, server)))
+
+
 def main():
+    if not targets:
+        raise SystemExit('no firewall targets configured')
     last = open(STATE).read().strip() if os.path.exists(STATE) else ''
     confirmed = False  # True once every target has been seen to allow the address egress.state records
-    targets = [('lab host', allow_on_aws, revoke_on_aws), ('aws2', allow_on_hetzner, revoke_on_hetzner)] + [
-        (name, functools.partial(allow_on_ovh, name), functools.partial(revoke_on_ovh, name)) for name in OVH_FIREWALLS]
     while True:
         try:
             ip = exit_address()

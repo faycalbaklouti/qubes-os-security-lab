@@ -1,8 +1,14 @@
 """Offline tests of egress_allow.py: the address flow and the matching on all five targets. The world fixture
 (egress_world.py) runs the tool against the fakes in egress_fakes.py; nothing reaches the network."""
+import importlib.util
+import io
+import json
+import sys
+import types
+
 import pytest
 
-from egress_fakes import NEW, OLD, OVH
+from egress_fakes import NEW, OLD, OVH, Unexpected
 from egress_world import allowed, rules_of, run, snapshot, ssh_rule, world  # noqa: F401  (world is the fixture)
 
 
@@ -151,6 +157,90 @@ def test_only_the_old_address_ssh_rules_are_revoked(world):
     run(world)
     assert before - rules_of(world) == {('lab host', 'tcp', 22, 22, OLD + '/32'), ('aws2', 'tcp', '22', OLD + '/32')} | {
         (name, 1, 'permit', 'tcp', OLD + '/32', 'eq 22') for name in OVH}
+
+
+CONF = '/home/user/sec/ledger/egress.conf'
+
+
+def load_config(world, **changes):
+    old = world.mod
+    conf = json.loads(old.open(CONF).read())
+    for key, value in changes.items():
+        if value == 'missing':
+            del conf[key]
+        else:
+            conf[key] = value
+    spec = importlib.util.spec_from_file_location(old.__name__, old.__file__)
+    world.mod = importlib.util.module_from_spec(spec)
+    world.mod.open = lambda path, mode='r', *a, **k: (io.StringIO(json.dumps(conf)) if (str(path), mode) == (CONF, 'r')
+                                                      else old.open(path, mode, *a, **k))
+    spec.loader.exec_module(world.mod)
+    world.mod.STATE, world.mod.time = old.STATE, old.time
+
+
+@pytest.mark.parametrize('key,value', [
+    (key, value) for key in ('aws_region', 'hetzner_firewall', 'ovh_firewalls')
+    for value in ('missing', None, '', 0, False, [])
+] + [('ovh_firewalls', ['server'])])
+def test_invalid_firewall_config_stops_at_import(world, key, value):
+    with pytest.raises(SystemExit, match=key):
+        load_config(world, **{key: value})
+
+
+@pytest.mark.parametrize('module', ['missing', None, '', types.ModuleType('boto3')],
+                         ids=['not installed', 'blocked import', 'empty string', 'empty module'])
+def test_a_security_group_requires_boto3_at_import(world, monkeypatch, module):
+    if module == 'missing':
+        monkeypatch.delitem(sys.modules, 'boto3')
+        monkeypatch.setattr(sys, 'path', [])
+    else:
+        monkeypatch.setitem(sys.modules, 'boto3', module)
+    with pytest.raises(SystemExit, match='boto3'):
+        load_config(world)
+
+
+def test_no_targets_stops_before_recording_a_new_address(world):
+    world.mod.targets = []
+    world.egress = NEW
+    with pytest.raises(SystemExit, match='targets'):
+        world.mod.main()
+    assert not world.log and world.state.read_text() == OLD + '\n'
+
+
+@pytest.fixture(params=[(group, installed) for group in ('missing', None, '') for installed in (True, False)],
+                ids=lambda p: f'group={p[0]!r}, boto3={p[1]}')
+def lab_at_ovh(world, request, monkeypatch):
+    group, installed = request.param
+    if not installed:
+        monkeypatch.setitem(sys.modules, 'boto3', None)
+    load_config(world, aws_region='missing', aws_security_group=group)
+    assert world.mod.boto3 is sys.modules['boto3']
+
+    def no_aws(*args, **kwargs):
+        raise Unexpected('a call to AWS')
+    world.mod.aws_ec2 = no_aws
+    return world
+
+
+def test_without_a_security_group_the_address_moves_on_every_other_target(lab_at_ovh):
+    w = lab_at_ovh
+    before = allowed(w)
+    w.egress = NEW
+    out = run(w)
+    after = allowed(w)
+    assert after['lab host'] == before['lab host']
+    assert {t: s for t, s in after.items() if t != 'lab host'} == {
+        t: s - {OLD + '/32'} | {NEW + '/32'} for t, s in before.items() if t != 'lab host'}
+    assert {name for kind, name, _ in w.log if kind == 'revoke'} == {'aws2', *OVH}
+    assert 'EGRESS-ERROR' not in out and w.state.read_text() == NEW + '\n'
+
+
+def test_without_a_security_group_a_failed_add_still_revokes_nothing(lab_at_ovh):
+    lab_at_ovh.ovh.refuse.add('POST amd1bm')
+    lab_at_ovh.egress = NEW
+    out = run(lab_at_ovh)
+    assert 'revoke' not in {kind for kind, *_ in lab_at_ovh.log}
+    assert 'EGRESS-ERROR' in out and lab_at_ovh.state.read_text() == OLD + '\n'
 
 
 def test_an_unfinished_revocation_keeps_the_old_address_recorded_for_the_next_round(world):

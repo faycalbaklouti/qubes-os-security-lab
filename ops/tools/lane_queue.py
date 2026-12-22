@@ -16,11 +16,11 @@ SKIP = set()
 GATE = '/home/user/sec/ledger/fable.state'
 
 
-def fable_down():
-    """True while ledger/fable_gate.sh reports Fable down; a state older than 30 minutes counts as unknown."""
+def fable_down() -> bool:
     try:
-        st, ts = open(GATE).read().split()[:2]
-        return st == 'down' and time.time() - float(ts) < 1800
+        with open(GATE) as gate:
+            st, ts = gate.read().split()[:2]
+        return st == 'down' and 0 <= time.time() - int(ts) < 1800
     except (OSError, ValueError):
         return False
 
@@ -29,7 +29,9 @@ def parse(line):
     parts = line.split()
     flags = parts[4:]
     after = [dep for f in flags if f.startswith('after=') for dep in f[6:].split(',') if dep]
-    return {'lane': parts[0], 'args': parts[:4], 'writer': 'writer' in flags, 'after': after}
+    prose = 'prose-writer' in flags
+    return {'lane': parts[0], 'args': parts[:4], 'writer': 'writer' in flags or prose,
+            'prose': prose, 'after': after}
 
 
 def states(lanes):
@@ -59,16 +61,22 @@ while True:
     running = [lane for lane in lanes if state[lane] == 'running']
     waiting = [e for e in entries if state[e['lane']] == 'waiting']
     ready = [e for e in waiting if all(d in DONE for d in e['after']) and e['lane'] not in SKIP]
-    if fable_down():
-        ready = [e for e in ready if 'fable' not in e['args'][1]]
     slots = max(0, max_running - len(running))
     for entry in ready:
         if slots <= 0:
             break
+        args = entry['args']
+        if 'claude' in args[1] and fable_down():
+            if not entry['prose']:
+                continue
+            args = [entry['lane'], 'openai/gpt-6.2-sol', 'high', args[3]]
         env = dict(os.environ, LANE_HOST=target_host)
+        env.pop('PROSE_WRITER_LANE', None)
         if entry['writer']:
             env['WRITER_LANE'] = '1'
-        launch = subprocess.run(['bash', '/home/user/sec/ledger/remote_lane.sh', *entry['args']], capture_output=True, text=True, env=env, timeout=300)
+        if entry['prose']:
+            env['PROSE_WRITER_LANE'] = '1'
+        launch = subprocess.run(['bash', '/home/user/sec/ledger/remote_lane.sh', *args], capture_output=True, text=True, env=env, timeout=300)
         line = (launch.stdout.strip().splitlines() or [launch.stderr.strip()[:160]])[-1]
         print(f'QUEUE-{"LAUNCHED" if launch.returncode == 0 else "ERROR"} {entry["lane"]}: {line}', flush=True)
         if launch.returncode != 0 and 'lane_hosts.map places it there' in line:

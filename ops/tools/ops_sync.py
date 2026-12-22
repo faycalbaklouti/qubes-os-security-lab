@@ -451,6 +451,7 @@ def _identifying(value):
 
 
 _EC2_NAME = re.compile(public_scan.IDENTIFIERS['aws-internal-hostname'])
+_HOST_NAME = re.compile(r'(?i)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*')
 
 
 def _ec2_addresses(text):
@@ -492,24 +493,36 @@ _LAB_IPS = _exact_rx(_LAB_ADDRS) if _LAB_ADDRS else None
 
 def own_pattern():
     '''Every address of ours that must never be published, as one pattern: the hosts in ~/.ssh/config and known_hosts,
-    the private address in the lab host's EC2 name and its list of our other addresses. It stays in memory and is
-    never printed; a part that is missing, cut short or readable by others stops the run.'''
-    p = subprocess.run(AWS + [f'stat -c "%a %s" {EXTRA_IPS} && hostname && cat {EXTRA_IPS}'],
+    the lab host's own addresses (as hostname -I gives them, and the private address in an EC2 host name) and its list
+    of our other addresses. It stays in memory and is never printed; a part that is missing, cut short or readable by
+    others stops the run, and so does a lab host outside EC2 that names no address of its own.'''
+    p = subprocess.run(AWS + [f'stat -c "%a %s" {EXTRA_IPS} && hostname && hostname -I && cat {EXTRA_IPS}'],
                        capture_output=True, timeout=120)
     head, _, rest = p.stdout.partition(b'\n')
-    host, _, body = rest.partition(b'\n')
+    host, _, rest = rest.partition(b'\n')
+    assigned, _, body = rest.partition(b'\n')
     mode, _, size = head.decode(errors='replace').partition(' ')
     if p.returncode or not size.isdigit() or len(body) != int(size):
         raise SystemExit(f'could not read all of {EXTRA_IPS} on the lab host (exit {p.returncode})')
     if mode not in ('400', '600'):
         raise SystemExit(f'{EXTRA_IPS} on the lab host must be readable by its owner only (mode 600)')
     name = host.decode(errors='replace').strip()
+    ec2 = _EC2_NAME.fullmatch(name)
+    # An address in place of the name means the lines are out of step; a name that only contains an EC2 one (another
+    # domain, more text) carries an address that would go unscrubbed.
+    if not _HOST_NAME.fullmatch(name) or _IP_SHAPES[0].fullmatch(name) or not ec2 and _EC2_NAME.search(name):
+        raise SystemExit('the lab host did not give a valid host name, so its own addresses are not known')
     try:
-        if '\\' in name or not _EC2_NAME.fullmatch(name):  # the rule takes escaped dashes, a host name has none
-            raise ValueError
-        own = {str(ipaddress.ip_address(a)) for a in _ec2_addresses(name)}
+        own = {str(ipaddress.ip_address(a)) for a in assigned.decode(errors='replace').split()}
     except ValueError:
-        raise SystemExit('the lab host did not give a valid EC2 host name, so its own private address is not known') from None
+        raise SystemExit('the lab host listed something other than an address as its own') from None
+    if ec2:
+        try:
+            own |= {str(ipaddress.ip_address(a)) for a in _ec2_addresses(name)}
+        except ValueError:
+            raise SystemExit('the lab host did not give a valid EC2 host name, so its own private address is not known') from None
+    elif not any(_identifying(a) for a in own):
+        raise SystemExit('the lab host is outside EC2 and named no address of its own, so it could not be scrubbed')
     listed = set()
     for n, line in enumerate(body.decode(errors='replace').splitlines(), 1):
         value = line.strip()

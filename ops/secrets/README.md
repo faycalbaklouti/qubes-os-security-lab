@@ -48,6 +48,7 @@ Contents of the current bundle:
 - `home/user/.ssh/config`
 - `home/user/.ssh/config.before-amd1bm`
 - `home/user/.ssh/config.before-amd2`
+- `home/user/.ssh/config.before-ovh-xenlab`
 - `home/user/.ssh/known_hosts`
 - `home/user/.ssh/known_hosts.amd1bm`
 - `home/user/.ssh/known_hosts.amd1bm-sol`

@@ -8,7 +8,7 @@ cd "$D" || exit 1
 fam() { case "$1" in *claude*) echo anthropic;; *gemini*) echo google;; *gpt*) echo openai;; *) echo other;; esac; }
 chain_without() {
   local c="" r
-  for r in ai-gateway/gemini/gemini-4-neon:xhigh ai-gateway/gemini/gemini-4-carbon:high anthropic/claude-opus-5-5:max anthropic/claude-fable-5-1:max; do
+  for r in ai-gateway/gemini/gemini-4-neon:xhigh ai-gateway/gemini/gemini-4-carbon:high anthropic/claude-opus-5-5:max; do
     case " $* " in *" $(fam "$r") "*) ;; *) c="${c:+$c,}$r" ;; esac
   done
   echo "$c"
@@ -36,6 +36,10 @@ case "$LANE" in
         apply_chain_without "$DOM" "finder $BASE ran mostly on $DOM"
       fi
       if [ "$LANE" != "${LANE%-ver}" ] && [ -n "$DOM" ] && [ "$(fam "$MODEL")" = "$DOM" ]; then
+        if [ -e writer ] || [ -e prose-writer ]; then
+          echo "Writer model $MODEL conflicts with finder family $DOM; not switching verifier" >> family.note
+          exit 2
+        fi
         case "$DOM" in
           anthropic) NEW=ai-gateway/gemini/gemini-4-neon; NT=xhigh ;;
           *) NEW=anthropic/claude-opus-5-5; NT=max ;;
@@ -56,29 +60,51 @@ case "$LANE" in
     fi
     ;;
 esac
-if [ -e writer ]; then
-  # Only Claude writes what we submit (15 Dec), so a writer's refusal retries on the other Claude routes and never on
-  # another family; an exhausted chain returns the session to its own model.
+if ! { read -r FST FTS FWM < /srv/lanes/.fable.state; } 2>/dev/null ||
+   ! [[ $FTS =~ ^[0-9]+$ ]] || ! (( (age = $(date +%s) - 10#$FTS) >= 0 && age < 1800 )); then
+  FST=unknown
+fi
+# Keep the queued model in lane.conf so each resume asks the gate again.
+if [[ $MODEL == *claude* ]]; then
+  queued=$MODEL
+  if [[ $FST == down && -e prose-writer ]]; then
+    MODEL=openai/gpt-6.2-sol
+    THINK=high
+  elif [[ $FST == up && ( $MODEL == *claude-fable* || ( $MODEL == *claude-opus-5-5 && $FWM == */claude-opus-5-5 ) ) &&
+          $FWM =~ ^(ai-gateway-)?anthropic/claude-(opus-5-5|fable-5-2)$ ]]; then
+    MODEL=$FWM
+  elif [[ $MODEL == *claude-fable* && $MODEL != *claude-fable-5-2 ]]; then
+    MODEL=anthropic/claude-opus-5-5
+  fi
+  if [ "$MODEL" != "$queued" ]; then
+    echo "$(date -u +%FT%TZ) writer model $queued -> $MODEL (writer gate: $FST)" >> family.note
+  fi
+fi
+if [ -e writer ] || [ -e prose-writer ]; then
+  opus=anthropic/claude-opus-5-5:max,ai-gateway-anthropic/claude-opus-5-5:max
+  gpt=openai/gpt-6.3-astra:high,ai-gateway-responses/openai/gpt-6.3-astra:high,openai/gpt-6.2-sol:high,ai-gateway-responses/openai/gpt-6.2-sol:high
   unset SENPI_NO_FALLBACK
-  export REFUSAL_FALLBACK_CHAIN=anthropic/claude-opus-5-5:max,ai-gateway-anthropic/claude-opus-5-5:max,anthropic/claude-fable-5-1:max,ai-gateway-anthropic/claude-fable-5-1:max
-fi
-# ledger/fable_gate.sh mirrors its state here ("up|down <epoch> <writer model>"); while no Fable model answers (either
-# the gate is down or it fell back to claude-opus-5-5), a refusal must not hop to dead Fable (state older than 30 min is ignored).
-read -r FST FTS FWM < /srv/lanes/.fable.state 2>/dev/null || true
-if [ "${SENPI_NO_FALLBACK:-0}" != "1" ] && [ -n "${FST:-}" ] && { [ "$FST" = down ] || [ "${FWM#*fable}" = "$FWM" ]; } && [ $(( $(date +%s) - ${FTS:-0} )) -lt 1800 ]; then
+  if [[ ${MODEL##*/} == claude-* ]]; then
+    if [ -e prose-writer ]; then
+      export REFUSAL_FALLBACK_CHAIN="$opus,$gpt"
+    else
+      export REFUSAL_FALLBACK_CHAIN="$opus,ai-gateway-anthropic/claude-fable-5-2:max"
+    fi
+  elif [[ -e prose-writer && $MODEL =~ ^((ai-gateway-responses/)?openai/)?gpt-(6\.3-astra|6\.2-sol)$ ]]; then
+    export REFUSAL_FALLBACK_CHAIN="$gpt"
+  else
+    echo "Disallowed writer model: $MODEL" >> family.note
+    exit 2
+  fi
+elif [[ ${SENPI_NO_FALLBACK:-0} != 1 && ( $FST == down || ( $FST == up && $FWM != *fable* ) ) ]]; then
   [ -n "${REFUSAL_FALLBACK_CHAIN:-}" ] || REFUSAL_FALLBACK_CHAIN=$(python3 -c 'import json; print(",".join(json.load(open("/root/.omo/agent/refusal-fallback.json"))["chain"]))')
-  export REFUSAL_FALLBACK_CHAIN=$(echo "$REFUSAL_FALLBACK_CHAIN" | tr ',' '\n' | grep -v fable | paste -sd, -)
-  echo "$(date -u +%FT%TZ) Fable unavailable at start (state=$FST writer=${FWM:--}): refusal fallback chain without it: $REFUSAL_FALLBACK_CHAIN" >> family.note
+  omit=fable
+  [ "$FST" != down ] || omit=claude
+  REFUSAL_FALLBACK_CHAIN=$(echo "$REFUSAL_FALLBACK_CHAIN" | tr ',' '\n' | grep -v "$omit" | paste -sd, -)
+  export REFUSAL_FALLBACK_CHAIN
+  [ -n "$REFUSAL_FALLBACK_CHAIN" ] || export SENPI_NO_FALLBACK=1
+  echo "$(date -u +%FT%TZ) writer gate $FST: refusal fallback chain without $omit: $REFUSAL_FALLBACK_CHAIN" >> family.note
 fi
-# A lane queued on Fable starts on the writer model the gate last found answering: Fable 5.1, else Opus 5.5, while Fable 5.2
-# access is constrained (user, 15 Dec); lane.conf keeps the queued model, so each resume asks the gate again.
-case "$MODEL" in
-  *claude-fable*)
-    if [ "${FST:-}" = up ] && [ -n "${FWM:-}" ] && [ "${FWM:-}" != - ] && [ "$FWM" != "$MODEL" ] && [ $(( $(date +%s) - ${FTS:-0} )) -lt 1800 ]; then
-      echo "$(date -u +%FT%TZ) writer model $MODEL -> $FWM (writer gate)" >> family.note
-      MODEL=$FWM
-    fi ;;
-esac
 date -u +%FT%TZ > started.at
 /srv/lanes/run_lane_rpc.py "$LANE" "$MODEL" "$THINK"
 echo $? > exit.code

@@ -10,9 +10,15 @@ SSHO="-o BatchMode=yes -o ConnectTimeout=15 -o ControlMaster=no -o ControlPath=n
 # because a flapping provider otherwise used up the budget of dozens of lanes (Fable, 15 Dec); MAX_RUNS caps all runs.
 MAX_ATTEMPTS=8
 MAX_RUNS=20
-# ledger/fable_gate.sh writes this; a Fable lane is not resumed while Fable is down (a state older than 30 min counts as unknown).
+# Hold Claude launches while both routes are down. Older reports count as unknown.
 GATE=/home/user/sec/ledger/fable.state
-fable_down() { local st ts; { read -r st ts _ < "$GATE"; } 2>/dev/null || return 1; [ "$st" = down ] && [ $(( $(date +%s) - ${ts:-0} )) -lt 1800 ]; }
+fable_down() {
+  local st ts age
+  { read -r st ts _ < "$GATE"; } 2>/dev/null || return 1
+  [[ $st == down && $ts =~ ^[0-9]+$ ]] || return 1
+  age=$(( $(date +%s) - 10#$ts ))
+  (( age >= 0 && age < 1800 ))
+}
 HOSTS="aws2 lanes4"
 # Fable lanes resumed per 2-minute pass: after an outage dozens wait at once, and a provider just back answers a stampede with errors.
 FABLE_RESUME_CAP=${FABLE_RESUME_CAP:-8}
@@ -26,7 +32,9 @@ while true; do
   all=""
   for host in $HOSTS; do
     cur=$(timeout 120 ssh $SSHO "$host" \
-      'for f in /srv/lanes/*/exit.code; do [ -f "$f" ] || continue; d=${f%/exit.code}; n=0; t=0; for a in $d/attempt-*; do [ -d "$a" ] || continue; t=$((t+1)); [ "$(cat $a/exit.code 2>/dev/null)" = 143 ] && continue; grep -qE "in a row ended in an error|busy with no session events|after a nudge" $a/end.reason 2>/dev/null && continue; n=$((n+1)); done; echo "$(basename $d) $(cat $f) $(cat $d/started.at 2>/dev/null) $n $t $(cat $d/lane.conf 2>/dev/null)"; done' 2>/dev/null)
+      'for f in /srv/lanes/*/exit.code; do [ -f "$f" ] || continue; d=${f%/exit.code}; n=0; t=0; for a in $d/attempt-*; do [ -d "$a" ] || continue; t=$((t+1)); [ "$(cat $a/exit.code 2>/dev/null)" = 143 ] && continue; grep -qE "in a row ended in an error|busy with no session events|after a nudge" $a/end.reason 2>/dev/null && continue; n=$((n+1)); done
+       prose=0; [ ! -e "$d/prose-writer" ] || prose=1
+       echo "$(basename $d) $(cat $f) $(cat $d/started.at 2>/dev/null) $n $t $prose $(cat $d/lane.conf 2>/dev/null)"; done' 2>/dev/null)
     [ -n "$cur" ] && all+=$(echo "$cur" | sed "s/^/$host /")$'\n'
   done
   lanes=$(echo "$all" | awk 'NF {print $2}' | tr '\n' ' ')
@@ -38,13 +46,16 @@ while true; do
     continue
   fi
   ranked=$(while read -r host lane rest; do [ -n "$lane" ] && echo "$(rank "$lane") $host $lane $rest"; done <<< "$all" | sort -n -s -k1,1)
-  while read -r _ host lane code started attempts runs model think vmodel vthink; do
+  while read -r _ host lane code started attempts runs prose model think vmodel vthink; do
     [ -z "$lane" ] && continue
     echo "$done_list" | grep -qx "$lane" && continue
     key="$lane $started"
     grep -qxF "$key" "$S" && continue
-    # Verifiers write nothing that is submitted, and Opus is the same family as Fable, so they move to Opus instead of waiting.
-    case "$model" in *fable*) if fable_down; then case "$lane" in *-ver|*-XFAM) model=anthropic/claude-opus-5-5 think=max ;; *) continue ;; esac; fi ;; esac
+    # A different family may be excluded by the finder. Only explicit prose lanes may switch here.
+    if [[ $model == *claude* ]] && fable_down; then
+      [ "$prose" = 1 ] || continue
+      model=openai/gpt-6.2-sol think=high
+    fi
     case "$model" in *fable*) [ "$fable_resumed" -ge "$FABLE_RESUME_CAP" ] && continue ;; esac
     if [ -n "$model" ] && [ "$attempts" -lt "$MAX_ATTEMPTS" ] && [ "$runs" -lt "$MAX_RUNS" ]; then
       # stdin from /dev/null: the ssh calls in remote_resume.sh would otherwise read the rest of "$ranked" and end this loop after one lane
