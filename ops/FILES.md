@@ -369,6 +369,15 @@ machines is published once, and its entry lists the other places it goes. See `o
 - `rework-v3-issues.queue`: workstation `~/sec/ledger/rework-v3-issues.queue`
 - `rework-v3.queue`: workstation `~/sec/ledger/rework-v3.queue`
 - `security-writers.queue`: workstation `~/sec/ledger/security-writers.queue`
+- `xenlab.queue`: workstation `~/sec/ledger/xenlab.queue`
+- `xenqi.queue`: workstation `~/sec/ledger/xenqi.queue`
+- `xenwave-chunks.tsv`: workstation `~/sec/ledger/xenwave-chunks.tsv`
+- `xenwave-onego.tsv`: workstation `~/sec/ledger/xenwave-onego.tsv`
+- `xenwave-secondpass.json`: workstation `~/sec/ledger/xenwave-secondpass.json`
+- `xenwave-variant-gaps.json`: workstation `~/sec/ledger/xenwave-variant-gaps.json`
+- `xenwave.main.held`: workstation `~/sec/ledger/xenwave.main.held`
+- `xenwave.pilot.held`: workstation `~/sec/ledger/xenwave.pilot.held`
+- `xenwave.queue`: workstation `~/sec/ledger/xenwave.queue`
 
 ## ops/templates/
 
@@ -574,6 +583,7 @@ One-off experiment scripts from 10 to 12 December, kept for the record. They are
 - `test_egress_allow_ovh.py`: workstation `~/sec/ledger/test_egress_allow_ovh.py`
 - `test_holds_step.py`: workstation `~/sec/ledger/test_holds_step.py`
 - `test_links_step.py`: workstation `~/sec/ledger/test_links_step.py`
+- `test_model_routing.py`: workstation `~/sec/ledger/test_model_routing.py`
 - `test_models_step.py`: workstation `~/sec/ledger/test_models_step.py`
 - `test_ops_sync.py`: workstation `~/sec/ledger/test_ops_sync.py`
 - `test_post_apply.py`: workstation `~/sec/ledger/test_post_apply.py`
@@ -598,6 +608,9 @@ One-off experiment scripts from 10 to 12 December, kept for the record. They are
 - `work_sync.py`: workstation `~/sec/ledger/work_sync.py`
 - `writer_gemini_guard.py`: workstation `~/sec/ledger/writer_gemini_guard.py`
 - `writer_gemini_guard.sh`: workstation `~/sec/ledger/writer_gemini_guard.sh`
+- `xen-AGENTS.md`: workstation `~/sec/ledger/xen-AGENTS.md`
+- `xenwave_coverage.py`: workstation `~/sec/ledger/xenwave_coverage.py`
+- `xenwave_prompts.py`: workstation `~/sec/ledger/xenwave_prompts.py`
 
 ## skills/clear-human-communication/
 

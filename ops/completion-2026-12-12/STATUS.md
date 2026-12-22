@@ -1,4 +1,4 @@
-# Status of the 12 December completion pass (regenerated 2026-12-22 18:37 UTC)
+# Status of the 12 December completion pass (regenerated 2026-12-22 19:23 UTC)
 Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main lab host and writes `SUMMARY.md` when it finishes. Lanes without a SUMMARY.md were still running (or stopped) at this time; read their newest files to see where they were.
 
 | Lane dir | Last change (UTC) | SUMMARY.md | Status file | First line of SUMMARY.md |
@@ -8,8 +8,10 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `ARCH-XORG26-20261218` | 2026-12-21 17:06 | yes |  | ARCH-XORG26-20261218: xorg-server 26.1.0-4 blocks updates of the Arch Linux template |
 | `AUDIO-MIXER-STALL-20261217` | 2026-12-21 17:06 | yes |  | AUDIO-MIXER-STALL-20261217 summary |
 | `AUDIT-DLC-81-ASTRA` | 2026-12-22 18:22 | yes |  | I would hold the change for two regressions. A remote standalone qube can lose its Start shortcut on refresh, and template lookup fails with the server objects  |
-| `AUDIT-DLC-81-INPUTS` | 2026-12-22 18:08 | no |  |  |
+| `AUDIT-DLC-81-INPUTS` | 2026-12-22 18:40 | no |  |  |
 | `AUDIT-DLC-81-NEON` | 2026-12-22 18:31 | yes |  | Summary: AUDIT-DLC-81-NEON |
+| `AUDIT-DLC-81-VER-ASTRA` | 2026-12-22 18:44 | yes |  | Hold #81 for two functional regressions. A fresh fetch can remove local menu entries, and server-side template lookup raises an exception. The security review i |
+| `AUDIT-DLC-81-VER-NEON` | 2026-12-22 18:56 | yes |  | Summary — `AUDIT-DLC-81-VER-NEON` |
 | `B-submissions` | 2026-12-21 17:06 | no |  |  |
 | `B2B` | 2026-12-21 17:06 | yes | status.json | Lane B2B summary (batch 2-B live runs, 12 Dec 2026) |
 | `B2D` | 2026-12-21 17:06 | no |  |  |
@@ -49,7 +51,7 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `COMMENTS-20261214` | 2026-12-21 17:06 | yes |  | COMMENTS-20261214: comments by others on GitHub threads we contributed to |
 | `COMMUNITY-SEC-DRAFT` | 2026-12-21 17:06 | yes |  | COMMUNITY-SEC-DRAFT: reports of six security findings in three community projects |
 | `CORRECTIONS-20261217` | 2026-12-21 17:06 | yes |  | CORRECTIONS-20261217: four texts behind the facts |
-| `COUNCIL` | 2026-12-22 18:19 | no |  |  |
+| `COUNCIL` | 2026-12-22 19:21 | no |  |  |
 | `COVERAGE-A1-UNLISTED-20261217` | 2026-12-21 17:06 | yes |  | COVERAGE-A1-UNLISTED-20261217: the three repositories without a PLAN.md line |
 | `COVERAGE-A1-UNLISTED-20261217-ver` | 2026-12-21 17:06 | yes |  | COVERAGE-A1-UNLISTED-20261217-ver: independent verification of COVERAGE-A1-UNLISTED-20261217 |
 | `COVERAGE-GAPS-20261214` | 2026-12-21 17:06 | no |  |  |
@@ -84,6 +86,7 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `DOCS-PATCHES-1-A2` | 2026-12-21 17:06 | yes |  | DOCS-PATCHES-1-A2: rewrite of the 23 patch-note pages |
 | `DOCS-PATCHES-2-A2` | 2026-12-21 17:06 | yes |  | DOCS-PATCHES-2-A2: rewrite of 23 patch-folder READMEs |
 | `DOCS-PROOF-B4-SOL` | 2026-12-22 12:32 | yes |  | Xen proof pages: blocked |
+| `DOCS-PROOF-DLC-81-FUNC-SOL` | 2026-12-22 19:22 | yes |  | Functional proof for desktop-linux-common #81 |
 | `DOCS-PROOF-QI4-20261221` | 2026-12-21 17:06 | yes |  | DOCS-PROOF-QI4-20261221: proof page for the unchecked interrupt bind in Xen |
 | `DOCS-PROOF-VIRTGPU-20261221` | 2026-12-21 17:06 | yes |  | DOCS-PROOF-VIRTGPU-20261221: summary |
 | `DOCS-PROOF-X0020-20261221` | 2026-12-21 17:06 | yes |  | DOCS-PROOF-X0020-20261221: proof page for the Xen PAE PDPT read |
@@ -447,7 +450,7 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `G-e2e-usbip2` | 2026-12-21 17:06 | yes | verdicts.json | SUMMARY: usbip 4-patch series, end-to-end run |
 | `G-linux-rfc` | 2026-12-21 17:06 | yes | verdicts.json | Lane G: unsent Linux fixes, verified against current mainline |
 | `G-review-carbon` | 2026-12-21 17:06 | yes | verdicts.json | Lane G-review-carbon: Hostile Review of 6 Linux Kernel RFC Patch Series |
-| `GITHUB-SNAPSHOT` | 2026-12-22 17:43 | no |  |  |
+| `GITHUB-SNAPSHOT` | 2026-12-22 18:47 | no |  |  |
 | `GOAL-AUDIT-20261217` | 2026-12-21 17:06 | yes |  | GOAL-AUDIT-20261217: summary |
 | `GOAL-AUDIT-20261218` | 2026-12-21 17:06 | no |  |  |
 | `GR-e2e` | 2026-12-21 17:06 | yes | verdicts.json | Lane GR-e2e2: Booted End-to-End Verification of Two Mailed GRUB Fixes |
@@ -652,6 +655,8 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `OPS-RENDER` | 2026-12-21 17:06 | yes |  | OPS-RENDER: Markdown render-and-look tool |
 | `OPS-RESUBMIT-APPLY` | 2026-12-21 17:06 | yes |  | OPS-RESUBMIT-APPLY |
 | `OPS-RESUBMIT-APPLY-REPLY` | 2026-12-21 17:06 | yes |  | OPS-RESUBMIT-APPLY-REPLY |
+| `OPS-SYNC-XENWAVE-20261222` | 2026-12-22 19:12 | yes |  | All 13 backup mappings are staged. All 42 tests passed. Only nine input names had snapshots available for scanning. The current workstation files remain unverif |
+| `OPS-SYNC-XENWAVE-REV-20261222` | 2026-12-22 19:22 | yes |  | VERDICT: accept — independent cross-family code review (`ai-gateway/gemini/gemini-4-neon`, `xhigh`) of `R/OPS-SYNC-XENWAVE-20261222/` (`openai/gpt-6.3-astra`, ` |
 | `P-fix-prs` | 2026-12-21 17:06 | yes | results.json | Lane P: fixes to qubes-core-admin#1016 and qubes-antievilmaid#49 |
 | `P2` | 2026-12-21 17:06 | no |  |  |
 | `PERF-855-BEN` | 2026-12-21 17:06 | yes |  | SUMMARY: PERF-855-BEN (ben-grande's requests on QubesOS/qubes-core-admin#855, 16-17 Dec 2026) |
@@ -1392,6 +1397,7 @@ Each lane works in `/srv/qubes-lab/runs/completion-20261212/<lane>/` on the main
 | `XEN-RECHECK-20261221-rev` | 2026-12-21 17:06 | yes |  | XEN-RECHECK-20261221-rev: summary |
 | `XEN-ROUTE-REVIEW-20261217` | 2026-12-21 17:06 | yes |  | XEN-ROUTE-REVIEW-20261217 summary |
 | `XEN-S3-S4-S8-GATES-20261222` | 2026-12-22 13:13 | yes |  | Lane Summary — `XEN-S3-S4-S8-GATES-20261222` |
+| `XEN-S3-S6-S7-GATES-20261222` | 2026-12-22 19:06 | yes |  | Summary: `XEN-S3-S6-S7-GATES-20261222` |
 | `XEN-U39-MAIL-20261221` | 2026-12-21 18:44 | no |  |  |
 | `XEN-VTD-REPLY-20261214` | 2026-12-21 17:06 | yes |  | XEN-VTD-REPLY-20261214: reply to Jan Beulich on the VT-d RFC thread |
 | `XEN-WAVE-SETUP-20261219` | 2026-12-21 17:06 | yes |  | XEN-WAVE-SETUP-20261219: summary |
