@@ -1119,3 +1119,4 @@
 - 2026-12-21 14:11 UTC posted the comment https://github.com/QubesOS/qubes-issues/issues/11439#issuecomment-7914835302 and closed https://github.com/QubesOS/qubes-issues/issues/11439 as not_planned (post_apply, verdict CLOSE-XEN-11439.json)
 - 2026-12-21 14:23 UTC posted the comment https://github.com/QubesOS/qubes-core-admin/pull/1030#issuecomment-7915279471 (post_apply, verdict REV-1030-BEN-reply.json)
 - 2026-12-21 17:16 UTC mailed security@xenproject.org (no Cc): "x86/mm: 32-bit PAE guest can make Xen read past the end of its PDPT page" (Message-ID <email>; Xen security report X44-0020-01, verdict XEN-X0020-mail.json)
+- 2026-12-22 15:09 UTC posted the comment https://github.com/QubesOS/qubes-issues/issues/9849#issuecomment-7956111625 (post_apply, verdict REV-9849-BEN-comment.json)

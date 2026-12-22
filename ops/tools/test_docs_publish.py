@@ -11,7 +11,6 @@ CLEAN_REVIEW = ("# Council DOCS-PAGES, round 2 (prose, owner/repo), author anthr
 
 @pytest.mark.parametrize("author, credit", [
     ("anthropic/claude-opus-5-5", "Claude Opus 5.5"),
-    ("ai-gateway-anthropic/claude-fable-5-1", "Claude Fable 5.1"),
     ("gpt-6.3-astra", "GPT 6.3 Astra"),
     ("openai/gpt-6.3-astra", "GPT 6.3 Astra"),
     ("ai-gateway-responses/openai/gpt-6.3-astra", "GPT 6.3 Astra"),
@@ -44,6 +43,7 @@ def test_findings_keep_the_section_and_credit_each_writer_once() -> None:
     ("plan", "anthropic/claude-opus-5-5", "clean"),
     ("prose", "anthropic/claude-opus-5-5", "incomplete"),
     ("prose", "", "clean"),
+    ("prose", "ai-gateway-anthropic/claude-fable-5-1", "clean"),
     ("prose", "anthropic/claude-fable-5-1, unknown", "clean"),
     ("prose", "ai-gateway/gemini/gemini-4-neon", "clean"),
     ("prose", "openai/gpt-6x3-astra", "clean"),

@@ -105,12 +105,17 @@ machines is published once, and its entry lists the other places it goes. See `o
 
 ## ops/hosts/aws2/srv/lanes/
 
+- `run_lane2.sh`: aws2 `/srv/lanes/run_lane2.sh`
 - `run_lane_rpc.py`: aws2 `/srv/lanes/run_lane_rpc.py`
 
 ## ops/hosts/aws2/srv/lanes/tools/
 
 - `README.md`: aws2 `/srv/lanes/tools/README.md`
 - `render_md.py`: aws2 `/srv/lanes/tools/render_md.py`
+
+## ops/hosts/aws2/srv/lanes/
+
+- `writer_gemini_guard.py`: aws2 `/srv/lanes/writer_gemini_guard.py`
 
 ## ops/memory/
 
@@ -558,7 +563,7 @@ One-off experiment scripts from 10 to 12 December, kept for the record. They are
 - `run_chain.sh`: workstation `~/sec/ledger/run_chain.sh`; also aws2 `/srv/lanes/run_chain.sh`
 - `run_chain2.sh`: workstation `~/sec/ledger/run_chain2.sh`; also aws2 `/srv/lanes/run_chain2.sh`
 - `run_lane.sh`: workstation `~/sec/ledger/run_lane.sh`; also aws2 `/srv/lanes/run_lane.sh`
-- `run_lane2.sh`: workstation `~/sec/ledger/run_lane2.sh`; also aws2 `/srv/lanes/run_lane2.sh`
+- `run_lane2.sh`: workstation `~/sec/ledger/run_lane2.sh`
 - `run_lane_rpc.py`: workstation `~/sec/ledger/run_lane_rpc.py`
 - `style_check_remote.sh`: workstation `~/sec/ledger/style_check_remote.sh`
 - `style_collect.py`: workstation `~/sec/ledger/style_collect.py`
@@ -591,7 +596,7 @@ One-off experiment scripts from 10 to 12 December, kept for the record. They are
 
 - `work_mirror.py`: workstation `~/sec/ledger/work_mirror.py`
 - `work_sync.py`: workstation `~/sec/ledger/work_sync.py`
-- `writer_gemini_guard.py`: workstation `~/sec/ledger/writer_gemini_guard.py`; also aws2 `/srv/lanes/writer_gemini_guard.py`
+- `writer_gemini_guard.py`: workstation `~/sec/ledger/writer_gemini_guard.py`
 - `writer_gemini_guard.sh`: workstation `~/sec/ledger/writer_gemini_guard.sh`
 
 ## skills/clear-human-communication/

@@ -176,11 +176,11 @@ def test_a_status_part_list_outside_the_grammar_approves_nothing(status, results
 
 
 def test_two_digit_parts_follow_one_digit_parts_in_the_commit_credits():
-    authors = {"1": "anthropic/claude-opus-5-5", **{str(n): "anthropic/claude-fable-5-1" for n in range(2, 10)},
+    authors = {"1": "anthropic/claude-opus-5-5", **{str(n): "openai/gpt-6.2-sol" for n in range(2, 10)},
                "10": "anthropic/claude-fable-5-2"}
     records = {f"DOCS-ADV-{p}": record(f"DOCS-ADV-{p}", "clean", author=a) for p, a in authors.items()}
     assert docs_publish.commit_message("DOCS-ADV", docs_publish.reviewed_parts("DOCS-ADV", "done", records)) == (
-        "docs: rewrite adv for clarity\n\nModels used: reviewed draft by Claude Opus 5.5 and Claude Fable 5.1 and "
+        "docs: rewrite adv for clarity\n\nModels used: reviewed draft by Claude Opus 5.5 and GPT 6.2 Sol and "
         "Claude Fable 5.2.")
 
 

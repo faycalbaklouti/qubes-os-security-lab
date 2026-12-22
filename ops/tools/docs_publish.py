@@ -122,7 +122,6 @@ def reviewed_parts(lane: str, status: str, records: dict) -> dict | None:
     return {n: records[n] for n in names}
 
 WRITERS = {
-    'claude-fable-5-1': 'Claude Fable 5.1',
     'claude-fable-5-2': 'Claude Fable 5.2',
     'claude-opus-5-5': 'Claude Opus 5.5',
     'gpt-6.3-astra': 'GPT 6.3 Astra',
@@ -140,6 +139,7 @@ def commit_message(lane: str, summaries: dict | None) -> str | None:
         for entry in header.group(1).split(', '):
             # A draft can credit different writers for different pages.
             model = re.fullmatch(r'(?:(?:ai-gateway-)?anthropic/(?=claude-)|'
+                                 r'ai-gateway-bedrock/bedrock/(?:global\.)?anthropic\.(?=claude-)|'
                                  r'(?:ai-gateway-responses/)?openai/(?=gpt-))?'
                                  r'([\w.-]+)(?: \([^()]*\))?', entry)
             if not model or model[1] not in WRITERS:
