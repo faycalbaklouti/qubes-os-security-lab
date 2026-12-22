@@ -1,0 +1,1 @@
+DELETE "The check also confirmed that a file-backed icon returned a path." because it only reassures the reader about the working case after the previous sentence already scoped the finding to entries without a custom icon.

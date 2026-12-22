@@ -76,20 +76,28 @@ inspect_db_node() {
   local path="$1"
   local xspid
   xspid=$(pidof xenstored)
-  gdb -q -batch -p "$xspid" \
-    -ex "set pagination off" \
-    -ex "printf \"global_generation=%llu\\n\", (unsigned long long)generation" \
-    -ex "set \$hdr = (struct node_hdr *)hashtable_search(nodes, \"$path\")" \
-    -ex "printf \"node=%s hdr=%p\\n\", \"$path\", \$hdr" \
-    -ex "if \$hdr != 0" \
-    -ex "  printf \"  hdr.generation=%llu num_perms=%u datalen=%u\\n\", (unsigned long long)\$hdr->generation, \$hdr->num_perms, \$hdr->datalen" \
-    -ex "  set \$p = (struct xs_permissions *)(\$hdr + 1)" \
-    -ex "  set \$k = 0" \
-    -ex "  while \$k < \$hdr->num_perms" \
-    -ex "    printf \"  perm[%u]: id=%u perms=0x%x (ignore=%u)\\n\", \$k, \$p[\$k].id, \$p[\$k].perms, (\$p[\$k].perms & 0x80) ? 1 : 0" \
-    -ex "    set \$k = \$k + 1" \
-    -ex "  end" \
-    -ex "end" 2>/dev/null | grep -E "global_generation|node=|hdr\.generation|perm\[" || true
+  cat > /tmp/inspect.gdb << GDBEOF
+set pagination off
+printf "global_generation=%llu\n", *(unsigned long long *)&generation
+set \$n = *(void **)&nodes
+set \$hdr = (unsigned char *)((void *(*)(void *, const char *))hashtable_search)(\$n, "$path")
+printf "node=$path hdr=%p\n", \$hdr
+if \$hdr != 0
+  set \$gen = *(unsigned long long *)(\$hdr + 0)
+  set \$np  = *(unsigned short *)(\$hdr + 8)
+  set \$dl  = *(unsigned short *)(\$hdr + 10)
+  printf "  hdr.generation=%llu num_perms=%u datalen=%u\n", \$gen, \$np, \$dl
+  set \$k = 0
+  while \$k < \$np
+    set \$pid = *(unsigned int *)(\$hdr + 16 + \$k * 8)
+    set \$pm  = *(unsigned int *)(\$hdr + 16 + \$k * 8 + 4)
+    printf "  perm[%u]: id=%u perms=0x%x (XS_PERM_IGNORE=%u)\n", \$k, \$pid, \$pm, (\$pm & 0x10) ? 1 : 0
+    set \$k = \$k + 1
+  end
+end
+GDBEOF
+  gdb -q -batch -p "$xspid" -x /tmp/inspect.gdb 2>/dev/null | grep -E "global_generation|node=|hdr\.generation|perm\[" || true
+  rm -f /tmp/inspect.gdb
 }
 
 xl create /tmp/s6-domA.cfg
@@ -132,6 +140,10 @@ echo "domA txend T: $(run_cmd "$DA" 3 "txend T")"
 echo "xenstore-ls -p after tx commit:"
 xenstore-ls -p "/local/domain/$DA/data" | grep -E "s6ctrl|s6node"
 inspect_db_node "/local/domain/$DA/data/s6ctrl"
+inspect_db_node "/local/domain/$DA/data/s6node"
+
+echo "--- STEP 4b: Contrast with direct non-transaction write (write_node_raw -> domain_adjust_node_perms) ---"
+xenstore-write "/local/domain/$DA/data/s6node" "v3"
 inspect_db_node "/local/domain/$DA/data/s6node"
 
 echo "--- STEP 5: Create fresh PV64 Domain C and check domid assignment + XS_READ ---"
