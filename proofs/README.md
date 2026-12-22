@@ -554,3 +554,4 @@ normal-use check, what was not covered, and the raw logs. The pull request descr
 | QubesOS/qubes-issues#11425 | Arch Linux template update still fails on Qubes OS R4.3 (20 Dec 2026) | see README | [README.md](QubesOS__qubes-issues__11425-r43-still-fails/README.md) |
 | QubesOS/qubes-core-admin#1047 | Block and PCI timings for qubes-core-admin #1047 | see README | [README.md](QubesOS__qubes-core-admin__1047-r4-pvh-concurrent/README.md) |
 | QubesOS/qubes-issues#9849 | Qubes Updater: Next stalls on R4.4 with 306 qubes | see README | [README.md](QubesOS__qubes-issues__9849-r44-300-qubes/README.md) |
+| QubesOS/qubes-issues#9849 | Updater Next delay with bulk property fetching on Qubes OS R4.4 | see README | [README.md](QubesOS__qubes-issues__9849-r44-1052-561/README.md) |
