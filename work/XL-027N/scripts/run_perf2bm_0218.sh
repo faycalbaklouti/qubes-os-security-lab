@@ -39,28 +39,28 @@ CLI_IP=$(qvm-prefs xl027n-cli ip)
 echo "started xl027n-net (domid=$NET_DOMID) and xl027n-cli (domid=$CLI_DOMID ip=$CLI_IP)"
 
 echo "=== Check xendriverdomain.service & xl devd in xl027n-net ==="
-qvm-run -u root -p xl027n-net "
+qvm-run -u root -p xl027n-net 'bash -s' <<'EOF'
 systemctl is-active xendriverdomain.service || true
 ps -ef | grep '[x]l devd' || true
 dpkg -l xen-utils-common libxenlight* qubes-core-agent-networking 2>&1 | grep '^ii' || true
 which valgrind 2>&1 || true
-"
+EOF
 
 echo "=== Normal-use check: ping xl027n-net gateway from xl027n-cli ==="
 NET_IP=$(qvm-prefs xl027n-net ip)
 qvm-run -u root -p xl027n-cli "ip -br a; ping -c 2 -W 2 $NET_IP || true"
 
 echo "=== X44-0218-01 on real Qubes 4.3.2 (unprivileged xl027n-cli cycling device/vif/0/state) ==="
-qvm-run -u root -p xl027n-net "
+qvm-run -u root -p xl027n-net 'bash -s' <<EOF
 PID=\$(pgrep -f 'xl devd' | head -n 1)
 BE=/local/domain/${NET_DOMID}/backend/vif/${CLI_DOMID}/0
-echo \"baseline pid=\$PID online=\$(xenstore-read \$BE/online) state=\$(xenstore-read \$BE/state) \$(grep '^VmRSS:' /proc/\$PID/status) \$(grep '^VmData:' /proc/\$PID/status)\"
-nohup xenstore-watch \"\$BE/state\" >/tmp/xs-watch.log 2>&1 </dev/null &
+echo "baseline pid=\$PID online=\$(xenstore-read \$BE/online) state=\$(xenstore-read \$BE/state) \$(grep '^VmRSS:' /proc/\$PID/status) \$(grep '^VmData:' /proc/\$PID/status)"
+nohup xenstore-watch "\$BE/state" >/tmp/xs-watch.log 2>&1 </dev/null &
 echo \$! >/tmp/watch.pid
-"
+EOF
 
 for step in 1 2 3 4; do
-    qvm-run -u root -p xl027n-cli "python3 - <<'PY'
+    qvm-run -u root -p xl027n-cli 'python3 -' <<'PY'
 import ctypes, time, subprocess
 lib = ctypes.CDLL('libxenstore.so.4')
 lib.xs_open.restype = ctypes.c_void_p
@@ -76,44 +76,43 @@ for _ in range(250):
         time.sleep(0.001)
 print(f'step done rounds=250 writes=1000 dt={time.monotonic()-t0:.2f}s')
 lib.xs_close(h)
-PY"
-    qvm-run -u root -p xl027n-net "
+PY
+    qvm-run -u root -p xl027n-net "bash -s" <<EOF
 PID=\$(pgrep -f 'xl devd' | head -n 1)
 BE=/local/domain/${NET_DOMID}/backend/vif/${CLI_DOMID}/0
 EVS=\$(wc -l </tmp/xs-watch.log 2>/dev/null || echo 0)
-echo \"after_step_${step} rounds=$((step*250)) watch_events=\$EVS online=\$(xenstore-read \$BE/online) state=\$(xenstore-read \$BE/state) \$(grep '^VmRSS:' /proc/\$PID/status) \$(grep '^VmData:' /proc/\$PID/status)\"
-"
+echo "after_step_${step} rounds=$((step*250)) watch_events=\$EVS online=\$(xenstore-read \$BE/online) state=\$(xenstore-read \$BE/state) \$(grep '^VmRSS:' /proc/\$PID/status) \$(grep '^VmData:' /proc/\$PID/status)"
+EOF
 done
 
 sleep 3
-qvm-run -u root -p xl027n-net "
-PID=\$(pgrep -f 'xl devd' | head -n 1)
-EVS=\$(wc -l </tmp/xs-watch.log 2>/dev/null || echo 0)
-echo \"after_idle_3s watch_events=\$EVS \$(grep '^VmRSS:' /proc/\$PID/status) \$(grep '^VmData:' /proc/\$PID/status)\"
-kill \$(cat /tmp/watch.pid) 2>/dev/null || true
+qvm-run -u root -p xl027n-net 'bash -s' <<'EOF'
+PID=$(pgrep -f 'xl devd' | head -n 1)
+EVS=$(wc -l </tmp/xs-watch.log 2>/dev/null || echo 0)
+echo "after_idle_3s watch_events=$EVS $(grep '^VmRSS:' /proc/$PID/status) $(grep '^VmData:' /proc/$PID/status)"
+kill $(cat /tmp/watch.pid) 2>/dev/null || true
 head -n 10 /tmp/xs-watch.log
-"
+EOF
 
 echo "=== Before shutdown: nft rules in xl027n-net ==="
-qvm-run -u root -p xl027n-net "
+qvm-run -u root -p xl027n-net 'bash -s' <<'EOF'
 nft list map ip qubes allowed 2>&1 || true
 nft list set ip qubes downstream 2>&1 || true
-"
+EOF
 
 echo "=== Shutdown xl027n-cli and observe X44-0218-01 RSS retention + X44-0218-02/V-023-01 xldevd.log & nft ==="
-BEFORE_TS=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 qvm-shutdown --wait xl027n-cli || qvm-kill xl027n-cli
 sleep 3
 
-qvm-run -u root -p xl027n-net "
-PID=\$(pgrep -f 'xl devd' | head -n 1)
-echo \"after_client_shutdown pid=\$PID \$(grep '^VmRSS:' /proc/\$PID/status) \$(grep '^VmData:' /proc/\$PID/status)\"
+qvm-run -u root -p xl027n-net 'bash -s' <<'EOF'
+PID=$(pgrep -f 'xl devd' | head -n 1)
+echo "after_client_shutdown pid=$PID $(grep '^VmRSS:' /proc/$PID/status) $(grep '^VmData:' /proc/$PID/status)"
 echo '--- xldevd.log tail ---'
 tail -n 30 /var/log/xen/xldevd.log 2>&1 || journalctl -u xendriverdomain.service -n 30 --no-pager 2>&1 || true
 echo '--- nft after client shutdown ---'
 nft list map ip qubes allowed 2>&1 || true
 nft list set ip qubes downstream 2>&1 || true
-"
+EOF
 
 echo "=== dom0 libxl-driver.log tail ==="
 tail -n 30 /var/log/libvirt/libxl/libxl-driver.log 2>&1 || true

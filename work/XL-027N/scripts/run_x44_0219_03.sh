@@ -14,25 +14,29 @@ gcc -O2 -g -Wall -Wextra -o /root/xl027n_cdrom_uaf /root/xl027n_cdrom_uaf.c \
     -lxenlight -lxentoollog
 
 if [ "$TAG" = "r44" ]; then
-    if [ ! -f /usr/src/xen-4.22.0/tools/libs/light-asan/libxenlight.so.4.22 ]; then
-        rm -rf /usr/src/xen-4.22.0/tools/libs/light-asan
-        cp -a /usr/src/xen-4.22.0/tools/libs/light /usr/src/xen-4.22.0/tools/libs/light-asan
-        rm -f /usr/src/xen-4.22.0/tools/libs/light-asan/*.opic \
-              /usr/src/xen-4.22.0/tools/libs/light-asan/libxenlight.so*
-        make -C /usr/src/xen-4.22.0/tools/libs/light-asan -j4 \
+    if [ ! -f /root/libxl-asan/libxenlight.so.4.22 ]; then
+        mkdir -p /root/libxl-asan
+        [ ! -d /usr/src/xen-4.22.0/tools/libs/light.stock ] && cp -a /usr/src/xen-4.22.0/tools/libs/light /usr/src/xen-4.22.0/tools/libs/light.stock
+        rm -f /usr/src/xen-4.22.0/tools/libs/light/*.opic /usr/src/xen-4.22.0/tools/libs/light/libxenlight.so*
+        make -C /usr/src/xen-4.22.0/tools/libs/light -j4 \
             APPEND_CFLAGS="-fsanitize=address -fno-omit-frame-pointer -g" \
             APPEND_LDFLAGS="-fsanitize=address" \
-            libxenlight.so >"$OUT/asan-build.log" 2>&1
+            libxenlight.so.4.22 >"$OUT/asan-build.log" 2>&1
+        cp -a /usr/src/xen-4.22.0/tools/libs/light/libxenlight.so* /root/libxl-asan/
+        rm -rf /usr/src/xen-4.22.0/tools/libs/light
+        cp -a /usr/src/xen-4.22.0/tools/libs/light.stock /usr/src/xen-4.22.0/tools/libs/light
     fi
     gcc -O1 -g -fsanitize=address -fno-omit-frame-pointer -Wall -Wextra \
         -o /root/xl027n_cdrom_uaf_asan /root/xl027n_cdrom_uaf.c \
-        -L/usr/src/xen-4.22.0/tools/libs/light-asan \
-        -Wl,-rpath,/usr/src/xen-4.22.0/tools/libs/light-asan \
+        -L/root/libxl-asan \
+        -Wl,-rpath,/root/libxl-asan \
         -lxenlight -lxentoollog
 fi
 
 dd if=/dev/zero of=/root/cd1.iso bs=1M count=2 status=none
+mkfs.ext4 -q -F /root/cd1.iso
 dd if=/dev/zero of=/root/cd2.iso bs=1M count=2 status=none
+mkfs.ext4 -q -F /root/cd2.iso
 
 LOOP_ROOT=""
 LOOP_CD1=""
@@ -110,13 +114,7 @@ setup_pair() {
     done
 
     if [ "$hold_cdrom" = "yes" ]; then
-        xenstore-write "/local/domain/$STUB_DOMID/data/cmd" "nohup python3 -c 'import time; f=open(\"/dev/xvdd\",\"rb\"); time.sleep(120)' >/tmp/hold.log 2>&1 </dev/null &"
-        xenstore-write "/local/domain/$STUB_DOMID/data/seq" "1"
-        for _ in $(seq 1 40); do
-            [ "$(xenstore-read "/local/domain/$STUB_DOMID/data/done" 2>/dev/null || true)" = "1:0" ] && break
-            sleep 0.2
-        done
-        sleep 0.5
+        xl pause xl027n-cd-stub
     fi
 
     pkill -9 -f '[q]emu-system-i386.*xl027n-cd-hvm' 2>/dev/null || true

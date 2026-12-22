@@ -1,0 +1,194 @@
+From c93b0eea715af4ebf35ef2b1cd144c5f70440b44 Mon Sep 17 00:00:00 2001
+From: hippalectryon <6502864+hippalectryon-0@users.noreply.github.com>
+Date: Tue, 22 Dec 2026 09:57:23 +0900
+Subject: [PATCH] Add admin.vm.GetAllData to list VMs with their properties
+
+Return a List line followed by property.GetAll lines and a blank line for each visible VM. Check GetAll permission for each destination and keep the List line when properties are denied.
+---
+ Makefile                                      |  1 +
+ qubes-rpc-policy/91-admin-default-deny.policy |  2 +
+ qubes/api/admin.py                            | 39 ++++++++++++++---
+ qubes/ext/admin.py                            |  9 ++++
+ qubes/tests/api_admin.py                      | 43 +++++++++++++++++++
+ rpm_spec/core-dom0.spec.in                    |  1 +
+ 6 files changed, 88 insertions(+), 7 deletions(-)
+
+diff --git a/Makefile b/Makefile
+index 12671c0f0..ad80ad10a 100644
+--- a/Makefile
++++ b/Makefile
+@@ -40,6 +40,7 @@ ADMIN_API_METHODS_SIMPLE = \
+ 	admin.vm.CreateInPool.StandaloneVM \
+ 	admin.vm.CreateInPool.TemplateVM \
+ 	admin.vm.CreateDisposable \
++	admin.vm.GetAllData \
+ 	admin.vm.Kill \
+ 	admin.vm.List \
+ 	admin.vm.Pause \
+diff --git a/qubes-rpc-policy/91-admin-default-deny.policy b/qubes-rpc-policy/91-admin-default-deny.policy
+index feabf017e..bff87f5e0 100644
+--- a/qubes-rpc-policy/91-admin-default-deny.policy
++++ b/qubes-rpc-policy/91-admin-default-deny.policy
+@@ -5,6 +5,8 @@
+ ## be called if some properties are allowed but not all, so mute the spurious
+ ## notification
+ 
++admin.vm.GetAllData      * @anyvm @adminvm deny notify=no
++
+ admin.vm.property.GetAll * @anyvm @anyvm   deny notify=no
+ admin.vm.property.GetAll * @anyvm @adminvm deny notify=no
+ 
+diff --git a/qubes/api/admin.py b/qubes/api/admin.py
+index d40a9e244..d2dd9a1e1 100644
+--- a/qubes/api/admin.py
++++ b/qubes/api/admin.py
+@@ -22,6 +22,7 @@
+ """
+ 
+ import asyncio
++import copy
+ import functools
+ import grp
+ import os
+@@ -156,13 +157,37 @@ async def vm_list(self):
+         else:
+             domains = self.fire_event_for_filter([self.dest])
+ 
+-        return "".join(
+-            "{} class={} state={} uuid={}\n".format(
+-                vm.name, vm.__class__.__name__, vm.get_power_state(), vm.uuid
+-            )
+-            for vm in sorted(domains)
++        return "".join(self._vm_line(vm) for vm in sorted(domains))
++
++    @staticmethod
++    def _vm_line(vm):
++        return "{} class={} state={} uuid={}\n".format(
++            vm.name, vm.__class__.__name__, vm.get_power_state(), vm.uuid
+         )
+ 
++    @qubes.api.method(
++        "admin.vm.GetAllData",
++        wants_payload=False,
++        wants_arg=False,
++        dest_adminvm=True,
++        scope="global",
++        read=True,
++    )
++    async def vm_get_all_data(self):
++        """Return List and GetAll lines for each VM, then a blank line."""
++        domains = self.fire_event_for_filter(self.app.domains)
++        request = copy.copy(self)
++        request.method = "admin.vm.List"
++        domains = sorted(request.fire_event_for_filter(domains))
++        request.method = "admin.vm.property.GetAll"
++        result = []
++        for vm in domains:
++            result.append(self._vm_line(vm))
++            request.dest = vm
++            result.append(request._property_get_all(vm, bulk=True))
++            result.append("\n")
++        return "".join(result)
++
+     @qubes.api.method(
+         "admin.vm.property.List",
+         wants_arg=False,
+@@ -273,10 +298,10 @@ async def property_get_all(self):
+         """Get value all global properties"""
+         return self._property_get_all(self.app)
+ 
+-    def _property_get_all(self, dest):
++    def _property_get_all(self, dest, **kwargs):
+         properties = dest.property_list()
+ 
+-        properties = self.fire_event_for_filter(properties)
++        properties = self.fire_event_for_filter(properties, **kwargs)
+ 
+         return "".join(
+             "{} {}\n".format(
+diff --git a/qubes/ext/admin.py b/qubes/ext/admin.py
+index 08047ca23..9d79040b4 100644
+--- a/qubes/ext/admin.py
++++ b/qubes/ext/admin.py
+@@ -145,6 +145,15 @@ def filter_vms(dest_vm):
+ 
+         return (filter_vms,)
+ 
++    @qubes.ext.handler("admin-permission:admin.vm.property.GetAll")
++    def filter_bulk_properties(self, vm, event, dest, bulk=False, **kwargs):
++        """Bulk requests bypass the per-destination qrexec check."""
++        if not bulk or vm.klass == "AdminVM":
++            return None
++        if self.policy_allows(vm, "admin.vm.property.GetAll", "+", dest.name):
++            return None
++        return (lambda prop: False,)
++
+     @qubes.ext.handler("admin-permission:admin.Events")
+     def admin_events(self, vm, event, arg, **kwargs):
+         """When called with target 'dom0' (aka "get all events"),
+diff --git a/qubes/tests/api_admin.py b/qubes/tests/api_admin.py
+index d0313b42e..59c211542 100644
+--- a/qubes/tests/api_admin.py
++++ b/qubes/tests/api_admin.py
+@@ -244,6 +244,49 @@ def test_002_vm_list_filter(self):
+                     f"test-vm1 class=AppVM state=Halted uuid={self.vm.uuid}\n",
+                 )
+ 
++    def test_003_get_all_data(self):
++        """Each block matches List and the corresponding GetAll response."""
++        self.vm.kernelopts = "first\n\nsecond\\end"
++        lines = self.call_mgmt_func(b"admin.vm.List", b"dom0").splitlines()
++        expected = ""
++        for line in lines:
++            name = line.split()[0].encode()
++            expected += line + "\n" + self.call_mgmt_func(
++                b"admin.vm.property.GetAll", name
++            ) + "\n"
++        self.assertEqual(
++            self.call_mgmt_func(b"admin.vm.GetAllData", b"dom0"), expected
++        )
++
++    def test_004_get_all_data_policy(self):
++        """List and property permissions apply separately to each VM."""
++        with tempfile.TemporaryDirectory() as tmpdir:
++            path = pathlib.Path(tmpdir)
++            (path / "admin.policy").write_text(
++                "admin.vm.List * @anyvm @adminvm allow\n"
++                "admin.vm.List * @anyvm test-vm1 allow\n"
++                "admin.vm.property.GetAll * @anyvm test-vm1 allow\n"
++                "admin.vm.property.GetAll * @anyvm test-template allow\n"
++            )
++            with unittest.mock.patch(
++                "qubes.ext.admin.AdminExtension._instance.policy_cache.paths",
++                [path],
++            ):
++                request = qubes.api.admin.QubesAdminAPI(
++                    self.app, b"test-vm1", b"admin.vm.GetAllData", b"dom0", b""
++                )
++                result = self.loop.run_until_complete(
++                    request.execute(untrusted_payload=b"")
++                )
++        self.assertEqual(
++            result,
++            self.call_mgmt_func(b"admin.vm.List", b"dom0").splitlines()[0]
++            + "\n\n"
++            + self.call_mgmt_func(b"admin.vm.List", b"test-vm1")
++            + self.call_mgmt_func(b"admin.vm.property.GetAll", b"test-vm1")
++            + "\n",
++        )
++
+     def test_010_vm_property_list(self):
+         # this test is kind of stupid, but at least check if appropriate
+         # admin-permission event is fired
+diff --git a/rpm_spec/core-dom0.spec.in b/rpm_spec/core-dom0.spec.in
+index dd2438ca7..479af8a63 100644
+--- a/rpm_spec/core-dom0.spec.in
++++ b/rpm_spec/core-dom0.spec.in
+@@ -226,6 +226,7 @@ admin.vm.CreateInPool.DispVM
+ admin.vm.CreateInPool.StandaloneVM
+ admin.vm.CreateInPool.TemplateVM
+ admin.vm.CurrentState
++admin.vm.GetAllData
+ admin.vm.Kill
+ admin.vm.List
+ admin.vm.Pause
