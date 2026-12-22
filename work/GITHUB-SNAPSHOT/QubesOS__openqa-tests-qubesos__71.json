@@ -5,7 +5,7 @@
  "body": "The new job fails if Qubes component versions differ between dom0 and the templates. Currently only the GitHub reporting script compares versions. It warns, but the update job passes. Since the 19 Nov build, core-admin-client has been 4.3.36 in dom0 and fedora-44-xfce but 4.3.35 in the Debian and Whonix templates.\n\nThe job reads the parent's `sut_packages.txt` and uses the reporting script's component mapping in `utils/github_package_mapping.json`. With `CHECK_PACKAGES_VERSIONS=1`, main.pm skips the usual startup and tests. The suite needs `START_AFTER_TEST=system_tests_update`. A failed check doesn't cancel other tests. The check skips kernel and xen-libs outside dom0 because Fedora's own packages would fail every run.\n\n<details><summary><strong>Testing and verification</strong></summary>\n\nI ran the job on a private openQA instance (openQA 5.1797311333, os-autoinst 5.1797266970). The new job ran after a scratch parent that wrote a real update job's `sut_packages.txt` from openqa.qubes-os.org.\n\n| Code | Parent's list | Result |\n|---|---|---|\n| this branch | [job 209510](https://openqa.qubes-os.org/tests/209510) (17 Dec) | job failed, listing core-admin-client |\n| this branch | [job 204519](https://openqa.qubes-os.org/tests/204519) (12 Nov) | job passed |\n| main, and this branch with the commit reverted | job 209510 | no comparison scheduled, main.pm runs startup instead |\n\nBoth lists gave the same results with qemu and `BACKEND=null`. With `BACKEND=null`, a failing check shows as a canceled module in a failed job, because os-autoinst then reads a serial log that this backend doesn't write.\n\nOf the 35 update lists still on openqa.qubes-os.org, all 24 through 12 Nov passed. All 11 since 19 Nov failed on core-admin-client alone. A list with only qubes-split-ssh-dom0 changed fails on app-linux-split-ssh, so dom0 and template packages with different names are compared too. A failed or empty list of one qube, a list without templates, an empty list and a missing list all fail the job with a message. With the variable unset, all 73 test suites in templates.json schedule the same modules as on main.\n\nNot tested: the job group and workers on openqa.qubes-os.org.\n\nProof and full logs: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/0fef38fe966cd289754a306b17d5ae1945285736/proofs/QubesOS__openqa-tests-qubesos__package-versions-check/README.md\n\n</details>\n\n<details><summary>Failing run, job 209510's list</summary>\n\nJob 70 (qemu backend), job result `failed`; from its autoinst-log.txt:\n\n```\n[2026-12-17T15:35:17.470983Z] [debug] [pid:3393] ||| starting check_packages_versions tests/check_packages_versions.pm\n[2026-12-17T15:35:17.484546Z] [debug] [pid:3393] <<< testapi::record_info(title=\"versions\", output=\"core-admin-client (python3-qubesadmin, qubes-core-admin-client):\\n  4.3.35: debian-13-xfce, whonix-gateway-18, whonix-workstation-18\\n  4.3.36: Dom0, fedora-44-xfce\\n\", result=\"fail\")\n[2026-12-17T15:35:17.485076Z] [info] [pid:3393] ::: basetest::_handle_test_exception: # Test died: some components have different versions in different qubes at /var/lib/openqa/share/tests/qubesos-branch/tests/check_packages_versions.pm line 60.\n```\n\n</details>\n\n<details><summary>Passing run, job 204519's list</summary>\n\nJob 71 (qemu backend), job result `passed`; from its autoinst-log.txt:\n\n```\n[2026-12-17T15:35:17.460349Z] [debug] [pid:3377] ||| starting check_packages_versions tests/check_packages_versions.pm\n[2026-12-17T15:35:17.473822Z] [debug] [pid:3377] ||| finished check_packages_versions tests (runtime: 0 s)\n```\n\n</details>\n\nWritten with AI assistance: Claude Opus 5.5 wrote the check and this text and ran the tests, and GPT 6.3 Astra reviewed the plan, the patch and the text.\n",
  "state": "OPEN",
  "createdAt": "2026-12-17T19:07:07Z",
- "updatedAt": "2026-12-17T19:07:07Z",
+ "updatedAt": "2026-12-21T23:54:21Z",
  "url": "https://github.com/QubesOS/openqa-tests-qubesos/pull/71",
  "author": {
   "login": "faycalbaklouti"
@@ -22,7 +22,33 @@
  "baseRefName": "main",
  "mergeable": "MERGEABLE",
  "reviews": {
-  "nodes": []
+  "nodes": [
+   {
+    "author": {
+     "login": "marmarek"
+    },
+    "authorAssociation": "MEMBER",
+    "state": "CHANGES_REQUESTED",
+    "submittedAt": "2026-12-21T23:54:21Z",
+    "body": "",
+    "url": "https://github.com/QubesOS/openqa-tests-qubesos/pull/71#pullrequestreview-6450605396",
+    "comments": {
+     "nodes": [
+      {
+       "path": "tests/check_packages_versions.pm",
+       "line": 46,
+       "originalLine": 46,
+       "body": "This (in the current shape) will fail on archlinux-only tests (it has yet another format). But more generally, it will fail on tests not reporting known formats (there may be for example windows-only runs that don't report versions at all).\n\nBetter change it to record_info and exit early (green).",
+       "createdAt": "2026-12-21T23:52:00Z",
+       "author": {
+        "login": "marmarek"
+       },
+       "url": "https://github.com/QubesOS/openqa-tests-qubesos/pull/71#discussion_r5009616924"
+      }
+     ]
+    }
+   }
+  ]
  },
  "commits": {
   "nodes": [

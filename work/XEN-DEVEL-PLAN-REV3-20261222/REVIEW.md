@@ -1,0 +1,51 @@
+VERDICT: accept
+
+## Summary
+
+`XEN-DEVEL-PLAN-FIX2-SOL` (`PLAN.tsv`, `REPORTS.md`, `CHANGES.md`, `SUMMARY.md`) ran exclusively on OpenAI GPT 6.3 Astra (`72/72` assistant messages, zero fallback) and cleanly resolved all five blocking items and all four non-blocking cleanups from `XEN-DEVEL-PLAN-REV2-20261221/REVIEW.md` with zero regressions. The plan is ready for downstream writer lanes (subject to existing evidence gates, the non-security reporting pause, and per-mail council and mail-judge gates).
+
+---
+
+## Check 1: Cross-family model provenance
+
+- Reviewed `/srv/lanes/XEN-DEVEL-PLAN-FIX2-SOL/lane.conf` (`openai/gpt-6.3-astra high`), `started.at` (`2026-12-22T11:52:43Z`), `ended.at` (`2026-12-22T12:05:00Z`), `exit.code` (`0`), and all `33,113` lines of `/srv/lanes/XEN-DEVEL-PLAN-FIX2-SOL/out.jsonl`.
+- Assistant message counts in `out.jsonl`: `72/72` `provider="openai"`, `model="gpt-6.3-astra"` (`71` `stopReason="toolUse"`, `1` `stopReason="stop"` across both `message_end` and `turn_end` events; zero fallback models, zero subagents). The two non-JSON lines (`line 1` prompt wrapper and `line 33101` driver end banner) are normal harness framing.
+- Independent second-family re-review here ran on `ai-gateway/gemini/gemini-4-neon` (reasoning `xhigh`), independent of both OpenAI GPT 6.3 Astra (`XEN-DEVEL-PLAN-FIX2-SOL`) and Claude Opus 5.5 (`XEN-DEVEL-PLAN-FIX-20261221`).
+
+---
+
+## Check 2: Verification of all 5 blocking items from `REV2/REVIEW.md`
+
+| REV2 blocking item | Verdict | Independent verification |
+|---|---|---|
+| 1. Complete `S1`-`S8` metadata in `REPORTS.md` and `PLAN.tsv` Rows 57-61 | **fixed** | All 8 security sections (`S1`-`S8`) in `REPORTS.md` now carry explicit `Rows`, `To: security@xenproject.org`, `Cc: none`, `Code`, 12-char `Introduced by` commits + exact Git subjects, explicit `Affected` branches, `Proof`, and live `State`. All 11 security rows in `PLAN.tsv` (`31, 57-65, 68`) carry matching `fixes_commit`, `releases`, `proof`, `To`, and `Cc`. Verified all 12 introducing commits + `38492dc098a1` byte-for-byte against `xen.git` (`git show -s --format=%s`, `git tag --contains`, `git merge-base --is-ancestor` across `stable-4.17`..`4.22` + `staging`), including `abf5fb62f73d` expanded to 12 chars in Row 59, `S1` caveat that `c7b091601998` moved an existing definition, and `S7` separating `msg00880` from Item 23 `msg00881` and its `security@` Cc reply (`msg00911`). |
+| 2. Fix `S6` (Row 64) factual error for `stable-4.17` to `stable-4.21` | **fixed** | Removed the false `no domain_tree_remove_sub()` / `write_node_raw()` caveat from `REPORTS.md`, `PLAN.tsv`, and `CHANGES.md`. Independently checked all 7 branches in `xen.git` (`stable-4.17` `tools/xenstore/xenstored_*.c` and `stable-4.18`..`4.22` + `staging` `tools/xenstored/*.c`): every line number in `CHANGES.md`'s table (`domain_tree_remove_sub()` 251/510/525/525/528/568; `domain_adjust_node_perms()` in `write_node_raw()` 799/846/826/826/824/824/824; `++generation` 415/404/404/404/404/406/406; `do_tdb_write()` 416 on `4.17` and `db_write()` 407/409 on `4.18`-`staging`) matches `xen.git` exactly. |
+| 3. Reconcile `Code` vs `get_maintainer.pl --no-git` `Cc` on `T3` and `N11` | **fixed** | `T3` (Row O4) now cites `xen/drivers/passthrough/x86/hvm.c:422-462`, `xen/arch/x86/hvm/irq.c`, and `xen/arch/x86/domctl.c:628-636` + line 656 (verified on `staging`); `scripts/get_maintainer.pl --no-git` on those 3 paths matches `To` (1) and `Cc` (5, including Daniel P. Smith) identically. `N11` (Row O2) now cites `xen/common/ioreq.c` and `xen/arch/x86/hvm/ioreq.c:138` (`hvm_map_ioreq_gfn()`, verified on `staging`); `get_maintainer.pl --no-git` on those 2 paths matches `To` (1) and `Cc` (8, including Teddy Astie) identically. Full check across all 22 public reports (`N1`-`N19`, `T1`-`T3`, 32 path references): `22/22` exact matches (`0` discrepancies across all 93 recipient entries). `N5`, `N6`, `N7`, and `N18` also spell out full paths in `Code`. |
+| 4. Clear stale/contradictory cells in `PLAN.tsv` (17 rows) | **fixed** | Cell-by-cell diff of `FIX` vs `FIX2-SOL` across all 85 rows confirmed every flagged row was fixed cleanly: Rows `45-49, 52, 55` (removed all 7 `stub-domain decision pending` / conditional strings), Rows `2, 11, 13, 61` (removed all 4 pre-patchless `commit message`/`one patch`/`proposed fix` strings), Row `31` (aligned `finding`/`step1`/`step2`/`step3`/`route`/`report`/`fixes_commit`/`releases`/`status` with `S8` dom0 libxenguest path on `4.17`-`4.21`), Row `68` (updated `step2_supported` and `files` from `4.19 to 4.21` to `stable-4.17 to stable-4.21`), Row `60` (removed `40 lines per instruction` / `per guest instruction`), Rows `66, 67, 69, 70` (removed `Xen Security Team` from `maintainers`; rewrote Row `69` `step1`-`step3` and Row `70` `step3` to match dead-code / bounds-checked reality), and Row `79` (added `4.17` and `4.18` in `step2_supported` and expanded `5642a6055c26` to 12 chars). Bonus cleanup: Row `36` empty `maintainers` normalized to `-`. Full scan across all 85 rows found zero stale cells, zero `<email>` placeholders, exact 17-column width on all 86 lines, all 85 IDs preserved in order, and 100% `To`/`Cc`/`maintainers` parity between `PLAN.tsv` and `REPORTS.md`. |
+| 5. Refresh live queue and Qubes-issue status | **fixed** | Independently verified against `JUDGE-QUEUE/done/XEN-X0020-mail.md`, `JUDGE-QUEUE/items/XEN-X0075-mail.json`, `XEN-QI-W-X0020/STATUS`, `ACTIONS.md` L1114-1119, `JUDGE-QUEUE/done/CLOSE-XEN-*.md`, `GITHUB-SNAPSHOT/INDEX.json` (`taken_at: 2026-12-22T11:16:54Z`), and `submissions.md`: `S1` (`XEN-X0020-mail`) was sent `2026-12-21T17:16:11Z` with Message-ID `<email>` (no resend); `S1`'s `sec:mid` Qubes tracking route remains assigned to `XEN-QI-W-X0020` (`STATUS`: paused on `2026-12-22`, no filed issue or queue item); `S2` proof is published at `0bb63c2fc19ff3d7c2d7244fe0fa2c0dc73562ee` and `XEN-X0075-mail.json` is queued with no `done/` receipt and no Qubes ticket; all 6 closures (`#11432`, `#11433`, `#11434`, `#11436`, `#11438`, `#11439`) completed as `not_planned` on 21 Dec (reflected in `N13`, `N14`, `PLAN.tsv` Rows 46/48, and "Qubes OS issues"); open upstream Xen trackers `#11325`, `#11431`, `#11435`, and `#11437` are listed with `#11403` distinguished as the Qubes QEMU patch. |
+
+---
+
+## Check 3: Verification of all 4 non-blocking cleanups from `REV2/REVIEW.md`
+
+1. **`REPORTS.md` `S5` non-mention note:** Fixed on line 12 (`Keep S5 (__do_iommu_page_fault()) out of N5, N12 and row 6 if reopened`, no longer AMD-Vi `N4`).
+2. **`T2` / Row `O1` advisory permalink:** Bumped from `ae2035092bfd` to `7aa9765817721365bdbc62be77855b9d8e049244` in both `REPORTS.md` and `PLAN.tsv` (verified blob in `/srv/qubes-lab/tracker`, last commit `01aab4324`, `2026-12-21 11:03:42 +0000`).
+3. **`N9` `Additional Cc` note:** Separated `Marek Marczykowski-Górecki <marmarek@invisiblethingslab.com>` (verified via `git show -s --format='%an <%ae>' 14fe3ace50c3`) into `Additional Cc` in `REPORTS.md` and into `maintainers` (outside generated `Cc`) in `PLAN.tsv` Row 17.
+4. **Conflicting queue items table:** Lists all 7 records (`XEN-U39-03-mail.json` and `XEN-U39-05-mail.json` confirmed absent from `JUDGE-QUEUE/items/` with hold records only in `held/`; `XEN-11325-RFC.json` and the four held `XKe2e2-xen-*` RFC manifests overlapping `N1`, `N8`, `N9`, and `N19` confirmed present in both `items/` and `held/`).
+
+---
+
+## Check 4: Independent integrity and freshness checks
+
+- **Message-IDs (`13/13` verified exact):** All 12 `xen-devel` Message-IDs (`msg00784`, `msg00877`, `msg00879`, `msg00880`, `msg00881`, `msg00911`, `msg00882`, `msg00883`, `msg00926`, `msg00936`, `msg00937`, `msg01164`) verified byte-for-byte against `https://lists.xenproject.org/archives/html/xen-devel/2026-12/`, and `S1`'s Message-ID verified against `JUDGE-QUEUE/done/XEN-X0020-mail.md`.
+- **Tracker proof links (`14/14` verified):** Every commit/path permalink in `REPORTS.md` and `PLAN.tsv` (`f5cc901d32d1` blob for `S1`, `0bb63c2fc19f` blob for `S2`, `7aa976581772` blob for `T2`, and 11 `7aa976581772` proof trees) resolved cleanly via `git -C /srv/qubes-lab/tracker cat-file -t`.
+- **Cited source lines:** Verified all staging and stable line citations (`domctl.c:629-635,655-662`, `hvm/ioreq.c:138`, `guest_pt.h:174`, `vlapic.c:513`, `compat/memory.c:202`, `amd.c:657`, `hygon.c:40`, `iommu_intr.c:457,703-706`, `vchan-socket-proxy.c:343,359`, `io.c:73`, `domain.c:1784`, `libxl_qmp.c:1514`, `hvm.c:414,422-462,620`, `vmsi.c:594`, `msi.c:846-847`, `xenstored_transaction.c:267-313,415-417`, `Makefile.common:46`).
+- **Upstream `xen-project/xen` freshness (`git ls-remote` + GitHub compare):** All six stable heads (`stable-4.17` through `stable-4.22`) still match the plan's pinned SHAs byte-for-byte. `staging` and `master` advanced by two commits from `28bd01fa26a3` to `779c0514aa27` (`7ea621fcc9f3` `xen/domctl: require a completed shutdown before resuming a domain` and `779c0514aa27` `xen/riscv: use the SBI SRST extension to power off in machine_halt()`), touching 7 files (`xen/arch/arm/suspend.c`, `xen/arch/riscv/*`, `xen/common/domain.c`, `xen/common/domctl.c`, `xen/include/public/domctl.h`, `xen/include/xen/sched.h`) — zero overlap with any planned report.
+
+---
+
+## Minor non-blocking notes for downstream writers (no re-review required)
+
+1. **`PLAN.tsv` Row O1 (`T2`) `proof` parenthetical:** `PLAN.tsv` kept `(same link as the 21 Dec security@ follow-up)` after bumping the `00a-HIGH-xen-ioreq-p2m-host-page-uaf.md` permalink from `ae2035092bfd` to `7aa976581772`. The 21 Dec 08:52 UTC `security@` follow-up (`XEN-11325-FOLLOWUP-20261221/FACTS.md`) actually linked `ae2035092bfd` (two hours before `01aab4324` updated the advisory). `REPORTS.md` `T2` omits that parenthetical and is clean; the `T2` writer should use `7aa976581772` without claiming the 08:52 UTC mail linked that later SHA.
+2. **Held `XKe2e2` manifest for Rows 6/7:** `JUDGE-QUEUE/items/XKe2e2-xen-xen-vtd-fault-regs-rmrr.json` (overlapping no-new-mail Rows 6/7) also still sits in `items/` alongside its `held/` record; when retiring the held `XKe2e2-xen-*` manifests listed in `REPORTS.md`, the orchestrator can retire it at the same time.
+3. **Typography:** `REPORTS.md` line 14 uses a curly apostrophe (`publisher’s`); harmless in an internal plan.

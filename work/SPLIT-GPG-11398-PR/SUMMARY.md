@@ -107,3 +107,14 @@ clean, no co-author trailer: yes. 12 shape review says ship for this tree: yes (
   LOCK released at 16:25:45Z (SWAP.log END line). Kept: `/root/e2e/SG11398B` logs and scripts (348 KB); the RPMs and
   the sops binary were deleted there. perf2bm was not used this session.
 - aws2: podman image `sg11398-f44-build` and scratch under the lane's scratch folder.
+
+
+## Resume check, 2026-12-21 18:2xZ (Claude Opus 5.5)
+
+The lane was restarted after the item was already handled. Nothing was redone. Checked directly:
+- `JUDGE-QUEUE/done/SPLIT-GPG-11398-PR.md`: posted by post_apply.py at 2026-12-17T22:21:02Z as
+  https://github.com/QubesOS/qubes-app-linux-split-gpg/pull/125 (head 07ce5031, tree 2919a189, the tree shape round 5 passed).
+- #125 has no comments or reviews (snapshot of 2026-12-21T15:07Z and the anonymous API both show 0). #11398's timeline shows nothing new since the cross-reference from #125.
+- Upstream main is still 7cf7339, the PR's base.
+- perf3bm and perf2bm: no qubes of this lane left, and no LOCK held by it.
+Nothing is owed to a maintainer now. The next step for this item is any review that comes in on #125, which the watcher reports.

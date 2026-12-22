@@ -1,0 +1,227 @@
+--- src/egress_allow.py	2026-12-17 22:49:22.000000000 +0000
++++ out/egress_allow.py	2026-12-21 19:12:18.745433203 +0000
+@@ -1,7 +1,8 @@
+ #!/usr/bin/env python3
+-"""Keep this workstation's VPN exit address allowed for SSH on the lab host (AWS security group) and the lane runner aws2
+-(Hetzner firewall). The exit rotated on 16 Dec ~02:26Z and both refused SSH, which cut every remote lane off from the models.
+-The bare-metal servers perf2bm, perf3bm and amd1bm (OVH network firewalls) get the same rule. A dynamic address is soon
++"""Keep this workstation's VPN exit address allowed for SSH on the lab host and the lane runner aws2 (Hetzner firewall).
++The exit rotated on 16 Dec ~02:26Z and both refused SSH, which cut every remote lane off from the models. The bare-metal
++servers in ovh_firewalls (OVH network firewalls) get the same rule; the lab host is one of them when it runs at OVH, and
++is reached through its AWS security group only when egress.conf names one in aws_security_group. A dynamic address is soon
+ someone else's, so when the exit changes, the new address is added and confirmed everywhere first, and only then is the
+ previous one from egress.state revoked."""
+ import functools
+@@ -21,7 +22,8 @@
+ 
+ # The firewall ids are lab identifiers, kept out of the public tracker; the encrypted secrets bundle carries this file.
+ CONF = json.load(open('/home/user/sec/ledger/egress.conf'))
+-AWS_SG, AWS_REGION, HZ_FIREWALL = CONF['aws_security_group'], CONF['aws_region'], CONF['hetzner_firewall']
++AWS_SG, HZ_FIREWALL = CONF.get('aws_security_group'), CONF['hetzner_firewall']
++AWS_REGION = CONF['aws_region'] if AWS_SG else None
+ OVH_FIREWALLS = CONF['ovh_firewalls']  # server name -> server IP; its OVH network firewall sits on that IP's /32 block
+ OVH_CRED = '/home/user/ovh3'
+ STATE = '/home/user/sec/ledger/egress.state'
+@@ -194,7 +196,7 @@
+ def main():
+     last = open(STATE).read().strip() if os.path.exists(STATE) else ''
+     confirmed = False  # True once every target has been seen to allow the address egress.state records
+-    targets = [('lab host', allow_on_aws, revoke_on_aws), ('aws2', allow_on_hetzner, revoke_on_hetzner)] + [
++    targets = ([('lab host', allow_on_aws, revoke_on_aws)] if AWS_SG else []) + [('aws2', allow_on_hetzner, revoke_on_hetzner)] + [
+         (name, functools.partial(allow_on_ovh, name), functools.partial(revoke_on_ovh, name)) for name in OVH_FIREWALLS]
+     while True:
+         try:
+--- src/ops_sync.py	2026-12-18 08:35:01.000000000 +0000
++++ out/ops_sync.py	2026-12-21 19:12:18.745433203 +0000
+@@ -451,6 +451,7 @@
+ 
+ 
+ _EC2_NAME = re.compile(public_scan.IDENTIFIERS['aws-internal-hostname'])
++_HOST_NAME = re.compile(r'(?i)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*')
+ 
+ 
+ def _ec2_addresses(text):
+@@ -492,24 +493,36 @@
+ 
+ def own_pattern():
+     '''Every address of ours that must never be published, as one pattern: the hosts in ~/.ssh/config and known_hosts,
+-    the private address in the lab host's EC2 name and its list of our other addresses. It stays in memory and is
+-    never printed; a part that is missing, cut short or readable by others stops the run.'''
+-    p = subprocess.run(AWS + [f'stat -c "%a %s" {EXTRA_IPS} && hostname && cat {EXTRA_IPS}'],
++    the lab host's own addresses (as hostname -I gives them, and the private address in an EC2 host name) and its list
++    of our other addresses. It stays in memory and is never printed; a part that is missing, cut short or readable by
++    others stops the run, and so does a lab host outside EC2 that names no address of its own.'''
++    p = subprocess.run(AWS + [f'stat -c "%a %s" {EXTRA_IPS} && hostname && hostname -I && cat {EXTRA_IPS}'],
+                        capture_output=True, timeout=120)
+     head, _, rest = p.stdout.partition(b'\n')
+-    host, _, body = rest.partition(b'\n')
++    host, _, rest = rest.partition(b'\n')
++    assigned, _, body = rest.partition(b'\n')
+     mode, _, size = head.decode(errors='replace').partition(' ')
+     if p.returncode or not size.isdigit() or len(body) != int(size):
+         raise SystemExit(f'could not read all of {EXTRA_IPS} on the lab host (exit {p.returncode})')
+     if mode not in ('400', '600'):
+         raise SystemExit(f'{EXTRA_IPS} on the lab host must be readable by its owner only (mode 600)')
+     name = host.decode(errors='replace').strip()
++    ec2 = _EC2_NAME.fullmatch(name)
++    # An address in place of the name means the lines are out of step; a name that only contains an EC2 one (another
++    # domain, more text) carries an address that would go unscrubbed.
++    if not _HOST_NAME.fullmatch(name) or _IP_SHAPES[0].fullmatch(name) or not ec2 and _EC2_NAME.search(name):
++        raise SystemExit('the lab host did not give a valid host name, so its own addresses are not known')
+     try:
+-        if '\\' in name or not _EC2_NAME.fullmatch(name):  # the rule takes escaped dashes, a host name has none
+-            raise ValueError
+-        own = {str(ipaddress.ip_address(a)) for a in _ec2_addresses(name)}
++        own = {str(ipaddress.ip_address(a)) for a in assigned.decode(errors='replace').split()}
+     except ValueError:
+-        raise SystemExit('the lab host did not give a valid EC2 host name, so its own private address is not known') from None
++        raise SystemExit('the lab host listed something other than an address as its own') from None
++    if ec2:
++        try:
++            own |= {str(ipaddress.ip_address(a)) for a in _ec2_addresses(name)}
++        except ValueError:
++            raise SystemExit('the lab host did not give a valid EC2 host name, so its own private address is not known') from None
++    elif not any(_identifying(a) for a in own):
++        raise SystemExit('the lab host is outside EC2 and named no address of its own, so it could not be scrubbed')
+     listed = set()
+     for n, line in enumerate(body.decode(errors='replace').splitlines(), 1):
+         value = line.strip()
+--- src/test_egress_allow.py	2026-12-17 22:33:52.000000000 +0000
++++ out/test_egress_allow.py	2026-12-21 19:15:19.259777840 +0000
+@@ -1,8 +1,13 @@
+ """Offline tests of egress_allow.py: the address flow and the matching on all five targets. The world fixture
+ (egress_world.py) runs the tool against the fakes in egress_fakes.py; nothing reaches the network."""
++import importlib.util
++import io
++import json
++import types
++
+ import pytest
+ 
+-from egress_fakes import NEW, OLD, OVH
++from egress_fakes import NEW, OLD, OVH, Unexpected
+ from egress_world import allowed, rules_of, run, snapshot, ssh_rule, world  # noqa: F401  (world is the fixture)
+ 
+ 
+@@ -153,6 +158,55 @@
+         (name, 1, 'permit', 'tcp', OLD + '/32', 'eq 22') for name in OVH}
+ 
+ 
++CONF = '/home/user/sec/ledger/egress.conf'
++
++
+<email>(params=['missing', None, ''], ids=['no aws_security_group', 'aws_security_group null', 'aws_security_group empty'])
++def lab_at_ovh(world, request):
++    """The world with the tool loaded against an egress.conf that names no AWS security group, as when the lab host is one
++    of the OVH servers; every call to AWS fails the test."""
++    old = world.mod
++    conf = json.loads(old.open(CONF).read())
++    del conf['aws_region']
++    if request.param == 'missing':
++        del conf['aws_security_group']
++    else:
++        conf['aws_security_group'] = request.param
++    spec = importlib.util.spec_from_file_location(old.__name__, old.__file__)
++    world.mod = importlib.util.module_from_spec(spec)
++    world.mod.open = lambda path, mode='r', *a, **k: (io.StringIO(json.dumps(conf)) if (str(path), mode) == (CONF, 'r')
++                                                      else old.open(path, mode, *a, **k))
++    spec.loader.exec_module(world.mod)
++    world.mod.STATE, world.mod.time = old.STATE, old.time
++
++    def no_aws(*args, **kwargs):
++        raise Unexpected('a call to AWS')
++    world.mod.boto3 = types.SimpleNamespace(Session=no_aws)
++    world.mod.allow_on_aws = world.mod.revoke_on_aws = no_aws
++    return world
++
++
++def test_without_a_security_group_the_address_moves_on_every_other_target(lab_at_ovh):
++    w = lab_at_ovh
++    before = allowed(w)
++    w.egress = NEW
++    out = run(w)
++    after = allowed(w)
++    assert after['lab host'] == before['lab host']
++    assert {t: s for t, s in after.items() if t != 'lab host'} == {
++        t: s - {OLD + '/32'} | {NEW + '/32'} for t, s in before.items() if t != 'lab host'}
++    assert {name for kind, name, _ in w.log if kind == 'revoke'} == {'aws2', *OVH}
++    assert 'EGRESS-ERROR' not in out and w.state.read_text() == NEW + '\n'
++
++
++def test_without_a_security_group_a_failed_add_still_revokes_nothing(lab_at_ovh):
++    lab_at_ovh.ovh.refuse.add('POST amd1bm')
++    lab_at_ovh.egress = NEW
++    out = run(lab_at_ovh)
++    assert 'revoke' not in {kind for kind, *_ in lab_at_ovh.log}
++    assert 'EGRESS-ERROR' in out and lab_at_ovh.state.read_text() == OLD + '\n'
++
++
+ def test_an_unfinished_revocation_keeps_the_old_address_recorded_for_the_next_round(world):
+     world.ovh.refuse.add('removal amd1bm')
+     world.egress = NEW
+--- src/test_ops_sync.py	2026-12-18 08:35:01.000000000 +0000
++++ out/test_ops_sync.py	2026-12-21 19:14:40.494562824 +0000
+@@ -17,7 +17,8 @@
+ import public_scan  # noqa: E402
+ 
+ DOT, AT, TICK = ".", "@", "`"
+-OWN, OWN_LISTED, OWN_HOST = (DOT.join(("10", "99", "254", last)) for last in ("254", "253", "252"))
++OWN, OWN_LISTED, OWN_HOST, OWN_ASSIGNED = (DOT.join(("10", "99", "254", last)) for last in ("254", "253", "252", "251"))
++OWN_V6 = ":".join(("2001", "db8", "", "5"))
+ GLOBAL = DOT.join(("9", "9", "9", "9"))
+ HOST = "ip-" + "-".join(("10", "99", "255", "255"))
+ REGION = DOT.join(("", "eu-central-1", "compute", "internal"))
+@@ -196,21 +197,38 @@
+         self.assertTrue(ops_sync._identifying(GLOBAL))
+ 
+     def test_our_address_list_is_read_whole_or_the_run_stops(self):
+-        # The lab host prints the list's mode and size, its name as hostname gives it (bare or qualified), then the list.
++        # The lab host prints the list's mode and size, its name as hostname gives it (bare or qualified), its addresses
++        # as hostname -I gives them, then the list.
+         name = "ip-" + OWN_HOST.replace(DOT, "-")
+         body = f"# retired hosts\n{OWN_LISTED}\n{DOCKER}\n{LIBVIRT}\n".encode()
++        mine = " ".join((OWN_ASSIGNED, DOCKER, OWN_V6, "")).encode()
+ 
+-        def lab(listed=body, mode=b"600", size=None, host=name.encode()):
+-            return b"%s %d\n%s\n" % (mode, len(listed) if size is None else size, host) + listed
++        def lab(listed=body, mode=b"600", size=None, host=name.encode(), assigned=b""):
++            return b"%s %d\n%s\n%s\n" % (mode, len(listed) if size is None else size, host, assigned) + listed
+         with mock.patch.object(ops_sync, "_LAB_ADDRS", {OWN}):
+-            for host in (name, name + ".ec2.internal", name + REGION):
+-                with self.subTest(host=host), mock.patch.object(ops_sync.subprocess, "run", answer(0, lab(host=host.encode()))):
++            good = {f"EC2 {host}": (lab(host=host.encode(), assigned=assigned), found)
++                    for host in (name, name + ".ec2.internal", name + REGION)
++                    for assigned, found in ((b"", ()), (mine, (OWN_ASSIGNED, OWN_V6)))}
++            good.update({f"outside EC2 {host}": (lab(host=host.encode(), assigned=mine), (OWN_ASSIGNED, OWN_V6))
++                         for host in ("xenlab", DOT.join(("xenlab", "example", "net")))})
++            for why, (out, found) in good.items():
++                with self.subTest(why=why), mock.patch.object(ops_sync.subprocess, "run", answer(0, out)):
+                     rx = ops_sync.own_pattern()
+-                    for value in (OWN, OWN_LISTED, OWN_HOST):
++                    for value in (OWN, OWN_LISTED, *found, *((OWN_HOST,) if why.startswith("EC2") else ())):
+                         self.assertTrue(rx.search(f"at {value} now"), value)
+                     for value in (DOCKER, LIBVIRT):
+                         self.assertIsNone(rx.search(f"at {value} now"), value)
+             bad = {"missing": answer(1, b""),
++                   "the answer of the command before hostname -I":
++                       answer(0, b"600 %d\n%s\n" % (len(body), name.encode()) + body),
++                   "a host outside EC2 without addresses": answer(0, lab(host=b"xenlab")),
++                   "a host outside EC2 with shared addresses only": answer(0, lab(
++                       host=b"xenlab", assigned=" ".join((DOCKER, LIBVIRT, "fe80::1")).encode())),
++                   "a host outside EC2 with an address that isn't one": answer(0, lab(
++                       host=b"xenlab", assigned=mine + b"not-an-address")),
++                   "an EC2 host with an address that isn't one": answer(0, lab(assigned=b"not-an-address")),
++                   "an address for a host name": answer(0, lab(host=OWN_HOST.encode(), assigned=mine)),
++                   "a host name with a slash": answer(0, lab(host=b"xen/lab", assigned=mine)),
+                    "short read": answer(0, lab(size=len(body) + 5)),
+                    "readable by others": answer(0, lab(mode=b"644")),
+                    "no host name": answer(0, lab(host=b"")),
+@@ -226,7 +244,7 @@
+                 with self.subTest(why=why), mock.patch.object(ops_sync.subprocess, "run", run):
+                     with self.assertRaises(SystemExit) as stop:
+                         ops_sync.own_pattern()
+-                    for value in (OWN, OWN_LISTED, OWN_HOST, name, "not-an-address"):
++                    for value in (OWN, OWN_LISTED, OWN_HOST, OWN_ASSIGNED, OWN_V6, name, "not-an-address"):
+                         self.assertNotIn(value, str(stop.exception))
+         with mock.patch.object(ops_sync, "_LAB_ADDRS", set()), mock.patch.object(ops_sync.subprocess, "run", answer(0, lab())), \
+                 self.assertRaises(SystemExit):

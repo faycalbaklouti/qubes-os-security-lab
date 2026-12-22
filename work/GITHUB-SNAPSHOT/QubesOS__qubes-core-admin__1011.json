@@ -5,7 +5,7 @@
  "body": "The net qube stores firewall rules by IP in QubesDB, so starting a second qube there with the same IP replaces the first qube's rules for that address. A clone typically keeps the original's manually set IP.\n\nqubesd now refuses to start a qube if another qube on the same net qube has a matching IPv4 or IPv6 address and isn't halted. The error is \"IP address already in use on <net qube>\".  \n\nThis also blocks concurrent disposables with the same manually set IP, including preloaded disposable refills. The check runs only at start: simultaneous starts can both pass, and later IP or net qube changes go unchecked.\n\n<details><summary><strong>Testing and verification</strong></summary>\n\nOn bare-metal Qubes OS 4.3.2, I tested a patched rebuild of qubes-core-dom0 4.3.53 and the signed package before and after it (full logs on the [proof page](https://github.com/faycalbaklouti/qubes-os-security-lab/blob/7493ef3f4dee0ac6e666f96201d047be5ef2911d/proofs/QubesOS__qubes-core-admin__1011-revision/README.md)). With the signed package, the clone starts alongside the original and changes the shared IP's rule to `accept`. With the fix, the start fails and the rule stays `drop`. The clone starts once the original halts, and both can run together with an automatic IP on the clone or the same IP on another net qube. I couldn't test main live because its qubesd won't stay running with 4.3.2's libvirt. The unit test fails on main and passes with the fix.\n\n</details>\n\n<details><summary>Signed 4.3.53</summary>\n\n```\n$ qvm-start work-clone\nqvm-start exit code: 0\nQubesDB in test-fw: /qubes-firewall/10.137.77.33/0000 = action=accept\nfrom work-clone: ping 10.137.0.16: reply\n```\n\n</details>\n\n<details><summary>4.3.53 with the change</summary>\n\n```\n$ qvm-start work-clone\nError: IP address already in use on test-fw\nqvm-start exit code: 1\nQubesDB in test-fw: /qubes-firewall/10.137.77.33/0000 = action=drop\n```\n\n</details>\n\n<details><summary>Unit test with main's code</summary>\n\n```\nE       AssertionError: QubesVMError not raised\nFAILED qubes/tests/vm/mix/net.py::TC_00_NetVMMixin::test_190_start_with_ip_in_use\n```\n\n</details>\n\nFixes QubesOS/qubes-issues#11365\n\nWritten with AI assistance: AI models found the bug, wrote the patch and this text and ran the tests on a bare-metal Qubes OS 4.3.2 machine, with no check by hand (models: code by Claude Fable 5.2 and Claude Opus 5.5; text by Claude Opus 5.5; review by Claude Fable 5.2, Claude Opus 5.5, GPT 6.3 Astra, Gemini 4 Neon and Gemini 4 Carbon).\n",
  "state": "OPEN",
  "createdAt": "2026-12-10T19:29:00Z",
- "updatedAt": "2026-12-16T19:18:14Z",
+ "updatedAt": "2026-12-21T21:12:57Z",
  "url": "https://github.com/QubesOS/qubes-core-admin/pull/1011",
  "author": {
   "login": "faycalbaklouti"
@@ -33,7 +33,33 @@
  "baseRefName": "main",
  "mergeable": "MERGEABLE",
  "reviews": {
-  "nodes": []
+  "nodes": [
+   {
+    "author": {
+     "login": "ben-grande"
+    },
+    "authorAssociation": "CONTRIBUTOR",
+    "state": "COMMENTED",
+    "submittedAt": "2026-12-21T21:12:56Z",
+    "body": "",
+    "url": "https://github.com/QubesOS/qubes-core-admin/pull/1011#pullrequestreview-6448709400",
+    "comments": {
+     "nodes": [
+      {
+       "path": "qubes/vm/mix/net.py",
+       "line": 783,
+       "originalLine": 783,
+       "body": "Just to avoid the ambiguity that it can indicate it is the ip of the netvm, let's  be explicit it is about some client.\n\n```python3\n\"IP address already in use by a qube connected to {!s}\".format(self.netvm)\n```\n\nAs we shouldn't indicate the matching qube name in the exception message to avoid leaking information, maybe we can indicate to the user how to find the matching IP, and that they should run the command in the interface qube?\n\n```sh\nqvm-ls --prefs ip=10.138.37.65\n```\n\nBut obviously make the `ip/ip6` dynamic in the exception message.\n\n",
+       "createdAt": "2026-12-21T21:12:57Z",
+       "author": {
+        "login": "ben-grande"
+       },
+       "url": "https://github.com/QubesOS/qubes-core-admin/pull/1011#discussion_r5008021134"
+      }
+     ]
+    }
+   }
+  ]
  },
  "commits": {
   "nodes": [

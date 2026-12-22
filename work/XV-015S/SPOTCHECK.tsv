@@ -1,0 +1,38 @@
+lane	function	reviewer verdict	your verdict	reason
+XF44-0135	alloc_domheap_pages	clean	clean	Zone clamped by domain_clamp_alloc_bitsize()/bits_to_zone(); order checked in alloc_heap_pages(); assign_page() failure frees the pages back. Guest values (order, address bits, node) all bounded.
+XF44-0135	free_domheap_pages	clean	clean	Type count checked under page_alloc_lock (BUG on a live type ref is a Xen invariant, not guest-reachable); counters adjusted under the lock; put_domain() after free_heap_pages().
+XF44-0135	alloc_xenheap_pages	clean	clean	Only clamps MEMF_bits to xenheap_bits and marks PGC_xen_heap; no guest input.
+XF44-0137	__page_list_del_head	clean	clean	Head, tail and single-element cases update head->next/tail and the neighbour link correctly; callers hold the list lock.
+XF44-0137	page_list_next	clean	clean	Stops at head->tail before converting list.next, so PAGE_LIST_NULL is never turned into a page pointer.
+XF44-0137	_mfn	clean	clean	TYPE_SAFE wrapper (typesafe.h); identity conversion.
+XF44-0137	page_list_remove_head	clean	clean	Pops head->next through page_list_del() or returns NULL. ledger written in one go
+XF44-0137	page_list_add_tail	clean	clean	Empty and non-empty cases set prev/next and head->tail correctly. ledger written in one go
+XF44-0137	mfn_x	clean	clean	TYPE_SAFE unwrapper; identity conversion. ledger written in one go
+XF44-0138	set_pci_intx_level	clean	clean	DM-supplied domain/bus/device/intx/level all range-checked before hvm_pci_intx_assert/deassert().
+XF44-0138	arch_ioreq_server_unmap_pages	clean	clean	Unmaps both legacy gfns; the add-back problem lives in hvm_add_ioreq_gfn() (lead X44-0138-08), not here.
+XF44-0138	arch_ioreq_server_map_mem_type_completed	clean	clean	On unmap (flags 0) with entries left, schedules the global p2m_ioreq_server -> ram_rw change; destroy skipping this call is lead X44-0138-09.
+XF44-0139	do_dm_op	clean	clean	nr_bufs checked against ARRAY_SIZE and clamped with array_index_nospec(); copy failure returns -EFAULT; continuation re-passes the original arguments. Only one clean row in this lane.
+XF44-0141	ioreq_mmio_first_byte	clean	clean	Arithmetic on ioreq fields that Xen built from the emulated access (count and size bounded by hvmemul), not from the ioreq page.
+XF44-0141	ioreq_mmio_last_byte	clean	clean	Same as first_byte; size widened before the multiply.
+XF44-0141	ioreq_needs_completion	clean	clean	Pure predicate on Xen's per-vCPU copy of the request. Lane has 3 clean rows.
+XF44-0142	free_msixtbl_entry	clean	clean	RCU callback freeing an entry already unlinked by del_msixtbl_entry().
+XF44-0142	vmsi_deliver	clean	clean	Delivery mode outside Fixed/LowestPrio returns -EINVAL before vmsi_inj_irq() (whose BUG() is then unreachable); vector 0-15 rejected by vlapic_set_irq() (APIC_VECTOR_VALID). DM-chosen gvec/gflags handled.
+XF44-0142	msixtbl_find_entry	clean	clean	Page-range lookup; gtable bounds and the RCU list issue are leads X44-0142-01 and -03.
+XF44-0142	add_msixtbl_entry	clean	clean	Initialises and list_add_rcu()s under the caller's lock; NULL pdev->msix on MSI-only devices is lead X44-0142-04 (caller's missing check). ledger written in one go
+XF44-0142	del_msixtbl_entry	clean	clean	list_del_rcu() + call_rcu(); correct. ledger written in one go
+XF44-0142	vmsi_deliver_pirq	clean	clean	Decodes gflags fields with masks and delegates to vmsi_deliver(), which validates the delivery mode. ledger written in one go
+XF44-0143	iommu_get_ops	clean	clean	BUG_ON(!iommu_ops.init) only reachable without an IOMMU set up; guest-facing callers gate on iommu enablement.
+XF44-0143	iommu_sync_cache	clean	clean	Cache writeback of a Xen-owned structure; no guest input.
+XF44-0143	is_pci_passthrough_enabled	clean	clean	Constant true on x86. Lane has 3 clean rows.
+XF44-0144	__set_eoi_ready	clean	clean	Marks the matching pending_eoi entry ready only if this CPU is in cpu_eoi_map (so an entry exists). The missing EOI after a handler change is in flush_ready_eoi() (lead X44-0144-06).
+XF44-0144	set_pirq_eoi	clean	clean	pirq < nr_pirqs, and PHYSDEVOP_pirq_eoi_gmfn limits the map to one page; ASSERT is a no-op in release but the bound holds.
+XF44-0144	guest_action	clean	clean	Returns desc->action only when IRQ_GUEST is set; callers hold desc->lock.
+XF44-0144	release_old_vec	clean	clean	Clears old vector state; called with vector_lock held from cleanup and _clear_irq_vector(). ledger written in one go
+XF44-0144	cpu_has_pending_apic_eoi	clean	clean	Reads this CPU's stack pointer. ledger written in one go
+XF44-0144	domain_spin_lock_irq_desc	clean	clean	pirq_info() returns NULL for out-of-range or unallocated pirqs; pirq_spin_lock_irq_desc() re-checks arch.irq after locking. ledger written in one go
+XF44-0145	pirq_guest_bind	clean	clean	Re-reads guest_action() after each relock (retry), checks share and max guests under desc->lock, frees the unused allocation on all paths.
+XF44-0145	desc_guest_eoi	clean	clean	Bails out on a repeated EOI via test_and_clear_bool(masked); copies cpu_eoi_map before dropping the lock and does not touch action afterwards.
+XF44-0145	unmap_domain_pirq_emuirq	clean	clean	pirq bounds-checked under event_lock; emuirq state cleared and the struct released only when unused.
+XF44-0145	is_free_pirq	clean	clean	Pure predicate. ledger written in one go
+XF44-0145	pirq_guest_unmask	clean	clean	Bounded gang lookup over the domain's own pirq tree; calls pirq_guest_eoi() only for masked pirqs whose port is unmasked. ledger written in one go
+XF44-0145	pirq_guest_force_unbind	clean	clean-with-note	The function itself is correct (checks d is bound, frees oldaction with kill_timer() outside the lock). Its caller unmap_domain_pirq() calling it for entry 0 only is lead X44-0145-03, and its callee's lock drop is lead X44-0145-01; both are already leads, so no redo. ledger written in one go

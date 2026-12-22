@@ -1,0 +1,206 @@
+diff -uN -r a/xen/common/memory.c b/xen/common/memory.c
+--- a/xen/common/memory.c	2026-07-29 18:59:28.000000000 +0000
++++ b/xen/common/memory.c	2026-12-22 06:12:53.656903363 +0000
+@@ -40,6 +40,17 @@
+ #include <asm/guest.h>
+ #endif
+ 
++extern unsigned long xl057_accum_calls;
++extern unsigned long xl057_accum_arg_need;
++extern unsigned long xl057_accum_set_need;
++extern unsigned long xl057_pop_def_calls;
++extern unsigned long xl057_pop_def_flushes;
++extern unsigned long xl057_pop_norm_calls;
++extern unsigned long xl057_last_pend_mfn;
++extern unsigned long xl057_last_pend_mask;
++extern uint32_t xl057_last_pend_ts;
++extern unsigned long xl057_logged_samples;
++
+ struct memop_args {
+     /* INPUT */
+     struct domain *domain;     /* Domain to be affected. */
+@@ -262,7 +273,10 @@
+          * delayed.
+          */
+         a->memflags |= MEMF_no_icache_flush;
++        __atomic_fetch_add(&xl057_pop_def_calls, 1, __ATOMIC_RELAXED);
+     }
++    else
++        __atomic_fetch_add(&xl057_pop_norm_calls, 1, __ATOMIC_RELAXED);
+ 
+     for ( i = a->nr_done; i < a->nr_extents; i++ )
+     {
+@@ -399,8 +413,30 @@
+                 if ( unlikely(a->memflags & MEMF_no_tlbflush) )
+                 {
+                     for ( j = 0; j < (1U << a->extent_order); j++ )
++                    {
++                        bool xl057_before = need_tlbflush;
++                        bool xl057_arg_need = page[j].u.free.need_tlbflush;
++                        unsigned long xl057_cur_mfn = mfn_x(page_to_mfn(&page[j]));
++
++                        __atomic_fetch_add(&xl057_accum_calls, 1, __ATOMIC_RELAXED);
++                        if ( xl057_arg_need )
++                            __atomic_fetch_add(&xl057_accum_arg_need, 1, __ATOMIC_RELAXED);
+                         accumulate_tlbflush(&need_tlbflush, &page[j],
+                                             &tlbflush_timestamp);
++                        if ( !xl057_before && need_tlbflush )
++                            __atomic_fetch_add(&xl057_accum_set_need, 1, __ATOMIC_RELAXED);
++                        if ( xl057_cur_mfn != 0 &&
++                             xl057_cur_mfn == __atomic_load_n(&xl057_last_pend_mfn, __ATOMIC_RELAXED) &&
++                             __atomic_fetch_add(&xl057_logged_samples, 1, __ATOMIC_RELAXED) < 24 )
++                        {
++                            printk("XL057 accum_tlbflush dom=%d mfn=%#lx pre_init_need=1 post_init_need=0 accum_page_need=%d need_tlbflush=%d pending_cpumask=%#lx ts=%#x now=%#x\n",
++                                   d->domain_id, xl057_cur_mfn, xl057_arg_need, need_tlbflush,
++                                   __atomic_load_n(&xl057_last_pend_mask, __ATOMIC_RELAXED),
++                                   __atomic_load_n(&xl057_last_pend_ts, __ATOMIC_RELAXED),
++                                   tlbflush_current_time());
++                            __atomic_store_n(&xl057_last_pend_mfn, 0, __ATOMIC_RELAXED);
++                        }
++                    }
+                 }
+ 
+                 mfn = page_to_mfn(page);
+@@ -418,7 +454,11 @@
+ 
+ out:
+     if ( need_tlbflush )
++    {
++        if ( a->memflags & MEMF_no_tlbflush )
++            __atomic_fetch_add(&xl057_pop_def_flushes, 1, __ATOMIC_RELAXED);
+         filtered_flush_tlb_mask(tlbflush_timestamp);
++    }
+ 
+     if ( a->memflags & MEMF_no_icache_flush )
+         invalidate_icache();
+diff -uN -r a/xen/common/page_alloc.c b/xen/common/page_alloc.c
+--- a/xen/common/page_alloc.c	2026-07-29 18:59:28.000000000 +0000
++++ b/xen/common/page_alloc.c	2026-12-22 06:12:53.656903363 +0000
+@@ -963,6 +963,25 @@
+ }
+ 
+ /* Initialise fields which have other uses for free pages. */
++unsigned long xl057_noflush_pages;
++unsigned long xl057_noflush_pre_need;
++unsigned long xl057_noflush_pending_pages;
++unsigned long xl057_noflush_post_need;
++unsigned long xl057_accum_calls;
++unsigned long xl057_accum_arg_need;
++unsigned long xl057_accum_set_need;
++unsigned long xl057_pop_def_calls;
++unsigned long xl057_pop_def_flushes;
++unsigned long xl057_norm_pages;
++unsigned long xl057_norm_pre_need;
++unsigned long xl057_norm_flushes;
++unsigned long xl057_norm_flushes_active;
++unsigned long xl057_pop_norm_calls;
++unsigned long xl057_last_pend_mfn;
++unsigned long xl057_last_pend_mask;
++uint32_t xl057_last_pend_ts;
++unsigned long xl057_logged_samples;
++
+ static void init_free_page_fields(struct page_info *pg)
+ {
+     pg->u.inuse.type_info = PGT_TYPE_INFO_INITIALIZER;
+@@ -1099,11 +1118,52 @@
+         /* Preserve PGC_need_scrub so we can check it after lock is dropped. */
+         pg[i].count_info = PGC_state_inuse | (pg[i].count_info & PGC_need_scrub);
+ 
++        {
++            bool xl057_pre_need = pg[i].u.free.need_tlbflush;
++            uint32_t xl057_pre_ts = pg[i].tlbflush_timestamp;
++            unsigned long xl057_pend_bits = 0;
++
++            if ( xl057_pre_need )
++            {
++                cpumask_t xl057_mask;
++
++                cpumask_copy(&xl057_mask, &cpu_online_map);
++                tlbflush_filter(&xl057_mask, xl057_pre_ts);
++                if ( !cpumask_empty(&xl057_mask) )
++                    xl057_pend_bits = cpumask_bits(&xl057_mask)[0];
++            }
++
++            if ( memflags & MEMF_no_tlbflush )
++            {
++                __atomic_fetch_add(&xl057_noflush_pages, 1, __ATOMIC_RELAXED);
++                if ( xl057_pre_need )
++                {
++                    __atomic_fetch_add(&xl057_noflush_pre_need, 1, __ATOMIC_RELAXED);
++                    if ( xl057_pend_bits )
++                    {
++                        __atomic_fetch_add(&xl057_noflush_pending_pages, 1, __ATOMIC_RELAXED);
++                        __atomic_store_n(&xl057_last_pend_mfn, mfn_x(page_to_mfn(&pg[i])), __ATOMIC_RELAXED);
++                        __atomic_store_n(&xl057_last_pend_mask, xl057_pend_bits, __ATOMIC_RELAXED);
++                        __atomic_store_n(&xl057_last_pend_ts, xl057_pre_ts, __ATOMIC_RELAXED);
++                    }
++                }
++            }
++            else
++            {
++                __atomic_fetch_add(&xl057_norm_pages, 1, __ATOMIC_RELAXED);
++                if ( xl057_pre_need )
++                    __atomic_fetch_add(&xl057_norm_pre_need, 1, __ATOMIC_RELAXED);
++            }
++        }
++
+         if ( !(memflags & MEMF_no_tlbflush) )
+             accumulate_tlbflush(&need_tlbflush, &pg[i],
+                                 &tlbflush_timestamp);
+ 
+         init_free_page_fields(&pg[i]);
++
++        if ( (memflags & MEMF_no_tlbflush) && pg[i].u.free.need_tlbflush )
++            __atomic_fetch_add(&xl057_noflush_post_need, 1, __ATOMIC_RELAXED);
+     }
+ 
+     spin_unlock(&heap_lock);
+@@ -1144,7 +1204,16 @@
+     }
+ 
+     if ( need_tlbflush )
++    {
++        cpumask_t xl057_nmask;
++
++        cpumask_copy(&xl057_nmask, &cpu_online_map);
++        tlbflush_filter(&xl057_nmask, tlbflush_timestamp);
++        __atomic_fetch_add(&xl057_norm_flushes, 1, __ATOMIC_RELAXED);
++        if ( !cpumask_empty(&xl057_nmask) )
++            __atomic_fetch_add(&xl057_norm_flushes_active, 1, __ATOMIC_RELAXED);
+         filtered_flush_tlb_mask(tlbflush_timestamp);
++    }
+ 
+     /*
+      * Ensure cache and RAM are consistent for platforms where the guest
+@@ -2871,9 +2940,31 @@
+     dump_llc_coloring_info();
+ }
+ 
++static void cf_check xl057_dump_tlb_diag(unsigned char key)
++{
++    printk("XL057_SUMMARY: noflush_pages=%lu pre_init_need=%lu pre_init_pending=%lu post_init_need=%lu | "
++           "accum_calls=%lu accum_arg_need=%lu accum_set_need=%lu pop_def_calls=%lu pop_def_flushes=%lu | "
++           "norm_pages=%lu norm_pre_need=%lu norm_flushes=%lu norm_flushes_active=%lu pop_norm_calls=%lu\n",
++           __atomic_load_n(&xl057_noflush_pages, __ATOMIC_RELAXED),
++           __atomic_load_n(&xl057_noflush_pre_need, __ATOMIC_RELAXED),
++           __atomic_load_n(&xl057_noflush_pending_pages, __ATOMIC_RELAXED),
++           __atomic_load_n(&xl057_noflush_post_need, __ATOMIC_RELAXED),
++           __atomic_load_n(&xl057_accum_calls, __ATOMIC_RELAXED),
++           __atomic_load_n(&xl057_accum_arg_need, __ATOMIC_RELAXED),
++           __atomic_load_n(&xl057_accum_set_need, __ATOMIC_RELAXED),
++           __atomic_load_n(&xl057_pop_def_calls, __ATOMIC_RELAXED),
++           __atomic_load_n(&xl057_pop_def_flushes, __ATOMIC_RELAXED),
++           __atomic_load_n(&xl057_norm_pages, __ATOMIC_RELAXED),
++           __atomic_load_n(&xl057_norm_pre_need, __ATOMIC_RELAXED),
++           __atomic_load_n(&xl057_norm_flushes, __ATOMIC_RELAXED),
++           __atomic_load_n(&xl057_norm_flushes_active, __ATOMIC_RELAXED),
++           __atomic_load_n(&xl057_pop_norm_calls, __ATOMIC_RELAXED));
++}
++
+ static __init int cf_check pagealloc_keyhandler_init(void)
+ {
+     register_keyhandler('m', pagealloc_info, "memory info", 1);
++    register_keyhandler('7', xl057_dump_tlb_diag, "xl057 tlbflush diag", 1);
+     return 0;
+ }
+ __initcall(pagealloc_keyhandler_init);

@@ -1,0 +1,186 @@
+diff -ruN a/xen/arch/x86/hvm/hvm.c b/xen/arch/x86/hvm/hvm.c
+--- a/xen/arch/x86/hvm/hvm.c	2026-12-21 19:12:27.757250716 +0000
++++ b/xen/arch/x86/hvm/hvm.c	2026-12-21 19:12:27.763250595 +0000
+@@ -5030,6 +5030,11 @@
+     return rc;
+ }
+ 
++extern atomic_t xl036_teardown_domid;
++extern atomic_t xl036_dying_calls;
++extern atomic_t xl036_overlap_calls;
++DECLARE_PER_CPU(int, xl036_gmt_target);
++
+ static int hvmop_get_mem_type(
+     XEN_GUEST_HANDLE_PARAM(xen_hvm_get_mem_type_t) arg)
+ {
+@@ -5037,6 +5042,7 @@
+     struct domain *d;
+     p2m_type_t t;
+     int rc;
++    bool xl036_foreign = false, xl036_ov = false;
+ 
+     if ( copy_from_guest(&a, arg, 1) )
+         return -EFAULT;
+@@ -5058,7 +5064,24 @@
+      * type, not in allocating or unsharing. That'll happen
+      * on access.
+      */
++    xl036_foreign = (current->domain != d && !is_hardware_domain(current->domain));
++    if ( xl036_foreign )
++    {
++        if ( d->is_dying )
++            atomic_inc(&xl036_dying_calls);
++        if ( atomic_read(&xl036_teardown_domid) == d->domain_id )
++            xl036_ov = true;
++        this_cpu(xl036_gmt_target) = d->domain_id + 1;
++        barrier();
++    }
+     get_gfn_query_unlocked(d, a.pfn, &t);
++    if ( xl036_foreign )
++    {
++        barrier();
++        this_cpu(xl036_gmt_target) = 0;
++        if ( xl036_ov || atomic_read(&xl036_teardown_domid) == d->domain_id )
++            atomic_inc(&xl036_overlap_calls);
++    }
+     if ( p2m_is_mmio(t) )
+         a.mem_type =  HVMMEM_mmio_dm;
+     else if ( t == p2m_ioreq_server )
+diff -ruN a/xen/arch/x86/mm/p2m-basic.c b/xen/arch/x86/mm/p2m-basic.c
+--- a/xen/arch/x86/mm/p2m-basic.c	2026-12-21 19:12:27.753250797 +0000
++++ b/xen/arch/x86/mm/p2m-basic.c	2026-12-21 19:12:27.762250615 +0000
+@@ -13,6 +13,8 @@
+ 
+ #include <xen/event.h>
+ #include <xen/types.h>
++#include <xen/atomic.h>
++#include <xen/percpu.h>
+ #include <asm/altp2m.h>
+ #include <asm/hvm/nestedhvm.h>
+ #include <asm/p2m.h>
+@@ -145,19 +147,38 @@
+  * hvm fixme: when adding support for pvh non-hardware domains, this path must
+  * cleanup any foreign p2m types (release refcnts on them).
+  */
++atomic_t xl036_teardown_domid = ATOMIC_INIT(-1);
++atomic_t xl036_dying_calls = ATOMIC_INIT(0);
++atomic_t xl036_overlap_calls = ATOMIC_INIT(0);
++atomic_t xl036_poison_next = ATOMIC_INIT(0);
++atomic_t xl036_poison_leaf = ATOMIC_INIT(0);
++DEFINE_PER_CPU(int, xl036_gmt_target);
++
+ void p2m_teardown(struct p2m_domain *p2m, bool remove_root, bool *preempted)
+ {
+ #ifdef CONFIG_HVM
+     struct page_info *pg, *root_pg = NULL;
+     struct domain *d;
+     unsigned int i = 0;
++    bool xl036_track;
++    int xl036_d0 = 0, xl036_o0 = 0, xl036_pn0 = 0, xl036_pl0 = 0;
+ 
+     if ( !p2m )
+         return;
+ 
+     d = p2m->domain;
++    xl036_track = p2m_is_hostp2m(p2m) && d->is_dying && !remove_root;
+ 
+     p2m_lock(p2m);
++    if ( xl036_track )
++    {
++        xl036_d0 = atomic_read(&xl036_dying_calls);
++        xl036_o0 = atomic_read(&xl036_overlap_calls);
++        xl036_pn0 = atomic_read(&xl036_poison_next);
++        xl036_pl0 = atomic_read(&xl036_poison_leaf);
++        atomic_set(&xl036_teardown_domid, d->domain_id);
++    }
++    smp_mb();
+ 
+ #ifdef CONFIG_MEM_SHARING
+     ASSERT(atomic_read(&d->shr_pages) == 0);
+@@ -189,6 +210,23 @@
+     if ( root_pg )
+         page_list_add(root_pg, &p2m->pages);
+ 
++    smp_mb();
++    if ( xl036_track )
++    {
++        int d1, o1, pn1, pl1;
++
++        atomic_set(&xl036_teardown_domid, -1);
++        d1 = atomic_read(&xl036_dying_calls);
++        o1 = atomic_read(&xl036_overlap_calls);
++        pn1 = atomic_read(&xl036_poison_next);
++        pl1 = atomic_read(&xl036_poison_leaf);
++        if ( i || pn1 != xl036_pn0 || pl1 != xl036_pl0 )
++            printk(XENLOG_INFO
++                   "XL036_SCRUBONLY_TD d%d freed_loop=%u delta(dying=%d overlap=%d pnext=%d pleaf=%d) total(dying=%d overlap=%d pnext=%d pleaf=%d)\n",
++                   d->domain_id, i,
++                   d1 - xl036_d0, o1 - xl036_o0, pn1 - xl036_pn0, pl1 - xl036_pl0,
++                   d1, o1, pn1, pl1);
++    }
+     p2m_unlock(p2m);
+ #endif
+ }
+diff -ruN a/xen/arch/x86/mm/p2m-ept.c b/xen/arch/x86/mm/p2m-ept.c
+--- a/xen/arch/x86/mm/p2m-ept.c	2026-12-21 19:12:27.760250655 +0000
++++ b/xen/arch/x86/mm/p2m-ept.c	2026-12-21 19:12:27.763250595 +0000
+@@ -306,6 +306,11 @@
+  *  GUEST_TABLE_POD:
+  *   The next entry is marked populate-on-demand.
+  */
++extern atomic_t xl036_teardown_domid;
++extern atomic_t xl036_poison_next;
++extern atomic_t xl036_poison_leaf;
++DECLARE_PER_CPU(int, xl036_gmt_target);
++
+ static int ept_next_level(struct p2m_domain *p2m, bool read_only,
+                           ept_entry_t **table, unsigned long *gfn_remainder,
+                           int next_level)
+@@ -329,6 +334,22 @@
+      * avoid races. */
+     e = atomic_read_ept_entry(ept_entry);
+ 
++    if ( unlikely(this_cpu(xl036_gmt_target) == p2m->domain->domain_id + 1) )
++    {
++        if ( e.epte == 0x3d3d3d3d3d3d3d3dULL || e.epte == 0xc2c2c2c2c2c2c2c2ULL )
++        {
++            int cnt = atomic_inc_return(&xl036_poison_next);
++
++            if ( cnt <= 15 )
++                printk(XENLOG_WARNING
++                       "XL036_SCRUB_POISON_NEXT cnt=%d caller=d%d target=d%d dying=%d td=%d level=%d gfn_rem=%#lx epte=%#lx\n",
++                       cnt, current->domain->domain_id, p2m->domain->domain_id,
++                       p2m->domain->is_dying, atomic_read(&xl036_teardown_domid),
++                       next_level, *gfn_remainder, e.epte);
++            return GUEST_TABLE_MAP_FAILED;
++        }
++    }
++
+     if ( !is_epte_present(&e) )
+     {
+         int rc;
+@@ -1069,6 +1090,24 @@
+     index = gfn_remainder >> (i * EPT_TABLE_ORDER);
+     ept_entry = table + index;
+ 
++    if ( unlikely(this_cpu(xl036_gmt_target) == p2m->domain->domain_id + 1) )
++    {
++        uint64_t raw = read_atomic(&ept_entry->epte);
++
++        if ( raw == 0x3d3d3d3d3d3d3d3dULL || raw == 0xc2c2c2c2c2c2c2c2ULL )
++        {
++            int cnt = atomic_inc_return(&xl036_poison_leaf);
++
++            if ( cnt <= 15 )
++                printk(XENLOG_WARNING
++                       "XL036_SCRUB_POISON_LEAF cnt=%d caller=d%d target=d%d dying=%d td=%d level=%d gfn=%#lx epte=%#lx\n",
++                       cnt, current->domain->domain_id, p2m->domain->domain_id,
++                       p2m->domain->is_dying, atomic_read(&xl036_teardown_domid),
++                       i, gfn, raw);
++            goto out;
++        }
++    }
++
+     if ( p2m_is_pod(ept_entry->sa_p2mt) )
+     {
+         if ( !(q & P2M_ALLOC) )

@@ -1,0 +1,24 @@
+1. This is a follow-up benchmark and profiling comment on PR #1047 in `QubesOS/qubes-core-admin` explaining an earlier 3.2 s concurrent `qvm-ls` measurement, the effect of PVH vs. HVM / SeaBIOS-idling qubes, scaling from 8 to 30 running qubes, and how the PR stacks with #1046, #1049, #1050, #1051, and `qubes-core-admin-client#541`. It presents updated median timings and `qubesd` attach profiling on nested Qubes OS 4.4.1 showing large reductions in warm `qvm-block ls` time, concurrent `qvm-ls` latency during block attach/detach, event-loop stall duration, and `XMLDesc` calls. It concludes by noting untested areas (`qvm-usb attach` and GUI responsiveness) and asking whether to keep or drop `Fixes QubesOS/qubes-issues#9902` given that synchronous libvirt `attachDevice` and `detachDevice` calls remain.
+
+2. On `main` with 30 running qubes, warm `qvm-block ls` takes 2,938 ms, warm `qvm-pci ls` takes 1,003 ms, `qubesd` restart takes 1,346 ms, and concurrent `qvm-ls` latency rises from 157 ms idle to 847 ms during block attach and 918 ms during block detach, with `qubesd` event-loop stalls up to about 800 ms and 1,514 `XMLDesc` calls during block attach (plus a 7.5% slowdown in warm block listing on `main` when replacing ten PVH qubes with booted HVMs). Beyond setups running many (~30) qubes that run device listings or concurrent `qvm-ls` during block attach/detach, who specifically hits this in normal use and what user-facing symptom `QubesOS/qubes-issues#9902` describes are not stated.
+
+3. Not stated. The text only describes observed effects of #1047 (faster warm block/PCI listings, faster concurrent `qvm-ls` during block attach/detach, faster `qubesd` restart, largest attach event-loop stall down from ~800 ms to 75 ms, `XMLDesc` calls down from 1,514 to 64, a shorter availability scan, synchronous libvirt `attachDevice`/`detachDevice` still in place, and no `virt_mode` check in block/PCI listing or block attach/detach), without saying what code #1047 or the other referenced PRs actually change.
+
+4. Not stated.
+
+5. Before merging, I would check or ask:
+   - The proof link `[Benchmark scripts, samples and profiles](PROOF_URL)` is an unresolved placeholder, so the benchmark scripts, raw data, and profiles cannot be inspected.
+   - What "nested Qubes OS 4.4.1" refers to (whether "4.4.1" is a typo or an unreleased build), which exact `main` and PR head commits were tested, and whether the results hold on bare metal rather than only nested virtualization.
+   - Sample sizes, variance, and worst-case (p95/max) latencies behind the reported medians, including whether the 157 ms to 163 ms idle `qvm-ls` difference is noise.
+   - Whether triggering `qvm-ls` at a fixed 100 ms offset into attach/detach biases the comparison by landing inside the ~800 ms stall on `main` while missing the shorter ~75 ms stall or synchronous libvirt call on #1047.
+   - The `qubesd` profile for block detach (not just block attach), since the earlier 3.2 s peak was attributed to `detachDevice`.
+   - In the PR diff itself: how `XMLDesc` calls were cut from 1,514 to 64, what cold-cache timings look like (since listings are specifically called "warm"), whether any caching or shortened availability scan can return stale device state across attach/detach failures, libvirt-side changes, VM shutdown/crash, or concurrent calls, and whether the claim that neither build checks `virt_mode` matches the block and PCI code paths.
+   - What `QubesOS/qubes-issues#9902` actually reports before deciding on the `Fixes` trailer—because `qvm-usb attach` and GUI responsiveness were not tested and synchronous libvirt `attachDevice`/`detachDevice` calls can still block the event loop, auto-closing #9902 may be premature if those are part of the issue.
+
+6. - "The 30 included 27 PVH qubes, `sys-net` and `sys-usb` as HVMs, and dom0."
+   - "A background thread looped `qvm-ls --raw-list` across attach, detach and the pauses between them."
+   - "Replacing ten PVH qubes with booted HVM qubes raised the warm block listing median on `main` by 7.5%."
+   - "Adding client `main` and QubesOS/qubes-core-admin-client#541 made no clear difference to one-shot `qvm-ls`."
+   - "Written with AI assistance (benchmarks and qubesd profiling by Gemini 4 Neon, reply and proof page by GPT 6.2 Sol, reviewed by Gemini 4 Neon)."
+
+7. There is no collapsed "Testing and verification" section in this text—only a broken `[Benchmark scripts, samples and profiles](PROOF_URL)` link. If that section (or the linked proof page) were present, yes, I would open it to check the sample counts and tail latencies behind the medians, how the 100 ms `qvm-ls` offset lines up with the attach and detach timelines on both builds, the missing `detachDevice` profile, and the exact commits and OS/package versions behind "nested Qubes OS 4.4.1".

@@ -1,0 +1,674 @@
+diff -uNr src/docs_loop.sh out/docs_loop.sh
+--- src/docs_loop.sh	2026-12-17 20:03:16.000000000 +0000
++++ out/docs_loop.sh	2026-12-22 12:01:41.627062809 +0000
+@@ -75,6 +75,7 @@
+ # which the docs monitor's filter matches; the next pass tries again unless the launch may have started the lane.
+ start_refresh() {
+   local pending watch line lines unrec= mark lane since res rc receipt host=aws2 model=anthropic/claude-fable-5-2 think=max
++  local st ts age
+   pending=$(lab_lanes "$rw_lanes" '[ "$s" != done ]') || {
+     echo "DOCS-PUBLISH-FAIL DOCS-REFRESH: refresh due but not launched, the lab status check failed (exit $?); next pass tries again"
+     return
+@@ -123,7 +124,13 @@
+     return
+   fi
+   rm -f "$LAUNCH.$$"
+-  res=$(LANE_HOST=$host WRITER_LANE=1 timeout 240 bash "$L/remote_lane.sh" "$lane" "$model" "$think" "$B/$lane.remote.md" "$B/DOCS-FABLE.template.md" 2>&1 </dev/null)
++  if { read -r st ts _ < "$L/fable.state"; } 2>/dev/null && [[ $st == down && $ts =~ ^[0-9]+$ ]]; then
++    age=$(( $(date +%s) - 10#$ts ))
++    if (( age >= 0 && age < 1800 )); then
++      model=openai/gpt-6.2-sol think=high
++    fi
++  fi
++  res=$(LANE_HOST=$host WRITER_LANE=1 PROSE_WRITER_LANE=1 timeout 240 bash "$L/remote_lane.sh" "$lane" "$model" "$think" "$B/$lane.remote.md" "$B/DOCS-FABLE.template.md" 2>&1 </dev/null)
+   rc=$?
+   receipt=${res##*$'\n'}
+   if [ "$rc" -ne 0 ] || [ "$receipt" != "REMOTE-LANE-STARTED $lane $model $think ($host)" ]; then
+diff -uNr src/docs_publish.py out/docs_publish.py
+--- src/docs_publish.py	2026-12-18 07:43:09.000000000 +0000
++++ out/docs_publish.py	2026-12-22 11:57:42.396882053 +0000
+@@ -125,6 +125,8 @@
+     'claude-fable-5-1': 'Claude Fable 5.1',
+     'claude-fable-5-2': 'Claude Fable 5.2',
+     'claude-opus-5-5': 'Claude Opus 5.5',
++    'gpt-6.3-astra': 'GPT 6.3 Astra',
++    'gpt-6.2-sol': 'GPT 6.2 Sol',
+ }
+ 
+ 
+@@ -137,7 +139,9 @@
+             return None
+         for entry in header.group(1).split(', '):
+             # A draft can credit different writers for different pages.
+-            model = re.fullmatch(r'(?:(?:ai-gateway-)?anthropic/)?([\w-]+)(?: \([^()]*\))?', entry)
++            model = re.fullmatch(r'(?:(?:ai-gateway-)?anthropic/(?=claude-)|'
++                                 r'(?:ai-gateway-responses/)?openai/(?=gpt-))?'
++                                 r'([\w.-]+)(?: \([^()]*\))?', entry)
+             if not model or model[1] not in WRITERS:
+                 return None
+             name = WRITERS[model[1]]
+@@ -213,7 +217,7 @@
+         return fail(lane, 'no docs.patch')
+     gchk = ssh(rhost, f'python3 - {lane} {d}/docs.patch patch', GEMINI_TEXT_CHECK).stdout.strip()
+     if gchk != 'OK':
+-        return fail(lane, f'on {rhost}: {gchk or "authorship check failed"}; needs a Claude rewrite first')
++        return fail(lane, f'on {rhost}: {gchk or "authorship check failed"}; needs an approved prose writer')
+     records = {}
+     for host in (rhost, 'aws2', 'aws'):
+         out = ssh(host, 'python3 -', COUNCIL_RECORD % {'lane': lane}).stdout.strip()
+diff -uNr src/fable_gate.sh out/fable_gate.sh
+--- src/fable_gate.sh	2026-12-15 11:57:36.000000000 +0000
++++ out/fable_gate.sh	2026-12-22 11:55:59.149961942 +0000
+@@ -2,17 +2,15 @@
+ # Writer gate. Writes "up|down <epoch> <writer model>" to ledger/fable.state and to each runner's /srv/lanes/.fable.state:
+ # the first model in WRITERS that answers a probe with the model fallback off. run_lane2.sh starts lanes queued on Fable
+ # on that model; lane_exit_watch.sh and lane_queue.py hold them while none answers (a state older than 30 min counts as
+-# unknown). While Fable 5.2 access is constrained, WRITERS leaves it out (user, 15 Dec: "replacing its use with either
+-# Opus 5.5 or Fable 5.1"); put anthropic/claude-fable-5-2 back in front when the user says it is back.
++# unknown). Put anthropic/claude-fable-5-2 back in front when access is unconstrained.
+ G=/home/user/sec/ledger/fable.state
+ SSHO="-o BatchMode=yes -o ConnectTimeout=15 -o ControlMaster=no -o ControlPath=none"
+-WRITERS="anthropic/claude-fable-5-1 anthropic/claude-opus-5-5 ai-gateway-anthropic/claude-opus-5-5"
++WRITERS="anthropic/claude-opus-5-5 ai-gateway-anthropic/claude-opus-5-5"
+ probe() {
+-  timeout 75 ssh -n $SSHO aws2 "cd /tmp && OMO_REFUSAL_FALLBACK=0 timeout 60 /root/.omo/binary-runtime/5.1.107/omo -p --no-session --no-tools --no-model-fallback --model $1 --thinking low 'Reply with the single word pong.' 2>/dev/null | tail -n 10" | grep -qi pong
++  timeout 75 ssh -n $SSHO aws2 "cd /tmp && OMO_REFUSAL_FALLBACK=0 timeout 60 /root/.omo/binary-runtime/5.1.160/omo -p --no-session --no-tools --no-model-fallback --model $1 --thinking low 'Reply with the single word pong.' 2>/dev/null | tail -n 10" | grep -qi pong
+ }
+ { read -r prev _ prevm < "$G"; } 2>/dev/null || true
+-# After a fall-back, the first writer must answer STICKY probes in a row (about 9 minutes) before lanes start on it again:
+-# Fable 5.1 on Bedrock flapped on 15 Dec, and each short up-window sent fresh lanes into its next outage.
++# After a fall-back, require consecutive probes before moving back from a working route.
+ STICKY=3
+ first=${WRITERS%% *}
+ ok=0
+diff -uNr src/lane_exit_watch.sh out/lane_exit_watch.sh
+--- src/lane_exit_watch.sh	2026-12-16 15:09:57.000000000 +0000
++++ out/lane_exit_watch.sh	2026-12-22 11:56:19.180558429 +0000
+@@ -10,9 +10,15 @@
+ # because a flapping provider otherwise used up the budget of dozens of lanes (Fable, 15 Dec); MAX_RUNS caps all runs.
+ MAX_ATTEMPTS=8
+ MAX_RUNS=20
+-# ledger/fable_gate.sh writes this; a Fable lane is not resumed while Fable is down (a state older than 30 min counts as unknown).
++# Hold Claude launches while both routes are down. Older reports count as unknown.
+ GATE=/home/user/sec/ledger/fable.state
+-fable_down() { local st ts; { read -r st ts _ < "$GATE"; } 2>/dev/null || return 1; [ "$st" = down ] && [ $(( $(date +%s) - ${ts:-0} )) -lt 1800 ]; }
++fable_down() {
++  local st ts age
++  { read -r st ts _ < "$GATE"; } 2>/dev/null || return 1
++  [[ $st == down && $ts =~ ^[0-9]+$ ]] || return 1
++  age=$(( $(date +%s) - 10#$ts ))
++  (( age >= 0 && age < 1800 ))
++}
+ HOSTS="aws2 lanes4"
+ # Fable lanes resumed per 2-minute pass: after an outage dozens wait at once, and a provider just back answers a stampede with errors.
+ FABLE_RESUME_CAP=${FABLE_RESUME_CAP:-8}
+@@ -26,7 +32,9 @@
+   all=""
+   for host in $HOSTS; do
+     cur=$(timeout 120 ssh $SSHO "$host" \
+-      'for f in /srv/lanes/*/exit.code; do [ -f "$f" ] || continue; d=${f%/exit.code}; n=0; t=0; for a in $d/attempt-*; do [ -d "$a" ] || continue; t=$((t+1)); [ "$(cat $a/exit.code 2>/dev/null)" = 143 ] && continue; grep -qE "in a row ended in an error|busy with no session events|after a nudge" $a/end.reason 2>/dev/null && continue; n=$((n+1)); done; echo "$(basename $d) $(cat $f) $(cat $d/started.at 2>/dev/null) $n $t $(cat $d/lane.conf 2>/dev/null)"; done' 2>/dev/null)
++      'for f in /srv/lanes/*/exit.code; do [ -f "$f" ] || continue; d=${f%/exit.code}; n=0; t=0; for a in $d/attempt-*; do [ -d "$a" ] || continue; t=$((t+1)); [ "$(cat $a/exit.code 2>/dev/null)" = 143 ] && continue; grep -qE "in a row ended in an error|busy with no session events|after a nudge" $a/end.reason 2>/dev/null && continue; n=$((n+1)); done
++       prose=0; [ ! -e "$d/prose-writer" ] || prose=1
++       echo "$(basename $d) $(cat $f) $(cat $d/started.at 2>/dev/null) $n $t $prose $(cat $d/lane.conf 2>/dev/null)"; done' 2>/dev/null)
+     [ -n "$cur" ] && all+=$(echo "$cur" | sed "s/^/$host /")$'\n'
+   done
+   lanes=$(echo "$all" | awk 'NF {print $2}' | tr '\n' ' ')
+@@ -38,13 +46,16 @@
+     continue
+   fi
+   ranked=$(while read -r host lane rest; do [ -n "$lane" ] && echo "$(rank "$lane") $host $lane $rest"; done <<< "$all" | sort -n -s -k1,1)
+-  while read -r _ host lane code started attempts runs model think vmodel vthink; do
++  while read -r _ host lane code started attempts runs prose model think vmodel vthink; do
+     [ -z "$lane" ] && continue
+     echo "$done_list" | grep -qx "$lane" && continue
+     key="$lane $started"
+     grep -qxF "$key" "$S" && continue
+-    # Verifiers write nothing that is submitted, and Opus is the same family as Fable, so they move to Opus instead of waiting.
+-    case "$model" in *fable*) if fable_down; then case "$lane" in *-ver|*-XFAM) model=anthropic/claude-opus-5-5 think=max ;; *) continue ;; esac; fi ;; esac
++    # A different family may be excluded by the finder. Only explicit prose lanes may switch here.
++    if [[ $model == *claude* ]] && fable_down; then
++      [ "$prose" = 1 ] || continue
++      model=openai/gpt-6.2-sol think=high
++    fi
+     case "$model" in *fable*) [ "$fable_resumed" -ge "$FABLE_RESUME_CAP" ] && continue ;; esac
+     if [ -n "$model" ] && [ "$attempts" -lt "$MAX_ATTEMPTS" ] && [ "$runs" -lt "$MAX_RUNS" ]; then
+       # stdin from /dev/null: the ssh calls in remote_resume.sh would otherwise read the rest of "$ranked" and end this loop after one lane
+diff -uNr src/lane_queue.py out/lane_queue.py
+--- src/lane_queue.py	2026-12-15 22:45:42.000000000 +0000
++++ out/lane_queue.py	2026-12-22 11:56:36.168216216 +0000
+@@ -16,11 +16,11 @@
+ GATE = '/home/user/sec/ledger/fable.state'
+ 
+ 
+-def fable_down():
+-    """True while ledger/fable_gate.sh reports Fable down; a state older than 30 minutes counts as unknown."""
++def fable_down() -> bool:
+     try:
+-        st, ts = open(GATE).read().split()[:2]
+-        return st == 'down' and time.time() - float(ts) < 1800
++        with open(GATE) as gate:
++            st, ts = gate.read().split()[:2]
++        return st == 'down' and 0 <= time.time() - int(ts) < 1800
+     except (OSError, ValueError):
+         return False
+ 
+@@ -29,7 +29,9 @@
+     parts = line.split()
+     flags = parts[4:]
+     after = [dep for f in flags if f.startswith('after=') for dep in f[6:].split(',') if dep]
+-    return {'lane': parts[0], 'args': parts[:4], 'writer': 'writer' in flags, 'after': after}
++    prose = 'prose-writer' in flags
++    return {'lane': parts[0], 'args': parts[:4], 'writer': 'writer' in flags or prose,
++            'prose': prose, 'after': after}
+ 
+ 
+ def states(lanes):
+@@ -59,16 +61,22 @@
+     running = [lane for lane in lanes if state[lane] == 'running']
+     waiting = [e for e in entries if state[e['lane']] == 'waiting']
+     ready = [e for e in waiting if all(d in DONE for d in e['after']) and e['lane'] not in SKIP]
+-    if fable_down():
+-        ready = [e for e in ready if 'fable' not in e['args'][1]]
+     slots = max(0, max_running - len(running))
+     for entry in ready:
+         if slots <= 0:
+             break
++        args = entry['args']
++        if 'claude' in args[1] and fable_down():
++            if not entry['prose']:
++                continue
++            args = [entry['lane'], 'openai/gpt-6.2-sol', 'high', args[3]]
+         env = dict(os.environ, LANE_HOST=target_host)
++        env.pop('PROSE_WRITER_LANE', None)
+         if entry['writer']:
+             env['WRITER_LANE'] = '1'
+-        launch = subprocess.run(['bash', '/home/user/sec/ledger/remote_lane.sh', *entry['args']], capture_output=True, text=True, env=env, timeout=300)
++        if entry['prose']:
++            env['PROSE_WRITER_LANE'] = '1'
++        launch = subprocess.run(['bash', '/home/user/sec/ledger/remote_lane.sh', *args], capture_output=True, text=True, env=env, timeout=300)
+         line = (launch.stdout.strip().splitlines() or [launch.stderr.strip()[:160]])[-1]
+         print(f'QUEUE-{"LAUNCHED" if launch.returncode == 0 else "ERROR"} {entry["lane"]}: {line}', flush=True)
+         if launch.returncode != 0 and 'lane_hosts.map places it there' in line:
+diff -uNr src/remote_lane.sh out/remote_lane.sh
+--- src/remote_lane.sh	2026-12-16 18:20:34.000000000 +0000
++++ out/remote_lane.sh	2026-12-22 12:00:42.064262690 +0000
+@@ -12,6 +12,9 @@
+ SSHO=(-o BatchMode=yes -o ConnectTimeout=15 -o ControlMaster=no -o ControlPath=none)
+ HOST=${LANE_HOST:-aws2}
+ case "$LANE" in *[!A-Za-z0-9._-]*|'') echo "bad lane name" >&2; exit 2 ;; esac
++for f in "$@"; do
++  case "${f##*/}" in prose-writer) echo "reserved lane marker: prose-writer" >&2; exit 2 ;; esac
++done
+ # A lane exists once across both runners: a second copy on the other runner wrote into the same lab-host lane dir (15 Dec).
+ # When the other runner can't be reached (ssh exit 255), our own launch record decides: lanes4 went away on 15 Dec
+ # and blocked every new aws2 lane. LANE_RUNNERS lists the runners that exist (lanes4 is gone: 15 s timeout per start).
+@@ -31,7 +34,15 @@
+   exit 1
+ fi
+ echo "$LANE $HOST" >> /home/user/sec/ledger/lane_hosts.map
+-if [ "${WRITER_LANE:-0}" = 1 ]; then ssh "${SSHO[@]}" "$HOST" "touch /srv/lanes/$LANE/writer"; fi
++if [ "${PROSE_WRITER_LANE:-0}" = 1 ] || [ "${WRITER_LANE:-0}" = 1 ]; then
++  marker=/srv/lanes/$LANE/prose-writer
++  if [ "${PROSE_WRITER_LANE:-0}" = 1 ]; then
++    mark="touch /srv/lanes/$LANE/writer $marker"
++  else
++    mark="test ! -e $marker && touch /srv/lanes/$LANE/writer"
++  fi
++  ssh "${SSHO[@]}" "$HOST" "$mark"
++fi
+ scp -q "${SSHO[@]}" "$PROMPT" "$HOST:/srv/lanes/$LANE/prompt.md"
+ for f in "$@"; do
+   scp -q "${SSHO[@]}" "$f" "$HOST:/srv/lanes/$LANE/$(basename "$f")"
+diff -uNr src/run_lane2.sh out/run_lane2.sh
+--- src/run_lane2.sh	2026-12-17 15:15:49.000000000 +0000
++++ out/run_lane2.sh	2026-12-22 12:00:42.059262790 +0000
+@@ -8,7 +8,7 @@
+ fam() { case "$1" in *claude*) echo anthropic;; *gemini*) echo google;; *gpt*) echo openai;; *) echo other;; esac; }
+ chain_without() {
+   local c="" r
+-  for r in ai-gateway/gemini/gemini-4-neon:xhigh ai-gateway/gemini/gemini-4-carbon:high anthropic/claude-opus-5-5:max anthropic/claude-fable-5-1:max; do
++  for r in ai-gateway/gemini/gemini-4-neon:xhigh ai-gateway/gemini/gemini-4-carbon:high anthropic/claude-opus-5-5:max; do
+     case " $* " in *" $(fam "$r") "*) ;; *) c="${c:+$c,}$r" ;; esac
+   done
+   echo "$c"
+@@ -36,6 +36,10 @@
+         apply_chain_without "$DOM" "finder $BASE ran mostly on $DOM"
+       fi
+       if [ "$LANE" != "${LANE%-ver}" ] && [ -n "$DOM" ] && [ "$(fam "$MODEL")" = "$DOM" ]; then
++        if [ -e writer ] || [ -e prose-writer ]; then
++          echo "Writer model $MODEL conflicts with finder family $DOM; not switching verifier" >> family.note
++          exit 2
++        fi
+         case "$DOM" in
+           anthropic) NEW=ai-gateway/gemini/gemini-4-neon; NT=xhigh ;;
+           *) NEW=anthropic/claude-opus-5-5; NT=max ;;
+@@ -56,29 +60,51 @@
+     fi
+     ;;
+ esac
+-if [ -e writer ]; then
+-  # Only Claude writes what we submit (15 Dec), so a writer's refusal retries on the other Claude routes and never on
+-  # another family; an exhausted chain returns the session to its own model.
+-  unset SENPI_NO_FALLBACK
+-  export REFUSAL_FALLBACK_CHAIN=anthropic/claude-opus-5-5:max,ai-gateway-anthropic/claude-opus-5-5:max,anthropic/claude-fable-5-1:max,ai-gateway-anthropic/claude-fable-5-1:max
++if ! { read -r FST FTS FWM < /srv/lanes/.fable.state; } 2>/dev/null ||
++   ! [[ $FTS =~ ^[0-9]+$ ]] || ! (( (age = $(date +%s) - 10#$FTS) >= 0 && age < 1800 )); then
++  FST=unknown
+ fi
+-# ledger/fable_gate.sh mirrors its state here ("up|down <epoch> <writer model>"); while no Fable model answers (either
+-# the gate is down or it fell back to claude-opus-5-5), a refusal must not hop to dead Fable (state older than 30 min is ignored).
+-read -r FST FTS FWM < /srv/lanes/.fable.state 2>/dev/null || true
+-if [ "${SENPI_NO_FALLBACK:-0}" != "1" ] && [ -n "${FST:-}" ] && { [ "$FST" = down ] || [ "${FWM#*fable}" = "$FWM" ]; } && [ $(( $(date +%s) - ${FTS:-0} )) -lt 1800 ]; then
++# Keep the queued model in lane.conf so each resume asks the gate again.
++if [[ $MODEL == *claude* ]]; then
++  queued=$MODEL
++  if [[ $FST == down && -e prose-writer ]]; then
++    MODEL=openai/gpt-6.2-sol
++    THINK=high
++  elif [[ $FST == up && ( $MODEL == *claude-fable* || ( $MODEL == *claude-opus-5-5 && $FWM == */claude-opus-5-5 ) ) &&
++          $FWM =~ ^(ai-gateway-)?anthropic/claude-(opus-5-5|fable-5-2)$ ]]; then
++    MODEL=$FWM
++  elif [[ $MODEL == *claude-fable* && $MODEL != *claude-fable-5-2 ]]; then
++    MODEL=anthropic/claude-opus-5-5
++  fi
++  if [ "$MODEL" != "$queued" ]; then
++    echo "$(date -u +%FT%TZ) writer model $queued -> $MODEL (writer gate: $FST)" >> family.note
++  fi
++fi
++if [ -e writer ] || [ -e prose-writer ]; then
++  opus=anthropic/claude-opus-5-5:max,ai-gateway-anthropic/claude-opus-5-5:max
++  gpt=openai/gpt-6.3-astra:high,ai-gateway-responses/openai/gpt-6.3-astra:high,openai/gpt-6.2-sol:high,ai-gateway-responses/openai/gpt-6.2-sol:high
++  unset SENPI_NO_FALLBACK
++  if [[ ${MODEL##*/} == claude-* ]]; then
++    if [ -e prose-writer ]; then
++      export REFUSAL_FALLBACK_CHAIN="$opus,$gpt"
++    else
++      export REFUSAL_FALLBACK_CHAIN="$opus,ai-gateway-anthropic/claude-fable-5-2:max"
++    fi
++  elif [[ -e prose-writer && $MODEL =~ ^((ai-gateway-responses/)?openai/)?gpt-(6\.3-astra|6\.2-sol)$ ]]; then
++    export REFUSAL_FALLBACK_CHAIN="$gpt"
++  else
++    echo "Disallowed writer model: $MODEL" >> family.note
++    exit 2
++  fi
++elif [[ ${SENPI_NO_FALLBACK:-0} != 1 && ( $FST == down || ( $FST == up && $FWM != *fable* ) ) ]]; then
+   [ -n "${REFUSAL_FALLBACK_CHAIN:-}" ] || REFUSAL_FALLBACK_CHAIN=$(python3 -c 'import json; print(",".join(json.load(open("/root/.omo/agent/refusal-fallback.json"))["chain"]))')
+-  export REFUSAL_FALLBACK_CHAIN=$(echo "$REFUSAL_FALLBACK_CHAIN" | tr ',' '\n' | grep -v fable | paste -sd, -)
+-  echo "$(date -u +%FT%TZ) Fable unavailable at start (state=$FST writer=${FWM:--}): refusal fallback chain without it: $REFUSAL_FALLBACK_CHAIN" >> family.note
++  omit=fable
++  [ "$FST" != down ] || omit=claude
++  REFUSAL_FALLBACK_CHAIN=$(echo "$REFUSAL_FALLBACK_CHAIN" | tr ',' '\n' | grep -v "$omit" | paste -sd, -)
++  export REFUSAL_FALLBACK_CHAIN
++  [ -n "$REFUSAL_FALLBACK_CHAIN" ] || export SENPI_NO_FALLBACK=1
++  echo "$(date -u +%FT%TZ) writer gate $FST: refusal fallback chain without $omit: $REFUSAL_FALLBACK_CHAIN" >> family.note
+ fi
+-# A lane queued on Fable starts on the writer model the gate last found answering: Fable 5.1, else Opus 5.5, while Fable 5.2
+-# access is constrained (user, 15 Dec); lane.conf keeps the queued model, so each resume asks the gate again.
+-case "$MODEL" in
+-  *claude-fable*)
+-    if [ "${FST:-}" = up ] && [ -n "${FWM:-}" ] && [ "${FWM:-}" != - ] && [ "$FWM" != "$MODEL" ] && [ $(( $(date +%s) - ${FTS:-0} )) -lt 1800 ]; then
+-      echo "$(date -u +%FT%TZ) writer model $MODEL -> $FWM (writer gate)" >> family.note
+-      MODEL=$FWM
+-    fi ;;
+-esac
+ date -u +%FT%TZ > started.at
+ /srv/lanes/run_lane_rpc.py "$LANE" "$MODEL" "$THINK"
+ echo $? > exit.code
+diff -uNr src/test_docs_publish.py out/test_docs_publish.py
+--- src/test_docs_publish.py	2026-12-16 02:15:53.000000000 +0000
++++ out/test_docs_publish.py	2026-12-22 11:57:53.377660848 +0000
+@@ -12,6 +12,14 @@
+ @pytest.mark.parametrize("author, credit", [
+     ("anthropic/claude-opus-5-5", "Claude Opus 5.5"),
+     ("ai-gateway-anthropic/claude-fable-5-1", "Claude Fable 5.1"),
++    ("gpt-6.3-astra", "GPT 6.3 Astra"),
++    ("openai/gpt-6.3-astra", "GPT 6.3 Astra"),
++    ("ai-gateway-responses/openai/gpt-6.3-astra", "GPT 6.3 Astra"),
++    ("gpt-6.2-sol", "GPT 6.2 Sol"),
++    ("openai/gpt-6.2-sol", "GPT 6.2 Sol"),
++    ("ai-gateway-responses/openai/gpt-6.2-sol", "GPT 6.2 Sol"),
++    ("openai/gpt-6.2-sol (page 1), claude-opus-5-5 (page 2), gpt-6.2-sol (page 3)",
++     "GPT 6.2 Sol and Claude Opus 5.5"),
+     ("anthropic/claude-fable-5-2 (pages 0-13), anthropic/claude-opus-5-5 (pages 14-25)",
+      "Claude Fable 5.2 and Claude Opus 5.5"),
+ ])
+@@ -38,6 +46,13 @@
+     ("prose", "", "clean"),
+     ("prose", "anthropic/claude-fable-5-1, unknown", "clean"),
+     ("prose", "ai-gateway/gemini/gemini-4-neon", "clean"),
++    ("prose", "openai/gpt-6x3-astra", "clean"),
++    ("prose", "gpt-6.2-sol-preview", "clean"),
++    ("prose", "anthropic/gpt-6.2-sol", "clean"),
++    ("prose", "openai/claude-opus-5-5", "clean"),
++    ("prose", "other/gpt-6.3-astra", "clean"),
++    ("prose", "gpt-6.3-astra, gemini-4-carbon", "clean"),
++    ("prose", "openai/gpt-6.2-sol", "blocking"),
+ ])
+ def test_no_commit_for_unsupported_credit_or_missing_approval(kind: str, author: str, result: str) -> None:
+     summary = (f"# Council DOCS-PAGES, round 2 ({kind}, owner/repo), author {author}\n"
+diff -uNr src/test_model_routing.py out/test_model_routing.py
+--- src/test_model_routing.py	1970-01-01 00:00:00.000000000 +0000
++++ out/test_model_routing.py	2026-12-22 12:00:17.840750667 +0000
+@@ -0,0 +1,246 @@
++import json
++from pathlib import Path
++import re
++import subprocess
++import sys
++import time
++
++import pytest
++
++HERE = Path(__file__).parent
++OPUS = "anthropic/claude-opus-5-5"
++FABLE = "anthropic/claude-fable-5-2"
++SOL = "openai/gpt-6.2-sol"
++ASTRA = "openai/gpt-6.3-astra"
++GEMINI = "ai-gateway/gemini/gemini-4-neon"
++
++
+<email>("script", sorted(HERE.glob("*.sh")), ids=lambda p: p.name)
++def test_shell_syntax(script: Path) -> None:
++    subprocess.run(["bash", "-n", script], check=True, timeout=5)
++
++
+<email>
++def lab(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
++    """Run one pass against temporary lane and ledger trees. No network or agent starts."""
++    roots = {"/home/user/sec/ledger": "ledger", "/srv/lanes": "lanes",
++             "/srv/qubes-lab/runs/completion-20261212": "runs", "/root/.omo/agent": "agent"}
++    for folder in roots.values():
++        (tmp_path / folder).mkdir()
++    for source in HERE.iterdir():
++        if source.suffix not in {".sh", ".py"} or source.name.startswith("test_"):
++            continue
++        script = re.sub("|".join(map(re.escape, roots)), lambda m: str(tmp_path / roots[m[0]]), source.read_text())
++        (tmp_path / "ledger" / source.name).write_text(script)
++    monkeypatch.chdir(tmp_path)
++    monkeypatch.setenv("PATH", f"{tmp_path}:/usr/bin:/bin")
++    for key in ("WRITER_LANE", "PROSE_WRITER_LANE", "LANE_HOST", "LANE_RUNNERS",
++                "REFUSAL_FALLBACK_CHAIN", "SENPI_NO_FALLBACK", "FABLE_RESUME_CAP"):
++        monkeypatch.delenv(key, raising=False)
++    scripts = {
++        "ssh": r'''
++            host=${@: -2:1}
++            cmd=${!#}
++            [[ $host != lanes4 ]] || exit 255
++            case "$cmd" in
++              "setsid "*) exit 0 ;;
++              "cd /tmp "*) echo "$cmd" >> probes; [[ $cmd == *" --model ai-gateway-anthropic/"* ]] && echo pong ;;
++              *) bash -c "$cmd" ;;
++            esac''',
++        "scp": 'dest=${!#}; cp "${@: -2:1}" "${dest#*:}"',
++        "lanes/run_lane_rpc.py": 'echo "$2 $3 ${SENPI_NO_FALLBACK:-0} ${REFUSAL_FALLBACK_CHAIN:-}"',
++        "ledger/remote_resume.sh": 'echo "$1 $2 $3" >> resumed',
++    }
++    for name, body in scripts.items():
++        path = tmp_path / name
++        path.write_text("#!/bin/bash\n" + body + "\n")
++        path.chmod(0o755)
++    (tmp_path / "agent/refusal-fallback.json").write_text(json.dumps({"chain": [GEMINI + ":high", OPUS + ":max"]}))
++    for name in ("lane_status.watch", "resume-priority.globs", "brief.md"):
++        (tmp_path / "ledger" / name).touch()
++    return tmp_path
++
++
++def gate(state: str, age: int = 0) -> None:
++    report = f"{state} {int(time.time()) - age} {OPUS}\n"
++    Path("ledger/fable.state").write_text(report)
++    Path("lanes/.fable.state").write_text(report)
++
++
++def run(*args: str) -> str:
++    return subprocess.run(args, text=True, capture_output=True, check=True, timeout=10).stdout
++
++
++def one_pass(script: str) -> str:
++    return run("bash", "-c", 'sleep() { exit 0; }; source "$1"', "test", "ledger/" + script)
++
++
++def test_gate_probes_opus_routes_and_mirrors_first_answer(lab: Path) -> None:
++    one_pass("fable_gate.sh")
++    probes = (lab / "probes").read_text().splitlines()
++    assert [s.split("--model ")[1].split()[0] for s in probes] == [OPUS, "ai-gateway-" + OPUS]
++    assert all("OMO_REFUSAL_FALLBACK=0" in s and "--no-model-fallback" in s for s in probes)
++    for path in ("ledger/fable.state", "lanes/.fable.state"):
++        assert (lab / path).read_text().split()[::2] == ["up", "ai-gateway-" + OPUS]
++
++
+<email>("age", [0, 1800])
++def test_queue_holds_only_unavailable_routes_and_marks_prose(lab: Path, age: int) -> None:
++    gate("down", age)
++    queue = lab / "jobs"
++    queue.write_text(f"CODE {OPUS} max ledger/brief.md writer\n"
++                     f"VERIFY-ver {FABLE} max ledger/brief.md\n"
++                     f"PROSE {OPUS} max ledger/brief.md prose-writer\n"
++                     f"WAIT {SOL} high ledger/brief.md prose-writer after=CODE\n"
++                     f"GPT {ASTRA} high ledger/brief.md\n"
++                     f"OTHER {GEMINI} high ledger/brief.md\n")
++    run(sys.executable, "-c", "import runpy,sys,time; "
++        "sys.argv=sys.argv[1:]; time.sleep=lambda seconds: sys.exit(0); "
++        "runpy.run_path(sys.argv[0])", "ledger/lane_queue.py", "jobs", "3" if not age else "5")
++    started = (lab / "ledger/lane_status.watch").read_text().splitlines()
++    assert started == (["CODE", "VERIFY-ver"] if age else []) + ["PROSE", "GPT", "OTHER"]
++    prose = lab / "lanes/PROSE"
++    assert (prose / "writer").exists() and (prose / "prose-writer").exists()
++    assert (prose / "lane.conf").read_text().strip() == (f"{OPUS} max" if age else f"{SOL} high")
++    assert not (lab / "lanes/GPT/writer").exists()
++    if age:
++        assert (lab / "lanes/CODE/writer").exists() and not (lab / "lanes/CODE/prose-writer").exists()
++
++
++def test_prose_flag_alone_installs_both_markers(lab: Path, monkeypatch: pytest.MonkeyPatch) -> None:
++    monkeypatch.setenv("PROSE_WRITER_LANE", "1")
++    run("bash", "ledger/remote_lane.sh", "TEXT", SOL, "high", "ledger/brief.md")
++    for name in ("writer", "prose-writer"):
++        assert (lab / "lanes/TEXT" / name).is_file()
++
++
++def test_input_cannot_promote_a_code_writer(lab: Path, monkeypatch: pytest.MonkeyPatch) -> None:
++    monkeypatch.setenv("WRITER_LANE", "1")
++    (lab / "prose-writer").touch()
++    with pytest.raises(subprocess.CalledProcessError) as failed:
++        run("bash", "ledger/remote_lane.sh", "CODE", OPUS, "max", "ledger/brief.md", "prose-writer")
++    assert failed.value.returncode == 2
++    assert not (lab / "lanes/CODE/prose-writer").exists()
++
++
++def test_verifier_conflict_cannot_persist_gemini_for_a_writer(lab: Path) -> None:
++    (lab / "lanes/BASE").mkdir()
++    (lab / "lanes/BASE/out.jsonl").write_text('{"model":"claude-opus-5-5"}\n')
++    d = lab / "lanes/BASE-ver"
++    d.mkdir()
++    (d / "writer").touch()
++    (d / "lane.conf").write_text(f"{OPUS} max\n")
++    with pytest.raises(subprocess.CalledProcessError) as failed:
++        run("bash", "ledger/run_lane2.sh", "BASE-ver", OPUS, "max")
++    assert failed.value.returncode == 2
++    assert (d / "lane.conf").read_text() == f"{OPUS} max\n"
++    assert not (d / "started.at").exists()
++
++
+<email>("model,prose", [(SOL, False), (GEMINI, True), ("gpt-6.3-astra-other", True)])
++def test_forbidden_primary_never_starts(lab: Path, model: str, prose: bool) -> None:
++    d = lab / "lanes/JOB"
++    d.mkdir()
++    (d / "writer").touch()
++    if prose:
++        (d / "prose-writer").touch()
++    with pytest.raises(subprocess.CalledProcessError) as failed:
++        run("bash", "ledger/run_lane2.sh", "JOB", model, "high")
++    assert failed.value.returncode == 2
++    assert not (d / "started.at").exists()
++
++
+<email>("age", [0, 1800])
++def test_resume_holds_do_not_consume_attempts(lab: Path, age: int) -> None:
++    gate("down", age)
++    for lane, model in [("CODE", OPUS), ("CHECK-ver", FABLE), ("CHECK-XFAM", OPUS),
++                        ("TEXT", FABLE), ("GPT", ASTRA), ("GOOGLE", GEMINI)]:
++        d = lab / "lanes" / lane
++        d.mkdir()
++        (d / "exit.code").write_text("1\n")
++        (d / "started.at").write_text("start\n")
++        (d / "lane.conf").write_text(f"{model} high\n")
++        if lane in {"CODE", "TEXT"}:
++            (d / "writer").touch()
++        if lane == "TEXT":
++            (d / "prose-writer").touch()
++    one_pass("lane_exit_watch.sh")
++    expected = {f"GPT {ASTRA} high", f"GOOGLE {GEMINI} high", f"TEXT {FABLE if age else SOL} high"}
++    if age:
++        expected.update({f"CODE {OPUS} high", f"CHECK-ver {FABLE} high", f"CHECK-XFAM {OPUS} high"})
++    assert set((lab / "resumed").read_text().splitlines()) == expected
++    assert set((lab / "ledger/lane_exit.state").read_text().splitlines()) == {
++        line.split()[0] + " start" for line in expected}
++
++
+<email>("model,prose,st,age,chosen,thinking", [
++    (FABLE, False, "up", 0, OPUS, "max"), (OPUS, False, "down", 0, OPUS, "max"),
++    (OPUS, True, "up", 0, OPUS, "max"), (OPUS, True, "down", 1800, OPUS, "max"),
++    (OPUS, True, "down", 0, SOL, "high"), (FABLE, True, "down", 0, SOL, "high"),
++    (ASTRA, True, "up", 0, ASTRA, "high"), (SOL, True, "down", 0, SOL, "high"),
++])
++def test_runner_primary_and_refusal_routes(lab: Path, model: str, prose: bool, st: str,
++                                           age: int, chosen: str, thinking: str) -> None:
++    gate(st, age)
++    d = lab / "lanes/JOB"
++    d.mkdir()
++    (d / "writer").touch()
++    if prose:
++        (d / "prose-writer").touch()
++    result = run("bash", "ledger/run_lane2.sh", "JOB", model, "high" if model in {ASTRA, SOL} else "max")
++    primary, level, disabled, chain = result.split()
++    assert (primary, level, disabled) == (chosen, thinking, "0")
++    claude = [OPUS + ":max", "ai-gateway-" + OPUS + ":max"]
++    gpt = [prefix + route + ":high" for route in (ASTRA, SOL) for prefix in ("", "ai-gateway-responses/")]
++    expected = (claude if chosen == OPUS else []) + (gpt if prose else ["ai-gateway-" + FABLE + ":max"])
++    assert chain.split(",") == expected
++    if model != chosen:
++        assert chosen in (d / "family.note").read_text()
++
++
++def test_outage_does_not_restore_excluded_verifier_family(lab: Path) -> None:
++    gate("down")
++    d = lab / "lanes/VERIFY"
++    d.mkdir()
++    (d / "exclude_family").write_text("google\n")
++    assert run("bash", "ledger/run_lane2.sh", "VERIFY", ASTRA, "high").split() == [ASTRA, "high", "1"]
++
++
+<email>("model,prose,stop", [
++    ("claude-opus-5-5", False, False), (ASTRA, False, True), ("gpt-6.2-sol", False, True),
++    (GEMINI, False, True), (GEMINI, True, True), (OPUS, True, False),
++    ("gpt-6.3-astra", True, False), (SOL, True, False), ("ai-gateway-responses/" + ASTRA, True, False),
++    ("gpt-6.2-sol-preview", True, True), ("other", True, True), ("gpt-6x3-astra", True, True),
++])
++def test_guard_reports_only_the_disallowed_span(lab: Path, model: str, prose: bool, stop: bool) -> None:
++    d = lab / "lanes/JOB"
++    d.mkdir()
++    for marker in ("started.at", "writer"):
++        (d / marker).touch()
++    if prose:
++        (d / "prose-writer").touch()
++    turns = [(GEMINI, "stop"), (ASTRA if prose else OPUS, "stop"), (model, "stop"), (GEMINI, "error")]
++    (d / "out.jsonl").write_text("".join(json.dumps({
++        "type": "message_end", "message": {"role": "assistant", "model": route,
++                                          "stopReason": reason, "timestamp": n * 1000}
++    }) + "\n" for n, (route, reason) in enumerate(turns, 1)))
++    result = run(sys.executable, "ledger/writer_gemini_guard.py")
++    assert result == ("ON-GEMINI JOB 1970-01-01T00:00:03Z\n" if stop else "")
++
++
+<email>("age", [0, 1800])
++def test_docs_refresh_records_one_prose_launch(lab: Path, age: int) -> None:
++    gate("down", age)
++    (lab / "runs/OLD").mkdir()
++    (lab / "runs/OLD/STATUS").write_text("done\n")
++    (lab / "runs/OLD/PUBLISHED.md").touch()
++    (lab / "ledger/docs.queue").write_text(f"OLD {OPUS} max brief writer\n")
++    (lab / "ledger/briefs").mkdir()
++    for name in ("REMOTE-LANE-HEADER.md", "DOCS-REFRESH.template.md", "DOCS-FABLE.template.md"):
++        (lab / "ledger/briefs" / name).touch()
++    one_pass("docs_loop.sh")
++    _, _, lane = (lab / "ledger/docs_loop.state").read_text().split()
++    d = lab / "lanes" / lane
++    assert (d / "writer").exists() and (d / "prose-writer").exists()
++    assert (d / "lane.conf").read_text().strip() == (f"{FABLE} max" if age else f"{SOL} high")
++    assert not (lab / "ledger/docs_loop.launch").exists()
+diff -uNr src/writer_gemini_guard.py out/writer_gemini_guard.py
+--- src/writer_gemini_guard.py	2026-12-15 21:42:47.000000000 +0000
++++ out/writer_gemini_guard.py	2026-12-22 11:57:26.533201624 +0000
+@@ -2,9 +2,16 @@
+ import glob
+ import json
+ import os
++import re
+ import time
+ 
+ 
++def allowed(model: str, prose: bool) -> bool:
++    if model.rsplit('/', 1)[-1].startswith('claude-'):
++        return True
++    return prose and re.fullmatch(r'(?:(?:ai-gateway-responses/)?openai/)?gpt-(?:6\.3-astra|6\.2-sol)', model) is not None
++
++
+ def assistant_messages(path, tail_bytes):
+     with open(path, 'rb') as fh:
+         if tail_bytes:
+@@ -22,19 +29,21 @@
+ 
+ for d in sorted(glob.glob('/srv/lanes/*/')):
+     out = d + 'out.jsonl'
+-    if not (os.path.exists(d + 'writer') and os.path.exists(d + 'started.at') and os.path.exists(out)):
++    prose = os.path.exists(d + 'prose-writer')
++    if not (prose or os.path.exists(d + 'writer')):
++        continue
++    if not (os.path.exists(d + 'started.at') and os.path.exists(out)):
+         continue
+     if os.path.exists(d + 'exit.code'):
+         continue
+     last = None
+     for m in assistant_messages(out, 400_000):
+         last = m.get('model') or ''
+-    # Only Claude writes what we submit: any other family on a writer lane (Gemini, or GPT through an old refusal chain) stops it.
+-    if not last or 'claude' in last:
++    if last is None or allowed(last, prose):
+         continue
+     span_start = None
+     for m in assistant_messages(out, 0):
+-        if 'claude' not in (m.get('model') or 'claude'):
++        if not allowed(m.get('model') or '', prose):
+             span_start = span_start or (m.get('timestamp') or 0) / 1000
+         else:
+             span_start = None
+diff -uNr src/writer_gemini_guard.sh out/writer_gemini_guard.sh
+--- src/writer_gemini_guard.sh	2026-12-15 21:45:09.000000000 +0000
++++ out/writer_gemini_guard.sh	2026-12-22 12:00:42.061262750 +0000
+@@ -1,8 +1,7 @@
+ #!/bin/bash
+ L=/home/user/sec/ledger
+-R=/srv/qubes-lab/runs/completion-20261212
+ SSHO=(-o BatchMode=yes -o ConnectTimeout=15 -o ControlMaster=no -o ControlPath=none)
+-HOSTS="aws2 lanes4"
++HOSTS=${WRITER_GUARD_HOSTS:-aws2}
+ while true; do
+   for host in $HOSTS; do
+     out=$(timeout 120 ssh -n "${SSHO[@]}" "$host" 'python3 /srv/lanes/writer_gemini_guard.py' 2>/dev/null)
+@@ -11,12 +10,13 @@
+       timeout 120 ssh -n "${SSHO[@]}" "$host" "bash /srv/lanes/lane_stop.sh $lane" > /dev/null 2>&1
+       note="$L/briefs/RESUME-$lane-gemini-$(date -u +%H%M).md"
+       cat > "$note" <<EOF
+-A provider error or a refusal made a fallback chain run your turns on a model outside Claude (Gemini or GPT) from $since until the orchestrator's writer guard stopped you. Only Claude writes what we submit. Redo, as Claude, every file you wrote or changed since $since (patches, commit messages, decisions, texts, bundles, queue items, NOTES.md and SUMMARY.md entries), starting from your last Claude-written state; treat the versions written off Claude as notes to check, not text to keep, and list in SUMMARY.md which files you rewrote and that span. Then continue as briefed and write STATUS last.
+-If another provider error moves you off Claude, stop at once and write STATUS \`blocked: credit fallback again at <time>\` instead of continuing.
++The writer guard stopped this lane after it ran on a disallowed model from $since. Only Claude may write code. Only lanes marked prose-writer may also use GPT 6.3 Astra or GPT 6.2 Sol for prose. Never use Gemini for either.
++Redo every file written or changed since $since (patches, commit messages, decisions, texts, bundles, queue items, NOTES.md and SUMMARY.md entries) from the last allowed state. Use the intervening versions only as notes to check. List the files and time span in SUMMARY.md. Then continue as briefed and write STATUS last.
++If you switch to a disallowed model again, stop at once and write STATUS \`blocked: credit fallback again at <time>\`.
+ EOF
+       sed -i "/^$lane /d" "$L/lane_status.state"
+       setsid nohup bash -c "LANE_HOST=$host bash $L/resume_when_idle.sh $lane $note >> $L/writer_guard.log 2>&1; sed -i '/^$lane /d' $L/lane_status.state" > /dev/null 2>&1 < /dev/null &
+-      echo "WRITER-GUARD stopped $lane ($host, off Claude since $since); resume on its own model queued with $note"
++      echo "WRITER-GUARD stopped $lane ($host, disallowed model since $since); resume on its own model queued with $note"
+     done <<< "$out"
+   done
+   sleep 60

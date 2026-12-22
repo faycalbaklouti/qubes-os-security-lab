@@ -1,0 +1,56 @@
+--- a/xen/common/event_2l.c
++++ b/xen/common/event_2l.c
+@@ -32,11 +32,22 @@ static void cf_check evtchn_2l_set_pending(
+     if ( guest_test_and_set_bit(d, port, &shared_info(d, evtchn_pending)) )
+         return;
+ 
+-    if ( !guest_test_bit(d, port, &shared_info(d, evtchn_mask)) &&
+-         !guest_test_and_set_bit(d, port / BITS_PER_EVTCHN_WORD(d),
+-                                 &vcpu_info(v, evtchn_pending_sel)) )
++    if ( !guest_test_bit(d, port, &shared_info(d, evtchn_mask)) )
+     {
+-        vcpu_mark_events_pending(v);
++        unsigned int word = port / BITS_PER_EVTCHN_WORD(d);
++        bool old_sel = guest_test_and_set_bit(d, word,
++                                              &vcpu_info(v, evtchn_pending_sel));
++
++        if ( v->vcpu_id >= XEN_LEGACY_MAX_VCPUS )
++            printk("XL059-TRACE fn=evtchn_2l_set_pending dom=%u vcpu=%u port=%u word=%u is_dummy=%d old_sel=%d call_mark=%d\n",
++                   d->domain_id, v->vcpu_id, port, word,
++                   v->vcpu_info_area.map == &dummy_vcpu_info,
++                   old_sel, !old_sel);
++
++        if ( !old_sel )
++        {
++            vcpu_mark_events_pending(v);
++        }
+     }
+ 
+     evtchn_check_pollers(d, port);
+@@ -59,11 +70,22 @@ static void cf_check evtchn_2l_unmask(
+      * evtchn_2l_set_pending() above.
+      */
+     if ( guest_test_and_clear_bit(d, port, &shared_info(d, evtchn_mask)) &&
+-         guest_test_bit(d, port, &shared_info(d, evtchn_pending)) &&
+-         !guest_test_and_set_bit(d, port / BITS_PER_EVTCHN_WORD(d),
+-                                 &vcpu_info(v, evtchn_pending_sel)) )
++         guest_test_bit(d, port, &shared_info(d, evtchn_pending)) )
+     {
+-        vcpu_mark_events_pending(v);
++        unsigned int word = port / BITS_PER_EVTCHN_WORD(d);
++        bool old_sel = guest_test_and_set_bit(d, word,
++                                              &vcpu_info(v, evtchn_pending_sel));
++
++        if ( v->vcpu_id >= XEN_LEGACY_MAX_VCPUS )
++            printk("XL059-TRACE fn=evtchn_2l_unmask dom=%u vcpu=%u port=%u word=%u is_dummy=%d old_sel=%d call_mark=%d\n",
++                   d->domain_id, v->vcpu_id, port, word,
++                   v->vcpu_info_area.map == &dummy_vcpu_info,
++                   old_sel, !old_sel);
++
++        if ( !old_sel )
++        {
++            vcpu_mark_events_pending(v);
++        }
+     }
+ }
+ 
