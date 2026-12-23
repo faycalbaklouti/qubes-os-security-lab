@@ -1,0 +1,1044 @@
+================ Q44-G-0044-03 (<lanes>/QF-Q44-G-0044/FINDINGS.md) ================
+## LEAD Q44-G-0044-03 | qubes-core-qrexec/qrexec/policy/parser.py:558 | TypeVM.match and TagVM.match fail to match @adminvm against dom0, bypassing @type:AdminVM and @tag:<dom0-tag> deny rules
+
+- **Trust boundary:** `guest -> dom0` (policy bypass: compromised guest targeting `"@adminvm"` bypasses a `@type:AdminVM deny` or `@tag:<dom0-tag> deny` rule and falls through to a subsequent `* allow` or `* ask` rule that executes in `dom0`).
+- **Exact call chain:**
+  1. Compromised guest sends `MSG_TRIGGER_SERVICE3` with `target_domain="@adminvm"`.
+  2. `qubes-core-qrexec/daemon/qrexec-daemon.c:1495-1522` -> `qrexec_policy_daemon.py:86-135` -> `qrexec_policy_exec.py:387` -> `parser.Request.__init__` (`parser.py:1040`).
+  3. `IntendedTarget("@adminvm").verify(system_info=system_info)` returns `AdminVM("@adminvm")` (`parser.py:501-502`), keeping the string `"@adminvm"` rather than normalizing to `"dom0"`.
+  4. `Rule.is_match` (`parser.py:1601`) invokes `TypeVM.match(AdminVM("@adminvm"), ...)` (`parser.py:558-566`) or `TagVM.match(AdminVM("@adminvm"), ...)` (`parser.py:582-590`).
+  5. Both return `False` because `"@adminvm"` is not a key in `system_info["domains"]`. Evaluation falls through to any later `* allow` (or `* ask`) rule; `Allow.evaluate` (`parser.py:1236-1237`) then rewrites `target == "@adminvm"` to `"dom0"` and `AllowResolution.execute` (`:809-819`) returns `result=allow` / `target=dom0`.
+- **Attacker control, vulnerable code, and failure mechanism:**
+  The guest chooses which canonical alias of `dom0` to send (`"dom0"`, `"uuid:00000000-0000-0000-0000-000000000000"`, or `"@adminvm"`).
+  ```python
+  # qubes-core-qrexec/qrexec/policy/parser.py:558-566
+  class TypeVM(Source, Target):
+      # pylint: disable=missing-docstring,unused-argument
+      PREFIX = "@type:"
+
+      def match(
+          self,
+          other: str,
+          *,
+          system_info: FullSystemInfo,
+          source: Optional[VMToken] = None,
+      ) -> bool:
+          info = system_info["domains"]
+          return other in info and self.value == info[other]["type"]
+  ```
+  ```python
+  # qubes-core-qrexec/qrexec/policy/parser.py:582-590
+  class TagVM(Source, Target):
+      # pylint: disable=missing-docstring,unused-argument
+      PREFIX = "@tag:"
+
+      def match(
+          self,
+          other: str,
+          *,
+          system_info: FullSystemInfo,
+          source: Optional[VMToken] = None,
+      ) -> bool:
+          info = system_info["domains"]
+          return other in info and self.value in info[other]["tags"]
+  ```
+  `system_info["domains"]` (populated by `qubes-core-admin/qubes/api/internal.py:122-167` and `qrexec/utils.py:165-171`) contains `"dom0"` and `"uuid:00000000-0000-0000-0000-000000000000"`, but NOT `"@adminvm"`. Meanwhile `TypeVM.expand` (`:568-575`) and `TagVM.expand` (`:592-599`) DO yield `"dom0"`, `VMToken.match` (`:368-369`) and `AdminVM.match` (`:516`) DO treat `"@adminvm"`, `"dom0"`, and `"uuid:0000..."` as equivalent, and `Allow.evaluate` (`:1236-1237`) resolves `"@adminvm"` to `"dom0"`. Consequently, a rule such as `Svc * src @type:AdminVM deny` or `Svc * src @tag:<dom0-tag> deny` above `Svc * src * allow` blocks `"dom0"` and `"uuid:0000..."` yet lets `"@adminvm"` bypass the deny rule and execute in `dom0`.
+- **Preconditions under Qubes OS defaults & unverified assumptions:**
+  - **Requires a custom administrator policy** that places `@type:AdminVM deny` or `@tag:<dom0-tag> deny` above a broader `* allow` (or `* ask`) rule; no shipped default policy in `r44` uses `@type:AdminVM` or a tag on `dom0`.
+  - **Important caveat:** `qubes-core-qrexec/qrexec/tests/policy/parser.py:614-617` explicitly asserts `("@tag:dom0-tag", "@adminvm", False)` and `("@type:AdminVM", "@adminvm", False)` alongside `("@tag:dom0-tag", "dom0", True)` and `("@type:AdminVM", "dom0", True)`. It is not documented in `doc/multifile-policy.markdown` why `@adminvm` is exempted while `dom0` and `uuid:0000...` match, and `vim/test/qrexecpolicy.policy:65` uses `@type:AdminVM` in deny rules. Upstream maintainers should confirm whether this discrepancy is an unintended legacy artifact in the test or intentional.
+- **Decisive verification observation:**
+  Evaluate a two-line policy (`test.Svc * test-vm1 @type:AdminVM deny` followed by `test.Svc * test-vm1 * allow`, and the same with `@tag:dom0-tag`) against three requests from `test-vm1`: target `"dom0"`, target `"uuid:00000000-0000-0000-0000-000000000000"`, and target `"@adminvm"`. Observe that `"dom0"` and `"uuid:0000..."` raise `AccessDenied`, whereas `"@adminvm"` returns `AllowResolution` whose `.execute()` outputs `result=allow` and `target=dom0`.
+- **Duplicate check:** **New.** Not present in `<lanes>/qubeswave/history.tsv` or `<lanes>/qubeswave/ref/tracker/`.
+- **Comparison tree (`r43`):** **Yes, identical vulnerable code** at `r43` `qubes-core-qrexec/qrexec/policy/parser.py:547-555` (`TypeVM.match`) and `571-579` (`TagVM.match`).
+- **Cross-repo variant check:**
+  - `qubesidx.py similar r44:qubes-core-qrexec/qrexec/policy/parser.py:TypeVM.match` and `TagVM.match`: checked all sibling matchers in `parser.py` (`VMToken.match`, `AdminVM.match`, `AnyVM.match` all properly call `is_dom0()`; `DispVMTemplate.match` and `DispVMTag.match` do not match dom0) and `qubes-core-admin/qubes/utils.py:match_vm_name_with_special` (`:214-221`), which takes a `QubesVM` object directly (so `dom0` matches `@type:AdminVM` and `@tag:<dom0-tag>` consistently there).
+  - `qubesidx.py query "adminvm dom0 type tag match system_info domains"`: checked `qrexec/utils.py:get_system_info` (`:151-176`) and `qubes-core-admin/qubes/api/internal.py:SystemInfoCache.get_system_info` (`:110-171`), confirming `"@adminvm"` is never inserted as a key in `system_info["domains"]`.
+- **Confidence:** **medium** — The canonicalization mismatch and bypass of `@type:AdminVM deny` / `@tag:<dom0-tag> deny` before `* allow` are 100% verified in code, but the precondition requires a non-default policy and an existing unit test (`tests/policy/parser.py:614-615`) currently codifies the `False` return.
+
+---
+
+
+
+================ Q44-G-0046-01 (<lanes>/QF-Q44-G-0046/FINDINGS.md) ================
+## LEAD Q44-G-0046-01 | qubes-core-qrexec/qrexec/policy/parser.py:2129 | Unconfined !include/!include-service/!include-dir path resolution in ValidateParser and FilePolicy leaks arbitrary dom0 files
+
+- **Trust boundary & call chain:**
+  `restricted AdminVM / delegated policy-management qube -> dom0` (`qubes-policy-admin`, executed as `root` in dom0 via `/etc/qubes-rpc/policy.Replace` or `/etc/qubes-rpc/policy.include.Replace`).
+  Call chain:
+  1. `qrexec/tools/qubes_policy_admin.py:55` (`PolicyAdmin.handle_request`)
+  2. `qrexec/policy/admin.py:139` -> `policy_replace` (`admin.py:222`) or `policy_include_replace` (`admin.py:227`) -> `_common_replace` (`admin.py:237`) -> `_validate` (`admin.py:327`)
+  3. `qrexec/policy/parser.py:2180` (`ValidateParser.__init__`) -> `2104` (`AbstractFileSystemLoader.__init__`) -> `2186` (`ValidateParser.load_policy_dirs`) -> `2195` (`ValidateParser.load_policy_dir`)
+  4. `qrexec/policy/parser.py:1691` (`!include` -> `AbstractFileLoader.handle_include` `2001`), `1704` (`!include-dir` -> `AbstractDirectoryLoader.handle_include_dir` `2054`), `1717` / `1766` (`!include-service` or nested `!include` inside `policy.include.Replace` -> `AbstractFileLoader.handle_include_service` `2019`)
+  5. `qrexec/policy/parser.py:2200, 2209` (`ValidateParser.resolve_filepath`) or `2040` (`AbstractDirectoryLoader.resolve_dirpath`) -> `2135` (`AbstractFileSystemLoader.resolve_path`) -> `1986, 1994` (`AbstractFileLoader.resolve_filepath`)
+  6. Parse error returns verbatim via `PolicyAdmin._validate` (`admin.py:330`) -> `qubes_policy_admin.py:57-62` to the calling qube on qrexec stderr.
+
+- **Attacker-controlled input, vulnerable code, and defect:**
+  The caller controls the policy payload sent to `policy.Replace+<file>` or `policy.include.Replace+<file>`, including the `included_path` argument of `!include`, `!include-service`, and `!include-dir` directives (and nested `!include` / `$include:` inside a service-include file).
+
+  ```python
+  # qubes-core-qrexec/qrexec/policy/parser.py:2129-2135
+      def resolve_path(
+          self, included_path: pathlib.PurePosixPath
+      ) -> pathlib.Path:
+          assert (
+              self.policy_path is not None
+          ), "Tried to resolve a path when not loading policy"
+          return (self.policy_path / included_path).resolve()
+
+  # qubes-core-qrexec/qrexec/policy/parser.py:1975-1996
+      def resolve_filepath(
+          self, included_path: pathlib.PurePosixPath, *, filepath, lineno
+      ) -> Tuple[TextIO, pathlib.PurePath]:
+          resolved_included_path: pathlib.Path = self.resolve_path(included_path)
+          if not resolved_included_path.is_file():
+              raise exc.PolicySyntaxError(
+                  filepath,
+                  lineno,
+                  "not a file: {}".format(resolved_included_path),
+              )
+          # pylint: disable=consider-using-with
+          return (
+              open(str(resolved_included_path), encoding="utf-8"),
+              pathlib.PurePath(resolved_included_path),
+          )
+
+  # qubes-core-qrexec/qrexec/policy/parser.py:2031-2049
+      def resolve_dirpath(
+          self, included_path: pathlib.PurePosixPath, *, filepath, lineno
+      ) -> pathlib.Path:
+          resolved_included_path = self.resolve_path(included_path)
+          if not resolved_included_path.is_dir():
+              raise exc.PolicySyntaxError(
+                  filepath,
+                  lineno,
+                  "not a directory: {}".format(resolved_included_path),
+              )
+          return resolved_included_path
+
+  # qubes-core-qrexec/qrexec/policy/parser.py:2197-2211
+      def resolve_filepath(
+          self, included_path: pathlib.PurePosixPath, *, filepath, lineno
+      ) -> Tuple[TextIO, pathlib.PurePath]:
+          path = self.resolve_path(included_path)
+          if path in self.overrides:
+              if self.overrides[path] is None:
+                  raise exc.PolicySyntaxError(
+                      filepath,
+                      lineno,
+                      "including a file that will be removed: {}".format(path),
+                  )
+              return io.StringIO(self.overrides[path]), path
+          return super().resolve_filepath(
+              included_path, filepath=filepath, lineno=lineno
+          )
+  ```
+
+  Although `PolicyAdmin._get_path()` (`admin.py:307-320`) confines the replaced filename strictly inside `self.policy_path` or `self.policy_path / "include"` and `ToposortMixIn.save_included_path()` (`parser.py:2292-2313`) documents that the Policy API only allows paths inside `POLICYPATH` and `POLICYPATH/include`, `AbstractFileSystemLoader.resolve_path()` performs `(self.policy_path / included_path).resolve()` with no containment check. In Python `pathlib`, any absolute `included_path` (e.g. `/etc/shadow`, `/var/lib/qubes/qubes.xml`, `/etc/qubes/policy.d/30-user.policy`) discards `self.policy_path`, and relative `..` segments or symlinks escape `self.policy_path`.
+
+  During RPC validation as `root` in dom0 (even though the invalid replacement is never written to disk):
+  1. **Root-level file/directory/symlink existence oracle:** `resolve_filepath` and `resolve_dirpath` embed `resolved_included_path` verbatim in `PolicySyntaxError` (`not a file: <resolved_path>` / `not a directory: <resolved_path>`), returned to the caller on stderr (`qubes_policy_admin.py:61`). Non-UTF-8 files raise `UnicodeDecodeError` (exit 2), distinguishing binary files from UTF-8 text files and missing paths.
+  2. **Root-owned file token disclosure:** For any existing UTF-8 file in dom0, `load_policy_file` / `load_policy_file_service` skips blank and `#`-prefixed lines and parses the first non-comment line. Under `!include`, if the line has >= 5 whitespace-separated fields, `validate_service_and_argument` (`parser.py:163-190`) reflects token 1 or token 2 verbatim in `PolicySyntaxError`. Under `!include-service` or nested `!include` inside `policy.include.Replace` (`load_policy_file_service`, `parser.py:1753-1755`), `$` is rewritten to `@` and `,` to space; any first non-comment line with >= 3 whitespace/comma tokens reflects token 1/2 (if starting with `@`/`$`, via `VMToken.__new__` at `326`) or token 3 (via `invalid action: <token3>` at `1433`) verbatim in `PolicySyntaxError`. Thus even a restricted AdminVM limited solely to `policy.include.Replace+<single-service-file>` (with no `policy.Get` access and unable to write rules for other services) can probe arbitrary root-owned dom0 paths and leak tokens from other policy files (such as `30-user.policy`) or dom0 configuration files.
+  3. **Out-of-tree directory inclusion:** An authorized `policy.Replace` caller can commit `!include-dir /arbitrary/dir` for an empty or valid directory outside `/etc/qubes/policy.d`, which `PolicyCache` (`qrexec/policy/utils.py:76-92`) does not watch via inotify.
+
+- **Preconditions under Qubes OS defaults & unverified assumptions:**
+  Not reachable on an unmodified default Qubes OS installation where `/etc/qubes/policy.d/include/admin-policy-rwx` is empty and no qube has `policy.Replace` or `policy.include.Replace`. Reachable in opt-in restricted AdminVM or delegated policy-management setups (a supported use case referenced in `qubes_policy_editor.py:73`) where a qube is granted `policy.include.Replace+<single-service-include>` (for a file included via `!include-service <non-dom0-service> * include/<name>`) or `policy.Replace+<low-priority-file>` below `90-default.policy` / `90-admin-default.policy`. (Callers with unrestricted `policy.Replace *` are already warned in `90-admin-policy-default.policy` to be dom0-equivalent.) Note: whether `qubes-policy-admin` runs under `root` in a specific custom rule depends on no `user=` restriction being set in the rule granting `policy.*.Replace`.
+
+- **Decisive observation for verification:**
+  Invoke `PolicyAdmin(policy_dir).handle_request("policy.Replace", "95-test", b"any\n!include /path/to/secret\n")` (and `policy.include.Replace` on an include file referenced by `!include-service foo.Bar * include/foo`) with a temp file outside `policy_dir` containing a 5-token (or 3-token) secret line, and observe `PolicyAdminSyntaxException` carrying either `not a file: <resolved_path>` (for nonexistent/symlink targets) or verbatim secret tokens from the out-of-tree file in the error string. After fixing `ValidateParser` (and/or `AbstractFileSystemLoader.resolve_path` for `PolicyAdmin`) to reject paths whose resolved target is outside `self.policy_path`, the call must fail with a confinement error before calling `is_file()`/`is_dir()`/`open()`.
+
+- **Duplicate check:**
+  **New.** Absent from `<lanes>/qubeswave/history.tsv` and `<lanes>/qubeswave/ref/tracker/` (0 matches for `ValidateParser`, `resolve_path`, `policy.Replace`, or `!include` path traversal across all advisories and docs).
+
+- **`r43` parity:**
+  **Present in `r43`** with identical code at `<lanes>/qubeswave/trees/r43/qubes-core-qrexec/qrexec/policy/parser.py:1942-1963` (`AbstractFileLoader.resolve_filepath`), `1998-2016` (`AbstractDirectoryLoader.resolve_dirpath`), `2095-2101` (`AbstractFileSystemLoader.resolve_path`), and `2160-2174` (`ValidateParser.resolve_filepath`).
+
+- **Cross-repo variant check:**
+  - `qubesidx.py similar r44:qubes-core-qrexec/qrexec/policy/parser.py:AbstractFileSystemLoader.resolve_path` and `qubesidx.py query --tree r44 "pathlib resolve parent directory check path traversal"` identified:
+    - **Variant present:** `qubes-core-qrexec/qrexec/policy/parser_compat.py:193-195` (`Compat40Loader.resolve_path`) uses the identical unconfined `(self.legacy_path / included_path).resolve()` for legacy `!compat-4.0` `$include:` directives (not writable via `PolicyAdmin`, but unconfined on disk).
+    - **Checked clean:** `qubes-core-qrexec/qrexec/policy/admin.py:309-323` (`PolicyAdmin._get_path` properly enforces `^[a-z0-9_-]+$` and `path.parent != dir_path`); `qubes-core-admin/qubes/ext/custom_persist.py:57-60` (validates guest-side persistence paths with `os.path.isabs`); `qubes-core-admin/qubes/storage/kernels.py:238-243` (dom0-internal kernel directory existence check); `qubes-core-qrexec/qrexec/policy/parser.py:2370-2391` (`StringLoader.resolve_filepath`, in-memory dict only).
+
+- **Confidence:**
+  `medium` — the unconfined path resolution and verbatim error reflection are 100% confirmed in source on both `r44` and `r43`, and rated `medium` because reaching it requires opt-in delegation of `policy.Replace+<file>` or `policy.include.Replace+<file>` to a restricted AdminVM (not enabled in default `include/admin-policy-rwx`).
+
+---
+
+
+
+================ Q44-G-0090-02 (<lanes>/QF-Q44-G-0090/FINDINGS.md) ================
+## LEAD Q44-G-0090-02 | qubes-core-admin/qubes/app.py:988 | validate_kernel and Qubes.default_kernel allow path traversal and dom0 file-existence oracle
+
+- **Trust boundary & call chain:**
+  `GuiVM / management domain (with admin.property.Set+default_kernel) -> dom0 (qubesd)` and partially `paranoid backup-restore disposable (@tag:backup-restore-mgmt, with admin.vm.property.Set+kernel) -> dom0 (qubesd)`.
+  1. Path A (`default_kernel`, full traversal + arbitrary dom0 file-existence oracle): Caller with `admin.property.Set+default_kernel` (for example `sys-gui` / `sys-gui-gpu` configured with `admin-global-rwx` or a limited management domain) invokes `admin.property.Set+default_kernel` (`qubes/api/admin.py:359-380`). `property.sanitize()` (`qubes/__init__.py:380-414`) accepts all `string.printable` characters including `/` and `.`. `Qubes.default_kernel` (`qubes/app.py:1209-1213`) has **no `setter`** (unlike `QubesVM.kernel`), so `setattr(app, "default_kernel", newvalue)` fires `Qubes.on_property_pre_set_default_kernel` (`qubes/app.py:2137-2143`) -> **`validate_kernel(self, "default_kernel", newvalue)` (`qubes/app.py:988-1012`)**.
+  2. Path B (`vm.kernel`, partial `.`/`..` traversal): `@tag:backup-restore-mgmt` (allowed `admin.vm.property.Set *` on `@tag:backup-restore-in-progress` by default in `85-admin-backup-restore.policy:20`) calls `admin.vm.property.Set+kernel`. `_setter_kernel` (`qubes/vm/qubesvm.py:69-81`) rejects only `"/"`, permitting `"."` and `".."`, which pass straight into `validate_kernel(self, name, newvalue)` (`qubes/vm/qubesvm.py:1400-1403`).
+  3. If `default_kernel` is set to a traversed path containing a `vmlinuz` file, every VM inheriting `default_kernel` reads `self.kernel` without re-running `_setter_kernel`, propagating the untrusted path into `Storage.kernels_dir` (`qubes/storage/__init__.py:695-699`), `LinuxModules.kernels_dir`/`path`/`vmlinuz`/`initramfs` (`qubes/storage/kernels.py:55-80`), `QubesVM.kernel_path`/`initramfs_path` (`qubes/vm/qubesvm.py:2449-2458`), and `_default_kernelopts` (`qubes/vm/qubesvm.py:321-341`, which opens and reads `<kernels_dir>/default-kernelopts-{pci,nopci}.txt`).
+
+- **Attacker-controlled inputs, vulnerable code, and failure mode:**
+  Attacker controls the `kernel` string sent as payload to `admin.property.Set+default_kernel` (arbitrary printable ASCII including `/` and `..`) or `admin.vm.property.Set+kernel` (printable ASCII without `/`, including `.` and `..`).
+
+  Vulnerable code (`qubes-core-admin/qubes/app.py:988-1012` and `1209-1213`):
+  ```python
+  # qubes/app.py:988-1012
+  def validate_kernel(obj, property_name: str, kernel: str) -> None:
+      """Helper function to validate existence of specific kernel"""
+      if not kernel:
+          return
+      dirname = os.path.join(
+          qubes.config.qubes_base_dir,
+          qubes.config.system_path["qubes_kernels_base_dir"],
+          kernel,
+      )
+      if not os.path.exists(dirname):
+          raise qubes.exc.QubesPropertyValueError(
+              obj,
+              obj.property_get_def(property_name),
+              kernel,
+              "Kernel {!r} not installed".format(kernel),
+          )
+      for filename in ("vmlinuz",):
+          if not os.path.exists(os.path.join(dirname, filename)):
+              raise qubes.exc.QubesPropertyValueError(
+                  obj,
+                  obj.property_get_def(property_name),
+                  kernel,
+                  "Kernel {!r} not properly installed: "
+                  "missing {!r} file".format(kernel, filename),
+              )
+
+  # qubes/app.py:1209-1213
+      default_kernel = qubes.property(
+          "default_kernel",
+          load_stage=3,
+          doc="Which kernel to use when not overriden in VM",
+      )
+  ```
+
+  1. **Arbitrary dom0 file/directory existence oracle (running as `root` in `qubesd`):** Because `os.path.join("/var/lib/qubes", "vm-kernels", "/etc/shadow")` evaluates to `"/etc/shadow"` (and `"../../../../root/.ssh"` traverses out of `vm-kernels`), `validate_kernel` returns `"Kernel '<path>' not installed"` when `os.path.exists(path)` is `False` and `"Kernel '<path>' not properly installed: missing 'vmlinuz' file"` when `os.path.exists(path)` is `True` (it does not even check `os.path.isdir`, so regular files and directories alike are distinguished).
+  2. **Kernel directory escape:** If any directory outside `/var/lib/qubes/vm-kernels` on dom0 contains a file named `vmlinuz`, `validate_kernel` accepts the traversed/absolute path and persists it as `default_kernel`, causing VMs inheriting `default_kernel` to load `vmlinuz`/`initramfs`/`modules.img` and read `default-kernelopts-{pci,nopci}.txt` from that outside directory.
+  3. On `QubesVM.kernel` (`admin.vm.property.Set+kernel`), `_setter_kernel` only checks `"/" in value` (`qubesvm.py:77`), missing `"."` and `".."`, so `kernel=".."` resolves to `/var/lib/qubes` inside `validate_kernel`.
+
+- **Preconditions under Qubes OS defaults & unverified assumptions:**
+  - Under strict default Qubes OS (no GUI domain and no remote management VM), `include/admin-global-rwx` is empty, so `admin.property.Set+default_kernel` is allowed only to `dom0` itself; Path A therefore requires an opt-in GUI domain (`sys-gui`/`sys-gui-gpu`) or management domain granted `admin.property.Set` (or `admin-global-rwx`).
+  - Path B (`admin.vm.property.Set+kernel`) is reachable under default `85-admin-backup-restore.policy` from `@tag:backup-restore-mgmt`, but `_setter_kernel` blocks `"/"`, limiting Path B to `"."` and `".."` (resolving to `/var/lib/qubes/vm-kernels` and `/var/lib/qubes`, neither of which contains `vmlinuz` by default).
+  - Unverified assumption: whether any default dom0 directory outside `/var/lib/qubes/vm-kernels` contains a literal `vmlinuz` file; even if none does, the root-privileged dom0 file-existence oracle works unconditionally for any caller with `admin.property.Set+default_kernel`.
+
+- **Decisive observation for verification:**
+  Invoke `admin.property.Set+default_kernel` (or call `app.default_kernel = ...`) with `"/etc/shadow"` vs `"/etc/nonexistent_probe_xyz"` and `"../../../../etc/shadow"`. Observe that `validate_kernel` raises `QubesPropertyValueError` with `"missing 'vmlinuz' file"` for existing dom0 files/directories and `"not installed"` for non-existing paths, and accepts `"/tmp/<testdir>"` when `<testdir>/vmlinuz` exists, setting `vm.kernel_path` and `vm.kernelopts` lookup to `/tmp/<testdir>`.
+
+- **Duplicate check:**
+  Checked `<lanes>/qubeswave/history.tsv` and `<lanes>/qubeswave/ref/tracker/`: **0 hits** for `validate_kernel`, `_setter_kernel`, or `default_kernel` path traversal / dom0 path-existence oracle. This is a **new** finding.
+
+- **Presence in `r43`:**
+  **Yes.** Identical `validate_kernel` (`r43/qubes-core-admin/qubes/app.py:711-735`) and identical setter-less `default_kernel` (`r43/qubes-core-admin/qubes/app.py:884-888`).
+
+- **Cross-repo variant check (`qubesidx.py`):**
+  - `qubesidx.py similar r44:qubes-core-admin/qubes/app.py:validate_kernel` (top 10):
+    - `_setter_kernel` (`qubes/vm/qubesvm.py:69-81`): blocks `"/"`, misses `"."` and `".."` (related weakness noted above).
+    - `Storage.kernels_dir` (`qubes/storage/__init__.py:684-699`), `QubesVM.kernel_path` (`qubesvm.py:2431-2449`), `LinuxModules.verify` / `_check_path` (`qubes/storage/kernels.py:148-150,238-243`): downstream consumers of `vm.kernel` that blindly `os.path.join` with no traversal check, relying entirely on `validate_kernel` / `_setter_kernel`.
+    - `LinuxKernel.included_in` (`kernels.py:217-222`), `QubesVM.is_kernel_from_vm` (`qubesvm.py:2460-2469`), `Qubes.on_property_pre_reset_default_kernel` (`app.py:2145-2154`): clean.
+  - `qubesidx.py query --tree r44 "os.path.join untrusted property path traversal os.path.exists kernel directory"` (top 10):
+    - `qubes/storage/file.py:_check_path` (line 678): checks volume image paths constructed from validated VM names — clean.
+    - `qubes/ext/custom_persist.py:_check_value_path` (line 57): explicitly validates `os.path.isabs` for guest-side bind-dirs paths — distinct semantics.
+    - `qubes-core-qubesdb/client/qdb-client.c:verify_path` (line 363): strict character allowlist `[a-zA-Z0-9_/.:@-]` — clean.
+    - `qubes-core-agent-linux/app-menu/qubes-session-autostart:check_file_existence`, `qubes-desktop-linux-common/qubesappmenus/__init__.py:Appmenus._directory_path`, `QubesVM.dir_path`: checked; not kernel-validation siblings.
+
+- **Confidence:** `medium` — Unambiguous missing path-containment validation in `validate_kernel` and missing `_setter_kernel` on `Qubes.default_kernel`, giving a verified dom0 file-existence oracle and kernel-dir escape to any `admin.property.Set+default_kernel` caller; rated `medium` rather than `high` because under strict defaults without an opt-in GUI/management domain, `admin.property.Set` is restricted to `dom0`, while `@tag:backup-restore-mgmt` is constrained to `vm.kernel` where `_setter_kernel` blocks `"/"`.
+
+---
+
+
+
+================ Q44-G-0054-01 (<lanes>/QF-Q44-G-0054/FINDINGS.md) ================
+## LEAD Q44-G-0054-01 | qubes-core-qubesdb/daemon/buffer.c:63 | Signed 32-bit integer overflow in buffer_append() skips reallocation and causes OOB heap write in dom0 qubesdb-daemon
+
+- **Trust boundary and call chain:** `guest -> dom0` (compromised AppVM, DispVM, TemplateVM, USBVM, or NetVM attacking its per-VM root `qubesdb-daemon` in dom0).
+  - `qubes-core-qubesdb/daemon/db-daemon.c:542` `mainloop()` -> `qubes-core-qubesdb/daemon/db-cmds.c:707` `handle_vchan_data()` -> `db-cmds.c:465` `handle_rm()` (`db-cmds.c:484`) or `db-cmds.c:405` `handle_write()` (`db-cmds.c:445`) or `db-cmds.c:553` `handle_multiread()` (`db-cmds.c:585,587`) -> `db-cmds.c:162` `write_vchan_or_client()` (`db-cmds.c:201,222`) -> `qubes-core-qubesdb/daemon/buffer.c:61` `buffer_append()` (`buffer.c:63,64,78,79`).
+  - Secondary path for local dom0 watch clients: guest `QDB_CMD_WRITE`/`QDB_CMD_RM` -> `db-core.c:236` `qubesdb_fire_watches()` (`db-core.c:254`) -> `db-cmds.c:332` `write_client_buffered()` (`db-cmds.c:345,364`) -> `buffer.c:61` `buffer_append()`.
+- **Attacker control, vulnerable code, and failure mode:**
+  - By stalling reads from its 4 KiB dom0->guest vchan ring while sending valid `QDB_CMD_RM` (for any nonexistent path) or `QDB_CMD_WRITE` requests, the guest causes dom0's `qubesdb-daemon` to append 72-byte `struct qdb_hdr` replies (containing up to 63 guest-controlled path bytes) into `d->vchan_buffer` without bound, and can also advance `b->data_offset` arbitrarily by reading any prefix of bytes from the vchan ring (`buffer_substract()` at `db-cmds.c:207`).
+  - Vulnerable definitions in `qubes-core-qubesdb/daemon/buffer.h:31-36`:
+    ```c
+    struct buffer {
+        char *buffer;
+        int buffer_size;
+        int data_offset;
+        int data_count;
+    };
+    ```
+  - Vulnerable code in `qubes-core-qubesdb/daemon/buffer.c:61-81`:
+    ```c
+    int buffer_append(struct buffer *b, char *buf, int size)
+    {
+        if (size + b->data_offset + b->data_count > b->buffer_size) {
+            int newsize = b->data_count + size + BUFFER_SIZE_MIN;
+            char *newbuf;
+            newbuf = malloc(newsize);
+            if (!newbuf) {
+                perror("malloc");
+                return 0;
+            }
+            memcpy(newbuf, b->buffer + b->data_offset, b->data_count);
+            buffer_secure_zero(b->buffer, b->buffer_size);
+            free(b->buffer);
+            b->buffer = newbuf;
+            b->buffer_size = newsize;
+            b->data_offset = 0;
+        }
+        memcpy(b->buffer + b->data_offset + b->data_count, buf, size);
+        b->data_count += size;
+        return 1;
+    }
+    ```
+  - All three buffer fields (`buffer_size`, `data_offset`, `data_count`) and `size` are signed 32-bit `int`. If `b->buffer_size` reaches just below `INT_MAX` (for example `2,147,483,644`, allocated cleanly from `b->data_count = 2,147,475,380` + `size = 72` + `BUFFER_SIZE_MIN = 8192`) and subsequent appends bring `b->data_offset + b->data_count` within `size` bytes of `INT_MAX` (for example `2,147,483,588`, with 56 bytes free in `b->buffer`):
+    1. At `buffer.c:63`, `size + b->data_offset + b->data_count` (`72 + 2,147,483,588 = 2,147,483,660`) overflows signed 32-bit `int` (UB in C; wraps to `-2,147,483,636` in two's complement).
+    2. Because `-2,147,483,636 > 2,147,483,644` is false, reallocation is skipped.
+    3. At `buffer.c:78`, `(b->buffer + b->data_offset) + b->data_count` evaluates in 64-bit pointer arithmetic without wrapping, and `memcpy()` writes 72 bytes starting 56 bytes before the end of `b->buffer` — a 16-byte heap buffer overflow write.
+    4. If `b->data_offset == 0`, `b->data_count += 72` (`buffer.c:79`) wraps `data_count` to `-2,147,483,636`, causing the next `buffer_append()` to write ~2 GiB before `b->buffer`, or causing `write_vchan_or_client()` (`db-cmds.c:190-207`) to see a truthy negative `buf_datacount`, pass it sign-extended to `size_t` into `vchan_write_nonblock()`, and hit `assert(count <= b->data_count)` (`buffer.c:95`) aborting dom0's daemon.
+    5. Worse, if the guest first drained any non-zero prefix from the vchan so `b->data_offset > 0` (for example `data_offset = 647,483,600`, `data_count = 1,500,000,000`, `buffer_size = 2,147,483,640`), `b->data_count += 72` stays positive (`1,500,000,072`) while `size + b->data_offset + b->data_count` remains wrapped negative on every subsequent append, producing an arbitrarily long linear out-of-bounds heap overwrite past the end of the `mmap()`-backed `b->buffer` allocation with attacker-controlled `hdr->path` (or DB value) bytes.
+- **Preconditions under Qubes OS defaults and unverified assumptions:**
+  - Any compromised guest can reach `buffer_append()` on its dom0 `qubesdb-daemon` (started as root by `qubesd` at `qubes-core-admin/qubes/vm/qubesvm.py:2656-2660` with no systemd `MemoryMax` cap).
+  - Practical barrier on default Qubes OS installs (`dom0_mem=max:4096M` plus swap): reaching `b->buffer_size ~= 2 GiB` requires ~4 GiB of backed virtual memory in dom0 during the final reallocation (both old and new ~2 GiB buffers are live simultaneously and touched by `memcpy` + `explicit_bzero`) without dom0 OOM-killing `qubesdb-daemon` first, AND surviving ~262,144 linear `+8 KiB` reallocations totaling ~512 TiB of `memcpy` + `explicit_bzero` (hours of dom0 CPU time).
+  - Unverified assumption: whether an adjacent writable mapping sits immediately above a ~2 GiB glibc `mmap` chunk in Fedora 41/44 dom0's `qubesdb-daemon` address space versus hitting an unmapped page (SIGSEGV).
+- **Decisive verification observation:**
+  - In a standalone unit test built with `-fsanitize=address,undefined` linking `daemon/buffer.c`, construct a `struct buffer` whose `buffer_size`, `data_offset`, and `data_count` sit just below `INT_MAX` (e.g., `buffer_size = INT_MAX - 7`, `data_offset = 1000`, `data_count = INT_MAX - 1020`, using a small backing buffer only for the bounds-check arithmetic test or on a 64-bit host with sufficient virtual memory for full backing), call `buffer_append(b, payload, 72)`, and observe: before fix, UBSan reports signed integer overflow at `buffer.c:63`, reallocation is skipped, and ASan reports a heap-buffer-overflow WRITE at `buffer.c:78` (while `b->data_count` remains positive); after switching `struct buffer` sizes to `size_t` with overflow checks and a hard maximum buffer size cap, `buffer_append()` rejects the append cleanly with return `0` and zero OOB writes.
+- **Duplicate check (`history.tsv` and `ref/tracker/`):**
+  - Not in any QSB. Previously patched internally in tracker patches `patches/verified/saturation/s6-ipc-unpacker-usb-auth/qubes-core-qubesdb-*.patch` ("guard buffer_append() against signed int overflow") and `patches/verified/ecosystem-xenstored-20261211/12-qubes-core-qubesdb-zero-freed-entries-and-slack.patch` (first revision of `QubesOS/qubes-core-qubesdb#89`), and mentioned briefly in `audit/phase1/qubesdb.md` item 4.
+  - **Still unfixed upstream and dropped from our open PRs:** `QubesOS/qubes-core-qubesdb#89` rev2 (`GITHUB-SNAPSHOT/QubesOS__qubes-core-qubesdb__89.diff`) dropped all `buffer.c` edits, and `QubesOS/qubes-core-qubesdb#88` rev2 (`QubesOS__qubes-core-qubesdb__88.diff`) dropped all `vchan_buffer` caps. Open PR `QubesOS/qubes-core-qubesdb#80` (`starius`) would eliminate reachability via a 16 MiB cap and `size_t` helpers, but remains unmerged. The `data_offset > 0` continuous linear OOB overwrite behavior was not previously noted.
+- **Comparison with `r43`:** Present and byte-identical in `<lanes>/qubeswave/trees/r43/qubes-core-qubesdb/daemon/buffer.c` and `buffer.h`.
+- **Cross-repo variant check (`qubesidx.py similar` and `qubesidx.py query`):**
+  - `qubesidx.py similar r44:qubes-core-qubesdb/daemon/buffer.c:buffer_append` top hits checked:
+    - `r44:qubes-core-qrexec/libqrexec/buffer.c:buffer_append` (score 0.8884): **not vulnerable** — enforces `BUFFER_LIMIT = 50000000` (`#if BUFFER_LIMIT >= INT_MAX / 2 #error`), checks `len < 0 || len > BUFFER_LIMIT`, and uses `__builtin_add_overflow()` in `limited_malloc()`.
+    - `r44:qubes-gui-daemon/gui-common/double-buffer.c:double_buffer_append` (score 0.8855): **not vulnerable to `INT_MAX` overflow** — enforces `(unsigned)size > BUFFER_SIZE_MAX` and `newsize > BUFFER_SIZE_MAX` where `BUFFER_SIZE_MAX = 10000000` (`<< INT_MAX`), exiting before overflow can occur.
+  - `qubesidx.py query --tree r44 'unbounded buffer append signed integer overflow malloc reallocation memcpy'` top hits checked: same two sibling buffer implementations (`double_buffer_append` score 0.7632, `libqrexec/buffer.c` `limited_malloc`/`buffer_append` scores 0.7571/0.7168) plus `qubes-core-qrexec/libqrexec/exec.c:memdupnul` (score 0.6549, unrelated single-string allocator). No other unguarded `int`-overflowing append variant found in `r44`.
+- **Confidence:** `medium` — the signed 32-bit `int` overflow skipping reallocation into an OOB heap write is mathematically certain in both `r44` and `r43`, and the guest controls `d->vchan_buffer` growth and `data_offset`, but practical exploitation on default Qubes OS dom0 (`maxmem=4096M`) is heavily constrained by the ~4 GiB peak RAM/swap requirement and hours of quadratic reallocation time before reaching `INT_MAX`.
+
+---
+
+
+
+================ Q44-G-0074-01 (<lanes>/QF-Q44-G-0074/FINDINGS.md) ================
+## LEAD Q44-G-0074-01 | qubes-app-linux-input-proxy/src/input-proxy-sender.c:97 | Unfiltered reverse evdev injection from remote receiver allows compromised sys-gui-gpu to inject persistent kernel-autorepeat keystrokes/power events and hardware callbacks into dom0
+
+### Trust boundary and call chain
+- **Trust boundary:** `GuiVM (sys-gui-gpu) -> dom0` (specifically, a compromised opt-in `sys-gui-gpu` GUI domain — especially one configured with restricted Admin API permissions `ro`/none rather than `rwx`, or even before full takeover — attacking the `dom0` kernel/VT/logind input subsystem through the qrexec stdin pipe of `dom0`'s root `input-proxy-sender` process).
+- **Exact call chain:**
+  1. In a `sys-gui-gpu` setup (`qvm/sys-gui-gpu.sls:16,40,51-53`), dom0 installs `qubes-input-proxy-sender`, sets `/etc/qubes/input-proxy-target` to `TARGET_DOMAIN=sys-gui-gpu`, and sets the `input-dom0-proxy` feature on `sys-gui-gpu`.
+  2. When `sys-gui-gpu` starts (or when local input devices appear via `qubes-rpc/qubes-input-proxy.rules:17`), `qubes-core-admin/qubes/ext/gui.py:231-234` runs `/usr/bin/qubes-input-trigger --all --dom0`, which starts `qubes-input-sender-keyboard@eventN.service` (or `-mouse@`, `-tablet@`, `-keyboard-mouse@`) as `root` in `dom0`.
+  3. The systemd unit invokes `/usr/bin/qubes-input-sender qubes.InputKeyboard... /dev/input/eventN sys-gui-gpu` (`qubes-rpc/qubes-input-sender:15`), which runs:
+     `/usr/bin/qrexec-client -d "$TARGET_DOMAIN" -l "/usr/bin/input-proxy-sender $EVENT_FILE" "DEFAULT:QUBESRPC $SERVICE_RPC dom0"`.
+  4. `qrexec-client` runs `/usr/bin/input-proxy-sender /dev/input/eventN` as `root` in `dom0`, connecting `fd 0` (stdin) and `fd 1` (stdout) directly to the qrexec RPC endpoint inside `sys-gui-gpu`.
+  5. `input-proxy-sender.c:main()` (`157-189`) opens `/dev/input/eventN` `O_RDWR`, grabs it exclusively (`ioctl(fd, EVIOCGRAB, 1)` at line `170`), calls `send_caps(fd)` (`175`), masks `EV_LED` echo via `ignore_led_events(fd)` (`186`), and enters `process_events(fd)` (`189`).
+  6. `process_events()` (`126-131`) polls `fd 0` (remote `sys-gui-gpu` output) and dispatches every 24-byte `struct input_event` directly to `pass_event(0, fd)` (`97-117`), which writes the unvalidated struct directly to `dom0`'s `/dev/input/eventN` (`111`).
+  7. In the `dom0` Linux kernel, `evdev_write()` calls `input_inject_event(&evdev->handle, event.type, event.code, event.value)`. Because `input-proxy-sender` itself holds `dev->grab == &evdev->handle`, `input_inject_event()` accepts **all** event types supported by the physical device (`input_handle_event()`).
+
+### Attacker-controlled input, vulnerable code, and failure mode
+- **What the attacker controls:** Any code running as the receiver process inside `sys-gui-gpu` (or any attacker who compromises `sys-gui-gpu` and replaces/intercepts `qubes.InputKeyboard`/`qubes.InputMouse`/`qubes.InputTablet`) controls the exact stream of 24-byte `struct input_event` packets (`time`, `type`, `code`, `value`) written to the qrexec channel, as well as the timing of EOF on that channel.
+- **Vulnerable code (`qubes-app-linux-input-proxy/src/input-proxy-sender.c:97-143`):**
+  ```c
+  int pass_event(int src_fd, int dst_fd) {
+      int rc;
+      struct input_event ev;
+
+      rc = read_all(src_fd, &ev, sizeof(ev));
+      if (rc == 0)
+          return 0;
+      /* treat device disconnect as EOF */
+      if (rc == -1 && errno == ENODEV)
+          return 0;
+      if (rc == -1) {
+          perror("read");
+          return -1;
+      }
+      rc = write_all(dst_fd, &ev, sizeof(ev));
+      if (rc == -1) {
+          perror("write");
+          return -1;
+      }
+      return rc;
+  }
+
+  int process_events(int fd) {
+      struct pollfd fds[] = {
+          { .fd = 0,  .events = POLLIN, },
+          { .fd = fd, .events = POLLIN, }
+      };
+      int rc = 0;
+
+      while ((rc=poll(fds, 2, -1)) > 0) {
+          if (fds[0].revents) {
+              rc = pass_event(0, fd);
+              if (rc <= 0)
+                  return rc;
+          }
+          if (fds[1].revents) {
+              rc = pass_event(fd, 1);
+              if (rc <= 0)
+                  return rc;
+          }
+      }
+  ```
+- **What goes wrong:**
+  Unlike `input-proxy-receiver.c:validate_and_forward_event()` (which enforces a strict per-type/per-code allowlist), `input-proxy-sender.c` reuses the same unfiltered `pass_event()` helper in both directions. Only `EV_LED` (and `EV_SYN/SYN_REPORT`) feedback from a keyboard receiver should ever flow from `fd 0` back to the physical device `fd` (and nothing at all for mice/tablets). Because `pass_event(0, fd)` filters nothing:
+  1. **Post-ungrab persistent keystroke / power-key injection into dom0 (`EV_KEY` + `EV_REP` + EOF):** On any dom0 keyboard using kernel software autorepeat (`dev->timer.function == input_repeat_key`, which Linux `input_register_device()` enables automatically whenever `EV_REP` is set and the driver leaves `rep[REP_DELAY]==0 && rep[REP_PERIOD]==0` — true for all USB/I2C-HID keyboards via `hid-input.c`, VirtIO/Xen virtual keyboards, and `atkbd.softrepeat=1`), `sys-gui-gpu` can write:
+     - `(EV_REP, REP_DELAY, 1)` and `(EV_REP, REP_PERIOD, 10)` (optional, tunes timer),
+     - `(EV_KEY, <code>, 1)` followed by `(EV_SYN, SYN_REPORT, 0)` (which sets `dev->key[<code>]`, sets `dev->repeat_key = <code>`, and arms `dev->timer` via `input_start_autorepeat()`),
+     - and immediately close stdout (EOF on sender's `fd 0`).
+     `input-proxy-sender` receives EOF at line `102`, exits `process_events()`, and executes `ioctl(fd, EVIOCGRAB, 0)` at line `192` (`input_release_device()`), clearing `dev->grab = NULL` **without** clearing `dev->key` or cancelling `dev->timer` (and `dev->users` stays `>= 1` because dom0's `kbd_handler` / `systemd-logind` keep the device open). When `dev->timer` (`input_repeat_key()`) fires milliseconds later with `dev->grab == NULL`, the dom0 kernel delivers `(EV_KEY, <code>, 2)` + `(EV_SYN, SYN_REPORT, 0)` to all dom0 input handlers:
+     - **`systemd-logind` (`src/login/logind-button.c:215`):** checks `if (ev.type == EV_KEY && ev.value > 0)` (explicitly matching `value == 2`) for `KEY_POWER`, `KEY_POWER2`, `KEY_SLEEP`, `KEY_SUSPEND`, and `KEY_RESTART`. If the forwarded dom0 keyboard advertises `KEY_POWER`/`KEY_SLEEP` (standard on HID/consumer-control keyboards), `sys-gui-gpu` can immediately shut down, suspend, or reboot dom0 (persistent host DoS).
+     - **dom0 Linux VT (`drivers/tty/vt/keyboard.c:1471-1556`):** `kbd_keycode()` accepts `down == 2` (`rep = true`) for `k_unicode`/`k_self` (when `VC_REPEAT` is set, the kernel default), `k_spec` (including `fn_boot_it` / `fn_SAK` / console switching if reachable by a single key), and `k_cons`, continuously injecting repeated keypresses into dom0's foreground VT until a physical key is pressed or released.
+  2. **Unfiltered `INPUT_PASS_TO_ALL` hardware/driver callbacks while grabbed (`EV_REP`, `EV_SND`, `EV_MSC`, `EV_FF`, `EV_PWR`, `EV_SYN/SYN_CONFIG`):** Even on PS/2 `atkbd` (which uses hardware repeat by default and does not arm `input_repeat_key`), `input_get_disposition()` gives `EV_REP`, `EV_SND`, `EV_MSC`, `EV_FF`, `EV_PWR`, and `EV_SYN/SYN_CONFIG` disposition `INPUT_PASS_TO_ALL`, invoking `dev->event()` directly on dom0's physical input driver while grabbed (e.g., reprogramming PS/2 hardware repeat rate via `atkbd_event`, driving PC speaker/keyboard sound via `EV_SND`, or invoking HID/FF/PWR driver callbacks).
+  3. **Unfiltered event echo / CPU & pipe flooding:** Because `ignore_led_events()` (`77-95`) only sets an `EV_LED` mask via `EVIOCSMASK`, any other event type (`EV_KEY`, `EV_REL`, `EV_ABS`, `EV_MSC`, `EV_SW`, `EV_SND`) written by `sys-gui-gpu` to `fd 0` is echoed by the kernel right back into `input-proxy-sender`'s evdev client buffer and sent back to `fd 1`, and leaves stale bits set in `dev->key` / `dev->sw` / `dev->absinfo` in dom0 after `input-proxy-sender` exits.
+
+### Preconditions under Qubes OS defaults and unverified assumptions
+- **Not reachable under standard default Qubes OS (dom0 as GUI domain):** In the default installation (`dom0` is GUI domain and `sys-usb` runs `input-proxy-sender`), the trust direction is `sys-usb (lower trust, sender) -> dom0 (higher trust, receiver)`, so dom0 is the receiver and is already trusted over `sys-usb`.
+- **Preconditions for `GuiVM -> dom0` impact:**
+  1. Opt-in `sys-gui-gpu` GUI domain is enabled (`qubesctl state.sls qvm.sys-gui-gpu`, setting `input-dom0-proxy: true` and `/etc/qubes/input-proxy-target` = `TARGET_DOMAIN=sys-gui-gpu`), so `input-proxy-sender` runs as `root` in `dom0` connected to `sys-gui-gpu`.
+  2. For privilege-boundary escalation beyond existing permissions, `sys-gui-gpu` is configured with restricted Admin API permissions (e.g., `admin-global-permissions: 'ro'` or removed, as documented in Qubes GUI domain docs and audited in tracker advisories 84/89/92); under default `sys-gui-gpu` pillar (`admin-global-permissions: 'rwx'`), `sys-gui-gpu` already has broad admin rights.
+  3. For the post-ungrab `input_repeat_key` injection into dom0 `kbd_handler` / `systemd-logind`: the dom0 physical input device forwarded by `input-proxy-sender` must use Linux kernel software autorepeat (`EV_REP` with `dev->timer.function == input_repeat_key`, e.g., USB/I2C-HID keyboard attached to dom0, VirtIO/Xen keyboard, or `atkbd.softrepeat=1`). On classic PS/2 `atkbd` with `softrepeat=0`, `dev->timer.function` is `NULL`, so post-ungrab autorepeat does not fire (only `EV_REP`/`EV_MSC`/`dev->key` state mutation applies).
+  4. **Unverified assumption (source-review only):** Exact live interaction between `systemd-logind`'s `HandlePowerKey` / `button_dispatch` and `ev.value == 2` on Fedora 41 dom0, and whether any dom0 service in `sys-gui-gpu` mode keeps `systemd-logind` or a VT shell active on the forwarded keyboard, has been verified by reading Linux v6.12 (`drivers/input/evdev.c`, `drivers/input/input.c`, `drivers/tty/vt/keyboard.c`) and systemd v256 (`src/login/logind-button.c`) source code, but has not been executed on a live Qubes host.
+
+### Decisive observation for verification testing
+- Attach a soft-repeat keyboard device (such as a `uinput` or HID keyboard with `EV_KEY` including `KEY_A` and `KEY_POWER`, and `EV_REP` enabled with default `0/0` so Linux enables `input_enable_softrepeat`) and a second non-grabbing observer reading that same `/dev/input/eventN` (simulating dom0's `kbd_handler` or `systemd-logind`).
+- Start `input-proxy-sender /dev/input/eventN` connected to a test peer on stdin/stdout.
+- From the peer (writing to `input-proxy-sender`'s stdin), send `(EV_KEY, KEY_POWER, 1)` (or `(EV_KEY, KEY_A, 1)`) followed by `(EV_SYN, SYN_REPORT, 0)` and immediately close the peer's stdout (EOF) so `input-proxy-sender` ungrabs and exits.
+- **Pre-fix observation:** After `input-proxy-sender` exits and releases `EVIOCGRAB`, the observer receives repeated `(EV_KEY, KEY_POWER, 2)` (or `(EV_KEY, KEY_A, 2)`) + `(EV_SYN, SYN_REPORT, 0)` events generated by the kernel's `input_repeat_key` timer even though no physical key was ever pressed and the sender holds no grab. Similarly, sending `(EV_REP, REP_DELAY, 500)` mutates `EVIOCGREP` on the host device.
+- **Post-fix observation:** Restricting the reverse path (`fd 0 -> fd`) in `input-proxy-sender.c` to allow only `EV_LED` (and `EV_SYN`/`SYN_REPORT`, and only when the device supports `EV_LED` / keyboard mode) drops `EV_KEY`, `EV_REP`, `EV_SND`, `EV_PWR`, `EV_FF`, `EV_MSC`, etc., so the observer sees zero injected repeat events after disconnect and `EVIOCGREP` remains unchanged.
+
+### Duplicate check
+- Checked `<lanes>/qubeswave/history.tsv` and `<lanes>/qubeswave/ref/tracker/` (`advisories/`, `patches/`, `docs/`, `work/`):
+  - Prior tracker advisories 32 and 50 only cover `input-proxy-receiver.c`, `qubes-rpc/input-proxy-arg`, `qubes-rpc/qubes-input-sender`, and `fuzz/input-proxy-receiver_fuzzer.c`.
+  - `ref/tracker/work/EXP-U10/covered-clean.md` and `work/ENTRY-GUI-AUDIO-20261217/INVENTORY.md` classified `input-proxy-sender.c` solely as "device to USB qube, not a dom0 boundary" and did not evaluate the `sys-gui-gpu -> dom0` reverse-channel boundary.
+  - **Status:** New (not previously reported or patched in `history.tsv` or `ref/tracker/`).
+
+### Comparison with r43 tree
+- `qubes-app-linux-input-proxy` is not present in `<lanes>/qubeswave/trees/r43/` (the `r43` snapshot contains 11 core repos and excludes `qubes-app-linux-input-proxy`). However, per `ref/tracker/patches/verified/post-saturation/p5-ipc-userspace/README.md` and `ref/tracker/work/EXP-U38/inventory/source-packages.tsv`, Qubes R4.3 ships the same upstream `qubes-input-proxy 1.0.47` source package, so R4.3 is affected identically.
+
+### Cross-repo variant check
+- Ran `qubesidx.py similar` on `r44:qubes-app-linux-input-proxy/src/input-proxy-sender.c:pass_event` and `process_events`, plus `qubesidx.py query --tree r44` for `"forward raw input_event from remote peer stdin to evdev device without event type filtering"` and `"poll stdin and device fd bidirectional forward pass_event without filtering remote input"`.
+- Checked top hits across the `r44` tree:
+  1. `qubes-app-linux-input-proxy/src/input-proxy-receiver.c:process_events` (`427-455`) and `validate_and_forward_event` (`313-425`): checked — `input-proxy-receiver` routes **both** directions (`0 -> fd` and `fd -> 1`) through `validate_and_forward_event()`, which strictly allowlists `ev.type` and `ev.code` against `opt->caps` (rejecting `EV_REP`, `EV_FF`, `EV_PWR`, and disallowed keys/events). Not affected by the missing-filter bug.
+  2. `qubes-core-qrexec/libqrexec/process_io.c:qrexec_process_io` (`93-407`) and `libqrexec/txrx-vchan.c:ppoll_vchan` (`32-50`): generic opaque byte-stream transport layer for qrexec; does not interpret or write kernel `evdev` events.
+  3. `qubes-gui-daemon/gui-common/txrx-vchan.c:wait_for_vchan_or_argfd_once` (`110-140`): vchan/fd poll helper only.
+  4. `qubes-app-linux-input-proxy/qubes-rpc/qubes-input-sender` (`3-20`) and `qubes-input-trigger`: shell/Python wrappers that launch `input-proxy-sender` in dom0 for `sys-gui-gpu` (confirming reachability; no separate event-forwarding loop).
+- No other repo in `r44` implements an evdev reverse-forwarding loop.
+
+### Confidence
+- **Medium:** The missing reverse-direction event filter in `input-proxy-sender.c:pass_event()` / `process_events()` and the Linux kernel `evdev_write()` -> `input_inject_event()` -> `input_start_autorepeat()` / `input_repeat_key()` + `systemd-logind` `ev.value > 0` mechanisms are directly confirmed in source code (exact lines quoted above). Confidence is rated `medium` rather than `high` because (a) the `GuiVM -> dom0` boundary requires opt-in `sys-gui-gpu` with restricted Admin API permissions (`ro`/none) rather than the default dom0-GUI installation, (b) post-ungrab `input_repeat_key` injection requires a soft-repeat dom0 keyboard (HID/USB/VirtIO or `atkbd.softrepeat=1`), whereas default PS/2 `atkbd` only exposes `EV_REP`/`dev->key`/driver callbacks, and (c) live dom0 verification with `sys-gui-gpu` has not yet been run.
+
+
+================ Q44-G-0086-02 (<lanes>/QF-Q44-G-0086/FINDINGS.md) ================
+## LEAD Q44-G-0086-02 | qubes-vmm-xen-stubdom-linux/rootfs/init:139 | Unanchored ifname= parsing matches guest boot-mode.kernelopts and injects grep options
+
+- **Trust boundary & call chain:**
+  - Boundary: `guest -> stubdom` (compromised `StandaloneVM` or `TemplateVM` running in HVM mode with a dom0 kernel injecting into stubdomain `rootfs/init` argument parsing).
+  - Call chain: guest calls `qubes.FeaturesRequest` (`90-default.policy:25: qubes.FeaturesRequest * @anyvm dom0 allow`) -> `qubes-core-admin/qubes/api/misc.py:42-80` (`qubes_features_request`, allows charset `[A-Za-z0-9\-.,_= ]` at line 69) -> `qubes-core-admin/qubes/ext/core_features.py:123-186` (accepts `boot-mode.kernelopts.<mode>` and `boot-mode.active=<mode>` for any VM without a `template` attribute, i.e., `StandaloneVM` or `TemplateVM`) -> `qubes-core-admin/qubes/vm/qubesvm.py:1155-1170` (`bootmode_kernelopts`) -> `qubes-core-admin/templates/libvirt/xen.xml:63-73` (`<cmdline>...{{ vm.bootmode_kernelopts }}</cmdline>`) -> `libxl` writes `-append` and `<cmdline>` to `$vm_path/image/dm-argv/*` -> `qubes-vmm-xen-stubdom-linux/rootfs/init:21,139-148` -> `qubes-vmm-xen-stubdom-linux/rootfs/qemu-ifup:3-7`.
+- **Attacker control, vulnerable code, and root cause:**
+  - A compromised `StandaloneVM` or `TemplateVM` controls `boot-mode.kernelopts.<mode>` using any characters in `[A-Za-z0-9\-.,_= ]` (which includes `ifname=`, `-`, spaces, and `,`).
+  - Vulnerable code (`qubes-vmm-xen-stubdom-linux/rootfs/init:137-149`):
+    ```sh
+    (
+    set +x
+    if [ $(echo "$dm_args" | grep -cim1 "ifname=") -eq 1 ]; then
+        VIFNAME=$(echo "$dm_args" | sed -n -e 's/^.*ifname=//p' | sed -n -e 's/,.*$//p')
+        while true; do
+            if [ $(ip link | grep -cim1 "$VIFNAME") -eq 1 ]; then
+                break
+            fi
+            sleep 0.1
+        done
+        /etc/qemu-ifup "$VIFNAME"
+    fi
+    ) &
+    ```
+  - What goes wrong:
+    1. Neither `grep -cim1 "ifname="` nor `sed -n -e 's/^.*ifname=//p'` restricts matching to the `-netdev` argument, so `ifname=...` inside the guest-controlled `-append` kernel command line matches.
+    2. When the HVM has a NIC (`-netdev ...,ifname=vifX.0-emu,...`), `grep -cim1` still prints `1` (due to `-m1`), while `sed` produces a two-line `$VIFNAME` (`<guest_token>\nvifX.0-emu`). BusyBox `grep` matches newline-separated patterns as OR alternatives (matching `vifX.0-emu` and exiting the wait loop), and `/etc/qemu-ifup "$VIFNAME"` fails with an invalid interface name containing a newline, breaking emulated-NIC bridging.
+    3. When the HVM has `netvm=None` (no `-netdev` in `dm-argv`), `$VIFNAME` is solely the guest-controlled substring after `ifname=` up to `,`. Line 142 passes `"$VIFNAME"` to `grep -cim1 "$VIFNAME"` without `--`, allowing `grep` option injection (e.g., `-v`, `-e`, `-f`), and when `grep` outputs `1` (e.g., `ifname=lo,`), `/etc/qemu-ifup "$VIFNAME"` executes `ip link set "lo" down`, changes its MAC to `fe:ff:ff:ff:ff:fd`, flushes `127.0.0.1`, and attempts `brctl addif br0 "lo"`.
+    4. Note on impact limit: `qemu-ifup:3-7` double-quotes `"$1"` on every command and `qubes/api/misc.py:69` excludes `/` and shell metacharacters, so no shell command execution occurs in the stubdomain; impact is limited to `grep` option injection and stubdomain-local interface disruption/DoS (`StandaloneVM` affects only its own stubdom; a compromised `TemplateVM` already controls the root filesystem of AppVMs derived from it).
+- **Preconditions & assumptions:**
+  - Preconditions under Qubes OS defaults: an HVM `StandaloneVM` (or `TemplateVM` whose derived AppVMs run as HVM) configured with a dom0-provided `kernel` (`vm.kernel != ''`) so `xen.xml:63` emits `<cmdline>` and `libxl` passes `-append` in `dm-argv`, followed by a restart of the HVM after calling `qubes.FeaturesRequest`.
+  - Unverified assumption: exact BusyBox 1.38.0 `grep` behavior on `-f` with a relative path in `/` when `-cim1` is active (even if matched, `grep -c` emits only a numeric count to `[ ... -eq 1 ]`, not file contents).
+- **Decisive verification observation:**
+  - On an HVM with a dom0 kernel, advertise `boot-mode.kernelopts.test="ifname=lo,"` and `boot-mode.active="test"` via `qubes.FeaturesRequest`, restart the HVM, and inspect the stubdomain console log and `ip link` inside the stubdomain: with `netvm=None`, observe `/etc/qemu-ifup lo` running (bringing down `lo` / modifying its MAC); with `netvm` set, observe `$VIFNAME` containing two lines and `/etc/qemu-ifup` failing to bridge `vif<domid>.0-emu`. After anchoring `ifname=` parsing to `^type=tap,` (or the `-netdev` argument) and adding `--` to `grep -F --`, neither occurs.
+- **Duplicate check:**
+  - **New:** No matching entry in `<lanes>/qubeswave/history.tsv` or `<lanes>/qubeswave/ref/tracker/`.
+- **Other tree (`r43`) status:**
+  - Identical vulnerable code in `r43` (`rootfs/init:139-148` is byte-identical).
+- **Cross-repo variant check (`qubesidx.py`):**
+  - `qubesidx.py similar -k 8 r44:qubes-vmm-xen-stubdom-linux/rootfs/init:<script-main>`: checked `qubes-vmm-xen-stubdom-linux/helpers/qusb.sh` (uses kernel-supplied `$MAJOR`/`$MINOR`), `qubes-linux-utils/dracut/simple/init.sh` (parses sysfs `PARTNAME=Root filesystem` with constant grep pattern).
+  - `qubesidx.py query --tree r44 -k 8 "unanchored grep sed parse ifname dm_args option injection"`: checked `qubes-core-admin/linux/system-config/destroy-snapshot` (uses `--` with `dmsetup` and constant `grep -Eq`), `qubes-app-linux-input-proxy/qubes-rpc/input-proxy-arg` (uses constant `^PRODUCT=`/`^PHYS=`/`^UNIQ=` grep patterns), `qubes-vmm-xen-stubdom-linux/rootfs/init:get_net_arg` (hardcoded literal keys only). No cross-repo sibling found in checked hits.
+- **Confidence:** `medium` — the full cross-boundary data flow from `qubes.FeaturesRequest` (`misc.py:69` -> `core_features.py:123-186` -> `qubesvm.py:1155` -> `xen.xml:71` -> `libxl` `-append` -> `rootfs/init:139-148`) is verified verbatim in `r44` source, while security impact is low (option injection into `grep` and stubdom network/loopback disruption rather than code execution).
+
+---
+
+
+
+================ Q44-G-0094-03 (<lanes>/QF-Q44-G-0094/FINDINGS.md) ================
+## LEAD Q44-G-0094-03 | qubes-core-admin/qubes/device_protocol.py:630 | VirtualDevice._parse runs qarg-only '_'/'_______' decoding on raw from_str headers and bypasses the '*:*' guard on '_+_'
+
+### Trust boundary and call chain
+- **Trust boundary:** `Physical USB device -> uncompromised sys-usb -> dom0 (qubesd) -> client (DeviceInfo.deserialize)` (for `from_str` corruption), and `Admin API caller -> dom0 (qubesd)` (for `from_qarg` `*:*` wildcard creation).
+- **Call chain:**
+  1. For `from_str`: A physical USB device (or compromised `sys-usb`) supplies a serial number containing 7 consecutive underscores `_______` (e.g., `1234567_______`, valid in `USBDevice._device_id_safe_chars = string.ascii_letters + string.digits + "-_.:"` at `qubesusbproxy/core3ext.py:141`).
+  2. `qubes-linux-utils/udev/udev-usb-add-change:19` writes `ID_SERIAL_SHORT` into `/qubes-usb-devices/<port>/desc`.
+  3. Dom0 `qubesd`'s `admin.vm.device.usb.Available` (`qubes/api/admin.py:1910-1914`) emits `<port_id>:<device_id> <serialized_properties>\n` with raw unencoded `device_id` (`1234:5678:_______:u030101`).
+  4. `DeviceInfo.deserialize()` (`device_protocol.py:1190-1203`) passes `<port_id>:<device_id>` to `VirtualDevice.from_str()` (`:609-628`), which delegates to `VirtualDevice._parse(..., sep=":")` (`:630-658`).
+  5. For `from_qarg`: `QubesAdminAPI.load_device_info` (`qubes/api/admin.py:2083`), `vm_device_unassign` (`:2121`), and `vm_device_set_required` (`:2225`) pass `self.arg` to `VirtualDevice.from_qarg()` (`:588-607`) -> `VirtualDevice._parse(..., sep="+")` (`:630-658`).
+
+### Attacker-controlled input, vulnerable code, and defect
+The attacker controls USB `iSerial` (or QubesDB `/qubes-usb-devices/<port>/desc`) for `from_str`, or `self.arg` (e.g., `_+_`) for `from_qarg`.
+
+Vulnerable code (`qubes-core-admin/qubes/device_protocol.py:630-658`):
+```python
+    @classmethod
+    def _parse(
+        cls,
+        representation: str,
+        devclass: Optional[str],
+        get_domain: Callable,
+        backend: Optional[QubesVM],
+        sep: str,
+    ) -> "VirtualDevice":
+        """
+        Parse string representation and return instance of VirtualDevice.
+        """
+        if backend is None:
+            backend_name, identity = representation.split(sep, 1)
+            if backend_name == "_":
+                backend_name = "*"
+            if backend_name != "*":
+                backend = get_domain(backend_name)
+        else:
+            identity = representation
+
+        port_id, _, devid = identity.replace(sep, ":").partition(":")
+        if port_id == "_":
+            port_id = "*"
+        devid = cls._decode_device_id(devid)
+        return cls(
+            Port(backend_domain=backend, port_id=port_id, devclass=devclass),
+            device_id=devid or None,
+        )
+```
+
+What goes wrong:
+1. **`from_str` corrupts unencoded `device_id` (and `port_id`/`backend_name` `"_"`):** `VirtualDevice._parse` performs qarg-specific decoding (`backend_name == "_" -> "*"`, `port_id == "_" -> "*"`, and `cls._decode_device_id(devid)` mapping `"_"` -> `"*"` and `"_______"` -> `"?******"`) regardless of whether it was called from `from_qarg` (`sep="+"`) or `from_str` (`sep=":"`). When `DeviceInfo.deserialize()` parses the unencoded header `1-1:1234:5678:_______:u030101`, `expected_device.device_id` becomes `1234:5678:?******:u030101`, which disagrees with `properties["device_id"]` (`1234:5678:_______:u030101`) in `DeviceSerializer.parse_basic_device_properties:208`. `UnexpectedDeviceProperty` is raised and caught at `DeviceInfo.deserialize:1200-1202`, silently downgrading the device to `UnknownDevice` (stripping its interfaces, vendor, product, and attachment status in the client UI/CLI).
+2. **`*:*` invariant bypass and `Port` vs `AnyPort` type mismatch:** When `from_qarg` receives `"_+_"` or `"_+_+_"` (or `from_str` receives `"*:*"`), `_parse` constructs `Port(backend_domain=None, port_id="*", devclass=devclass)` with `device_id=None` instead of `AnyPort(devclass)`. This bypasses both `VirtualDevice.__init__:416` (`assert not isinstance(port, AnyPort) or device_id is not None`) and `VirtualDevice.port.setter:443` (`Cannot set port to '*' if device_is is '*'`), producing a `*:*` `VirtualDevice` that violates `VirtualDevice.__lt__:516-521` (which checks `isinstance(self.port, AnyPort)`) and fails to reload from `qubes.xml` (`qubes/vm/__init__.py:535` raises `KeyError` on `self.app.domains["*"]`). (Note: `DeviceAssignment.devices:1395` and `matches:1563` do not auto-attach `backend_domain=None`, so `*:*` does not cause wildcard auto-attach.)
+3. **Unhandled `ValueError` on malformed `representation`:** Line 643 `representation.split(sep, 1)` raises raw `ValueError` instead of `ProtocolError` if `sep` is missing.
+
+### Preconditions and unverified assumptions
+- **Preconditions under Qubes OS defaults:** A physical USB device plugged into `sys-usb` (or a compromised `sys-usb`) advertises a serial containing 7 consecutive underscores (`_______`), and dom0/GuiVM calls `admin.vm.device.usb.Available` and deserializes the output via `DeviceInfo.deserialize()`.
+- **Unverified assumptions:** As with LEAD Q44-G-0094-02, `qubes-core-admin-client` is outside the `r44` wave tree; client UI impact assumes `qubes-core-admin-client/qubesadmin/device_protocol.py` retains the shared `_parse` implementation referenced in the docstring (`:29-30`). Also note that `check_device_id_for_qarg` (`:560-576`) already prevents attaching a device with `_______` in its serial via `repr_for_qarg`.
+
+### Decisive verification observation
+- Construct a `USBDevice` with serial `"_______"` (`device_id = "1234:5678:_______:u030101"`), serialize it via `dev.serialize()`, and deserialize `f"1-1:{dev.device_id} ".encode() + raw` with `DeviceInfo.deserialize(...)`.
+- Observe that before fix, `VirtualDevice.from_str` returns `device_id == "1234:5678:?******:u030101"`, causing `parse_basic_device_properties` to raise `UnexpectedDeviceProperty` and `DeviceInfo.deserialize` to return `UnknownDevice` (losing `interfaces = [u030101]` and metadata).
+- Also observe `VirtualDevice.from_qarg("_+_", "usb", domains)` returns a `VirtualDevice` with `backend_domain is None`, `port_id == "*"`, `device_id == "*"` without raising `ValueError` or `AssertionError`, whereas `VirtualDevice(AnyPort("usb"), None)` fails the guard.
+- After restricting `_` / `_decode_device_id` translation strictly to `from_qarg` and constructing `AnyPort` (while rejecting `*:*` with `ProtocolError`), `DeviceInfo.deserialize` preserves the real `DeviceInfo` with `serial == "_______"` and `VirtualDevice.from_qarg("_+_", ...)` is rejected.
+
+### Duplicate check
+- **New.** Checked `<lanes>/qubeswave/history.tsv` and `<lanes>/qubeswave/ref/tracker/`: zero prior reports or advisories mention `VirtualDevice._parse`, `from_str` running `_decode_device_id`, or `from_qarg("_+_")` bypassing the `*:*` invariant.
+
+### Presence in `r43`
+- **Yes — identical.** Lines 1-872 of `qubes-core-admin/qubes/device_protocol.py` are byte-for-byte identical between `r43` and `r44`.
+
+### Cross-repo variant check
+- `qubesidx.py similar -k 10 r44:qubes-core-admin/qubes/device_protocol.py:VirtualDevice._parse:630`:
+  - `qubes-core-admin/qubes/device_protocol.py:Port._parse:344-353` — checked: unreachable in `r44`, does not perform `_` -> `*` or `_decode_device_id`.
+  - `qubes-core-admin/qubes/api/admin.py:QubesAdminAPI.load_device_info:2070-2102` — checked: calls `VirtualDevice.from_qarg(self.arg, ...)` and explicitly guards lossy qarg encoding via `check_device_id_for_qarg()` on `check_qarg=True`.
+  - `qubes-core-admin/qubes/device_protocol.py:DeviceInfo.deserialize:1180-1204` — checked: direct caller of `VirtualDevice.from_str` affected by this bug.
+- `qubesidx.py query --tree r44 -k 10 'parse device id underscore wildcard decode qrexec argument from_str'`:
+  - `qubes-core-agent-linux/qubesagent/vmexec.py:decode:32-43` and `decode_part:13-29` — checked: only used for qrexec argument decoding with explicit `--`/`-HH` escaping (clean).
+  - Remaining hits are all inside `qubes-core-admin/qubes/device_protocol.py` (audited in this chunk).
+  - Sibling copy note: `qubes-core-admin-client/qubesadmin/device_protocol.py` (outside `r44` tree) likely shares `_parse`.
+
+### Confidence
+- **Medium.** The `from_str` decoding bug and `*:*` invariant bypass are 100% verified in `r44`/`r43` source; security confidence is `medium` because the main cross-boundary effect is client-side metadata/interface stripping via `UnknownDevice` downgrade (and `check_device_id_for_qarg` already rejects `_______` during qarg-encoded attach), while the `*:*` bypass does not trigger wildcard auto-attach.
+
+
+================ Q44-G-0095-01 (<lanes>/QF-Q44-G-0095/FINDINGS.md) ================
+## LEAD Q44-G-0095-01 | qubes-core-admin/qubes/device_protocol.py:918 | DeviceInterface.matches length and case checks allow USBVM to bypass devices_denied catch-all and hex-letter rules
+
+- **Trust boundary and call chain:**
+  - Boundary: `USBVM (sys-usb) -> dom0 (qubesd) / frontend qube protected by devices_denied`.
+  - Call chain:
+    1. Compromised `sys-usb` writes `/qubes-usb-devices/<port>/interfaces` in its `untrusted_qdb` (for example, a 7-hex-digit string such as `:0301010:`, a 13-hex-digit string such as `:080650b000000:`, or uppercase hex such as `:0B0000:`).
+    2. Dom0 user (or UI/CLI) triggers manual attachment via `admin.vm.device.usb.Attach` (`qubes-core-admin/qubes/api/admin.py:2146` `QubesAdminAPI.vm_device_attach`) -> `load_device_info` (`admin.py:2089`) -> `USBDevice` (`qubes-app-linux-usb-proxy/qubesusbproxy/core3ext.py:118`).
+    3. `admin.py:2152` calls `self.fire_event_for_permission(device=dev, mode=assignment.mode.value, options=assignment.options)` with `mode="manual"`.
+    4. `qubes-core-admin/qubes/ext/admin.py:242-265` (`AdminExtension.on_device_attach`) parses `dest.devices_denied` via `DeviceInterface.from_str_bulk(dest.devices_denied)` (whose entries are forced to strictly 7-char lowercase hex/`*` by `_setter_denied_list` at `qubes-core-admin/qubes/vm/qubesvm.py:165`), iterates `devint in device.interfaces`, and checks `pattern.matches(devint)` (`qubes/ext/admin.py:262`).
+    5. `device.interfaces` calls `USBDevice._load_interfaces_from_qubesdb` (`qubesusbproxy/core3ext.py:245-261`), which runs `self._sanitize(ifc, safe_chars=string.hexdigits)` (permitting arbitrary length and uppercase `A-F`) and passes the result to `DeviceInterface(..., devclass="usb")` (`qubes-core-admin/qubes/device_protocol.py:748-763`, which logs a warning to stderr when `len(ifc_padded) > 6` without rejecting or truncating, and preserves uppercase hex).
+    6. `DeviceInterface.matches` (`qubes-core-admin/qubes/device_protocol.py:918-937`) compares `pattern` and `candidate`.
+
+- **Attacker control, vulnerable code, and failure mode:**
+  - Attacker controls the raw bytes of `/qubes-usb-devices/<port>/interfaces` in `sys-usb`'s QubesDB.
+  - Vulnerable code (`qubes-core-admin/qubes/device_protocol.py:918-937`):
+    ```python
+    def matches(self, other: "DeviceInterface") -> bool:
+        """
+        Check if this `DeviceInterface` (pattern) matches given one.
+
+        The matching is done character by character using the string
+        representation (`repr`) of both objects. A wildcard character (`'*'`)
+        in the pattern (i.e., `self`) can match any character in the candidate
+        (i.e., `other`).
+        The two representations must be of the same length.
+        """
+        pattern = repr(self)
+        candidate = repr(other)
+        if len(pattern) != len(candidate):
+            return False
+        for patt, cand in zip(pattern, candidate):
+            if patt == "*":
+                continue
+            if patt != cand:
+                return False
+        return True
+    ```
+  - What goes wrong:
+    1. **Length-mismatch fail-open (`line 930`):** Any `devices_denied` pattern validated by `_setter_denied_list` (`qubes/vm/qubesvm.py:165`) has length 7, including the USB catch-all `u******` and the all-devices catch-all `*******` (`DeviceCategory.Other`, commented at `device_protocol.py:694` as `# also matches all devices, if used to block`). When `sys-usb` supplies a >6-hex-digit interface (e.g., `0301010`), `repr(other)` is `u0301010` (length 8). `len(pattern) != len(candidate)` evaluates to `True` and `matches()` returns `False`, bypassing every 7-character deny pattern including `u******` and `*******`. Unlike class-specific spoofing (where a compromised `sys-usb` could report a valid 6-hex-digit code like `ff0000`), a backend cannot evade `u******` or `*******` with any well-formed 6-hex-digit interface because `devclass="usb"` is fixed by `USBDevice` in dom0.
+    2. **Case-sensitive comparison (`line 934`):** `_setter_denied_list` rejects uppercase hex (`[0123456789abcdef\*]{6}`), whereas `DeviceInterface.__init__` accepts `string.hexdigits` (`0-9a-fA-F`) without lowercasing. Supplying uppercase hex digits (e.g., `0B0000` -> `u0B0000`, `0E0100` -> `u0E0100`, `E00101` -> `uE00101`) causes `patt != cand` to return `False` against lowercase deny rules such as `u0b****` (Smart Card Readers), `u0e****` (Camera), and `ue0****` (Network/Bluetooth).
+    3. Related out-of-chunk factor in `qubesusbproxy/core3ext.py:255-260`: writing `b":"` produces an empty list `[]`, also skipping the `for devint in device.interfaces:` loop in `on_device_attach`.
+
+- **Preconditions under Qubes OS defaults and unverified assumptions:**
+  - `devices_denied` defaults to `""` on both `AdminVM` (`qubes/vm/adminvm.py:113`) and `QubesVM` (`qubes/vm/qubesvm.py:1060`), so the user/administrator must have configured `devices_denied` on the destination qube (an explicit opt-in hardening control).
+  - Requires a compromised `sys-usb` (or another backend VM supplying untrusted QubesDB interface codes) and a manual attach action (`mode="manual"`) initiated from dom0/UI.
+  - Note: if the unmerged PR `qubes-app-linux-usb-proxy#66` is later applied in `core3ext.py`, `USBDevice._load_interfaces_from_qubesdb` would convert non-6-lowercase-hex strings to `DeviceInterface.unknown()` (`?******`), which would block `*******` bypasses on USB but would still convert malformed USB entries to `?******` (bypassing `u******`!) unless `DeviceInterface.__init__`/`DeviceInterface.matches` in `qubes-core-admin` itself enforces the 7-char lowercase invariant and/or fails closed on invalid lengths.
+
+- **Decisive verification observation:**
+  - Configure a target qube with `devices_denied` set to `u******` (and separately `*******`, and `u0b****`).
+  - Expose a USB device from a backend qube whose `/qubes-usb-devices/<port>/interfaces` contains `:0301010:` (7 hex chars) and `:0B0000:` (uppercase hex).
+  - Verify that manual `admin.vm.device.usb.Attach` (`mode="manual"`) passes `AdminExtension.on_device_attach` without raising `PermissionDenied` before the fix, and raises `PermissionDenied` after enforcing lowercase 6-hex-digit normalization/rejection in `DeviceInterface` and fail-closed/case-normalized matching in `DeviceInterface.matches`.
+
+- **Duplicate check (`history.tsv` and `ref/tracker/`):**
+  - **Partially related, distinct / unfixed in `qubes-core-admin`:**
+    - `QubesOS/qubes-issues#11323` (`RETRACTED-19`) concerned `mode="auto-attach"` skipping `on_device_attach` and `sys-gui` `backend_domain` authorization; closed as intended behavior and distinct from this manual-attach `DeviceInterface.matches` flaw.
+    - `U2-01` (`QubesOS/qubes-issues#11339` / unmerged PR `qubes-app-linux-usb-proxy#66`) addressed non-hex characters causing `ProtocolError` DoS in `qubesusbproxy/core3ext.py` and retracted a generic "`devices_denied` bypass" claim on the ground that the backend chooses what interface class it reports. Neither `#11339` nor `qubes-app-linux-usb-proxy#66` patched `qubes-core-admin/qubes/device_protocol.py`, nor did they account for bypassing catch-all `u******`/`*******` rules (which a valid 6-hex interface cannot evade) or case-sensitive matching in `DeviceInterface.matches`.
+
+- **Comparison with `r43`:**
+  - **Same vulnerable code in `r43`:** `qubes-core-admin/qubes/device_protocol.py:915-934` (`DeviceInterface.matches`) and `qubes-core-admin/qubes/ext/admin.py:209-232` (`AdminExtension.on_device_attach`) are byte-for-byte identical in `r43`.
+
+- **Cross-repo variant check (`qubesidx.py`):**
+  - `qubesidx.py similar r44:qubes-core-admin/qubes/device_protocol.py:DeviceInterface.matches`: checked hits:
+    - `qubes-core-admin/qubes/device_protocol.py:DeviceInterface.__eq__` (`829-832`): also compares `repr(self) == repr(other)` case-sensitively, so uppercase/lowercase duplicates behave inconsistently with `_setter_denied_list`.
+    - `qubes-core-admin/qubes/device_protocol.py:DeviceAssignment.matches` (`1561-1573`): checked clean (exact `devclass`/`backend_domain`, one-way `*` wildcard).
+    - `qubes-core-qrexec/qrexec/policy/parser.py:match_strings` (`231-244`), `DispVM.match` (`606-613`), `Rule.is_match` (`1594-1605`), `VMToken.match` (`358-370`), `WildcardVM.match` (`474-481`): checked clean (exact VM name/UUID matching, no fixed-length pattern bypass).
+  - `qubesidx.py query --tree r44 "wildcard pattern match device interface denied list length case sensitive"`: checked hits:
+    - `qubes-core-admin/qubes/vm/qubesvm.py:_setter_denied_list` (`147-174`): strictly enforces `^([bump\*][0123456789abcdef\*]{6})*$`, confirming the invariant mismatch with `DeviceInterface.__init__` and `DeviceInterface.matches`.
+    - `qubes-core-admin/qubes/api/admin.py:vm_device_denied_list` (`2232-2249`), `vm_device_denied_add` (`2251-2288`), `vm_device_denied_remove` (`2290-2332`): use `DeviceInterface.from_str_bulk` (enforcing multiple of 7) and `_setter_denied_list`.
+    - `qubes-core-admin/qubes/ext/admin.py:AdminExtension.on_device_attach` (`236-265`): direct caller of `pattern.matches(devint)`.
+    - `qubes-core-admin/qubes/ext/block.py:BlockDevice.interfaces` (`195-202`): returns constant `"******"` (length 6, clean).
+
+- **Confidence:** `medium` — the length-mismatch bypass of `u******`/`*******` and case-sensitive bypass of `u0b****`/`u0e****`/`ue0****` are directly verified against the `r44` code, but exploitability requires the opt-in `devices_denied` property to be configured on the target qube plus a compromised `sys-usb` (or uppercase-hex backend) and a manual attach.
+
+---
+
+
+## LEAD Q44-G-0095-02 | qubes-core-admin/qubes/device_protocol.py:1163 | DeviceInfo.serialize concatenates unvalidated variable-length interfaces, breaking client deserialization and smuggling spoofed interfaces
+
+- **Trust boundary and call chain:**
+  - Boundary: `USBVM (sys-usb) -> dom0 (qubesd) -> dom0 CLI/GUI widget or GuiVM (qubes-core-admin-client)`.
+  - Call chain:
+    1. Compromised `sys-usb` writes `/qubes-usb-devices/<port>/interfaces` in its `untrusted_qdb` with an interface encoding longer than 6 hex digits (e.g., 7 hex digits `:0301010:` or 13 hex digits `:080650b000000:`).
+    2. Dom0 CLI (`qvm-device usb list`), Qubes Devices tray widget, or GuiVM calls `admin.vm.device.usb.Available` (`qubes-core-admin/qubes/api/admin.py:1895-1926` `vm_device_available`).
+    3. `admin.py:1922` calls `dev.serialize().decode()`, invoking `DeviceInfo.serialize` (`qubes-core-admin/qubes/device_protocol.py:1138-1178`).
+    4. `DeviceInfo.serialize` (`device_protocol.py:1163-1165`) joins `repr(ifc)` for all `self.interfaces` into a single undelimited `interfaces='...'` wire field.
+    5. The client (`qubes-core-admin-client` sharing `device_protocol.py`) parses the response via `DeviceInfo.deserialize` (`1180-1204`) -> `DeviceInfo._deserialize` (`1206-1243`) -> `DeviceInterface.from_str_bulk` (`804-821`), which splits the string into fixed 7-character chunks and raises `QubesValueError` if `len(interfaces) % 7 != 0`.
+
+- **Attacker control, vulnerable code, and failure mode:**
+  - Attacker controls the length and hex content of each colon-delimited element of `/qubes-usb-devices/<port>/interfaces` in `sys-usb`'s QubesDB.
+  - Vulnerable code (`qubes-core-admin/qubes/device_protocol.py:1163-1165`):
+    ```python
+        properties += b" " + DeviceSerializer.pack_property(
+            "interfaces", "".join(repr(ifc) for ifc in self.interfaces)
+        )
+    ```
+  - What goes wrong:
+    1. **Client-side metadata DoS (`len(repr(ifc)) % 7 != 0`):** With a 7-hex-digit USB interface (`0301010`), `repr(ifc)` is `u0301010` (length 8). `DeviceInfo.serialize` transmits `interfaces='u0301010'`. When the client runs `DeviceInfo.deserialize`, `DeviceInterface.from_str_bulk("u0301010")` raises `QubesValueError` (`8 % 7 != 0`), and `DeviceInfo.deserialize` (`device_protocol.py:1200-1202`) catches the exception and degrades the entire device to `UnknownDevice`, wiping out vendor, product, name, serial, attachment, and interface information in the UI/CLI.
+    2. **Dom0-vs-client interface parser differential and UI/category smuggling (`len(repr(ifc)) == 14`, i.e., 13 hex digits):** With a 13-hex-digit USB interface such as `080650b000000` (note `b` is a valid hex digit and is also the `DeviceInterface` prefix for `block`), `DeviceInfo.serialize` emits `interfaces='u080650b000000'` (length 14, divisible by 7). On the client side, `DeviceInterface.from_str_bulk` silently splits this single USB interface into **two** `DeviceInterface` objects: `u080650` (`DeviceCategory.USB_Storage`) and `b000000` (`DeviceCategory.Block_Storage`), causing the Qubes Devices widget and `DeviceInfo.description` to display the device as a benign `USB_Storage` device. Meanwhile, in dom0 `qubesd`, the device holds a single 14-character `DeviceInterface("u080650b000000")` that evaluates to `DeviceCategory.Other` and bypasses every 7-character `devices_denied` rule (`u08****`, `u******`, `*******`) in `DeviceInterface.matches` (`LEAD Q44-G-0095-01`).
+
+- **Preconditions under Qubes OS defaults and unverified assumptions:**
+  - Requires a compromised `sys-usb` writing crafted `/qubes-usb-devices/<port>/interfaces` entries in QubesDB.
+  - Exploitable under default Qubes OS settings for client listing corruption (`UnknownDevice`) and client-side UI/category smuggling; combining with `devices_denied` bypass requires `devices_denied` to be configured on the target qube.
+  - Note: `qubes-core-admin-client` is not in the `r44` tree directory, though `device_protocol.py:29-31` documents that the file is shared verbatim between `qubes-core-admin` and `qubes-core-admin-client` and the same `DeviceInfo.deserialize` / `DeviceInterface.from_str_bulk` code is present in `qubes-core-admin/qubes/device_protocol.py:804-821, 1180-1243`.
+
+- **Decisive verification observation:**
+  - Populate `/qubes-usb-devices/<port>/interfaces` with `:0301010:` (7 hex chars) and `:080650b000000:` (13 hex chars), invoke `admin.vm.device.usb.Available` (calling `DeviceInfo.serialize`), and pass the returned line into `DeviceInfo.deserialize`.
+  - Before the fix: the 7-hex-char entry deserializes as `UnknownDevice` (losing all metadata), and the 13-hex-char entry deserializes into two interfaces (`[u080650, b000000]`) with description category `USB_Storage` while dom0's `DeviceInterface.matches` returns `False` for `u08****`, `u******`, and `*******`.
+  - After the fix (rejecting/normalizing non-6-char interface encodings in `DeviceInterface.__init__` and validating 7-char `repr(ifc)` invariants in `DeviceInfo.serialize`): malformed entries never emit non-7-char wire elements and dom0 and client parse identical interface sets.
+
+- **Duplicate check (`history.tsv` and `ref/tracker/`):**
+  - **New in `qubes-core-admin/qubes/device_protocol.py`:**
+    - `U2-01` (`qubes-issues#11339` / unmerged `qubes-app-linux-usb-proxy#66`) addressed non-hex characters causing `ProtocolError` in `qubesusbproxy/core3ext.py`, not the variable-length serialization/smuggling differential in `DeviceInfo.serialize:1164`.
+    - `tracker/audit/phase1/core-admin.md` (`L5`) documented trailing-`=` ambiguity in `DeviceSerializer.serialize_str:224` (chunk Q44-G-0094), which is a different framing bug.
+
+- **Comparison with `r43`:**
+  - **Same vulnerable code in `r43`:** `qubes-core-admin/qubes/device_protocol.py:1142-1144` (`DeviceInfo.serialize`) is identical in `r43`.
+
+- **Cross-repo variant check (`qubesidx.py`):**
+  - `qubesidx.py similar r44:qubes-core-admin/qubes/device_protocol.py:DeviceInfo.serialize`: checked hits:
+    - `qubes-core-admin/qubes/device_protocol.py:VirtualDevice.serialize` (`660-674`) and `DeviceAssignment.serialize` (`1498-1516`): pack individual fields via `pack_property`, do not concatenate fixed-width interface arrays.
+    - `qubes-core-admin/qubes/ext/block.py:BlockDevice.serialize` (`173-188`): calls `super().serialize()` and appends `_size` (integer string); `BlockDevice.interfaces` (`195-202`) is constant `******`.
+    - `qubes-core-admin/qubes/device_protocol.py:DeviceInfo._deserialize` (`1206-1243`): client-side counterpart calling `DeviceInterface.from_str_bulk`.
+  - `qubesidx.py query --tree r44 "serialize device interfaces concatenate fixed width chunk parse bulk"`: checked hits:
+    - `qubes-core-admin/qubes/device_protocol.py:DeviceInterface.from_str_bulk` (`803-821`) and `DeviceInterface.__init__` (`748-786`): root invariant mismatch (`__init__` allows >6 chars while `from_str_bulk` splits strictly by 7).
+    - `qubes-app-linux-usb-proxy/qubesusbproxy/core3ext.py:USBDevice.interfaces` (`223-234`) and `_load_interfaces_from_qubesdb` (`245-261`): feeds unbounded hex strings into `DeviceInterface`, and also concatenates `repr(ifc)` into `USBDevice.device_id` (`core3ext.py:406`).
+
+- **Confidence:** `medium` — directly reproduced in Python against `r44` `DeviceInfo.serialize` -> `DeviceInfo.deserialize`, showing both `UnknownDevice` degradation and 13-hex-char dual-interface smuggling; security severity is bounded because the attacker must already control `sys-usb` (impact is UI/client spoofing, client listing DoS, and pairing with `LEAD Q44-G-0095-01` to evade `devices_denied`).
+
+---
+
+
+
+================ Q44-G-0095-03 (<lanes>/QF-Q44-G-0095/FINDINGS.md) ================
+## LEAD Q44-G-0095-03 | qubes-core-admin/qubes/device_protocol.py:1533 | DeviceAssignment._deserialize passes untrusted frontend_domain to unscoped app.domains lookup before permission checks
+
+- **Trust boundary and call chain:**
+  - Boundary: `scoped Admin API caller (e.g., limited GuiVM or management qube) -> dom0 (qubesd)`.
+  - Call chain:
+    1. Caller invokes `admin.vm.device.<devclass>.Assign` (`qubes-core-admin/qubes/api/admin.py:2050-2068`) or `admin.vm.device.<devclass>.Attach` (`qubes-core-admin/qubes/api/admin.py:2146-2160`) on a permitted destination VM `self.dest` with `untrusted_payload` containing `frontend_domain='<target_vm_name>'` (for example, `frontend_domain='vault'`).
+    2. **Before** calling `self.fire_event_for_permission(...)` (`admin.py:2058` / `2152`), both handlers call `DeviceAssignment.deserialize(untrusted_payload, expected_device=dev)` (`admin.py:2054` / `2149`).
+    3. `DeviceAssignment.deserialize` (`qubes-core-admin/qubes/device_protocol.py:1518-1531`) calls `DeviceAssignment._deserialize` (`device_protocol.py:1533-1559`) and converts any raised exception into `ProtocolError(str(exc))` (`device_protocol.py:1529-1530`), which `QubesDaemonProtocol.respond` (`qubes/api/__init__.py:482-494`) returns verbatim over the wire to the caller.
+    4. `DeviceAssignment._deserialize` (`device_protocol.py:1559`) passes `**properties` directly to `DeviceAssignment.__init__` (`device_protocol.py:1288-1303`), which sets `self.frontend_domain = frontend_domain` (`device_protocol.py:1303`).
+    5. `DeviceAssignment.frontend_domain.setter` (`device_protocol.py:1444-1454`) directly executes `self.backend_domain.app.domains[frontend_domain]` (`device_protocol.py:1451`) with no scope or authorization check.
+
+- **Attacker control, vulnerable code, and failure mode:**
+  - Attacker controls the entire `untrusted_payload` bytes passed to `admin.vm.device.<devclass>.Assign` or `Attach` (which qrexec policy does not inspect, even when qrexec policy pins `self.arg` and `dest`).
+  - Vulnerable code (`qubes-core-admin/qubes/device_protocol.py:1533-1559` and `1444-1454`):
+    ```python
+    @classmethod
+    def _deserialize(
+        cls,
+        untrusted_serialization: bytes,
+        expected_device: VirtualDevice,
+    ) -> "DeviceAssignment":
+        """
+        Actually deserializes the object.
+        """
+        properties, options = DeviceSerializer.unpack_properties(
+            untrusted_serialization
+        )
+        properties["options"] = options
+
+        DeviceSerializer.parse_basic_device_properties(
+            expected_device, properties
+        )
+
+        expected_device = expected_device.clone(
+            device_id=properties["device_id"]
+        )
+        # we do not need port, we need device
+        del properties["port"]
+        del properties["device_id"]
+        properties["device"] = expected_device
+
+        return cls(**properties)
+    ```
+    ```python
+    @frontend_domain.setter
+    def frontend_domain(self, frontend_domain: Optional[Union[str, QubesVM]]):
+        """Which domain the device is attached/assigned to."""
+        if isinstance(frontend_domain, str):
+            if not self.backend_domain:
+                raise ProtocolError("Cannot determine backend domain")
+            self.__frontend_domain: Optional[QubesVM] = (
+                self.backend_domain.app.domains[frontend_domain]
+            )
+        else:
+            self.__frontend_domain = frontend_domain
+    ```
+  - What goes wrong:
+    1. **Cross-scope VM-name existence oracle:** Even if qrexec policy strictly pins both `dest` and `self.arg` (so the caller cannot probe arbitrary VM names via `dest` or `backend_domain` in `self.arg`), and even if `dest` is halted or `fire_event_for_permission` denies the call, supplying `frontend_domain='<candidate>'` in `untrusted_payload` tests whether `<candidate>` exists in dom0's `app.domains`:
+       - If `<candidate>` does not exist, `app.domains[frontend_domain]` raises `KeyError('<candidate>')`, which `DeviceAssignment.deserialize` wraps into `ProtocolError("'<candidate>'")` and sends back to the caller.
+       - If `<candidate>` exists, `deserialize` succeeds and execution reaches downstream checks (such as `QubesVMNotRunningError` on a halted `dest`, `PermissionDenied` from `on_device_attach`, or `ValueError` for `mode='manual'` on `Assign`), yielding a distinct response with zero state mutation.
+    2. **Forged `frontend_domain` persisted in memory on `self.dest`:** On a permitted `admin.vm.device.<devclass>.Assign` call, neither `DeviceAssignment._deserialize` nor `vm_device_assign` (`admin.py:2050-2068`) checks or resets `assignment.frontend_domain = self.dest`. A caller passing `frontend_domain='dom0'` (or any other existing VM) stores a `DeviceAssignment` in `self.dest.devices[devclass]` whose `frontend_domain` is `dom0` (until `qubesd` restarts). Subsequent `admin.vm.device.<devclass>.Assigned` calls (`DeviceAssignment.serialize`, `device_protocol.py:1506-1509`) then emit `frontend_domain='dom0'` for `self.dest`'s assignment, and `DeviceAssignment.attached` (`1464`) evaluates attachment against the forged domain instead of `self.dest`.
+
+- **Preconditions under Qubes OS defaults and unverified assumptions:**
+  - Ordinary unprivileged AppVMs do not have qrexec permission to call `admin.vm.device.*.Assign` or `Attach` under Qubes OS defaults.
+  - Requires an opt-in scoped Admin API caller (such as a limited GUI domain or management qube granted `admin.vm.device.<devclass>.Assign` or `Attach` for at least one qube in its scope, with `self.arg` resolving to a non-wildcard `backend_domain`).
+
+- **Decisive verification observation:**
+  - From a qube with qrexec permission for `admin.vm.device.usb.Attach` or `Assign` against a single halted VM in its scope (and no permission to list out-of-scope VMs), send `untrusted_payload` containing `frontend_domain='<existing-out-of-scope-vm>'` versus `frontend_domain='<nonexistent-vm>'`.
+  - Before the fix: the nonexistent name returns `ProtocolError` containing the missing VM name, while the existing out-of-scope VM passes deserialization and returns a different error (`QubesVMNotRunningError` / `PermissionDenied` / transport abort on `ValueError`); and a successful `Assign` with `frontend_domain='dom0'` causes `admin.vm.device.<devclass>.Assigned` to report `frontend_domain='dom0'`.
+  - After the fix (`DeviceAssignment._deserialize` rejecting or stripping untrusted `frontend_domain`, or `vm_device_assign`/`vm_device_attach` validating `frontend_domain` against `self.dest` only): both existing and nonexistent out-of-scope names produce identical `ProtocolError` responses without touching `app.domains`, and stored assignments always carry `self.dest` as `frontend_domain`.
+
+- **Duplicate check (`history.tsv` and `ref/tracker/`):**
+  - **New:** Searched `history.tsv` and `<lanes>/qubeswave/ref/tracker/` (`advisories/`, `audit/`, `docs/`). Zero prior references to `frontend_domain` in `DeviceAssignment._deserialize` or `DeviceAssignment.frontend_domain.setter`. Prior limited-GuiVM advisories `ADV:89` (`admin.pool.volume.List` / `admin.vm.Stats`), `ADV:92` (`qubes-issues#11423`, Salt local device policy), and `RETRACTED-19` (`qubes-issues#11323`) all targeted different endpoints and mechanisms.
+
+- **Comparison with `r43`:**
+  - **Same vulnerable code in `r43`:** `qubes-core-admin/qubes/device_protocol.py:1434-1444` (`DeviceAssignment.frontend_domain.setter`), `qubes-core-admin/qubes/device_protocol.py:1523-1549` (`DeviceAssignment._deserialize`), and `qubes-core-admin/qubes/api/admin.py:1562-1580, 1653-1667` (`vm_device_assign`, `vm_device_attach`) have the exact same vulnerable code in `r43`.
+
+- **Cross-repo variant check (`qubesidx.py`):**
+  - `qubesidx.py similar r44:qubes-core-admin/qubes/device_protocol.py:DeviceAssignment._deserialize` and `DeviceAssignment.frontend_domain:1444`: checked hits:
+    - `qubes-core-admin/qubes/device_protocol.py:DeviceInfo._deserialize` (`1206-1243`): uses `app.domains.get_blind(...)` (does not raise `KeyError` on nonexistent VMs) and is not called by `qubesd` Admin API endpoints.
+    - `qubes-core-admin/qubes/device_protocol.py:DeviceSerializer.parse_basic_device_properties` (`165-217`): validates `backend_domain`, `port_id`, `devclass`, `device_id` against `expected_device`, does not inspect `frontend_domain`.
+    - `qubes-core-admin/qubes/ext/pci.py:PCIDevice.frontend_domain` (`358-362`): read-only property querying libvirt attached devices, clean.
+    - `qubes-app-linux-usb-proxy/qubesusbproxy/core3ext.py:DeviceInfo.frontend_domain` (`76-78`): read-only legacy compatibility shim, clean.
+  - `qubesidx.py query --tree r44 "deserialize untrusted payload domain lookup before permission check frontend_domain"`: checked hits:
+    - `qubes-core-admin/qubes/device_protocol.py:DeviceAssignment.frontend_domain` (`1439-1454`), `Port.backend_domain` (`366-369`), `VirtualDevice.backend_domain` (`462-465`): only `DeviceAssignment.frontend_domain.setter` resolves an unvalidated string from `untrusted_payload` against `app.domains`.
+    - Note related Admin API behavior outside this chunk: `qubes/api/admin.py:2084` (`load_device_info`) calls `VirtualDevice.from_qarg(self.arg, devclass, self.app.domains)` before `fire_event_for_permission`, which performs a similar `app.domains` lookup on `backend_domain` when `self.arg` is not restricted by qrexec policy, whereas `frontend_domain` bypasses even a strict argument-pinned qrexec policy because it travels inside `untrusted_payload`.
+
+- **Confidence:** `medium` — directly verified in Python against `r44` `DeviceAssignment.deserialize`, and completely unpatched on both `r43` and `r44`; impact is bounded to an opt-in scoped Admin API caller (VM-name existence oracle + in-memory `frontend_domain` state corruption on `dest`'s assignments).
+
+
+================ Q44-G-0101-04 (<lanes>/QF-Q44-G-0101/FINDINGS.md) ================
+## LEAD Q44-G-0101-04 | qubes-core-admin/qubes-rpc/admin.vm.Console:22 | PTY path reuse TOCTOU between qubesd-query and socat OPEN allows limited mgmt/GuiVM to hijack another qube's root console
+
+- **Trust boundary and call chain**:
+  - Boundary: `limited management VM or opt-in GUI domain (sys-gui) -> unmanaged higher-trust qube (e.g., vault)` via dom0 `/etc/qubes-rpc/admin.vm.Console`.
+  - Call chain:
+    1. Under opt-in `admin-local-rwx` policy (`qubes-core-admin/qubes-rpc-policy/90-admin-default.policy.header:19`), a scoped management VM or limited `sys-gui` is allowed `admin.vm.Console`, `admin.vm.Start`, and `admin.vm.Kill` on its managed/displayed qubes (e.g., `untrusted`), but denied all access to unmanaged higher-trust qubes (e.g., `vault`).
+    2. Attacker calls `admin.vm.Console` targeting its managed running qube `untrusted`.
+    3. `qubes-core-admin/qubes-rpc/admin.vm.Console:10-14` runs `qubesd-query -e --fail -- "$QREXEC_REMOTE_DOMAIN" "admin.vm.Console" "$QREXEC_REQUESTED_TARGET"`.
+    4. `qubes-core-admin/qubes/api/admin.py:862-879` (`vm_console`) checks permission for `untrusted`, reads `xml_desc.xpath("string(/domain/devices/console/@tty)")` -> returns `/dev/pts/N`, and returns without opening the PTY fd or holding any domain/console lock.
+    5. `qubesd-query` exits; `admin.vm.Console:18,22` extracts `path=/dev/pts/N` via `tail` and invokes `sudo flock -n -E 200 -x "/run/qubes/untrusted.terminal.lock" socat - OPEN:"/dev/pts/N"`.
+
+- **Attacker-controlled input, vulnerable code, and defect**:
+  - Attacker controls the timing of `admin.vm.Console` calls and the lifecycle (`admin.vm.Start` / `admin.vm.Kill`) of its own managed qube `untrusted`.
+  - Vulnerable code (`qubes-core-admin/qubes-rpc/admin.vm.Console:10-22`):
+    ```bash
+    if ! qubesd-query -e --fail -- \
+            "$QREXEC_REMOTE_DOMAIN" \
+            "admin.vm.Console" \
+            "$QREXEC_REQUESTED_TARGET" \
+            ${1+"$1"} >"$tmpfile"; then
+        cat -- "$tmpfile"
+        exit 1
+    fi
+    path=$(tail -c +3 -- "$tmpfile")
+
+    # Create an exclusive lock to ensure that multiple qubes cannot access to the same socket
+    # In the case of multiple qrexec calls it returns a specific exit code
+    sudo flock -n -E 200 -x "$lock" socat - OPEN:"$path"
+    ```
+  - What goes wrong: Between `qubesd` reading `XMLDesc()` and `socat` calling `open("/dev/pts/N", O_RDWR|O_CREAT)` (a multi-process window spanning Python shutdown of `qubesd-query`, `tail`, `sudo`, `flock`, and `socat` exec — typically tens of milliseconds), the attacker kills `untrusted`. `xenconsoled` closes `untrusted`'s PTY master fd on `@releaseDomain`, releasing index `N` back to Linux `devpts`'s IDA allocator, which immediately assigns the lowest free index `N` to the next starting domain. If an unmanaged higher-trust qube (e.g., `vault`) starts at that moment and receives `/dev/pts/N`, `socat` opens `/dev/pts/N` as root (holding only `/run/qubes/untrusted.terminal.lock`, bypassing both `qubesd` authorization and `vault.terminal.lock`). Because Qubes OS Linux guests enable passwordless root autologin on `/dev/hvc0` (`qubes-core-agent-linux/boot/redhat/qubes-serial-login:2-3`: `exec su - "$2"`), the limited management/GUI VM gains an interactive root shell inside the unmanaged higher-trust qube.
+
+- **Preconditions and unverified assumptions**:
+  - **Not reachable under strict default single-dom0 policy**: `include/admin-local-rwx` is empty by default (only dom0 calls `admin.vm.Console` via `qvm-console-dispvm`). Reachable in opt-in scoped management VM / limited GUI domain (`sys-gui`) deployments that grant `admin-local-rwx` over a subset of qubes.
+  - Requires winning a race coinciding with the startup of an unmanaged qube (and assumes Linux `devpts` reuses the lowest freed PTY index before `socat` opens `$path`, and `xenconsoled` allocates PTYs via `openpty()`/`posix_openpt()` in dom0's `/dev/pts` namespace; not tested live in this source-only review).
+
+- **Decisive observation for a verification test**:
+  - In a test where `admin.vm.Console` pauses briefly between line 18 (`path=$(tail ...)`) and line 22 (`sudo flock ... socat`), kill the authorized target VM (freeing `/dev/pts/N`), start a second unauthorized VM (which receives the same `/dev/pts/N`), and resume line 22. Before a fix, the caller receives the second unauthorized VM's serial console output/root prompt; after passing an opened PTY fd from `qubesd` (or re-verifying domain ID and `console/@tty` ownership after opening the PTY fd and before bridging I/O), the cross-VM console attachment is prevented.
+
+- **Duplicate check**:
+  - **New**. Searched `<lanes>/qubeswave/history.tsv` and `<lanes>/qubeswave/ref/tracker/`: no prior report of a PTY-reuse TOCTOU in `admin.vm.Console` (only a static regex hit on line 4 in `LHF-SWEEP-SH-RUST-20261217/.../hits.json`).
+
+- **`r43` parity**:
+  - **Identical**. `<lanes>/qubeswave/trees/r43/qubes-core-admin/qubes-rpc/admin.vm.Console` is byte-for-byte identical to `r44`.
+
+- **Cross-repo variant check (`qubesidx.py`)**:
+  - `qubesidx.py similar -k 8 r44:qubes-core-admin/qubes-rpc/admin.vm.Console:<script-main>` returned `qubes-core-agent-linux/qubes-rpc/qubes.ShowInTerminal` (creates a private `0700` `mktemp -d` socket inside the DispVM — no PTY path reuse across VMs), `qubes-serial-login` (confirming passwordless root autologin on `/dev/hvc0`), `qrun-in-vm`, `qubes.VMExec`, and `qubes-rpc-multiplexer`.
+  - `qubesidx.py query --tree r44 -k 8 "socat OPEN tty dev pts flock console path TOCTOU"` returned `qubes/backup.py:launch_proc_with_pty` (uses in-process `pty.openpty()` fds directly — no pathname TOCTOU) and `qubes-linux-utils/not-script/not-script.c`. No other cross-domain PTY-by-path handoff was found in `r44`.
+
+- **Confidence**:
+  - **medium** — the code-level TOCTOU between path retrieval and root `socat OPEN:"$path"` is unambiguous, and root autologin on `hvc0` is verified in `qubes-serial-login:2-3`; confidence is medium rather than high because exploitation requires an opt-in `admin-local-rwx` policy plus winning a startup timing window.
+
+---
+
+
+
+================ Q44-G-0056-04 (<lanes>/QF-Q44-G-0056/FINDINGS.md) ================
+## LEAD Q44-G-0056-04 | qubes-core-qubesdb/daemon/db-core.c:250 | Directory QDB_CMD_RM silently bypasses watches registered on deeper paths
+
+- **Trust boundary & call chain:** `guest -> dom0` (e.g., `sys-usb`, block backend VM, or `sys-audio` -> dom0 `qubesd` watchers; also affects any local watcher on a deeper path when a parent prefix is removed).
+  1. A higher-trust watcher registers a QubesDB watch on a specific key or subdirectory (e.g. `qubesd` watching `/qubes-block-devices`, `/qubes-usb-devices`, `/audio-input-request/`, or `pacat-simple-vchan` watching `/audio-input-config/<vm>`, or `qubes-firewall` watching `/qubes-firewall/`, `/connected-ips`, `/connected-ips6`).
+  2. Peer sends `QDB_CMD_RM` with a shorter parent directory prefix ending in `'/'` (such as `"/"` or `"/audio-input-request/"` or `"/qubes-usb-devices/"`).
+  3. `db-daemon.c:541` (`mainloop`) -> `db-cmds.c:774` (`handle_vchan_data`) -> `db-cmds.c:481` (`handle_rm`) -> `db-core.c:157-188` (`qubesdb_remove`, deletes every matching descendant entry and returns boolean `1`) -> `db-cmds.c:498` (`qubesdb_fire_watches(d->db, hdr->path)` with only the prefix `"/"`) -> `db-core.c:250`.
+
+- **Attacker control, vulnerable code, and failure mode:**
+  The untrusted guest controls `hdr->path` in `QDB_CMD_RM` (any valid path ending in `'/'`, including `"/"`).
+
+  Vulnerable code (`qubes-core-qubesdb/daemon/db-core.c:173-187` and `244-252`):
+  ```c
+      entry = qubesdb_search(db, path, !remove_dir);
+      if (!entry)
+          return 0;
+      while (entry->next != entry && strncmp(entry->path, path, cmp_len) == 0) {
+          tmp_entry = entry;
+          entry = entry->next;
+
+          tmp_entry->prev->next = tmp_entry->next;
+          tmp_entry->next->prev = tmp_entry->prev;
+          buffer_secure_zero(tmp_entry->value, tmp_entry->value_len);
+          free(tmp_entry->value);
+          free(tmp_entry);
+          anything_removed = 1;
+      }
+      return anything_removed;
+  ```
+  ```c
+  int qubesdb_fire_watches(struct qubesdb *db, char *path) {
+      struct qubesdb_watch *watch;
+      int fired_anything = 0;
+
+      watch = db->watches;
+      while (watch) {
+          if (strncmp(watch->path, path, watch->cmp_len) == 0) {
+  ```
+
+  What goes wrong: `qubesdb_remove()` frees every entry under the removed directory prefix and discards their individual paths, returning only `anything_removed` (`1`). `handle_rm()` then passes the shorter directory prefix (e.g. `"/"`) to `qubesdb_fire_watches()`. Line 250 tests `strncmp(watch->path, path, watch->cmp_len) == 0`, which checks only whether `watch->path` is a prefix of `path` (not whether the removed directory `path` is a prefix of `watch->path`). Consequently, any watch on a deeper key (e.g. `/qubes-usb-devices`, `cmp_len=19`) or deeper directory (e.g. `/audio-input-request/`, `cmp_len=21`) fails `strncmp` against `"/"` and receives **zero watch notifications** even though its watched keys were deleted from the database. Note also that `qubes-core-admin/qubes/vm/__init__.py:665-669` (`LocalVM._qdb_watch_reader`) repeats the one-way prefix check (`watched_path == path or (watched_path.endswith("/") and path.startswith(watched_path))`), so firing per-deleted-key events (rather than only the removed prefix) is required for `qubesd` to dispatch `domain-qdb-change:*`.
+
+- **Preconditions under Qubes OS defaults & unverified assumptions:**
+  - Preconditions: Any watcher monitoring a child key or subdirectory whose entries can be wiped via a parent-directory `QDB_CMD_RM`.
+  - Security impact caveat (important): Across current default Qubes OS watchers audited in `r44`, `BlockDeviceExtension` (`/qubes-block-devices`) and `USBDeviceExtension` (`/qubes-usb-devices`) already rely on the untrusted backend VM explicitly writing the sentinel key to notify dom0, so a compromised backend VM could already omit that write; `MicExtension` (`/audio-input-request/`) only acts on `b"1"` writes; `pacat-simple-vchan` watches `/audio-input-config/<vm>` in its own AudioVM QubesDB (where dom0 removes exact keys, not `/`); and `qubesagent/firewall.py` watches `/qubes-firewall/`, `/connected-ips`, `/connected-ips6` in `sys-firewall` (where dom0 removes `/qubes-firewall/<ip>/`, beneath `/qubes-firewall/`). Thus, while this is a definite violation of the documented QubesDB watch contract (`include/qubesdb.h:48-55,89-90`) and lets a guest silently delete watched keys without firing dom0 watches, its immediate security exploitability on current default Qubes watchers is low unless a consumer relies on watch delivery to detect deletion of a sub-key (or dom0 uses parent-directory removal above a watched subpath).
+
+- **Decisive observation for verification:**
+  Register a local watch on `/dir/key` (and on `/dir/`), insert `/dir/key = "1"`, then issue `QDB_CMD_RM "/"` over vchan (or local socket). Verify that `/dir/key` is deleted (`QDB_CMD_READ /dir/key` returns `QDB_RESP_ERROR_NOENT`), yet neither the `/dir/key` watch nor the `/dir/` watch receives any `QDB_RESP_WATCH` notification (`qubesdb_fire_watches` returns `0`).
+
+- **Duplicate check (`history.tsv` & `ref/tracker/`):**
+  **Previously noted only in archived `ref/tracker/audit/phase1/qubesdb.md` (#8, "Prefix removal misses child watches"); not in `history.tsv`, no standalone advisory, and no upstream issue or PR.** Still unfixed in `r44` and `r43`.
+
+- **`r43` parity:**
+  **Same vulnerable code in `r43`.** `daemon/db-core.c` and `daemon/db-cmds.c` are identical in `r43` and `r44`.
+
+- **Cross-repo variant check (`qubesidx.py`):**
+  - `qubesidx.py similar r44:qubes-core-qubesdb/daemon/db-core.c:qubesdb_fire_watches`: checked `qubes-core-admin/qubes/vm/__init__.py:LocalVM._qdb_watch_reader` (lines 665-669: has the same one-way `path.startswith(watched_path)` matching, so it would ignore a parent-prefix event `"/"` unless `qubesdb-daemon` emits per-deleted-key notifications), `daemon/db-core.c:qubesdb_add_watch`, and `client/qdb-client.c:qdb_read_watch`.
+  - `qubesidx.py query "watch prefix match strncmp directory remove misses child path notifications"`: checked `daemon/db-core.c:qubesdb_remove` (returns only boolean instead of firing per removed key), `daemon/db-core.c:qubesdb_add_watch` (computes `cmp_len` for one-way matching only), and `qubes-core-vchan-xen/vchan/io.c:libvchan__watch_peer_death` (uses XenStore watches, not QubesDB).
+
+- **Confidence:** **Medium.** The watch-bypass bug in `qubesdb_remove` + `qubesdb_fire_watches` is 100% confirmed in source, rated medium rather than high purely because current default Qubes OS watchers do not rely on guest-initiated key deletion for security enforcement.
+
+---
+
+
+
+================ Q44-G-0053-04 (<lanes>/QF-Q44-G-0053/FINDINGS.md) ================
+## LEAD Q44-G-0053-04 | qubes-core-qubesdb/client/qdb-client.c:466 | Mid-stream error in qdb_list() leaves h->fd open with unread QDB_RESP_LIST frames, desynchronizing dom0 qubesd into assert() crash
+
+- **Trust boundary:** `guest -> dom0` (any running qube populating large QubesDB subtrees under `/qubes-block-devices/`, `/qubes-usb-devices/`, or `/features-request/` -> `qubesd` in dom0).
+- **Exact call chain:**
+  1. Guest writes thousands of keys under `/qubes-block-devices/`, `/qubes-usb-devices/`, or `/features-request/` (e.g., triggering `qubes.FeaturesRequest`, allowed by default policy `90-default.policy:25`, or writing `/qubes-block-devices`).
+  2. In dom0, `qubesd` calls `vm.untrusted_qdb.list(...)` (`qubes/api/misc.py:56`, `qubes/ext/block.py:401,416`, `qubesusbproxy/core3ext.py:624,644`) -> `qdbpy_list()` (`python/qubesdb.c:169`) -> `qdb_list()` (`qubes-core-qubesdb/client/qdb-client.c:440-520`).
+- **Attacker-controlled input, vulnerable code, and failure mode:**
+  - The guest controls the number of entries and every key path returned in `QDB_RESP_LIST` headers by `daemon/db-cmds.c:handle_list()`.
+  - Vulnerable code (`qubes-core-qubesdb/client/qdb-client.c:466-503`):
+    ```c
+    while (1) {
+        if (!get_response(h, &hdr)) {
+            free_path_list(plist);
+            return NULL;
+        }
+        if (hdr.type == QDB_RESP_ERROR) {
+            free_path_list(plist);
+            return NULL;
+        }
+        assert(hdr.type == QDB_RESP_LIST);
+        if (!hdr.path[0])
+            /* end of list */
+            break;
+
+        plist_tmp = malloc(sizeof(*plist_tmp));
+        if (!plist_tmp) {
+            /* OOM */
+            free_path_list(plist);
+            return NULL;
+        }
+
+        plist_tmp->path = strdup(hdr.path);
+        if (!plist_tmp->path) {
+            /* OOM */
+            free(plist_tmp);
+            free_path_list(plist);
+            return NULL;
+        }
+        plist_tmp->next = plist;
+        plist = plist_tmp;
+        count++;
+    }
+    ret = malloc((count+1) * sizeof(char*));
+    ```
+  - What goes wrong:
+    1. `qdb_list()` imposes no upper bound on the number of guest-supplied `QDB_RESP_LIST` entries it accumulates in `plist` and copies into `ret`.
+    2. If `get_response()` fails mid-list (e.g., `EINTR` or partial read, `qdb-client.c:467`) or `malloc()` / `strdup()` fails on OOM mid-list (`qdb-client.c:481,488`) while `qubesdb-daemon` is still streaming the remaining `QDB_RESP_LIST` entries in `handle_list()` (`daemon/db-cmds.c:622-635`), `qdb_list()` frees `plist` and returns `NULL` **without closing `h->fd` or clearing `h->connected`**.
+    3. All remaining `QDB_RESP_LIST` frames remain queued in `h->fd` (and `qubesdb-daemon` remains blocked writing them until drained). On the very next `vm.untrusted_qdb.read()` / `.write()` / `.rm()` call in `qubesd`, `get_response()` reads one of the leftover `QDB_RESP_LIST` headers and immediately triggers `assert(hdr.type == QDB_RESP_READ)` (`qdb-client.c:408`) or `assert(hdr.type == QDB_RESP_OK)` (`qdb-client.c:697,739`), crashing `qubesd` with `SIGABRT`.
+    4. Additionally, `strdup(hdr.path)` (`qdb-client.c:487`) lacks forced NUL termination at `hdr.path[QDB_MAX_PATH - 1]`, and `verify_path()` failure (`qdb-client.c:449`) does not set `errno`, so stale `errno == ENOENT` makes `qdbpy_list()` (`python/qubesdb.c:186`) return `None` instead of raising `qubesdb.Error`.
+- **Preconditions under Qubes OS defaults & unverified assumptions:**
+  - Preconditions: default Qubes OS 4.3 / 4.4 dom0 where a guest populates many keys under `/features-request/`, `/qubes-block-devices/`, or `/qubes-usb-devices/` AND either a signal (`EINTR`), partial header read (on a watched handle), or dom0 memory pressure (`malloc` failure) interrupts `qdb_list()` before the terminating empty-path `QDB_RESP_LIST` frame arrives.
+  - Note: on `qubesd`'s `vm._qdb_connection` (unwatched handle, `SA_RESTART` on `SIGINT`/`SIGTERM`), triggering `EINTR` or transient `malloc` failure mid-list is harder than Lead 01's deterministic watch-socket crash, unless combined with dom0 memory exhaustion or a watched handle.
+- **Decisive observation for verification:**
+  - Populate 10,000 keys under `/features-request/`, call `qdb_list(h, "/features-request/", &n)` and inject a single `EINTR` or `malloc` failure after 100 entries, then call `qdb_read(h, "/name", NULL)` on the same handle `h`. Observe `h->connected` remaining `1`, `qdb_read()` receiving a leftover `QDB_RESP_LIST` header, and `Assertion 'hdr.type == QDB_RESP_READ' failed` aborting the client with `SIGABRT`.
+- **Duplicate check:**
+  - Checked `<lanes>/qubeswave/history.tsv` and `<lanes>/qubeswave/ref/tracker/`: **New** (distinct from `EXP-U7`, which examined `qubes/api/misc.py`'s per-key latency stall without identifying `qdb_list()`'s mid-stream unclosed-socket desynchronization or `assert()` crash; also distinct from PR `#88` daemon entry quotas).
+- **`r43` comparison:** Identical vulnerable code exists in `<lanes>/qubeswave/trees/r43/qubes-core-qubesdb/client/qdb-client.c`.
+- **Cross-repo variant check:**
+  - `qubesidx.py similar -k 10 r44:qubes-core-qubesdb/client/qdb-client.c:qdb_list`: sibling `qdb_multiread` (`qdb-client.c:532-663`) has the exact same mid-stream unclosed-socket desync (-> Lead 03); `python/qubesdb.c:qdbpy_list` and `client/qubesdb-cmd.c:cmd_list` are wrappers; `daemon/db-cmds.c:handle_list` returns `0` on write failure, causing `mainloop()` to call `disconnect_client()`, so the daemon side properly closes the socket on mid-list error.
+  - `qubesidx.py query --tree r44 -k 10 'multi response read loop malloc error leaves unread socket data'`: checked `qubes-core-qrexec/libqrexec/ioall.c:qubes_read_all_to_malloc` (aborts or closes cleanly, retries `EINTR`), `qubes-linux-utils/qrexec-lib/ioall.c:read_all`, `qubes-vmm-xen-stubdom-linux/helpers/vchan-socket-proxy.c:data_loop`, and `qubes-gui-daemon/gui-common/txrx-vchan.c:read_data` (all disconnect or loop properly on partial I/O).
+- **Confidence:** `medium`. The mid-stream desynchronization and subsequent `assert()` abort are 100% confirmed in `qdb_list()`, while triggering `EINTR` or mid-list OOM on `qubesd`'s dedicated unwatched `vm._qdb_connection` requires signal/memory-pressure conditions beyond a normal guest write burst.
+
+
+================ Q44-G-0039-02 (<lanes>/QF-Q44-G-0039/FINDINGS.md) ================
+## LEAD Q44-G-0039-02 | qubes-core-qrexec/libqrexec/process_io.c:37 | Peer-triggerable handle_vchan_error() calls exit(1) directly, bypassing qrexec-client -k domain kill, waitpid, and stdio blocking restoration
+
+### Trust boundary and call chain
+- **Trust boundaries**:
+  1. `guest -> dom0` (`compromised guest -> dom0` `qrexec-client` process).
+  2. `cross-qube RPC` (`compromised target qube -> calling qube` `qrexec-client-vm` process).
+- **Exact call chain**:
+  - `daemon/qrexec-client.c:423` (`handshake_and_go`, with `-k` / `-l` / inherited stdio) -> `daemon/qrexec-daemon-common.c:583` (`select_loop`) -> `daemon/qrexec-daemon-common.c:495` (`qrexec_process_io`) -> `libqrexec/process_io.c:322-331` (`handle_remote_data_v2` returns `REMOTE_ERROR`) -> `libqrexec/process_io.c:37-41` (`handle_vchan_error("read")` -> `exit(1)`).
+  - Same via `agent/qrexec-client-vm.c:338,342` -> `agent/qrexec-agent-data.c:410` (`qrexec_process_io`).
+
+### Attacker-controlled input, vulnerable code, and failure mechanics
+Any untrusted remote peer on a data vchan can trigger `REMOTE_ERROR` in `handle_remote_data_v2()` on demand by sending a single 8-byte `struct msg_header` with an unknown `hdr.type` (`remote.c:139-142`) or with `hdr.len > max_len` (`remote.c:63-67`).
+
+Verbatim code in `qubes-core-qrexec/libqrexec/process_io.c:37-41,155-157,322-332,386-402`:
+```c
+static _Noreturn void handle_vchan_error(const char *op)
+{
+    LOG(ERROR, "Error while vchan %s, exiting", op);
+    exit(1);
+}
+```
+```c
+    set_nonblock(stdin_fd);
+    if (!use_stdio_socket)
+        set_nonblock(stdout_fd);
+```
+```c
+        switch (handle_remote_data_v2(
+                    ...)) {
+            case REMOTE_ERROR:
+                handle_vchan_error("read");
+                break;
+```
+
+And in `qubes-core-qrexec/daemon/qrexec-client.c:423-429`:
+```c
+            rc = handshake_and_go(&params, NULL);
+cleanup:
+            if (kill && domname) {
+                size_t l;
+                qubesd_call(domname, "admin.vm.Kill", "", &l);
+            }
+```
+
+Because `handle_vchan_error()` calls `exit(1)` directly inside `libqrexec-utils.so` instead of breaking to the cleanup epilogue and returning an error code to the caller, an untrusted peer sending 8 invalid bytes bypasses three cleanup operations:
+1. **`qrexec-client -k` domain kill bypass**: `qrexec-client.c:425-428` (`qubesd_call(domname, "admin.vm.Kill", "", &l)`) never executes, allowing a compromised disposable or target qube invoked via `qrexec-client -k -d <vm>` to evade termination and remain running.
+2. **Inherited dom0/VM stdio left `O_NONBLOCK`**: `process_io.c:155-157` sets `O_NONBLOCK` on inherited FDs `0` and `1` (which mutates the shared open file description of the caller's terminal or pipe). Because `close_stdin()` / `close_stdout()` (lines 386-387, which invoke `set_block(fd)` at `process_io.c:67`) are skipped, the dom0/VM parent shell or terminal retains `O_NONBLOCK` after `qrexec-client` / `qrexec-client-vm` exits, causing subsequent blocking `read()`/`write()` calls in the parent shell or terminal to fail with `EAGAIN`.
+3. **Orphaned local child process**: when `local_pid > 0` (`qrexec-client -l` or `qrexec-client-vm ... <local_prog>`), `waitpid(local_pid, ...)` at `process_io.c:393` is skipped, leaving the local process running asynchronously after `qrexec-client` / `qrexec-client-vm` has already exited.
+
+### Preconditions under Qubes OS defaults and unverified assumptions
+- Leaving inherited FD `0`/`1` in `O_NONBLOCK` and orphaning `local_pid` apply under default Qubes OS whenever dom0 (`qrexec-client`, e.g., `qvm-run -p`) or a higher-trust qube (`qrexec-client-vm`) interacts with a compromised peer over a data vchan.
+- The `qrexec-client -k` bypass applies to direct `qrexec-client -k -d <vm> <cmd>` invocations (without `-c`); note that `qrexec_policy_exec.py:317` invokes `qrexec-client -EWkd <target> -c ...`, which takes the `if (request_id)` branch (`qrexec-client.c:359-364`) rather than `handshake_and_go()`.
+- No unverified assumptions on the code path; `qrexec-client.c` and `qrexec-client-vm.c` register no `atexit` handler to restore `O_NONBLOCK` or invoke `admin.vm.Kill`.
+
+### Decisive verification observation
+Run `qrexec-client -k -d <target>` (or `qrexec-client -d <target>` with blocking pipe/TTY on FD 0/1) against a test peer that sends an 8-byte `msg_header` with `type = 0xdeadbeef, len = 0`. Observe: (a) `qrexec-client` exits `1` without issuing `admin.vm.Kill` to `qubesd`, and (b) after `qrexec-client` exits, `fcntl(0, F_GETFL)` / `fcntl(1, F_GETFL)` on the parent's shared FD still has `O_NONBLOCK` set (whereas on clean exit `O_NONBLOCK` is cleared).
+
+### Duplicate check
+- Searched `<lanes>/qubeswave/history.tsv` and `<lanes>/qubeswave/ref/tracker/`: **new** (prior audit note in `02-opus-hostile-verdict-lanes-5-6.md:132` discussed `txrx-vchan.c:handle_vchan_error` in a separate component; no prior report covers `process_io.c:handle_vchan_error` bypassing `qrexec-client -k`, `waitpid`, or `set_block` on inherited stdio).
+
+### r43 tree check
+- Identical in `r43` (`process_io.c` and `qrexec-client.c` have 0 diff between `r43` and `r44`).
+
+### Cross-repo variant check
+- `qubesidx.py similar r44:qubes-core-qrexec/libqrexec/process_io.c:handle_vchan_error` and `qubesidx.py query --tree r44 -k 10 "vchan error exit(1) skipping cleanup or leaving stdin stdout non-blocking"`:
+  - Checked `daemon/qrexec-daemon.c:182` (`handle_vchan_error` — per-domain control daemon, registers `atexit` cleanup for sockets, does not modify inherited terminal `O_NONBLOCK`).
+  - Checked `agent/qrexec-agent.c:365` (`handle_vchan_error` — system daemon).
+  - Checked `agent/qrexec-client-vm.c:40` (`handle_vchan_error` — unused in `process_io.c`, same `exit(1)` pattern).
+  - Checked `qubes-gui-daemon/gui-common/txrx-vchan.c:45` (`handle_vchan_error` — exits per-VM GUI daemon on vchan error; no inherited terminal `O_NONBLOCK` or `-k` cleanup).
+  - The `-k` cleanup bypass and inherited stdio `O_NONBLOCK` corruption are specific to `libqrexec/process_io.c:handle_vchan_error`.
+
+### Confidence
+- **medium**: The mechanism is 100% deterministic from source, while severity is bounded because `-k` without `-c` is not used by `qrexec_policy_exec.py` and the default-configuration impact is parent terminal/pipe `O_NONBLOCK` corruption and child orphaning rather than code execution.
+
+---
+
+
