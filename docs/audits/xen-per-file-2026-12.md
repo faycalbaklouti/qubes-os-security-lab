@@ -116,6 +116,37 @@ Lab records for leads with other verdicts add 3 reproductions and 2 blocked resu
 
 The [submissions index](../submissions.md) lists public tracker-linked issues and pull requests. It does not list mail-only reports or queued items.
 
+### Batch 4 reporting on 23 December 2026
+
+Four proof summaries are public at tracker commit `95a4a5e8b8a4561424601d91434b1f2c2c580177`.
+
+| Published proof | Qubes issue |
+|---|---|
+| [MSI-X device stays masked after guest teardown][b4-msix] | None filed |
+| [Populate-on-demand cache reclaim delays other guests][b4-pod] | None filed |
+| [Boot CPU lacks `BHI_DIS_S`][b4-bhi] | [QubesOS/qubes-issues#11448][b4-11448], `[sec:mid]`, `P: default` |
+| [TSX stays enabled with `spec-ctrl=unpriv-mmio` and `smt=off`][b4-taa] | [QubesOS/qubes-issues#11449][b4-11449], `[sec:low]`, `P: minor` |
+
+All four notification drafts for `security@xenproject.org` went through review. The revised drafts link to the published proofs and request no embargo. They remain staged and unsent while Proton requires a CAPTCHA.
+
+The remaining lab retries are waiting for the test host to recover. Reporting decisions for Batches 5 to 12 still need independent technical review. Any remaining live checks need the test host, and any resulting mail is also subject to the Proton CAPTCHA block.
+
+Separate Qubes fixes from the wider audit have merged. They are not fixes for the four Xen reports.
+
+| Repository | Merged pull requests |
+|---|---|
+| `qubes-core-qrexec` | [#256](https://github.com/QubesOS/qubes-core-qrexec/pull/256), [#262](https://github.com/QubesOS/qubes-core-qrexec/pull/262), [#263](https://github.com/QubesOS/qubes-core-qrexec/pull/263) |
+| `qubes-core-agent-linux` | [#704](https://github.com/QubesOS/qubes-core-agent-linux/pull/704), [#710](https://github.com/QubesOS/qubes-core-agent-linux/pull/710) |
+| `qubes-app-yubikey` | [#25](https://github.com/QubesOS/qubes-app-yubikey/pull/25) |
+| `qvm-create-windows-qube` | [#102](https://github.com/QubesOS/qvm-create-windows-qube/pull/102) |
+
+[b4-msix]: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/95a4a5e8b8a4561424601d91434b1f2c2c580177/proofs/xenproject__xen__msix-disable-maskall-race/README.md
+[b4-pod]: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/95a4a5e8b8a4561424601d91434b1f2c2c580177/proofs/xenproject__xen__pod-decrease-reservation-drain/README.md
+[b4-bhi]: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/95a4a5e8b8a4561424601d91434b1f2c2c580177/proofs/xenproject__xen__bhi-boot-cpu-shadow-spec-ctrl/README.md
+[b4-taa]: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/95a4a5e8b8a4561424601d91434b1f2c2c580177/proofs/xenproject__xen__taa-tsx-unpriv-mmio-smt-off/README.md
+[b4-11448]: https://github.com/QubesOS/qubes-issues/issues/11448
+[b4-11449]: https://github.com/QubesOS/qubes-issues/issues/11449
+
 ## Companion notes and test results
 
 The [Xen audit notes](xen-per-file-2026-12-notes.md) cover non-security findings and explain the [XSA-511 correction](xen-per-file-2026-12-notes.md#tracker-corrections). These test pages overlap with the notes and include earlier work. They are not an index of the 69 findings.
@@ -136,7 +167,7 @@ The audit retired its AMD IOMMU MSI report as a duplicate of [Stefano Stabellini
 
 The model records distinguish the family that did the work from the intended routing. The collector groups the 27 pending leads into 12 retries but does not record the assigned models.
 
-Models used: Opus is Claude Opus 5.5. Neon is Gemini 4 Neon. Carbon is Gemini 4 Carbon. Astra is GPT 6.3 Astra. Sol is GPT 6.2 Sol.
+Opus is Claude Opus 5.5. Neon is Gemini 4 Neon. Carbon is Gemini 4 Carbon. Astra is GPT 6.3 Astra. Sol is GPT-6.2 Sol.
 
 | Step | Recorded models |
 |---|---|
@@ -150,7 +181,9 @@ Models used: Opus is Claude Opus 5.5. Neon is Gemini 4 Neon. Carbon is Gemini 4 
 | Triage and routing review | Opus, Neon, Carbon and Astra |
 | Snapshot checks and report drafting | Sol |
 | Report plan and prose review | Neon |
+| B4 proof summaries and notification drafts | Sol, with earlier evidence and review credited on each proof page |
+| B4 reporting status refresh | Sol |
 
 </details>
 
-Written with AI assistance: GPT 6.2 Sol checked the audit records, wrote this page and inspected its renders, with Gemini 4 Neon reviewing the text and no new lab tests or human review.
+Written with AI assistance: GPT-6.2 Sol updated reporting status from records by Claude Opus 5.5, Gemini 4 Neon, Gemini 4 Carbon and GPT 6.3 Astra, without new lab tests or human review.
