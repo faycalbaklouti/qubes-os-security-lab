@@ -1,7 +1,7 @@
 /*
  * The Qubes OS Project, https://www.qubes-os.org
  *
- * Copyright (C) 2023  Demi Marie Obenour  <demi@invisiblethingslab.com>
+ * Copyright (C) 2023  Demi Marie Obenour  <<redacted-email>>
  *
  * This program is free software; you can redistribute it and/or
  * modify it under the terms of the GNU General Public License

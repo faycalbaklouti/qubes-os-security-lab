@@ -54,7 +54,7 @@ def setup_sandbox(tmp):
 Key-Type: eddsa
 Key-Curve: ed25519
 Name-Real: Audit Test Key
-Name-Email: test@example.invalid
+Name-Email: <redacted-email>
 %commit
 """
     env_gpg = os.environ.copy()

@@ -61,7 +61,7 @@ def main():
             "Key-Type: eddsa",
             "Key-Curve: ed25519",
             "Name-Real: Vault Key",
-            "Name-Email: vault@example.invalid",
+            "Name-Email: <redacted-email>",
             "%commit",
             ""
         ])
