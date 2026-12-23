@@ -1,7 +1,7 @@
 # Xen audit notes, December 2026
 
-The audit found nine Xen reliability, correctness and hardening issues
-that it did not classify as security findings. The
+The audit recorded seventeen Xen reliability, correctness and hardening notes.
+It did not classify them as security findings. The
 [tracker correction](#tracker-corrections) explains what XSA-511
 fixed upstream and what remains unverified on Qubes OS.
 
@@ -24,6 +24,14 @@ not packages installed today.
 | [Early device-group result](#early-device-group-result) | Source inspection |
 | [Reserved device memory](#reserved-device-memory) | Source inspection |
 | [Console log timestamps](#console-log-timestamps) | Source inspection |
+| [Console log escape filtering](#console-log-escape-filtering) | Nested test and terminal widget check |
+| [Early domain-control errors](#early-domain-control-errors) | Source inspection |
+| [Disabled interrupt state](#disabled-interrupt-state) | Non-default interrupt settings |
+| [MSI-X cleanup](#msi-x-cleanup) | Three interrupt-remapping tests |
+| [Local APIC timer](#local-apic-timer) | Live timer and CPU progress checks |
+| [Libxl QMP allocations](#libxl-qmp-allocations) | Stand-in QMP peer |
+| [Vchan socket proxy polling](#vchan-socket-proxy-polling) | Live proxy test |
+| [XenStore hash table](#xenstore-hash-table) | Three timing runs |
 
 ### MSI interrupt allocation
 
@@ -149,6 +157,100 @@ for all guest logs in `tools/console/daemon/io.c` on both Qubes OS
 snapshots. Qubes OS packaging patch 1004 enables the timestamps.
 This changes log formatting only. No guest output moves between files.
 
+### Console log escape filtering
+
+The console daemon's escape filter leaves some terminal controls in
+guest log files. A nested r44 test confirmed that the filter left
+them in the log. A separate VTE widget check showed red text, not
+command execution or data disclosure.
+
+Qubes OS packaging patch 1004 enables the filter in both snapshots.
+Upstream leaves `--replace-escape` off by default. See
+`tools/console/daemon/io.c:229-239` in both trees.
+
+### Early domain-control errors
+
+Some domain-control operations return different errors before XSM
+checks permission. Source inspection found that the errors can reveal
+whether a domain ID exists or whether it belongs to a PV or HVM
+domain. They do not return domain memory. The device-group check
+above is another instance of the same hardening issue.
+
+See `xen/common/domctl.c:535-543` on r44 and lines 556-561 on r43.
+The architecture checks are in `xen/arch/x86/domctl.c`. The r43
+snapshot lacks the GSI permission operation.
+
+### Disabled interrupt state
+
+Xen's interrupt rate limiter can re-enable an interrupt that Xen
+still marks disabled. The test observed this only with non-default
+interrupt acknowledgement and rate-limit settings. The test did not
+reach the default rate threshold.
+
+Source inspection found that the default Directed EOI path masks
+a disabled I/O APIC pin again on its first interrupt. The MSI path
+still honors the mask set at shutdown. See `xen/arch/x86/irq.c`,
+line 1030 on r44 and line 1013 on r43.
+
+### MSI-X cleanup
+
+MSI-X cleanup can leave a freed interrupt vector unmasked in a
+non-default passthrough configuration. The default Qubes OS
+passthrough rules block the device state change needed to reach it.
+
+Interrupt remapping rejected the interrupt and logged a fault in
+all three r44 runs. The tests did not show delivery to another
+domain. See `xen/drivers/passthrough/msi.c`: lines 363 and 1142 on
+r44, and 363 and 1159 on r43.
+
+### Local APIC timer
+
+The local APIC timer can fire early on r43 when its non-deadline
+calculation overflows. The next interval reached the timer's
+maximum count. The CPU did not stall in any of the five progress
+checks. KSM was off.
+
+The unfixed calculation is at `xen/arch/x86/apic.c:1313-1315` on
+r43. The r44 code checks for overflow at lines 1226-1234. Xen
+4.20.4, 4.21.2 and 4.22.0 were the first releases on those branches
+to carry the fix.
+
+### Libxl QMP allocations
+
+Libxl spends more time tracking temporary allocations as the list
+grows while it handles QMP messages. In tests with a stand-in device
+model, a management operation finished 12.2 to 14 seconds past its
+10-second deadline. Libxl used about 23 MiB more resident memory.
+KSM was off. The tests did not show memory corruption or data
+disclosure.
+
+See `tools/libs/light/libxl_internal.c:56` in both snapshots. The
+QMP call is in `tools/libs/light/libxl_qmp.c`, line 1590 on r44
+and line 1537 on r43.
+
+### Vchan socket proxy polling
+
+The vchan proxy can stay in a busy loop instead of waiting for input.
+A live r44 test with KSM off showed the proxy for one device-model
+stub domain using a full CPU core. The test did not show a
+toolstack-wide lock or memory corruption.
+
+See `tools/vchan/vchan-socket-proxy.c:286`. The file is identical
+in the two snapshots.
+
+### XenStore hash table
+
+Hash collisions can slow node lookups in the C XenStore daemon.
+In three r44 runs with KSM off and the default quotas, reads from
+another domain took 3.08 to 6.67 microseconds longer. The dom0
+store check peaked at 93.2 milliseconds of elapsed time. The runs
+did not show a loss of service.
+
+Both snapshots use the same code at
+`tools/xenstored/hashtable.c:89-99`. The store check is in
+`tools/xenstored/core.c`, lines 2312-2322 on r44 and 2290-2300
+on r43.
+
 ## Tracker corrections
 
 In the [earlier tracker records][tracker-base], the review of XSA
@@ -189,9 +291,10 @@ stale access or establish a security impact for an installed release.
 | SSBD and extraction reviews | Gemini 4 Neon and Carbon |
 | XSA-511 record checks and correction | Claude Opus 5.5 and GPT 6.3 Astra |
 | XSA-511 record reviews | Gemini 4 Neon and Carbon |
+| Record and source checks for the eight notes from console log filtering through XenStore | GPT 6.3 Astra and Gemini 4 Neon |
 | Page writing and checks | GPT 6.2 Sol |
-| Page review | Gemini 4 Neon |
+| Review of the original page | Gemini 4 Neon |
 
 </details>
 
-Written with AI assistance: AI models checked the records and rendered page and wrote and reviewed these notes without human review.
+Written with AI assistance: AI models checked the records and reviewed the original page, and GPT 6.2 Sol wrote and checked the notes without human review.
