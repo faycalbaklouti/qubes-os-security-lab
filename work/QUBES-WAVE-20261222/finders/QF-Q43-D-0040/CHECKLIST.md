@@ -1,0 +1,54 @@
+# Bug-Class Sweep Checklist: Chunk Q43-D-0040
+
+Target: `qubes-core-admin/qubes/app.py:1603-1853` (`r43`, class `R43D`, 251 lines, 10 functions).
+
+## a. C memory & integer safety
+- Checked: `qubes-core-admin/qubes/app.py:1603-1853` (all 10 functions).
+- Finding: Pure Python module; no C code, no `ctypes`, no manual buffer/integer allocation or truncation. Only C-backed call in the chunk is `domain.name()` (`qubes/app.py:1612`) via `libvirt-python`, which returns a Python `str` from libvirt's in-memory `virDomain` handle. Clean.
+
+## b. Shared memory & double-fetch
+- Checked: `Qubes._domain_event_callback` (`qubes/app.py:1604-1641`) and its callees `QubesVM.on_libvirt_domain_stopped` (`qubes/vm/qubesvm.py:1602-1649`), `QubesVM.get_power_state` (`qubes/vm/qubesvm.py:2458-2499`), `DispVM.on_domain_paused`/`on_domain_unpaused` (`qubes/vm/dispvm.py:659-684`), and `NetVMMixin.on_domain_unpaused_net` (`qubes/vm/mix/net.py:401-410`).
+- Finding: No guest-mapped shared memory or Xen grant rings are accessed. `domain.name()` and `event` originate from trusted dom0 `libvirtd`/`libxl`. Guest-triggered `VIR_DOMAIN_EVENT_STOPPED` events are state-verified (`get_power_state() in ["Halted", "Crashed", "Dying"]`) and deduplicated via `_domain_stopped_event_received` (`qubes/vm/qubesvm.py:1618-1623`). Guest S3 suspend maps to `VIR_DOMAIN_EVENT_PMSUSPENDED` in `libxl`, not `VIR_DOMAIN_EVENT_SUSPENDED`/`VIR_DOMAIN_EVENT_RESUMED`. Note: `skip_unpause_event` (`qubes/app.py:1630-1631`, set in `qubes/vm/qubesvm.py:1565,1829`) is not cleared on `libvirt_domain.resume()` failure, which is a minor non-security state-tracking quirk because a paused guest cannot trigger `resume()` failure. Clean.
+
+## c. Path, filename & filesystem safety
+- Checked: `Qubes.on_property_pre_set_default_kernel` (`qubes/app.py:1836-1842`), `validate_kernel` (`qubes/app.py:711-735`), `Qubes.default_kernel` (`qubes/app.py:884-888`), `QubesVM.kernel` and `_setter_kernel` (`qubes/vm/qubesvm.py:69-81, 828-837, 1276-1279`), `Storage.kernels_dir` (`qubes/storage/__init__.py:680-694`), `LinuxModules.kernels_dir` (`qubes/storage/kernels.py:55-59`), `_default_kernelopts` (`qubes/vm/qubesvm.py:297-333`), `QubesVM.kernel_path`/`initramfs_path` (`qubes/vm/qubesvm.py:2014-2041`), `QubesVM.dir_path` (`qubes/vm/qubesvm.py:1098-1103`), and `qubes/storage/file.py:_check_path` (`735-739`).
+- Finding: **LEAD Q43-D-0040-01** (`qubes/app.py:1836-1842` -> `validate_kernel` at `qubes/app.py:711-735`). Unlike `QubesVM.kernel`, which attaches `setter=_setter_kernel` to reject `"/" in value`, `Qubes.default_kernel` has no setter and `validate_kernel` passes `kernel` directly to `os.path.join(qubes_base_dir, qubes_kernels_base_dir, kernel)` without rejecting `'/'`, `'..'`, or absolute paths. Under a non-default policy granting a non-dom0 qube (such as a GuiVM or delegated admin qube) `admin.property.Set +default_kernel` on `dom0`, this yields an arbitrary dom0 filesystem existence oracle via the two distinct `QubesPropertyValueError` messages (`"not installed"` vs `"missing 'vmlinuz' file"`) and allows escaping `/var/lib/qubes/vm-kernels` to any dom0 directory containing a `vmlinuz` file. On `QubesVM.kernel` (which is reachable from `@tag:backup-restore-mgmt` in paranoid restore), `_setter_kernel` blocks `'/'`, and `validate_kernel` rejects `'.'` and `'..'` due to missing `vmlinuz` in `/var/lib/qubes/vm-kernels` and `/var/lib/qubes`.
+
+## d. Protocol framing & escaping
+- Checked: `qubes/app.py:1676-1695` (logging and `QubesVMInUseError` formatting), `qubes/app.py:1028-1037` (Jinja2 `autoescape=True`), `qubes/api/__init__.py:296-423` (Admin API framing and exception serialization), and `qubes/device_protocol.py:234-269` (`port_id` sanitization).
+- Finding: `on_domain_pre_deleted` logs dependency details only to the dom0 journal (`qubes/app.py:1676`) and omits dependent VM names from `QubesVMInUseError` (`qubes/app.py:1683-1686`). `assignment.port_id` at `qubes/app.py:1692` comes from dom0-stored assignments (`qubes.xml`) sanitized by `Port`. `Qubes.env` enables Jinja2 `autoescape=True` (`qubes/app.py:1036`), preventing XML injection (QSB-066). No regex, shell, or desktop-file formatting in this chunk. Clean.
+
+## e. Command & option injection (Shell/C/Python)
+- Checked: `qubes-core-admin/qubes/app.py:1603-1853`.
+- Finding: No subprocess, shell execution, `os.system`, `popen`, `eval`, or environment variable handling exists anywhere in this chunk. Clean.
+
+## f. Policy, authorization & state machine
+- Checked:
+  - Default qrexec policies (`qubes-core-admin/qubes-rpc-policy/90-default.policy`, `91-admin-default-deny.policy`, `85-admin-backup-restore.policy`, `admin-global-rwx`, `admin-local-rwx`, `qubes-gui-daemon/common/90-default-gui-daemon.policy`) and Admin API handlers (`qubes/api/admin.py:303-372, 995-1010, 1357-1388`, `qubes/ext/admin.py:30-232`). Confirmed `admin.property.Set`, `admin.property.Reset`, and `admin.vm.Remove` are `scope="global", write=True` (default-deny for all non-dom0 qubes via empty `include/admin-global-rwx`).
+  - `Qubes.on_domain_pre_deleted` (`qubes/app.py:1643-1696`) and `Qubes.on_domain_deleted` (`qubes/app.py:1698-1711`): Audited every `VMProperty` definition across `qubes-core-admin` (`TemplateVM.netvm`, `RemoteVM.relayvm`, `DispVM.template`, `DispVM.default_dispvm`, `QubesVM.guivm`/`audiovm`/`default_dispvm`/`management_dispvm`, `AppVM.template`, `NetVMMixin.netvm`, `AdminVM.default_dispvm`, and all `Qubes.*` global properties). Confirmed every default-inheritance chain terminates at either a non-default VM property or a `@GLOBAL` property checked by `on_domain_pre_deleted`. Confirmed `is_preload` relies on `preload-dispvm`, which is blocked from non-dom0 mutation in `PROHIBITED_FEATURES` (`qubes/ext/admin.py:30-35`) and ignored by `qubes.FeaturesRequest` (`qubes/ext/core_features.py`, `qubes/ext/services.py:224-275`), and preloaded disposables exempted at `qubes/app.py:1663-1670` are cleaned up in `DVMTemplateMixin.on_dvmtemplate_remove_from_disk` (`qubes/vm/mix/dvmtemplate.py:145-160`). Note (non-security): `r43` omits `management_dispvm` from line 1666 (fixed in `r44:1038`; fails closed in `r43`), and `on_domain_deleted` lists obsolete `default_fw_netvm` and omits `default_audiovm`/`default_dispvm`/`management_dispvm` (harmless because `on_domain_pre_deleted` blocks deletion first).
+  - `Qubes.on_property_pre_set_clockvm` (`1713-1719`) & `Qubes.on_property_set_clockvm` (`1721-1730`): dom0-only; `service.clocksync` respects explicit opt-out and cleans up cleanly on change/reset.
+  - `Qubes.on_property_set_default_dispvm` (`1768-1834`): dom0-only; propagates `property-reset:default_dispvm` for `SystemInfoCache` invalidation (`qubes/api/internal.py:51-52`) and triggers preload rebalancing. Note (non-security): also fires `property-reset:default_dispvm` on `DispVM`s (whose default is `self.template`, harmless cache invalidation) and lacks a `DVMTemplateMixin` check if dom0 sets `default_dispvm` to a `TemplateVM`/`DispVM`/`AdminVM`.
+  - `Qubes.on_property_pre_reset_default_kernel` (`1844-1853`): unconditionally raises `QubesValueError`.
+- Finding: Clean for authorization/state-machine bypasses under Qubes OS defaults (see item c for delegated `admin.property.Set +default_kernel`).
+
+## g. Network & firewall
+- Checked: `Qubes.on_property_pre_set_default_netvm` (`qubes/app.py:1732-1751`), `Qubes.on_property_set_default_netvm` (`qubes/app.py:1753-1766`), `_setter_default_netvm` (`qubes/app.py:690-708`), `TemplateVM.netvm` (`qubes/vm/templatevm.py:60-69`), and `NetVMMixin` (`qubes/vm/mix/net.py:359-492, 570-663`).
+- Finding: NetVM cycles are rejected by `_setter_default_netvm`. When `default_netvm` changes, `on_property_pre_set_default_netvm` detaches old interfaces (deferring paused VMs via `deferred-netvm-original`), and `on_property_set_default_netvm` fires `property-reset:netvm` -> `property-set:netvm` -> `net-domain-connect` -> `reload_firewall_for_vm`. Although `TemplateVM.netvm` has `default=None` yet matches `property_is_default("netvm")`, `on_property_reset_netvm` evaluates `self.netvm` (`None`) and returns at `qubes/vm/mix/net.py:643-644`, so a `TemplateVM` is never accidentally attached to a network. (Non-security quirk: running `TemplateVM` can cause a spurious `QubesVMNotStartedError` if `newvalue` is halted.) No new firewall/network bypass in this chunk; the pre-existing stale QubesDB firewall rule race in `net.py`/`qubesagent/firewall.py` is already tracked in `ADV:78`. Clean.
+
+## h. Error paths & resource exhaustion
+- Checked:
+  - `Qubes._domain_event_callback` (`qubes/app.py:1617-1640`): `on_libvirt_domain_stopped()` is not wrapped in `try/except`, but `get_power_state()` catches `VIR_ERR_NO_DOMAIN` (`qubes/vm/qubesvm.py:2465,2494`) and `_domain_stopped_event_received` deduplicates task creation so a guest cannot flood tasks or crash `qubesd`. The `try/except` around `asyncio.ensure_future(vm.fire_event_async("domain-unpaused"))` (`1633-1640`) only catches task creation errors, not coroutine exceptions (handled by asyncio loop exception logging; no crash).
+  - `Qubes.on_property_pre_set_default_netvm` (`1740-1751`): Non-atomic loop; if VM N raises during `property-pre-set:netvm`, earlier VMs 1..N-1 have already been detached while `default_netvm` remains unchanged (dom0-local reliability bug when dom0 manually changes `default_netvm`).
+  - `Qubes.on_property_set_default_dispvm` (`1813-1834`): Calling `get_feat_global_preload_max()` on a non-`DVMTemplateMixin` VM raises `AttributeError` after `_property_init` already updated `default_dispvm` in memory and before `app.save()` (dom0-local reliability bug; caught by `qubes/api/__init__.py:399` without crashing `qubesd`).
+- Finding: No cross-boundary persistent DoS or resource leak triggerable by an untrusted qube. Clean.
+
+## i. Historical QSB & duplicate check
+- Checked: `/srv/lanes/qubeswave/history.tsv` and `/srv/lanes/qubeswave/ref/tracker/`.
+- Reviewed related entries:
+  - `QSB-038` (qube name validation / qrexec policy bypass), `QSB-047` (DispVM networking), `QSB-066` (libvirt XML injection — `autoescape=True` confirmed at `qubes/app.py:1036`).
+  - `ADV:01`, `ADV:49`, `QubesOS/qubes-core-admin#1015`, `QubesOS/qubes-issues#11372` (preloaded DispVM stale firewall/tags — distinct from our chunk).
+  - `ADV:78` (stale firewall rules in netvm QubesDB — in `net.py`/`firewall.py`, distinct from our chunk).
+  - `QubesOS/qubes-core-admin#1016` (clockvm hang — distinct from our `clockvm` feature toggle handlers).
+  - `QubesOS/qubes-issues#11414`, `QubesOS/qubes-core-admin#1033` (paranoid restore `default_dispvm` — distinct from `Qubes.on_property_set_default_dispvm`).
+  - `AUDIT:exp-u36-2026-12-14`, `AUDIT:upstream-delta-2026-12-22` (no mention of `default_kernel`/`validate_kernel` path traversal).
+- Finding: `LEAD Q43-D-0040-01` is **new** (not present in `history.tsv` or `ref/tracker/`).
