@@ -1,0 +1,66 @@
+# XEN-ROUTE-B5B6-NEON: Independent Cross-Family Security Routing and Duplicate Review (Batches B5, B6)
+
+Independent Gemini 4 Neon routing, policy, source-parity, and duplicate review of all 19 rows in batches **B5** (10 rows) and **B6** (9 rows) of `<lanes>/xenwave/c6-remaining-matrix.tsv`, verified directly against `<lanes>/xenwave/trees/{r44,r43}`, `<lanes>/tracker-push/work/XEN-TRIAGE-B5B6-FACT-ASTRA/`, `<lanes>/tracker-push/docs/submissions.md`, `<lanes>/xenwave/earlier-reviews.tsv`, and `<lanes>/tracker-push/ops/completion-2026-12-12/ACTIONS.md`.
+
+All routing confirms both Xen's upstream policy (`AGENTS.md` section 5.1, patchless reports, public/no-embargo) and Qubes' `qubes-issues` policy (security-sensitive upstream Xen patch tracking / XSA assignment ONLY; DoS-only host crashes, hangs, and log floods stay OFF `QubesOS/qubes-issues`).
+
+## Counts by Route (19/19 rows)
+
+| `final_route` (disjoint) | B5 | B6 | Total | IDs |
+|---|---:|---:|---:|---|
+| `xen-security + qubes-issue` | 3 | 2 | 5 | `X44-0179-01`, `X44-0180-02`, `X44-0190-02`, `V-001C-03` (+`X44-0005-01`), `X44-0030-02` |
+| `xen-security` (only) | 3 | 2 | 5 | `X44-0180-01`, `V-020-01`, `V-026-01`, `X44-0005-04`, `X44-0034-01` |
+| `xen-devel` | 1 | 0 | 1 | `X44-0243-02` (+`V-024-01`) |
+| `tracker-note` | 1 | 2 | 3 | `V-022-01`, `X44-0005-05`, `X44-0144-04` |
+| `hold-lab` | 0 | 0 | 0 | - |
+| `duplicate` | 1 | 2 | 3 | `V-023-01`, `X44-0137-02`, `X44-0146-02` |
+| `merged` | 1 | 1 | 2 | `V-024-01`, `X44-0005-01` |
+| **Total rows** | **10** | **9** | **19** | |
+
+Actionable deliverables across channels: **10** `xen-security` patchless mails (`5` standalone + `5` paired with `qubes-issue`), **5** `qubes-issue` tickets (`1` `[sec:mid]`, `4` `[sec:low]`), **1** `xen-devel` patchless bug report, **3** `tracker-note` entries, **0** new `hold-lab` items, and **5** `duplicate`/`merged` rows.
+
+## Actionable `xen-security + qubes-issue` Items (5)
+
+File the patchless no-embargo `security@xenproject.org` report first (never put Qubes tags in the mail subject), then file the `QubesOS/qubes-issues` ticket referencing the Xen report.
+
+1. **`X44-0030-02` (B6) — `[sec:mid]` (Bug report template), `r44` + `r43`:** `arch_set_info_hvm_guest()` (`hvm/domain.c:268-287`) accepts `CR4.PKE` via `VCPUOP_initialise` without adding `X86_XCR0_PKRU` to `v->arch.xcr0_accum` (bypassing XSA-220 / QSB-031, which patched only `hvm_set_cr4()`). Any default 2-vCPU PVH/HVM qube on a PKU-capable Intel/AMD host reads another co-scheduled domain's hardware `PKRU` (`XL-005` 3/3 on unmodified `r44` release: 81/81 cross-domain reads, 80/80 lost own writes vs 0/81 and 0/80 on `MOV CR4` control).
+2. **`V-001C-03` (B6, canonical merged with PIO sibling `X44-0005-01`) — `[sec:low]` (Minor bug report template), `r44` + `r43`:** `XEN_DOMCTL_iomem_permission(allow=0)` (`common/domctl.c:421` `r44` / `:413` `r43`) and `XEN_DOMCTL_ioport_permission(allow=0)` (`x86/domctl.c:255` `r44` / `:243` `r43`) clear `iomem_caps`/`ioport_caps` without unmapping active `p2m_mmio_direct` or `g2m_ioport_list` entries, and `g2m_portio_*` skips `ioports_access_permitted()`. `XL-044` Case 3 proved live cross-domain MMIO R/W after `xl pci-detach -f` + reassignment with unmodified stock QEMU (no stubdom compromise; 5/5 `r44`/`r43` fresh boots), Case 2 proved compromised stubdom under normal `qvm-pci detach`, and `XL-050` proved live post-revocation host PCI I/O BAR R/W (6/6 `r44`/`r43` release). (Also note `r44`/`r43`-only `ioport_mapping` overlap/re-grant fixed on `staging` by `3845d3854d`/`fa61af950b`/`d86a8d8276`.)
+3. **`X44-0179-01` (B5, covers wave sibling `X44-0137-01`) — `[sec:low]` (Minor bug report template), `r44` + `r43`:** `accumulate_tlbflush()` (`xen/include/xen/mm.h:607` `r44` / `:596` `r43`) checks `page->tlbflush_timestamp <= tlbflush_current_time()` without checking the `0` wrap-in-progress sentinel honored by `NEED_FLUSH()`, skipping `filtered_flush_tlb_mask()` before page reallocation while `tlbflush_clock == 0`. Unfixed upstream even after XSA-511. `XL-024` proved 3/3 skipped flushes with live stale online CPUs (`stale_mask=f`) on `r44`/`r43` debug builds (10-bit wrap; cross-domain data R/W not demonstrated).
+4. **`X44-0180-02` (B5) — `[sec:low]` (Minor bug report template), `r44` + `r43`:** `__spec_ctrl_enter_idle()` (`spec_ctrl.h:141-147` `r44` / `:144-150` `r43`) sets `shadow_spec_ctrl=0` and `SCF_use_shadow` unconditionally while gating idle `wrmsr`/restore on `X86_FEATURE_SC_MSR_IDLE` (clear on all Intel eIBRS CPUs since `ffc7694e0c`). Any IRQ on `safe_halt()` / SKX-ICX C1 `sti_mwait_cli` or NMI/`#MC`/`#DB` during `mwait` zeroes `MSR_SPEC_CTRL` (`IBRS`/`STIBP`/`BHI_DIS_S`/`SSBD`) without restore while Xen runs `BTI-Thunk: JMP` (`XL-024` 3/3 release `r44`/`r43`, 100% `0x0` vs expected `0x3`; no transient leak shown).
+5. **`X44-0190-02` (B5) — `[sec:low]` (Minor bug report template), `r44` + `r43`:** `rcu_idle_enter()`/`rcu_idle_exit()` (`rcupdate.c:699-721` `r44` / `:698-720` `r43`) exclude a CPU from RCU grace periods while softirqs, timers, and waking `do_IRQ_guest()` (`irq.c:1963` `r44` / `:1945` `r43`) run lockless `radix_tree_lookup()` on `d->pirq_tree`/`d->arch.irq_pirq`. Verified reachable without stubdom privs by an HVM `pirq=1` guest with PCI passthrough (`physdev.c:100-110,144-153`, `irq.c:2808-2903`) and in default Qubes by a compromised PV64 stubdom (`sys-net-dm`/`sys-usb-dm`). `XL-025` confirmed zero-delay RCU-idle windows, 500/500 stubdom reachability, and 3/3 poisoned/reallocated UAF with 5 ms delay vs 0/746 active control (0 hits in 60 s / 11.3M unassisted calls). Roger Pau Monne's 21 Dec `xen-devel` `[PATCH v4 0/4]` (`msg01594-01598`) is unmerged staging rework and does not backport to `4.19`-`4.22`.
+
+## Actionable `xen-security`-Only Items (5 — DoS-Only, OFF `qubes-issues`)
+
+1. **`X44-0034-01` (B6, covers source-verified `vrtc.lock` siblings `X44-0050-02`/`X44-0053R-01`) — `r44` + `r43`:** AB-BA lock inversion between `vhpet.lock` (`hpet_write` -> `hvm_ioapic_deassert` -> `irq_lock`) and `irq_lock` (`vioapic_write_redirent` -> `vlapic_adjust_i8259_target` -> `pt_adjust_global_vcpu_target` -> `vrtc.lock`/`vhpet.lock`). Unprivileged 2-vCPU HVM guest permanently deadlocks host pCPUs (`XL-005` 3/4 fresh boots on unmodified `r44` release).
+2. **`X44-0180-01` (B5) — `r44` + `r43`:** `write_cr4()` (`processor.h:248-279` `r44` / `:265-296` `r43`) runs with IRQs enabled in PV `write_cr` case 4 (`emul-priv-op.c:843-847` `r44` / `:838-842` `r43`); under `!use_invpcid && PGE`, a `do_tlb_flush()` IPI in the 1-insn window leaves `info->cr4` with `FSGSBASE=1` while hardware `%cr4` has `FSGSBASE=0`, causing Ring-0 `#UD` (`XL-024` 3/3 lab-assisted `DESYNC` on `r44`/`r43` debug vs 3/3 `MATCH` under `use_invpcid=1`).
+3. **`V-020-01` (B5) — `r44` ONLY (`r43` unaffected):** `ns2ticks()` 64-bit multiply-shift overflow (`hpet.c:118-124,166-178`, regression of `5eedd1fa1d`) wraps far-future timer deadlines to `delta=0` in `hpet_broadcast_enter()` (`force=1`), spinning forever with `IF=0` and `ch->lock` held (`XL-025` 3/3 live hangs on unmodified `r44` release in 16-40 s vs clean 250k-iter `r43` release control).
+4. **`V-026-01` (B5, coordinate with B8 sibling `X44-0249-02` at `core.c:1744`) — `r44` + `r43`:** Any unprivileged PVH/PV/HVM guest reading `P` in transaction `T`, creating `P/C` outside `T`, and sending `XS_RM("P/C")` inside `T` hits `delete_child()` -> `corrupt()` (`core.c:1685` `r44` / `:1678` `r43`), logging to syslog and running synchronous full-DB `check_store()`, violating `core.c:1739`'s security invariant (`XL-034` 8/8 on unmodified `r44`/`r43` release).
+5. **`X44-0005-04` (B6, reverse link `X44-0337-01`) — `r44` ONLY (`r43` unaffected):** `XEN_DOMCTL_gsi_permission` (`x86/domctl.c:291-311`, XSA-492 regression) calls `gsi_2_irq(gsi)` -> `mp_find_ioapic()` (`mpparse.c:862` un-rate-limited `printk(KERN_ERR ...)`) before `xsm_irq_permission()`. Any unprivileged guest enumerates IO-APIC layout and, on multi-IO-APIC hosts with a GSI gap, floods the console ring with zero rate limiting (`XL-052` 3/3 PVH+HVM64+PV64 on unmodified `r44` release, 170 lines / 0 suppressed with GRUB gapped MADT).
+
+## Actionable `xen-devel` Item (1 — Patchless Public Bug Report, OFF `qubes-issues`)
+
+1. **`X44-0243-02` (B5, canonical merged with `V-024-01`) — `r44` + `r43`:** `qmp_ev_callback_readable()` (`libxl_qmp.c:1569-1646` `r44` / `:1516-1593` `r43`) loops until `EWOULDBLOCK` under `CTX_LOCK`, ignoring QMP `EVENT` messages (`:1837-1839` / `:1784-1786`) while retaining parsed JSON on `ao->gc`, starving 10 s QMP timeouts, freezing `virtxend`/`qubesd` across unrelated domains, and growing `VmRSS` ~20x (`XL-032` Qubes 4.4.1 + vchan-socket-proxy and `XL-030` `r44`/`r43` `strace`/`gdb`). Routed publicly to `xen-devel` under Xen `AGENTS.md` 5.1 Step 1 because only the device-model stub domain speaks on `/var/run/xen/qmp-libxl-<domid>`; DoS-only (`bug:mid`) stays off `qubes-issues`.
+
+## Tracker-Note Items (3)
+
+1. **`V-022-01` (B5) — `r44` + `r43`:** `xenconsoled --replace-escape` (`tools/console/daemon/io.c:229-239`, enabled in Qubes by patch `1004`, off upstream) replaces only `0x1b`, passing UTF-8 C1 (`c2 9b`) into console logs (only SGR coloring shown in `vte291` under raw `cat`/`tail -f`). Pair with `X44-0211-01` / Advisory `08-LOW` item 4.
+2. **`X44-0005-05` (B6) — `r44` + `r43` (partial):** Pre-XSM checks in `arch_do_domctl()` sub-ops (6 in `r44`, 4+1 in `r43`) expose domid existence and PV-vs-HVM type via return codes only (no data read, corruption, or DoS; `EVTCHNOP_bind_interdomain` already exposes domid existence). Canonical tracker-note consolidating B1 `X44-0159-01` and wave siblings `X44-0018-01`, `V-001B-01`, `X44-0161-01`, `X43-0012-02`, `X44-0299-03`, `V-001C-05`.
+3. **`X44-0144-04` (B6) — `r44` + `r43`:** `irq_ratelimit_timer_fn()` (`x86/irq.c:1030` `r44` / `:1013` `r43`) unmasks without checking `IRQ_DISABLED`. Default-config DoS is unproven and mitigated on Intel/AMD Directed EOI (`apic.c:350-361` / `:374-385` forces `ioapic_ack_old`), maskable MSI keeps `guest_masked=1` (`msi.c:418-438`), and `XL-021B` never reached default `irq_ratelimit=10000/10 ms`.
+
+## Duplicate / Merged Items (5)
+
+| Batch | ID | Disposition | Canonical / Prior Record |
+|---|---|---|---|
+| B5 | `V-023-01` | `duplicate` | Tracker `verification/adversarial-review/second-pass/k7-gemini.md:70-72,120` (`XEN-PATCH-0606`) / Advisory `08-LOW` item 5 (`patch-evidence/qubes-vmm-xen-r4.3/summary.md` commit 5); Qubes-only patch `0605`/`0606`, absent from stock Qubes 4.3.2 VM driver domains; append `XL-028` live repro + scope note to `08-LOW`. |
+| B5 | `V-024-01` | `merged` | Canonical B5 `X44-0243-02` (`xen-devel`; shared `FACTS-X44-0243-02.md`). |
+| B6 | `X44-0005-01` | `merged` | Canonical B6 `V-001C-03` (`xen-security + qubes-issue [sec:low]`; shared `FACTS-V-001C-03.md`). |
+| B6 | `X44-0137-02` | `duplicate` | Canonical B4 `X44-0134-01` (`XEN-WAVE-TRIAGE-B4-FIX-ASTRA/FACTS-X44-0134-01.md`, accepted in `B4-REV2`; fixed upstream by XSA-511, absent in `r44`/`r43`; follows B4 stale-TLB lab gate). |
+| B6 | `X44-0146-02` | `duplicate` | Canonical B2 `X44-0011-02` (`XEN-WAVE-TRIAGE-B2-CL-20261221/FINAL.tsv:2` -> `tracker-note`; fixed upstream on `staging` `3b5ad9efd286`; `XL-053` refuted `pirq=2` sub-claim). |
+
+## Source & Metadata Corrections Confirmed for Downstream Writers
+
+All Astra `XEN-TRIAGE-B5B6-FACT-ASTRA` corrections were verified against `<lanes>/xenwave/trees/{r44,r43}`, plus two 1-line citation fixes found directly in source:
+- **Resolved all B5 `r43` locator gaps:** `X44-0180-01` (`pv/domain.c:182-228`; `asm/fsgsbase.h` does not exist in `r43`, helpers live in `xen/arch/x86/include/asm/msr.h:190-255`), `X44-0180-02` (`cpu_idle.c:504-514,546-551`, `vmx.c:847-861`), `X44-0190-02` (`irq.c:2788-2881`, `radix-tree.c:70-76,573-578,644-646`, `physdev.c:91-162`), `V-020-01` (`cpu_idle.c:110-121`), `X44-0243-02`/`V-024-01` (`libxl_event.c:1505-1519`, `libxl_internal.c:45-61`), `V-026-01` (`transaction.c:285-295`).
+- **Additional 1-line source/tracker fixes:** `X44-0179-01` `r43/xen/arch/x86/smp.c` `new_tlbflush_clock_period()` is lines `295-307` (not `297-309`), and escape both pipes in `FACTS-X44-0179-01.md:19`; in `audit/tcb/novel-microarchitectural-flaws-qubes-xen.md`, `MSR_SPEC_CTRL`/`SCF_use_shadow` (`X44-0180-02`) is line `224` (not `223`) and `PKRU` (`X44-0030-02`) is line `225` (not `224`).
+- **Narrowed `r44`/`r43` parity wording (B6):** For `X44-0030-02`, none of the four files is byte-identical as a whole (`hvm/domain.c:268-287` and `hvm/hvm.c` XSA-220 slices are byte-identical; `i387.c` and `xstate.c` have identical `xcr0_accum` defect logic with minor surrounding differences). For `X44-0034-01`, all 6 defect slices are identical while only `hvm/hpet.c` and `hvm/rtc.c` are whole-file byte-identical.
+- **Evidence & portability fixes (B5/B6):** Qualify `XL-025:24` instrumented debug rebuild (`X44-0190-02`), keep `XL-030:242` stand-in/harness separate from `XL-032` Qubes/emulated-VT-d (`V-024-01`/`X44-0243-02`), attribute `XL-050` separately from `XL-044` (`X44-0005-01`/`V-001C-03`), preserve `XL-005` 3/4 denominator (`X44-0034-01`), use local B6 `FACTS-*.md` basenames, and update `X44-0137-02` to cite `XEN-WAVE-TRIAGE-B4-FIX-ASTRA/FACTS-X44-0134-01.md` and `B4-REV2`.
