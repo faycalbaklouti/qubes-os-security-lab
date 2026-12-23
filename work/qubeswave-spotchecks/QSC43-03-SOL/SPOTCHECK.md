@@ -1,0 +1,23 @@
+# QSC43-03 correctness spot check
+
+Reviewed all 30 functions in the local `r43` release tree. I agreed with 18 first-pass verdicts, added notes to 9, and found 3 missed defects: a file save that can report failure after replacement, an unhandled firewall destination, and a stale cache after a failed block detach.
+
+This was a static review of the function bodies and relevant callers, helpers, and existing tests. No tests or live Qubes operations were run. [SPOTCHECK.tsv](SPOTCHECK.tsv) records one verdict per input row, in input order.
+
+## Missed defects
+
+- `replace_file` (`qubes-core-admin/qubes/utils.py:267`, `:278-281`, `:299`). A destination with no directory component is renamed successfully before `fsync_path("")` raises `FileNotFoundError`. The caller sees a failed save even though the destination has changed. `Qubes` accepts a store path without normalizing it and passes it to this helper (`qubes-core-admin/qubes/app.py:1010-1019`, `:1216-1222`).
+- `QubesAdminAPI.vm_firewall_get` (`qubes-core-admin/qubes/api/admin.py:1822`). After the permission check, the method assumes the destination has a `firewall` attribute. The attribute comes from `NetVMMixin`, which `AdminVM` does not inherit (`qubes-core-admin/qubes/vm/mix/net.py:780-784`, `qubes-core-admin/qubes/vm/adminvm.py:38`). The resulting `AttributeError` takes the generic connection-abort path rather than a handled API error (`qubes-core-admin/qubes/api/__init__.py:399-408`, `:422-423`).
+- `BlockDeviceExtension.on_device_pre_detached_block` (`qubes-core-admin/qubes/ext/block.py:707-714`). The method clears the cached attachment before it renders the detach XML or calls libvirt. If the detach fails before removing the device, the cache says it is detached while the attachment remains live. Backend shutdown uses that cache to decide which frontends to detach from (`qubes-core-admin/qubes/ext/block.py:668-672`).
+
+## Clean with notes
+
+- `DeviceAssignment.deserialize` (`qubes-core-admin/qubes/device_protocol.py:1519-1520`). The blanket conversion to `ProtocolError` makes an unexpected implementation error look like a bad serialized assignment to the caller. The original exception remains available as the chained cause.
+- `DeviceInfo.vendor` (`qubes-core-admin/qubes/device_protocol.py:973`, `:977-978`). The docstring lists an empty string as a possible result. The base getter normalizes an empty vendor to `"unknown"`; a subclass can override it.
+- `DeviceCollection.unassign` (`qubes-core-admin/qubes/devices.py:372-376`). If an extension raises during the post-removal event, the assignment stays removed in memory. The Admin API saves only after the await succeeds (`qubes-core-admin/qubes/api/admin.py:1639-1640`). No failing in-tree handler was identified.
+- `AbstractQubesAPI.validate_size` (`qubes-core-admin/qubes/api/__init__.py:259-263`). The parser limits decimal digits, not numeric magnitude. It can return a value above the signed 64-bit maximum, so a caller that needs that bound must enforce it separately.
+- `QubesDaemonProtocol.respond` (`qubes-core-admin/qubes/api/__init__.py:345`, `:399`, `:422-423`). `CancelledError` at the await bypasses the normal cleanup. This matters if cancellation occurs while the transport is open; the in-tree disconnect path already closes it and clears the reference (`qubes-core-admin/qubes/api/__init__.py:285-293`, `:436-443`). No independent open-transport cancellation path was established.
+- `QubesAdminAPI.vm_notes_get` (`qubes-core-admin/qubes/api/admin.py:2152-2154`). The method does not reject a nonempty argument, and the argument does not select a different file. The read uses the fixed notes path (`qubes-core-admin/qubes/vm/qubesvm.py:2746-2749`).
+- `BlockDevice.device_node` (`qubes-core-admin/qubes/ext/block.py:185`, `:495`). The slash-to-underscore encoding loses the distinction between a separator and a literal underscore in a device path. Ordinary QubesDB enumeration excludes underscores (`qubes-core-admin/qubes/ext/block.py:42`, `:420-431`); the XML listing maps paths without that restriction.
+- `BlockDeviceExtension.get_device_attachments` (`qubes-core-admin/qubes/ext/block.py:380`, `:322-324`). The called helper assumes a block source element has a `dev` attribute. If it is absent, `startswith()` raises `AttributeError` and the whole scan stops. No live XML with that shape was checked.
+- `BlockDeviceExtension.on_device_list_attached` (`qubes-core-admin/qubes/ext/block.py:462`, `:490`). This listing makes the same assumption directly. A source element without `dev` interrupts iteration rather than being skipped. No live XML with that shape was checked.

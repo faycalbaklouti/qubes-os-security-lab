@@ -1,0 +1,67 @@
+# QSC-MT-R43-NEON — Cross-Family Triage Summary (r43 `missed-defect` 36 rows)
+
+Cross-family (Gemini 4 Neon) read-only triage of all 36 data rows in `<lanes>/qubeswave/qsc-r43D-missed-defects.tsv` against `<lanes>/qubeswave/trees/r43/`, checked for duplicates against `<lanes>/qubeswave/live-qubes-queue.tsv` and `<lanes>/tracker-push/docs/submissions.md`.
+
+## Verdict Counts
+
+| Verdict | Count | Priority breakdown |
+|---|---:|---|
+| `sec-candidate` | 0 | 0 P1, 0 P2 |
+| `bug-note` | 26 | none |
+| `code-note` | 8 | none |
+| `duplicate` | 2 | none |
+| `refuted` | 0 | none |
+| **Total** | **36** | |
+
+Every one of the 36 factual defect observations from `gpt-6.2-sol` holds up in the `r43` source tree (0 `refuted`). None meets the Qubes OS threat-model bar for a new `sec-candidate`: 2 duplicate existing low-priority items already tracked in `live-qubes-queue.tsv`, 26 are real functional, reliability, state-consistency, or error-handling defects without cross-boundary security impact (`bug-note`), and 8 are minor hardening or rare edge cases (`code-note`).
+
+## Security Candidates (`sec-candidate`: 0)
+
+None. Several rows touch security-adjacent components or cross-VM interfaces and were evaluated specifically against the Qubes OS threat model before being kept out of `sec-candidate`:
+
+- **Row 5 (`qubes-core-qrexec/daemon/qrexec-daemon.c:194,205-207,1669`, `create_qrexec_socket`)**: An untrusted guest can force dom0's `qrexec-daemon` into `handle_agent_restart()` repeatedly across vchan (line 1795), leaking `xasprintf("qrexec.%d", domid)` on each reconnect. However, each full vchan/xenstore/Unix-socket reconnect cycle leaks only one small heap chunk (~32 bytes), requiring ~33.5 million full reconnect cycles per GiB (days to weeks of continuous xenstore churn), so this is not a practical dom0 OOM vector. Classified `bug-note`.
+- **Row 14 (`qubes-core-admin/qubes/ext/block.py:707-714`, `BlockDeviceExtension.on_device_pre_detached_block`)**: Clearing `devices_cache` before `detachDevice()` leaves a live attachment absent from the cache if libvirt fails. However, `pre_attachment_internal()` checks `device.attachment`, and `BlockDevice.attachment` (`block.py:235-260`) queries live libvirt XML directly rather than `devices_cache`, so a failed detach does not allow double-attaching the block device to another VM. Classified `bug-note`.
+- **Row 16 (`qubes-core-admin/qubes/storage/__init__.py:822`, `Storage.set_revisions_to_keep`)**: Calling `admin.vm.volume.Set.revisions_to_keep` during the startup window between `storage.start()` and `libvirt_domain.createWithFlags()` already requires write permission on that VM's volume config; it causes storage-state inconsistency (origin vs prepared `-snap`) rather than crossing a trust boundary. Classified `bug-note`.
+- **Row 19 (`qubes-core-admin/qubes/storage/__init__.py:958`, `VolumesCollection.__getitem__`)**: `ThinPool.get_volume` and `ZFSPool.get_volume` bypass the `src_volume in pool.volumes` guard in `admin.vm.volume.CloneTo` (`admin.py:497`), but a deleted source volume still fails in backend `import_volume` rather than exposing another VM's data. Classified `bug-note`.
+- **Row 21 (`qubes-core-admin/qubes/storage/reflink.py:384`, `ReflinkVolume.import_data`)**: Overlapping `admin.vm.volume.Import` / `Clear` calls can swap `_path_import` and commit wrong/incomplete data, but all callers must already hold write permission on the halted VM's volume. Classified `bug-note`.
+- **Row 28 (`qubes-core-admin/qubes/vm/appvm.py:39`, `template_changed_update_storage`)**: Template change drops per-VM overrides (`rw=False`, `revisions_to_keep`) on `snap_on_start` volumes. `ephemeral=True` is already disallowed on `snap_on_start` volumes (`storage/__init__.py:203-213`), and `save_on_stop=False` guarantees writes never alter the template. Classified `bug-note`.
+- **Row 35 (`qubes-core-agent-linux/package-managers/qubes-download-dom0-updates.sh:123,135-151`, `<script-main>`)**: Under Qubes OS's threat model, the UpdateVM is already untrusted for update availability/withholding (only dom0 RPM signature verification is trusted), so masking non-1/non-100 DNF errors as "No new updates available" is a reliability/error-handling bug rather than a new boundary break. Classified `bug-note`.
+
+## Duplicates (`duplicate`: 2)
+
+1. **Row 1 (`Q43-D-0004`, `qubes-gui-daemon/gui-daemon/xside.c:1251-1367`, `handle_clipboard_data`)**: Exact duplicate of **`VAR-25`** in `<lanes>/qubeswave/live-qubes-queue.tsv` (`confirmed-source`, `[bug:low]`, partial clipboard write under file-size limit or tmpfs pressure leaving prior metadata alongside partial new bytes; distinct from `Q43-D-0004-02`, which covers `run_clipboard_rpc` at `xside.c:1140`).
+2. **Row 26 (`Q43-D-0078`, `qubes-core-admin/qubes/vm/adminvm.py:444-467`, `AdminVM.on_feature_pre_set_preload_dispvm_max`)**: Exact duplicate of **`VAR-13`** in `<lanes>/qubeswave/live-qubes-queue.tsv` (`confirmed-source`, `[bug:low]`, skipping `preload-dispvm-max` validation when `default_dispvm` is unset, leading to `ValueError` at `dvmtemplate.py:625`).
+
+## Notable `bug-note` Findings (26 total; tracker-only)
+
+### Storage & Data Integrity (dom0)
+- **Row 25 (`Q43-D-0073`, `qubes/storage/zfs.py:2007-2075`, `ZFSVolume._wipe_and_clone_from`)**: In `_make_tmp_commit_rollback` (`zfs.py:2114-2135`), `finish()` destroys the existing destination volume via `_remove_volume_if_exists()` before renaming `tmp_volume_name` into place; if `rename_volume_async()` fails, the `except Exception:` handler in `_clone_volume_2phase`/`_copy_into_volume_2phase` calls `rollback()`, which destroys `tmp_volume_name` too — losing both the original volume and the staged replacement.
+- **Row 21 (`Q43-D-0070`, `qubes/storage/reflink.py:377-385`, `ReflinkVolume.import_data`)**: Unlike LVM (`lvm.py:651`) and ZFS (`zfs.py:2656`), reflink has no `abort_if_import_in_progress()` guard and `_create_sparse_file()` atomically replaces `self._path_import` while `@Volume.locked` only spans setup. Concurrent `admin.vm.volume.Import`/`Clear` calls silently swap out the staging file and commit partial or wrong data.
+- **Row 20 (`Q43-D-0067`, `qubes/storage/file.py:325-346`, `FileVolume._resize_snapshot_dev`)**: `FileVolume.resize()` (`file.py:388`) checks `if self.save_on_stop:` without `and not self.snapshots_disabled`. On a running `file`-pool persistent volume with `revisions_to_keep=-1`, it expands the backing file and loop device, then runs `dmsetup table` on the raw `.img` path returned by `_block_device_path()`, failing before updating `_size` or resizing the guest filesystem.
+- **Row 16 (`Q43-D-0064`, `qubes/storage/__init__.py:812-830`, `Storage.set_revisions_to_keep`)**: `self.vm.is_running()` remains `False` during the async startup window between `await self.storage.start()` (`qubesvm.py:1477`) and `libvirt_domain.createWithFlags()` (`1496`), across `domain-pre-spawn` (`1490`). Toggling `revisions_to_keep=-1` in that window causes `ThinVolume.block_device()` (`lvm.py:869`) to attach the origin LV instead of the freshly prepared `-snap` LV (leaving an orphaned `-snap` LV, or failing startup in the reverse direction).
+- **Row 15 (`Q43-D-0064`, `qubes/storage/__init__.py:777-798`, `Storage.remove`)**: `StoragePoolException` inherits from `QubesException` (`exc.py:323`), not `IOError`/`OSError`/`SubprocessError`. A backend `StoragePoolException` in `self.stop()` aborts `Storage.remove()` before removing any volume, and lines 793/797 also miss `StoragePoolException` during volume removal.
+- **Row 17 (`Q43-D-0064`, `qubes/storage/__init__.py:859-869`, `Storage.stop`)**: `void_coros_maybe()` re-raises if any volume fails `stop_encrypted()`, skipping `remove_file(vol.state_file)` at line 869 for all successfully stopped sibling volumes. Stale `state_file` markers leave `vol.is_running() == True`, blocking later starts/clones of dependent `snapshots_disabled` volumes.
+- **Row 19 (`Q43-D-0065`, `qubes/storage/__init__.py:945-965`, `VolumesCollection.__getitem__`)**: `ThinPool.get_volume` (`lvm.py:160-172`) and `ZFSPool.get_volume` (`zfs.py:733-739`) synthesize uncached volume objects for unknown IDs instead of raising `KeyError`, breaking `vid in pool.volumes` — including the deleted-source check in `admin.vm.volume.CloneTo` (`admin.py:497`).
+- **Row 22 (`Q43-D-0071`, `qubes/storage/zfs.py:172-211`, `duplicate_disk`)**: Cancelling `await p.wait()` exits without terminating or awaiting the `dd` subprocess (and `_copy_into_volume_2phase` catches `Exception`, not `CancelledError`).
+- **Row 23 (`Q43-D-0072`, `qubes/storage/zfs.py:1371-1406`, `ZFSAccessor.create_volume_async`)**: If `wait_for_device_async(devpath)` fails after `zfs create` and cache update, the dataset is left behind; in `ZFSVolume.import_data()`, the leftover import dataset permanently blocks retries via `abort_if_import_in_progress()`.
+- **Row 24 (`Q43-D-0072`, `qubes/storage/zfs.py:1019-1078`, `ZFSAccessor.volume_exists_async`)**: Catches all `StoragePoolException` and returns `False`, conflating operational ZFS/sudo errors with dataset absence so cleanup helpers skip work.
+
+### Qrexec Policy, Daemon & Filecopy
+- **Row 6 (`Q43-D-0026`, `qubes-core-qrexec/qrexec/policy/parser.py:1262-1270`, `Ask.__str__`)**: Drops `notify=yes` and `autostart=no` during string serialization (same omission in `Allow.__str__` and `Deny.__str__`). `qrexec_legacy_convert.py` misclassifies such rules (`line 87`), writes stripped rules (`line 277`), and its post-conversion check (`qrexec_policy_graph.py:99`) also formats `{action.rule.action}` via `__str__`, so it cannot detect the silent policy change.
+- **Row 5 (`Q43-D-0017`, `qubes-core-qrexec/daemon/qrexec-daemon.c:188-208`, `create_qrexec_socket`)**: Leaks `xasprintf("qrexec.%d", domid)` on startup and on every `handle_agent_restart()` reconnect (line 1669).
+- **Row 4 (`Q43-D-0015`, `qubes-core-qrexec/agent/qrexec-fork-server.c:107-157`, `main`)**: Any `accept()` failure silently exits the loop, unlinks the socket, and returns 0 without logging.
+- **Row 7 (`Q43-D-0027`, `qubes-core-qrexec/qrexec/policy/parser.py:2251-2272`, `ToposortMixIn.save_included_path`)**: Records `included_path` under its own string key instead of under `filepath`, losing dependency edges and mixing `str`/`PurePosixPath` vertices (`toposort()` itself is also broken).
+- **Row 10 (`Q43-D-0033`, `qubes-linux-utils/qrexec-lib/unpack.c:189-252`, `process_one_file_reg`)**: Ignores `wait_for_space()` returning `-1` on `fstatvfs` error and proceeds to `copy_file` without enforcing the `-w` margin.
+
+### Core Admin, Devices, Networking, Updates & Appmenus
+- **Row 14 (`Q43-D-0058`, `qubes/ext/block.py:697-715`, `BlockDeviceExtension.on_device_pre_detached_block`)**: Clears `devices_cache` before `detachDevice()`, breaking shutdown cleanup (`on_domain_shutdown` / `detach_attached_devices_on_shutdown`) and subsequent QubesDB cache diffs if detach fails.
+- **Row 30 (`Q43-D-0084`, `qubes/vm/qubesvm.py:2287-2326`, `QubesVM.clone_disk_files`)**: `self.name in self.app.domains.keys()` compares a `str` VM name against integer QIDs (`VMCollection.keys = qids`), making the `QubesVMNotHaltedError` guard dead code.
+- **Row 32 (`Q43-D-0088`, `qubes/vm/mix/net.py:677-688`, `NetVMMixin.on_property_set_ip6`)**: Subscribes to typo `"property-reset:ipv6"` instead of `"property-reset:ip6"`, skipping `gateway6`/`visible_ip6`/`visible_gateway6` reset events.
+- **Row 33 (`Q43-D-0088`, `qubes/vm/mix/net.py:739-745`, `NetVMMixin.on_property_set_provides`)**: Omits `"property-reset:provides_network"`, skipping `gateway`/`gateway6` reset notifications when `provides_network` is reset to `False`.
+- **Row 35 (`Q43-D-0092`, `qubes-core-agent-linux/package-managers/qubes-download-dom0-updates.sh:3-211`, `<script-main>`)**: `rpm --rebuilddb` runs before `set -e` with unchecked status, and `--check-only` reports "No new updates available" with exit status 0 for any package-manager error code other than 1 (e.g., 2, 127, 137, 200).
+- **Row 36 (`Q43-D-0098`, `qubes-desktop-linux-common/qubesappmenus/__init__.py:693-714`, `Appmenus.appmenus_update`)**: Drops `force=force` when updating child VMs' `.desktop` files (`line 706`) and ignores nonzero exit statuses from `xdg-desktop-menu forceupdate` and `kbuildsycoca*`.
+- **Other confirmed `bug-note` rows**: Row 11 (`app.py:_default_pool`, `DEFAULT_LVM_POOL` `vg/pool` comparison mismatch), Row 12 (`utils.py:replace_file`, `FileNotFoundError` syncing empty dirname after replacing a bare filename), Row 13 (`admin.py:vm_firewall_get`, unhandled `AttributeError` on `dom0` aborting the Admin API connection), Row 28 (`appvm.py:template_changed_update_storage`, drops `rw=False`/`revisions_to_keep` overrides on template change), Row 31 (`dvmtemplate.py:remove_preload_excess`, drops names from `preload-dispvm` before untracked `ensure_future(dispvm.cleanup())`).
+
+## Code Notes (`code-note`: 8)
+
+Rows 2 (`dummy_signal_handler` non-AS-safe `snprintf`), 3 (`parse_cmdline` `--max-clipboard-size` trailing junk and reversed bounds text), 8 (`Compat40Loader.resolve_path` relative `legacy_path` prefix doubling), 9 (`do_unpack_ext` 1-FD leak on `syncfs` error before child exit), 18 (`Storage.verify` `os.path.exists` vs `os.path.isdir`), 27 (`AdminVM.run_service_for_stdio` keyword `service=` `IndexError`), 29 (`QubesVM.__init__` `"True"`/`"False"` pool name boolean coercion), and 34 (`Emitter.fire_event` unclosed coroutines on `RuntimeError`).
