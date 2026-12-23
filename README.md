@@ -89,7 +89,7 @@ Later on 14 December more pull requests tagged `[sec:low]` went out, among them 
 
 ### 23 December 2026
 
-The [Qubes OS per-file audit](docs/audits/qubes-per-file-2026-12.md) completed its first pass over all 171 R4.4 cross-boundary chunks in scope. The R4.3 delta and R4.4 supporting reviews remain open. Harnesses reproduced all 36 batch entries, including 29 net-new entries. Independent source review and live testing are pending.
+The [Qubes OS per-file audit](docs/audits/qubes-per-file-2026-12.md) finished all 308 first-pass chunks. Seven harness batches exercised 84 entries, two sweeps found 18 candidate variants, and a second model family reviewed 71 entries. Live testing is pending.
 
 [openqa-tests-qubesos#70][pr-openqa-tests-qubesos-70] merged. The openQA API now rejects unexpected symlinks in repository artifacts.
 
