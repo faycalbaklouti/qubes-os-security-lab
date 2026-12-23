@@ -87,6 +87,18 @@ Later on 14 December more pull requests tagged `[sec:low]` went out, among them 
 
 ## Recent changes
 
+### 23 December 2026
+
+The [Qubes OS per-file audit](docs/audits/qubes-per-file-2026-12.md) completed its first pass over all 171 R4.4 cross-boundary chunks in scope. The R4.3 delta and R4.4 supporting reviews remain open. Harnesses reproduced all 36 batch entries, including 29 net-new entries. Independent source review and live testing are pending.
+
+[openqa-tests-qubesos#70][pr-openqa-tests-qubesos-70] merged. The openQA API now rejects unexpected symlinks in repository artifacts.
+
+### 22 December 2026
+
+[qubes-core-agent-linux#712][pr-qubes-core-agent-linux-712] merged into `main`. The fix removes the published pacman master key from the configured keyring in installed Arch Linux templates. A source merge does not mean the fix has shipped in a template update.
+
+[qubes-video-companion#48][pr-qubes-video-companion-48] merged. The webcam service now exits with an error for unsupported port IDs.
+
 ### 21 December 2026
 
 The audit filed nine Qubes issues for bugs in Xen and the Linux disk frontend. Six went to the Xen security team between 10 and 18 December ([upstream status][upstream-status]), and the fixes for one went to linux-block and xen-devel on 12 December.
@@ -235,6 +247,8 @@ Earlier changes are listed by date in the [advisory index][adv-history].
 
 ## 2. Other findings: hardening, opt-in components and community projects (ranked)
 
+Some table rows show earlier pull request states. See [Recent changes](#recent-changes) for later merges.
+
 Most reports in this section are in folder `02` of the [advisory index][advisories]. Folder `01` needs a default or very common setup, a live before-and-after run on Qubes OS 4.3.2 and a finished hostile review by two models from different vendors. The placement reviews also kept some reports in folder `02` that meet all three, for the reasons in the [precedent mapping](#upstream-qubes-secpack-qsb-precedent-mapping). Many reports below are hardening, need an attacker who already controls something, or concern opt-in components and third-party projects.
 
 For advisories with several fixes, each row gives the main fix and the limits of the proof. "Dual review" means the hostile review by two models, which the [review record](#review-record) names.
@@ -371,6 +385,7 @@ PYTHONDONTWRITEBYTECODE=1 python3 -B reproducers/pc-control-proofs/run_all_pc_pr
 | Page | What it holds |
 |---|---|
 | [Xen per-file audit](docs/audits/xen-per-file-2026-12.md) | Coverage, verification and findings status as of 22 December 2026. |
+| [Qubes OS per-file audit](docs/audits/qubes-per-file-2026-12.md) | Coverage, harness results and pending checks as of 23 December 2026. |
 | [Submissions][submissions] | Every issue and pull request this audit opened, by state, refreshed from GitHub by a [script][refresh-script]. The pull requests to `QubesOS/*` are PGP-signed. Patches mailed to mailing lists are in the [submission manifest][manifest]. |
 | [Upstream status of the security findings][upstream-status] | Where each confirmed security finding stands upstream, highest priority first: fixed, merged, under review, answered without a fix, waiting for a reaction, or not reported yet. Checked on 19 December 2026. |
 | [Verified patch suite][patches] | The 405 patch files of 10 December: 82 replacement, 20 frontier, 133 full-saturation, 94 post-saturation and Pass-2, 76 expansion and community. Later bundles and upstream `.diff` files sit beside them. |
@@ -758,6 +773,7 @@ On this page, "dual review" means a hostile review by `claude-fable-5-2` and `ge
 [is-sd-2070]: https://github.com/freedomofpress/securedrop-workstation/issues/2070
 [pr-qubsd-14]: https://github.com/BawdyAnarchist/quBSD/pull/14
 [pr-openqa-tests-qubesos-70]: https://github.com/QubesOS/openqa-tests-qubesos/pull/70
+[pr-qubes-video-companion-48]: https://github.com/QubesOS/qubes-video-companion/pull/48
 [pr-qubes-mirage-dnshole-13]: https://github.com/palainp/qubes-mirage-dnshole/pull/13
 [pr-qubes-mirage-dnshole-14]: https://github.com/palainp/qubes-mirage-dnshole/pull/14
 [pr-qubes-mirage-firewall-241]: https://github.com/mirage/qubes-mirage-firewall/pull/241
