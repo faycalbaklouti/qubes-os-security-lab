@@ -1,0 +1,63 @@
+# Bug-Class Sweep Checklist: Q44-G-0150
+
+Scope: `r44` chunk `Q44-G-0150` (6 files, 647 lines, 16 functions):
+- `qubes-core-agent-linux/qubes-rpc/dvm2.h:1-2`
+- `qubes-core-agent-linux/qubes-rpc/gui-fatal.c:1-75`
+- `qubes-core-agent-linux/qubes-rpc/gui-fatal.h:1-3`
+- `qubes-core-agent-linux/qubes-rpc/prepare-suspend:1-114`
+- `qubes-core-agent-linux/qubes-rpc/qfile-agent.c:1-123`
+- `qubes-core-agent-linux/qubes-rpc/qfile-unpacker.c:1-330`
+
+## a. C memory & integer safety
+- Checked `dvm2.h:1-2`: `DVM_FILENAME_SIZE` (256) and `DVM_VIEW_ONLY_PREFIX` (`"view-only-"`) are plain constants; `qopen-in-vm.c:25` static-asserts `DVM_FILENAME_SIZE > sizeof(DVM_VIEW_ONLY_PREFIX)`. Clean.
+- Checked `gui-fatal.c:16-52`: `vsnprintf(buf, sizeof(buf), fmt, args)` bounds writes to `buf[1024]`; all `r44` callers of `gui_fatal`, `qfile_gui_fatal`, `gui_nonfatal`, and `pack.c:call_error_handler` pass compile-time string literals as `fmt` (verified via repo-wide grep). `asprintf` return value checked `< 0` before `fprintf`/`free`. Note `gui-fatal.h:1-3` omits `__attribute__((format(printf, 1, 2)))` (compiler warning gap only, no bad caller found).
+- Checked `qfile-agent.c:23-123`: `snprintf(msg, sizeof(msg), ...)` bounds `msg[256]` at lines 33 and 45 (`cur_total + 1023` only overflows near `LLONG_MAX`; `strtoull(total_bytes_env, NULL, 10) + 1023` printed with `%lld` is a harmless local display mismatch). `strdup` NULL checks present at lines 102 and 107; `free` called at 117-118.
+- Checked `qfile-unpacker.c:54-70` (`set_wait_for_space_str`): strictly rejects non-base-10, negative, leading-zero, overflow, and `> INT_MAX` inputs. Clean.
+- Checked `qfile-unpacker.c:89-101` (`parse_uid`): strictly rejects signs, whitespace, leading zeros, trailing chars, `errno != 0`, and truncation (`uid != u`). Clean.
+- Checked `qfile-unpacker.c:103-117` (`is_mounted`): checks `stx_self.stx_mask & STATX_MNT_ID` at line 113, but omits checking `stx_parent.stx_mask & STATX_MNT_ID` (if kernel somehow populated only one, `stx_parent.stx_mnt_id` would be uninitialized stack memory). Noted in LEAD Q44-G-0150-02.
+- Checked `qfile-unpacker.c:133-206`: `argv[i + 1]` (144) and `argv[optind + 1]` (176) stay within `argv[0..argc]` (C guarantees `argv[argc] == NULL`). `last + 2` (183) is reached only when `longindex != -1` (`getopt_long` matched a `--...` long option of length >= 3). `asprintf` return values checked at 214, 220, 287. Clean.
+
+## b. Shared memory & double-fetch / TOCTOU
+- No vchan, Xen grant ring, X11 SHM, QubesDB, or XenStore shared-memory rings in this chunk.
+- **FOUND (TOCTOU — LEAD Q44-G-0150-01)**: `qfile-unpacker.c:232-243,311-318` opens `incoming_dir_fd` (`232`) and `incoming_dir_parent_fd = openat(incoming_dir_fd, "..", O_RDONLY)` (`237`) *before* acquiring `flock()` (`242`/`257`). If a concurrent finishing `qfile-unpacker` executes `umount2(incoming_dir_abs_path, MNT_DETACH)` (`316`) between lines 232 and 237, `incoming_dir_parent_fd` stays pinned to the detached bind mount (`M_bind`), so `is_mounted()` (`103-117`) compares `M_rw != M_bind` and falsely returns `true`, skipping `mount()` and running `do_unpack_ext()` without the QSB-014 bind mount.
+- **FOUND (TOCTOU — LEAD Q44-G-0150-02)**: `qfile-unpacker.c:224-275,315-318` resolves `incoming_dir_abs_path = realpath(incoming_dir, NULL)` (`224`) and reuses that path string across `open()` (`232`), `statx(AT_FDCWD, abs_path, 0, ...)` (`107`), `mount(abs_path, abs_path, ..., MS_BIND, ...)` (`247, 271`), and `umount2(abs_path, MNT_DETACH)` (`316`) while retaining `euid == 0` (`CAP_SYS_ADMIN`). Because `mount()` resolves target (`dir_name`) and source (`dev_name`) in two separate `LOOKUP_FOLLOW` kernel lookups, racing a symlink swap in a user-writable directory turns `mount(abs_path, abs_path)` into an arbitrary bind mount onto root-owned directories.
+
+## c. Path, filename & filesystem safety
+- **FOUND (LEAD Q44-G-0150-01)**: `qfile-unpacker.c:232,237,283-305` never closes `incoming_dir_parent_fd` (pointing to `~/QubesIncoming`, outside the chroot) or `incoming_dir_fd` in the forked child before `chroot(".")` (`297`) and `do_unpack_ext()` (`304`), leaking an outside-chroot directory FD into the sandboxed unpacker.
+- **FOUND (LEAD Q44-G-0150-01)**: `qfile-unpacker.c:229,247,271,297` runs `chdir(incoming_dir)` before `mount(..., MS_BIND | MS_NODEV | MS_NOEXEC | MS_NOSUID, NULL)` and never re-opens/`fchdir`s onto the new bind mount before `chroot(".")`; furthermore, single-call `MS_BIND | MS_NODEV | MS_NOEXEC | MS_NOSUID` without a second `MS_BIND | MS_REMOUNT` call silently drops `MS_NODEV`, `MS_NOEXEC`, and `MS_NOSUID` on Linux.
+- **FOUND (LEAD Q44-G-0150-02)**: `qfile-unpacker.c:103-117,135-138,170-176,208-246,315-318` accepts arbitrary `incoming_dir` CLI paths and unvalidated `QREXEC_REMOTE_DOMAIN` (`/` and `..` not rejected, unlike `vm-file-editor.c:56-59`), omits directory ownership and `O_NOFOLLOW`/`O_DIRECTORY` checks, and treats any pre-existing mountpoint as its own bind mount, detaching arbitrary system mountpoints (`/rw`, `/tmp`, `/proc`, `/sys`, `/sys/fs/selinux`, `/run`, `bind-dirs`) via `umount2(incoming_dir_abs_path, MNT_DETACH)` at line 316 with zero race.
+- Checked `qfile-agent.c:83-119`: anchors initial cwd with `open(".", O_PATH | O_DIRECTORY)` and `fchdir(invocation_cwd_fd)` before each `chdir(arg_dirname)`; handles empty `argv[i]` (`98`) and `--` (`93`). Local sender CLI arguments only. Clean.
+- Checked `prepare-suspend:30-31,81,98-104`: state files live in root-owned `/var/run` (`/var/run/qubes-suspend-*`); `/rw/config/suspend-module-blacklist` is gated by `! is_custom_persist_enabled` (`19`) and root-owned. Clean across trust boundaries.
+
+## d. Protocol framing & escaping
+- **FOUND (LEAD Q44-G-0150-03)**: `gui-fatal.c:45-46` (`produce_message`) passes `dialog_msg` — which embeds peer-controlled `last_filename` received via `pack.c:wait_for_result()` (`qfile-agent.c:63,80,120`) when `PROGRESS_TYPE=gui` (`qvm-copy-to-vm.gnome:36`) — to `zenity --error --text dialog_msg` without `--no-markup` and to `kdialog --sorry dialog_msg` without Qt RichText HTML escaping. Because `pack.c:sanitize_remote_filename` (`55-63`) only strips `< 0x20`, `> 0x7e`, and `'"'`, characters `<`, `>`, `&`, `'`, `=`, `:`, `/` pass through intact, enabling Pango markup (e.g. `<span ...>`, clickable `<a href='...'>`) and Qt RichText HTML injection in the trusted sender VM's error dialog.
+- Checked terminal escape injection to `stderr` (`gui-fatal.c:29`): `pack.c:sanitize_remote_filename` strips all control characters (`< 0x20` and `> 0x7e`, including ESC `0x1b`, CR, LF, C1 controls); `qvm-copy` and `qvm-copy-to-vm.gnome` also pass `--filter-escape-chars-stderr` to `qrexec-client-vm`. Clean.
+
+## e. Command & option injection (Shell/C/Python)
+- Checked `gui-fatal.c:45-46`: uses `execlp` with hardcoded absolute binary paths (`/usr/bin/zenity`, `/usr/bin/kdialog`) rather than `system()` (no shell injection, unlike QSB-118's dom0 `qfile-dom0-agent.c`). `dialog_msg` begins with `program_invocation_short_name` and follows `--text` (zenity), so remote peer cannot inject CLI options.
+- Checked `prepare-suspend:5-114`: invoked only by dom0 via `qubes.SuspendPre`/`qubes.SuspendPost` (`qubesvm.py:2155,2214`; no qrexec policy permits VM-to-VM invocation). `intf` is quoted in `ip link set "$intf" down` (`49`); `dev`/`driver_path` come from kernel sysfs (`53-72`). Unquoted `$MODULES_BLACKLIST` (`75`), unquoted `$(cat ...)` (`98`), missing `--` on `modprobe` (`78, 99`), and unguarded `/sys/bus/pci/devices/*` glob (`53`) operate solely on root-owned in-VM files/sysfs with no cross-boundary untrusted input. Clean across trust boundaries.
+- Checked `qfile-agent.c:86-97`: parses `--ignore-symlinks` and `--` safely. (Note `qvm-copy-to-vm.gnome:38`, outside this chunk, omits `--` before `"$@"`, which at worst sets `ignore_symlinks=1` for a local file literally named `--ignore-symlinks`.) Clean.
+- Checked `qfile-unpacker.c:135-206`: strict option parsing in both legacy and `getopt_long` modes (rejects abbreviated long options via `strncmp` at 183). `qubes.Filecopy:6-11` allowlists only empty arg or `allow-all-names` -> `--allow-all-names`. Clean.
+
+## f. Policy, authorization & state machine
+- Checked `qubes-core-admin/qubes-rpc-policy/90-default.policy`: `qubes.Filecopy * @anyvm @anyvm ask` (untrusted peer reaches `qfile-unpacker` upon user approval, and untrusted receiver reaches `qfile-agent` + `gui-fatal` upon user copy). `qubes.SuspendPre`/`qubes.SuspendPost` have no policy entries, so peer VMs cannot invoke `prepare-suspend`.
+- Checked `qfile-unpacker.c:30-52` (`prepare_creds_return_dir`): enforces `myuid == 0 || myuid == uid` before `getpwuid`/`setgid`/`initgroups`/`setfsuid`, preventing non-root callers from targeting another user's UID, but leaves `euid == 0` (`CAP_SYS_ADMIN`) active across `mount`/`umount2` on unvalidated paths (tracked in LEAD Q44-G-0150-02).
+- Checked `gui-fatal.c:38-43`: drops `euid == 0` via `setuid(getuid())` before `execlp(zenity/kdialog)`; if `qfile-unpacker` is invoked by root (`getuid() == 0`) with a target non-root UID and `PROGRESS_TYPE=gui`, `setuid(0)` keeps root (only possible when root explicitly invokes with `PROGRESS_TYPE=gui`).
+- Checked `qfile-unpacker.c:297-304`: `gui_fatal` is only called if `chroot(".")` fails; after `chroot(".")` succeeds, `setuid(uid)` failure uses `perror`/`exit(1)` without calling `gui_fatal`, so chrooted `execlp("/usr/bin/zenity")` is NOT reachable.
+
+## g. Network & firewall
+- Checked `prepare-suspend:24-50,106-112`: explicitly skips `lo`, `vif*` (`40`), virtual interfaces lacking `/sys/class/net/$intf/device` (e.g., `tun0`/`wg0`, `43`), and `devtype=vif` (`46`) before calling `ip link set "$intf" down`. Does not flush or modify `nftables`/`iptables` rules on suspend or resume. Clean.
+- No firewall/routing/nftables logic in the other 5 files.
+
+## h. Error paths & resource exhaustion
+- Checked `gui-fatal.c:41,47`: forked child calls `exit(1)` instead of `_exit(1)` on `setuid` or `execlp` failure, which can double-flush inherited stdio buffers (minor reliability defect; noted under LEAD Q44-G-0150-03).
+- Checked `qfile-unpacker.c:247-327`: if `fork()` (`285`) or `waitpid()` (`308`) fails after `mount()` succeeded (`247`/`271`), `gui_fatal` exits without calling `umount2`, leaving the bind mount attached until a later unpacker run (minor error-path leak). In `qfile-unpacker.c:256-280`, if `incoming_dir_fd` fails `flock(LOCK_EX|LOCK_NB)` and `is_mounted()` stays `false` because another process holds `LOCK_SH` without mounting, the loop spins (`LOCK_SH -> LOCK_UN -> LOCK_EX|LOCK_NB`). Noted in LEAD Q44-G-0150-01.
+- Checked `qfile-agent.c:46-48`: handles `EPIPE` cleanly (`exit(32)`). `do_notify_progress` ignores write errors on stderr. Clean.
+
+## i. Historical QSB & duplicate check
+- Checked `/srv/lanes/qubeswave/history.tsv` and `/srv/lanes/qubeswave/ref/`:
+  - **QSB-014 (2015)**: `qubes.Filecopy` / `qfile-unpacker.c` `chroot()` race condition; fixed by bind-mounting `QubesIncoming/<vm>` (`qfile-unpacker.c`) and `O_TMPFILE` (`unpack.c`). LEAD Q44-G-0150-01 is a **new `r44` regression** in the concurrent-transfer `flock`/`is_mounted` logic that can bypass QSB-014's bind-mount protection.
+  - **QSB-118 (2026)**: Dom0 RCE in `qfile-dom0-agent.c` (`system()` shell injection via `pack.c:wait_for_result` `last_filename`); QSB-118 explicitly noted `gui-fatal.c` avoided shell injection via `execlp`, leaving Pango/Qt markup injection in `gui-fatal.c:45-46` (LEAD Q44-G-0150-03) unfixed upstream.
+  - **Tracker `ADV:41-MEDIUM-OPTIN-...` (`S6-01`)**: Previously reported `qfile-unpacker.c` on `main` (`r44`) arbitrary cross-device unmount, `chdir` before `mount`, missing `QREXEC_REMOTE_DOMAIN`/ownership/`O_NOFOLLOW` checks, and leaked parent FDs (tracker patch not yet merged upstream in `r44`). Did **not** document the cross-qube concurrent detached-mount `openat("..")` QSB-014 bypass race (LEAD Q44-G-0150-01), the two-lookup `mount(abs_path, abs_path)` symlink-swap arbitrary bind-mount LPE mechanism (LEAD Q44-G-0150-02), or Linux ignoring `MS_NODEV|MS_NOEXEC|MS_NOSUID` on single-call `MS_BIND` (LEAD Q44-G-0150-01).
+  - **Tracker `ADV:12-LOW` / `patches/qubes-core-agent-linux.patch` (commit 9)**: Previously patched `zenity --no-markup` at `gui-fatal.c:45` (not yet merged upstream in `r43`/`r44`), and did **not** patch `kdialog --sorry` Qt RichText HTML injection at `gui-fatal.c:46` (LEAD Q44-G-0150-03).
+  - **Tracker `ADV:50-LOW`**: Covers `unpack.c:process_one_file_dir()` `path_dup` memory leak (in `qubes-linux-utils`, outside this chunk).

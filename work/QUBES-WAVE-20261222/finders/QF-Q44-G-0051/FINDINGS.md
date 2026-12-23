@@ -1,0 +1,17 @@
+No leads
+
+All 3 functions/blocks in chunk `Q44-G-0051` (`qubes-core-qrexec/qubes-rpc-base/qubes.WaitForSession:1-42`: `<script-main>`, `wait_self_session`, `main`) were audited line by line and came back clean of cross-boundary security defects across every bug class:
+
+- **C memory & integer safety (a):** POSIX `/bin/sh` script; C callers (`libqrexec/exec.c:931-949`, `daemon/qrexec-daemon-common.c:372-414`, `agent/qrexec-agent.c:552-591`) perform bounded path resolution and pass no untrusted payloads into the script.
+- **Shared memory & double-fetch (b):** No Xen grant rings, vchan buffers, or shared memory are touched; local QubesDB reads (`/qubes-gui-enabled`, `/default-user`) come from dom0-populated keys in the local domain's QubesDB.
+- **Path, filename & filesystem safety (c):** Only a quoted, read-only existence check (`test -e "/var/run/qubes/qrexec-server.$user.sock"`) and local user runtime bus paths (`/run/user/$(id -u)/bus`) are used; no cross-boundary attacker controls any path component.
+- **Protocol framing & escaping (d):** `stdin`, `$@`, and `QREXEC_REMOTE_DOMAIN` are unused; `QREXEC_SERVICE_ARGUMENT` is never printed; `stderr` output from `systemctl --user` goes to dom0/VM local logs (`qrexec.<vm>.log` / journald) rather than back to remote callers.
+- **Command & option injection (e):** `set -eu` is enabled, every variable expansion is double-quoted, 3-argument POSIX `test` forms are used safely, and no untrusted data is passed to any external command or `eval`.
+- **Policy, authorization & state machine (f):** No default qrexec policy allows VMs to invoke `qubes.WaitForSession` directly; the only default `@anyvm -> dom0` service triggering it via `wait-for-session=1` is `qubes.WindowIconUpdater`, where `in_dom0="true"` skips the VM socket loop.
+- **Network & firewall (g):** No network interfaces, sockets, DNS, or firewall rules are involved.
+- **Error paths & resource exhaustion (h):** Dom0 skips the `while ! test -e` loop and bounds concurrent requests via `qrexec-daemon`'s `policy_pending[MAX_CLIENTS]`; VMs coalesce concurrent waits to a single `wait_for_session_pid` in `qrexec-agent.c:557`; dom0 preload calls bound execution via `asyncio.wait_for` (`qubes/vm/dispvm.py:662`).
+- **Historical QSB & duplicate check (i):** No regressions against QSB-087 or prior advisories in `history.tsv`; `r44`'s unification removes `r43`'s dom0 `guid-running.<ID>` wait loop.
+
+Non-security functional/reliability observations (not security leads):
+1. `qubes-core-qrexec/qubes-rpc-base/qubes.WaitForSession:36-39` (`main`): passing a non-empty `QREXEC_SERVICE_ARGUMENT` prints `"No argument is allowed"` to stderr but omits `exit 1`, returning exit status `0` instead of failure. In `qubes-app-linux-split-gpg/qubes.Gpg.service:33`, calling `/etc/qubes-rpc/qubes.WaitForSession` without unsetting `QREXEC_SERVICE_ARGUMENT` skips waiting when invoked as `qubes.Gpg+<arg>`, though `qubes.Gpg.service` ignores the exit code and fails closed at `zenity --question ... || exit 1`.
+2. `qubes-core-qrexec/qubes-rpc-base/qubes.WaitForSession:15-21` (`wait_self_session`): when invoked internally by `qrexec-agent` (`agent/qrexec-agent.c:567-577`), the agent runs as UID 0 (`root`), so `id -u` evaluates to `0` and `systemctl --user` checks `/run/user/0/bus` instead of the default user's session bus; `qrexec-agent.c:814-828` ignores the exit status and `qubes-rpc-config/README:77-79` documents that `wait-for-session` is not a security boundary.

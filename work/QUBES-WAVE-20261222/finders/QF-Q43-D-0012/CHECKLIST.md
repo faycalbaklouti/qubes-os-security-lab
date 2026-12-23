@@ -1,0 +1,59 @@
+# Bug-Class Sweep Checklist: Q43-D-0012 (`qubes-core-qrexec/agent/qrexec-agent-data.c:1-416`)
+
+Tree: `r43` | Class: `R43D` | Binary targets: `qrexec-agent`, `qrexec-fork-server`, `qrexec-client-vm` (`agent/Makefile:24-26`)
+
+## (a) C Memory & Integer Safety
+- `sigchld_handler` (`qrexec-agent-data.c:63-66`) and `sigusr1_handler` (`:68-72`): Checked async-signal safety and variable types. Both write only `static volatile sig_atomic_t` flags (`:53-54`); `sigusr1_handler` calls POSIX async-signal-safe `signal(SIGUSR1, SIG_IGN)`. Clean.
+- `prepare_child_env` (`:74-89`): Checked `char pid_s[10]` with `snprintf(pid_s, sizeof(pid_s), "%d", getpid())` and explicit `< 0` / `>= (int)sizeof(pid_s)` checks (`:85-87`). Linux `PID_MAX_LIMIT` is `4194304` (7 digits + NUL = 8 bytes <= 10). `sigaction` and `setenv` return values are checked (`:82, 84, 88`). Clean.
+- `handle_handshake` (`:91-136`): Checked `struct msg_header` (`libqrexec/qrexec.h:129-132`: two `uint32_t` fields, 8 bytes, no padding) and `struct peer_info` (`libqrexec/qrexec.h:158-160`: one `uint32_t` field, 4 bytes, no padding). All fields are explicitly initialized before `libvchan_send`, so no uninitialized stack bytes or struct padding leak across domains. Checked integer comparison at `:127`: `info.version` (`uint32_t`) `< QREXEC_PROTOCOL_VERSION` (`4`) uses unsigned comparison, clamping any value `>= 4` (including `0x80000000U..0xFFFFFFFFU`) to `4`, while `:129` rejects `< QREXEC_DATA_MIN_VERSION` (`2`); return value is strictly in `{-1, 2, 3, 4}`. Cosmetic `%d` format specifiers for `uint32_t` at `:117` and `:131` have fixed format strings (no format-string bug). Blocking `libvchan_send`/`libvchan_recv` return checks verify exact transfer counts (`!= sizeof(...)`), but lack any timeout (see `LEAD Q43-D-0012-01`).
+- `handle_just_exec` (`:139-188`): Checked stack path buffer `char file_path[QUBES_SOCKADDR_UN_MAX_PATH_LEN]` (1024 bytes > `NAME_MAX`, satisfying `find_qrexec_service` contract at `libqrexec/exec.c:781`). Checked `write_all(socket_fd, stdin_buffer.data, stdin_buffer.buflen)` (`:160`): when `skip-service-descriptor=true`, `data == NULL` and `buflen == 0`, and `libqrexec/ioall.c:56-71` exits `while (0 < 0)` without dereferencing `NULL`. Found non-security dead code: outer `struct buffer stdin_buffer` (`:148-149`) is shadowed by inner `struct buffer stdin_buffer` (`:152-153`), and `stdin_buffer.data` is not freed before `return`, though the process exits immediately in `handle_new_process:340`.
+- `handle_new_process_common` (`:202-316`): Checked null-pointer safety for `cmd`: if `cmd == NULL`, `exit_code` remains `QREXEC_EXIT_PROBLEM` (`125`), taking the early return at `:259-272` before `cmd->cmdline` (`:274`) or `cmd->service_descriptor` (`:302`). Found non-security functional bug: `struct process_io_request req = { 0 };` (`:211`) leaves `req.logger_fd = 0` (`STDIN_FILENO`) instead of `-1` when `cmd->service_descriptor == NULL` (`:302-303`), causing `libqrexec/remote.c:179-180` (`if (dup_fd != -1 && len > 0) write_all(dup_fd, ...)`) to write stderr chunks to FD 0 for legacy dom0 commands (not cross-boundary: legacy commands come only from dom0, and FD 0 in `qrexec-agent` is `/dev/null` opened `O_RDONLY`).
+- `handle_data_client` (`:344-409`): Checked `buffer_size` (`:357-358`, validated `0..INT_MAX` in `qrexec-client-vm.c:171-183`, local CLI argument; `0` defaults to `65536`) and `extra_data` (`:399-401`, local `--prefix-data` CLI string, `strlen` safe). `req.stderr_fd = -1` (`:385`), so zero-initialized `req.logger_fd` is never used in `handle_data_client`.
+
+## (b) Shared Memory & Double-Fetch
+- `handle_handshake` (`:91-136`), `handle_new_process_common` (`:225-238, 265-270`), `handle_data_client` (`:363-377`): Data vchans use Xen grant-shared ring pages (`qubes-core-vchan-xen/vchan/io.c`). `handle_handshake` copies header and body into local stack structs (`hdr`, `info`) via `libvchan_recv` before validating them, so there is no double-fetch of shared ring payload bytes.
+- However, a compromised peer qube acting as vchan server controls the shared `struct vchan_interface` ring pointers (`left.prod`/`cons`, `right.prod`/`cons`) and can stall `libvchan_send` as well as `libvchan_recv` indefinitely (`LEAD Q43-D-0012-01`).
+- In `handle_data_client` (`:369-373`), omitting `libvchan_close(data_vchan)` after a connection timeout leaves stale XenStore keys `/local/domain/<self>/data/vchan/<peer>/<port>/{ring-ref,event-channel}`, causing a race on port reuse where the peer's `libvchan_client_init_async_finish()` (`qubes-core-vchan-xen/vchan/init.c:208-235`) reads the stale entry before the new server overwrites it (`LEAD Q43-D-0012-03`).
+
+## (c) Path, Filename & Filesystem Safety
+- `handle_just_exec` (`:154, 170`): Opens literal `"/dev/null"` (`O_RDWR`, error checked at `:171-174`); delegates service lookup to `find_qrexec_service()` (`libqrexec/exec.c:776`). `MSG_JUST_EXEC` is only triggered from dom0 (`daemon/qrexec-daemon.c:1271` hardcodes `just_exec=false`, `daemon/qrexec-client.c:266` forbids combining `just_exec` with `request_id`).
+- `handle_new_process_common` (`:253, 303`): Delegates path resolution to `execute_parsed_qubes_rpc_command()` and logging to `open_logger()` using dom0-parsed and policy-checked `cmd`. No direct path construction, temp files, or permission/ownership changes exist in `qrexec-agent-data.c`. Clean.
+
+## (d) Protocol Framing & Escaping
+- `handle_handshake` (`:97-135`): Strict fixed-length framing (`hdr.type == MSG_HELLO`, `hdr.len == sizeof(struct peer_info) == 4`), returning `-1` on mismatch.
+- `handle_new_process_common` (`:265-270`): On spawn failure, emits zero-length `MSG_DATA_STDOUT` and `MSG_DATA_STDERR` EOF frames followed by `MSG_DATA_EXIT_CODE`, matching the vchan framing contract.
+- `handle_new_process_common` (`:294-295`) and `handle_data_client` (`:393-394`): Forward `replace_chars_stdout > 0` and `replace_chars_stderr > 0` to `qrexec_process_io()`. In `qrexec-client-vm.c:242-248`, TTY output filtering is enabled by default for remote stdout/stderr; in service mode, `req.is_service = true` (`:292`) ensures `libqrexec/remote.c:109` rejects client-sent `MSG_DATA_STDERR` (QSB-087 protection intact).
+- Log calls (`:184, 186, 274`) log `buf.data`, `cmd->command`, and `cmd->cmdline` via `qrexec_log()` (`libqrexec/log.c`); service descriptors and source domain names are already constrained by dom0 `qrexec-daemon`/`qrexec-policy-exec`. Clean.
+
+## (e) Command & Option Injection (Shell/C/Python)
+- `prepare_child_env` (`:88`): Sets only `QREXEC_AGENT_PID` from local `getpid()`.
+- `handle_just_exec` (`:176, 179-180`): Calls `open_logger(cmd, &other_pid)` (passes `{"logger", "-t", "<desc>-<src>", NULL}` to `execvp`, so `-t` always consumes the tag argument rather than interpreting leading `-` as an option), sanitizes FDs via `fix_fds(fdn, fdn, log_fd)`, and invokes `do_exec(buf.data, cmd->command, cmd->username)` (dom0-only `MSG_JUST_EXEC`).
+- `handle_new_process_common` (`:253, 303`): Delegates execution to `execute_parsed_qubes_rpc_command()` and `open_logger()`. No `system()`/`popen()`, shell interpolation, or untrusted environment smuggling in this chunk. Clean.
+
+## (f) Policy, Authorization & State Machine
+- `handle_new_process_common` (`:221, 243-280`) and `handle_data_client` (`:356`): Enforce `type != MSG_SERVICE_CONNECT` and `type == MSG_SERVICE_CONNECT`, rejecting unknown `type` in `default:`.
+- `handle_new_process` (`:319-341`): Forked child in `qrexec-agent` (`!qrexec_is_fork_server`) retains all parent FDs (`trigger_fd`, `ctrl_vchan`, pending `qrexec-client-vm` `client_fd`s, `trigger_clients[i].fd`, `connection_info[i].fd`) for the full lifetime of the RPC session (`LEAD Q43-D-0012-02`), breaking `MSG_SERVICE_REFUSED` and `TRIGGER_CLIENT_TIMEOUT` EOF delivery to `qrexec-client-vm`.
+- `handle_data_client` (`:369-373`): Timeout error exit skips `libvchan_close(data_vchan)`, leaving stale XenStore vchan state across subsequent port reuse (`LEAD Q43-D-0012-03`).
+- Caller note outside chunk (`agent/qrexec-agent.c:702-708`): if `handle_new_process()` returns `-1` on `fork()` failure, `register_vchan_connection(-1, -1, ...)` permanently occupies a `connection_info` slot with `pid = -1, fd = -1`.
+
+## (g) Network & Firewall
+- No firewall/nftables/routing rules exist in `qrexec-agent-data.c`.
+- Checked interaction with TCP-backed qrexec services (`qubes.UpdatesProxy`, `qubes.ConnectTCP`): both ship `skip-service-descriptor=true` and `exit-on-service-eof=true` (`qubes-core-agent-linux/qubes-rpc/qubes.UpdatesProxy.config`, `qubes.ConnectTCP.config`), causing `qrexec_cmd_use_fork_server()` (`libqrexec/exec.c:480`) to return `false` so they always execute directly via `qrexec-agent.c:702` -> `handle_new_process()` (`LEAD Q43-D-0012-02`).
+
+## (h) Error Paths & Resource Exhaustion
+- **LEAD Q43-D-0012-01** (`handle_handshake:91-136`, called from `:235` and `:374`): Blocking `libvchan_send`/`libvchan_recv` has no timeout after `qubes_wait_for_vchan_connection_with_timeout(..., 120)`. An untrusted peer qube can bypass the 120s timeout and hold forked children, `connection_info[MAX_FDS]`, and 128 parity-half `used_vchan_ports` slots in the victim's dom0 `qrexec-daemon` indefinitely, even before service execution (including for non-stdin or nonexistent services).
+- **LEAD Q43-D-0012-02** (`handle_new_process:319-341`): Forked child inside `qrexec-agent` never closes inherited FDs `>= 3` (`close_range`), suppressing `close()`-based EOF delivery for `MSG_SERVICE_REFUSED` (`qrexec-agent.c:725`) and `close_trigger_client()` (`qrexec-agent.c:839`) and retaining `ctrl_vchan`/`trigger_fd` FDs until the RPC ends.
+- **LEAD Q43-D-0012-03** (`handle_data_client:369-373`): Timeout error path calls `exit(1)` without `libvchan_close(data_vchan)`, permanently leaking 3 XenStore nodes per port (`data/vchan/<peer>/<port>/{ring-ref,event-channel}`, up to 384 entries per malicious peer toward Xen's 1000-entry quota) and leaving stale keys that break subsequent calls on port reuse.
+- Non-security resource notes:
+  - `handle_new_process_common:302-303`: Forks an unused `logger` process and pipe even for socket/TCP services (`pid == 0`, `stderr_fd == -1`), and does not reap `logger_pid` prior to child exit.
+  - `handle_data_client:368, 372, 376`: Exits on setup failure without `waitpid(pid)` when `qrexec-client-vm` spawned a local child (`pid > 0`), though closing pipes delivers EOF to the local child.
+  - `handle_new_process_common:232, 237`: Exits on client-side timeout/handshake failure without `libvchan_close(data_vchan)`; OS closes FDs/XenStore watches on exit and no server XenStore nodes were created.
+
+## (i) Historical QSB & Duplicate Check
+- Checked `/srv/lanes/qubeswave/history.tsv` (636 entries) and `/srv/lanes/qubeswave/ref/tracker/`:
+  - `QSB-087` (2022, `MSG_DATA_STDERR` log injection): Fixed in `libqrexec/remote.c:109`; `qrexec-agent-data.c:292` (`req.is_service = true`) and `:391` (`req.is_service = false`) preserve the fix with no regression.
+  - `QSB-038` (2018), `QSB-089` (2023), `QSB-099` (2024): Unrelated to `qrexec-agent-data.c`.
+  - `QubesOS/qubes-core-qrexec#257` (tracker): `--buffer-size` fallback in `handle_data_client:366` (withdrawn; unrelated to `LEAD Q43-D-0012-03`).
+  - `QubesOS/qubes-core-qrexec#259` (tracker): Idle wakeups in `qrexec-agent.c` and unblocking `SIGTERM` in `handle_new_process` (unrelated to inherited FD leak in `LEAD Q43-D-0012-02`).
+  - `daemon/qrexec-client.c:409` (`debian/changelog:1016`, "qrexec-client: close vchan before exiting"): Earlier fix applied to dom0 `qrexec-client.c` and `daemon/qrexec-daemon-common.c:541`, but missed in `agent/qrexec-agent-data.c:handle_data_client` (`LEAD Q43-D-0012-03`).
+  - None of the 3 leads (`LEAD Q43-D-0012-01`, `LEAD Q43-D-0012-02`, `LEAD Q43-D-0012-03`) are previously reported in `history.tsv` or `ref/tracker/`.

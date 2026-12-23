@@ -1,0 +1,20 @@
+No leads
+
+All 50 functions in `qubes-core-admin/qubes/storage/reflink.py` (lines 1-586, tree `r44`) were inspected sequentially in 200-line blocks, cross-checked against callers in `qubes-core-admin`, Admin API policies (`qubes-rpc-policy/*`), sibling storage drivers (`file.py`, `lvm.py`, `zfs.py`), `r43`, `history.tsv`, and `ref/tracker/`. No cross-boundary security defects triggerable by an untrusted qube, stub domain, USBVM, NetVM, or peer qube under Qubes OS defaults were found.
+
+Summary by bug-class sweep:
+- **a. C memory & integer safety:** Pure Python module; Linux `LOOP_SET_CAPACITY` (`0x4C07`) and `FICLONE` (`0x40049409`/`0x80049409`) ioctl constants match kernel headers; `truncate(size)` overflow/EFBIG errors are safely caught and cleaned up by `_replace_file`.
+- **b. Shared memory & double-fetch:** No shared-memory/vchan/QubesDB/XenStore handling; guest volumes always run on isolated CoW or sparse `-dirty.img` copies, guest disk contents are never parsed or mounted by `reflink.py`, and `_update_loopdev_sizes` reads only dom0 kernel sysfs.
+- **c. Path, filename & filesystem safety:** Pool `dir_path` comes from dom0/global-admin config; `vid` components are constrained by `qubes.vm.validate_name` (`\A[a-zA-Z][a-zA-Z0-9_.-]*\Z`, <=31 chars), fixed volume names, and `assert vm.dir_path_prefix in ["appvms", "vm-templates"]`; revision lookup resolves through existing on-disk `self.revisions` keys; temp files use `NamedTemporaryFile` with `0o600` permissions, `fsync`, and atomic `os.rename`; globs use `glob.escape`.
+- **d. Protocol framing & escaping:** Returned `_path_import` contains no whitespace/newlines (enforced again by `internal.py:238`) and all API outputs are structured numeric/fixed-key metadata.
+- **e. Command & option injection:** Single subprocess call (`cp --sparse=always -- src tmp_fh.name` at `reflink.py:558`) uses argv list without shell and includes an explicit `--` option terminator.
+- **f. Policy, authorization & state machine:** Privileged pool/volume operations require `admin-global-rwx` or `admin-local-rwx`; `@tag:backup-restore-mgmt` is scoped by `85-admin-backup-restore.policy` to newly created `@tag:backup-restore-in-progress` VMs only.
+- **g. Network & firewall:** N/A (local dom0 storage driver only).
+- **h. Error paths & resource exhaustion:** All FDs use context managers, mutating operations hold `Volume._lock` across worker-thread execution, `replace_file`/`_update_precache`/`import_volume` clean up on failure, and revision counts are bounded on stop.
+- **i. Historical QSB & duplicate check:** Prior Btrfs/loop-device issues (`QSB-078`, `qubes-issues#11413`, `EXP-U25/finding-04`) live in dom0 LVM/libblkid configuration rather than `reflink.py`, and `reflink.py:106-108` preserves the `appvms`/`vm-templates` udev-ignore invariant.
+
+Non-security functional/reliability bugs noted in `CHECKLIST.md` (not security leads under the Qubes OS threat model):
+1. `ReflinkVolume._remove_incomplete_images` (`reflink.py:241`): `private*.img*~*` glob matches concurrent `private-changes-dirty.img~*` temp files during R4.4 `DispVM` `ephemeral-storage` startup (`Storage.start()` runs volumes concurrently via `void_coros_maybe`), causing a transient `FileNotFoundError` startup race (fails closed, no leak).
+2. `ReflinkVolume._commit` / `_add_revision` / `_prune_revisions` (`reflink.py:298-320`): `import_data_end(True)` and `import_volume` call `_commit` without checking `self.snapshots_disabled`, `_add_revision` checks `revisions_to_keep == 0` instead of `<= 0`, and `_prune_revisions` evaluates `[: -(-1)]` (`[:1]`) when `revisions_to_keep == -1`.
+3. `ReflinkVolume.import_data` / `import_volume` (`reflink.py:371-405`): omits `self.is_dirty()` and in-progress import guards present in `lvm.py` and `zfs.py`.
+4. `ReflinkVolume.is_outdated` (`reflink.py:245-253`): non-default `revisions_to_keep = -1` on a `TemplateVM` allows in-place inode reuse across start/stop, yielding a false negative from `_eq_files` (`st_ino`, `st_dev`).

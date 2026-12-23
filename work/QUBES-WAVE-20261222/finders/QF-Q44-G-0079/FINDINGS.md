@@ -1,0 +1,13 @@
+No leads
+
+Both patch hunks in `qubes-vmm-xen-stubdom-linux/busybox/patches/busybox-1.31.1-stime-fix.patch` (lines 1-24) were audited line by line against all bug classes and the Qubes OS cross-boundary threat model:
+
+- **a. C memory and integer safety:** Clean. `stime(const time_t *t)` (lines 18-24) initializes both fields of `struct timeval tv` (`tv.tv_sec = *t; tv.tv_usec = 0;`) with matching 64-bit `time_t` types on 64-bit stubdom (`linux/config/05-base:27`) and returns `settimeofday(&tv, NULL)`. It omits a `t == NULL` check (line 21), but is unreachable from untrusted input and was written only for BusyBox internal stack pointers.
+- **b. Shared memory and double-fetch:** Clean. No Xen grant rings, vchan buffers, X11 SHM, QubesDB, or XenStore reads occur anywhere in the patch.
+- **c. Path, filename, and filesystem safety:** Clean. No runtime filesystem access; patch headers target only relative paths `busybox-1.31.1/libbb/Kbuild.src` and `busybox-1.31.1/libbb/stime.c` inside `build/busybox`.
+- **d. Protocol framing and escaping:** Clean. No protocol parsing, framing, or escaping code is present.
+- **e. Command and option injection:** Clean. No shell commands, `exec*()`, or environment variable use; Kbuild lines 9-10 expand only static kconfig booleans from `busybox/busybox.config`.
+- **f. Policy, authorization, and state machine:** Clean. Although `busybox/patches/series:1` applies the patch and `busybox/busybox.config:202` sets `CONFIG_DATE=y` (`CONFIG_RDATE` is unset at line 603), `rootfs/gen:27-57` creates no `/bin/date` or `/bin/rdate` symlink, zero stubdom runtime scripts or qrexec RPC handlers (`rootfs/init`, `rootfs/qemu-ifup`, `rootfs/qemu-ifdown`, `rootfs/qubes.SetAudioVM`, `helpers/qusb.sh`, `qubes.USBAttach`, `usb-import`, `qubes-rpc-multiplexer`) invoke `date`, `rdate`, or `stime`, and `qubesidx.py callers` plus full `r44` tree grep find zero callers. Even if called inside stubdom, `settimeofday(&tv, NULL)` affects only the stubdom's own `CLOCK_REALTIME` and crosses no Qubes trust boundary.
+- **g. Network and firewall:** Clean. No networking or firewall code; `CONFIG_RDATE` is disabled.
+- **h. Error paths and resource exhaustion:** Clean. `settimeofday(&tv, NULL)` error return is propagated verbatim with O(1) stack usage and no allocations. (Non-security note: the patch is an obsolete BusyBox 1.31.1 compatibility shim still carried onto BusyBox 1.38.0 in `r44` / 1.36.1 in `r43`.)
+- **i. Historical QSB and duplicate/variant check:** Clean. No prior QSBs, advisories, or sibling `stime()` shims exist in `history.tsv`, `ref/tracker`, or `qubesidx.py`, and the patch and BusyBox config are identical between `r43` and `r44`.

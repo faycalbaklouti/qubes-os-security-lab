@@ -1,0 +1,17 @@
+No leads
+
+All 20 functions in `qubes-core-admin/qubes/app.py:1785-2175` were audited line by line and swept across all nine bug classes:
+
+- **(a) C memory & integer safety**: Pure Python chunk; integer/type checks (`setter_allowed_reboots`, hypervisor-sourced integer `domid`, ASCII string pool names) have no overflow or memory-safety surface.
+- **(b) Shared memory & double-fetch**: `get_name_from_domid` reads dom0-owned `/local/domain/{domid}/name` (read-only to guests; `qubesvm.py:3261-3276` grants guest writes only on `/memory/{meminfo,swapinfo}`). `stop_storage.stop` holds `startup_lock` before `qubesd` binds API sockets. Minor async TOCTOU windows in `add_pool` and `remove_pool` are unreachable from untrusted qubes under default policies (`admin-global-rwx` is empty).
+- **(c) Path, filename & filesystem safety**: `on_property_pre_set_default_kernel` (`app.py:2137-2143`) delegates to `validate_kernel`; although `Qubes.default_kernel` lacks `_setter_kernel`'s `/` check, `admin.property.Set+default_kernel` is global-rwx dom0-only and unreachable from untrusted guests under Qubes OS defaults.
+- **(d) Protocol framing & escaping**: `get_pool` (reachable from `@tag:backup-restore-mgmt` via `admin.vm.CreateInPool.*`) performs a dict lookup whose `QubesException` is deferred by `admin.py:1657-1660,1677-1680,1710-1730` until after permission checks, is not logged in default non-debug mode, and is returned only to the caller itself. `on_domain_pre_deleted` omits dependent VM names from `QubesVMInUseError` and exposes only `vm`'s own assigned `port_id`s.
+- **(e) Command & option injection**: No subprocess, shell, `eval`, or `exec` calls exist in this chunk; `_get_pool` resolves storage drivers strictly via registered `STORAGE_ENTRY_POINT` entry points.
+- **(f) Policy, authorization & state machine**: Every global write property and pool management handler is restricted to `scope="global", write=True` (empty `include/admin-global-rwx` by default). `_domain_event_callback` ignores unknown/stubdom names via `KeyError`, and `default_allowed_reboots` defaults to `0`. `on_property_set_default_dispvm` properly invalidates `SystemInfoCache` via `property-reset:default_dispvm`.
+- **(g) Network & firewall**: `default_netvm` pre-set/post-set handlers prevent loops (`_setter_default_netvm`), reject attaching running VMs to stopped netvms, detach fail-closed before reattaching, and are dom0-only under defaults.
+- **(h) Error paths & resource exhaustion**: `stop_storage` uses a bounded watchdog loop with per-VM exception isolation; `register_event_handlers` tolerates stale libvirt connections and relies on idempotent stop handling.
+- **(i) Historical QSB & duplicate check**: Cross-checked against `history.tsv`, `ref/tracker/`, and the `r43` vs `r44` diff; no security regressions or unpatched sibling variants appear in this chunk.
+
+### Non-Security Functional Bug Note (Dom0-Only)
+
+- `qubes-core-admin/qubes/app.py:2064` (`Qubes.on_property_set_default_allowed_reboots`, introduced in `r44`): fires `property-reset:allowed_reboots` with `name="netvm"` instead of `name="allowed_reboots"` (copy-paste from `on_property_set_default_netvm` at line 2048). Because `default_allowed_reboots` is global-rwx dom0-only with no untrusted guest input and `qubes/ext/admin.py:171-173` filters `admin.Events` by event name rather than `kwargs["name"]`, this is a dom0-only functional bug rather than a security defect.

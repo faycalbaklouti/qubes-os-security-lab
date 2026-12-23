@@ -1,0 +1,11 @@
+No leads
+
+## Summary of Bug-Class Sweep
+
+All 7 functions across `qubes-app-linux-split-gpg2/splitgpg2/__main__.py` (lines 1-3) and `qubes-app-linux-split-gpg2/splitgpg2/stdiostream.py` (lines 1-76) were audited line by line against the Qubes OS `guest -> VaultVM` threat model and verified clean:
+
+- **Entry point (`splitgpg2/__main__.py:1-3`)**: Contains only `from . import main` and `main()`. Invoked by `qubes.Gpg2.service` with `python3 -P` (or `cd /` fallback) so CWD module hijacking is prevented before `__main__.py` runs. No untrusted input is read or processed in this file.
+- **Memory, shared memory, filesystem, protocol framing, command injection, and network/firewall sweeps (classes a, b, c, d, e, g)**: Pure Python `asyncio` protocol boilerplate (`StdoutWriterProtocol`) with no C/ctypes/FFI, no shared memory, no filesystem or path operations, no Assuan parsing/escaping, no subprocess/shell/eval execution, and no network/firewall logic.
+- **State machine and error-path/resource sweeps (classes f, h)**: `StdoutWriterProtocol` is a faithful adaptation of CPython's `asyncio.streams.FlowControlMixin` plus the `_closed` `Future` from `StreamReaderProtocol`. Its `pause_writing`/`resume_writing` assertions align with CPython `_FlowControlMixin._protocol_paused`; `connection_lost` guards every waiter and `self._closed` with `.done()` checks and always resolves `_closed` regardless of `_paused` (incorporating the v1.1.6 fix); `_drain_helper` removes waiters in a `finally:` block so cancellation cannot leak entries.
+  - Note on caller-side interactions in `splitgpg2/__init__.py` (outside this chunk): `GpgServer` never invokes `client_writer.drain()`, so write backpressure is not enforced (already tracked in `ADV:14-LOW-split-gpg2-and-gpg-sign-filter-fixes` / `audit/phase2/split-gpg.md` F5), and `GpgServer.close()` uses graceful `client_writer.close()` so a peer that stalls reading stdout can delay its own per-connection `wait_closed()` until it disconnects (which grants no additional persistence or cross-session impact over simply keeping the qrexec channel open). Neither is a defect in `stdiostream.py`.
+- **Historical QSB and cross-repo check (class i)**: Checked `history.tsv` (`QSB-037`, `QSB-071`, `QSB-084`, `QSB-124`, `ADV:14`, `ADV:58`) and `qubesidx.py` across `r44`. No QSB regression or sibling bug exists in this chunk.

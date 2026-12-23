@@ -1,0 +1,13 @@
+No leads
+
+All 373 lines of `qubes-gui-daemon/gui-daemon/xside.h` (including its single function `put_shm_image` at lines 317-347, all macros, struct definitions, and the `r43` -> `r44` clipboard-image additions) were audited in source order and swept across all bug classes:
+
+- **a. C memory & integer safety**: Clean. `ASSERT_WIDTH`/`ASSERT_HEIGHT` and `ASSERT_*_UNSIGNED` evaluate arguments once, check signed/unsigned bounds against `MAX_WINDOW_WIDTH` (16384) / `MAX_WINDOW_HEIGHT` (6144), and poison `_w`/`_h`. In `put_shm_image` (`xside.h:317-347`), all four call sites (`xside.c:2780,2784`, `trayicon.c:83,252`) clamp image dimensions and source/destination rectangles to `[0, MAX_WINDOW_WIDTH/HEIGHT]` and `src + size <= image_size` with `w > 0 && h > 0` before narrowing to `uint16_t`/`int16_t`, matching `/usr/include/xcb/shm.h:504-519`. No `xside.h` structs are transmitted raw across domains.
+- **b. Shared memory & double-fetch**: Clean. `shmseg` is verified `!= QUBES_NO_SHM_SEGMENT` at every call site and backed by `PROT_READ` mappings of size `>= image_width * image_height * 4` via `shmoverride.so`; `xcb_shm_put_image` copies raw pixels only, and Xlib/XCB request ordering is preserved via `XGetXCBConnection`.
+- **c. Path, filename & filesystem safety**: Clean. All executable, socket, config, and clipboard paths (`xside.h:25-37,97`) are hardcoded absolute paths under `/usr/`, `/etc/`, and `/var/run/qubes/`.
+- **d. Protocol framing & escaping**: Clean. Policy response macros (`xside.h:41-44`) use exact `(sizeof ... - 1)` lengths including `\n`. The `r44` clipboard paste policy macros (`xside.h:98-101`) properly encode `qubes.ClipboardPaste+text` and `+image` for `qrexec_policy_daemon.py` (`split(b"+", 1)`).
+- **e. Command & option injection**: Clean. No shell execution or dynamic command construction exists in `xside.h`; callers invoke `execl` on the fixed paths with `--`.
+- **f. Policy, authorization & state machine**: Clean. Clipboard text/image policy queries fail closed, `SPECIAL_KEYS_MASK` properly masks lock modifiers, and `map_request_pending`/`map_request_serial` (`xside.h:129-130`) support the QSB-132 managed-window invariant.
+- **g. Network & firewall**: Clean (no network or firewall code in `xside.h`).
+- **h. Error paths & resource exhaustion**: Clean in `xside.h`. `put_shm_image` checks transport errors with `check_xcb_void` and allocates no resources.
+- **i. Historical QSB & duplicate check**: Clean. Checked against `history.tsv` (`QSB-001` through `QSB-132`), `ref/tracker/`, `r43` vs `r44` diff, and `qubesidx.py` (`callers`, `callees`, `similar`, `query`); no incomplete past fixes or unaddressed variants affect `xside.h`.

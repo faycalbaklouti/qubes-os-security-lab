@@ -1,0 +1,14 @@
+No leads
+
+All 27 functions across `qubes-core-qrexec/qrexec/policy/parser_compat.py:1-207` (17 functions) and `qubes-core-qrexec/qrexec/policy/utils.py:1-126` (10 functions) were audited line by line in source order and swept across all bug classes (`a`–`i`), with cross-tree comparison against `r43` (`utils.py` identical; `parser_compat.py` docstring-only diff), caller tracing across `r44`, and `qubesidx.py` similarity/query and `history.tsv` checks.
+
+Why each bug-class sweep came back clean:
+- **a. C memory & integer safety**: Pure Python modules; `_NoArgumentLastKey.__lt__` implements a valid strict weak ordering with wildcard `*` sorted last.
+- **b. Shared memory & double-fetch**: `PolicyCache.get_policy` clears `self.outdated` only after `FilePolicy` finishes reloading, so any concurrent dom0 policy change leaves an unread inotify event that invalidates the cache on the next asyncio tick; all runtime policy writers (`allow_usb_service`, `PolicyAdmin._common_replace`, `policy.RegisterArgument`) emit watched inotify events.
+- **c. Path, filename & filesystem safety**: Both `/etc/qubes-rpc/policy` and `/etc/qubes/policy.d` / `/run/qubes/policy.d` are dom0 `root:qubes`-only directories unwritable by untrusted qubes under Qubes OS defaults; `_list_compat_files` filters non-files, ignored suffixes, dotfiles, and characters outside `RPCNAME_ALLOWED_CHARSET`.
+- **d. Protocol framing & escaping**: `_sorted_compat_files` splits on the first `+` consistently with `qrexec_policy_exec.py` with injective single-directory `(service, argument)` keys; `Compat40Parser.handle_compat40` and `load_policy_file` fail closed against recursive `!compat-4.0` or misuse.
+- **e. Command & option injection**: Neither file spawns subprocesses, shells out, evaluates code, or reads environment variables.
+- **f. Policy, authorization & state machine**: Specific-argument legacy files sort before wildcard `*` files and receive implicit `@anyvm @anyvm deny` and `@anyvm @adminvm deny` rules covering all non-dom0 callers and all targets; `PolicyWatcher` handles all five watched inotify masks (with `IN_ISDIR` stripped by `pyinotify`), and reload errors propagate as `AccessDenied`/`PolicySyntaxError` so `qrexec-policy-daemon` and `qubesd` fail closed.
+- **g. Network & firewall**: Not applicable (no network or firewall logic).
+- **h. Error paths & resource exhaustion**: Failed reloads leave `self.outdated = True` rather than exposing stale policy; `PolicyCache.cleanup` safely closes the inotify fd; untrusted qubes cannot trigger policy reload churn or watch-limit exhaustion under Qubes defaults.
+- **i. Historical QSB & duplicate check**: Verified against `history.tsv`, `ref/tracker/`, and `qubes-core-qrexec/debian/changelog` (`QSB-038`, `QSB-087`, `QSB-089`, `QSB-099`, `ADV:16`, `ADV:20`, `ADV:50`); no regression or unpatched sibling variant exists in this chunk.

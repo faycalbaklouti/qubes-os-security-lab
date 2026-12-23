@@ -1,0 +1,24 @@
+No leads
+
+## Why This Chunk Produced No Leads
+
+All five functions in `qubes-app-linux-usb-proxy/qubesusbproxy/utils.py:1-214` (`device_list_change`, `resolve_conflicts_and_attach`, `compare_device_cache`, `confirm_device_attachment`, `_do_confirm_device_attachment`) are unreachable dead legacy fallback code under Qubes OS R4.3 and R4.4 defaults, and a full line-by-line review of the file plus cross-check against its live twin `qubes-core-admin/qubes/ext/utils.py:1-263` found no new cross-boundary security vulnerability triggerable under Qubes OS defaults.
+
+### Unreachability Evidence
+
+- `qubes-app-linux-usb-proxy/qubesusbproxy/core3ext.py:40-53` imports `DeviceInfo`, `DeviceInterface`, `Port` from `qubes.device_protocol` and `utils` from `qubes.ext`, falling back to `from qubesusbproxy import utils` only inside `except ImportError:`.
+- Both `r44` and `r43` ship `qubes-core-admin/qubes/device_protocol.py` (with `DeviceInfo`, `DeviceInterface`, `Port`) and `qubes-core-admin/qubes/ext/utils.py`, and `rpm_spec/qubes-usb-proxy-dom0.spec.in:14` enforces `Requires: qubes-core-dom0 >= 4.3.50`.
+- No other file, `setup.py` entry point, or unit test imports `qubesusbproxy.utils` (`qubesusbproxy/tests.py` exclusively tests and patches `qubes.ext.utils`).
+- Even on a legacy pre-R4.3 `qubes-core-admin` lacking `qubes.device_protocol`, `qubesusbproxy/utils.py:29-30` unconditionally executes `from qubes import device_protocol` and `from qubes.device_protocol import VirtualDevice`, failing with `ImportError`. Even if loaded, `utils.py:54,62,65,68` pass 2 arguments `device_class(vm, port_id)` to 1-argument `USBDevice.__init__(self, port)` (`core3ext.py:118`, `TypeError`), and `core3ext.py:786` calls `utils.detach_attached_devices_on_shutdown(...)` which does not exist in `qubesusbproxy/utils.py` (`AttributeError`).
+
+### Bug-Class Sweep Summary
+
+- **C memory & integer safety (a):** Clean; pure Python with no C/FFI or manual memory/integer operations.
+- **Shared memory & double-fetch / TOCTOU (b):** Clean; no shared memory or grant rings. Cloned assignments in `device_list_change:92-95` pin `VirtualDevice(device.port, device.device_id)`, which `attach_and_notify` re-resolves via `assignment.device` before attaching.
+- **Path, filename & filesystem safety (c):** Clean; `SOCKET_PATH` (`/var/run/qubes`) and `socket` (`device-agent.GUI`) are hardcoded constants, with no attacker-controlled paths or file operations.
+- **Protocol framing & escaping (d):** Clean in this module; `qrexec.server.call_socket_service` serializes `params` with ASCII `json.dumps` and fixed headers, and `_do_confirm_device_attachment:210-214` enforces an exact `allow:` prefix plus `chosen in front_names` allowlist. Downstream GTK Pango markup rendering of `device.description` in `qubes-desktop-linux-manager` is already tracked (`ADV:61`, `qubes-issues#11384`, `qubes-desktop-linux-manager#366`).
+- **Command & option injection (e):** Clean; no shell, `subprocess`, `eval`, or `exec` calls in `utils.py`, and remote `qrexec` calls use `create_subprocess_exec` with trusted `guivm` and hardcoded service names.
+- **Policy, authorization & state machine (f):** Clean under Qubes OS defaults. The dead-code-only omission of `and device.backend_domain == vm` and `RemoteVM` checks at `qubesusbproxy/utils.py:80-91` is unreachable and already fixed in the live `qubes-core-admin/qubes/ext/utils.py:85,95`. Non-security/already-tracked items verified: `resolve_conflicts_and_attach:119` (`else: return` instead of `continue`, fail-closed functional bug also in live `qubes.ext.utils:168`); `devices_denied` not applied to auto-attach (confirmed intended design in `qubes-issues#11323` / `RETRACTED-19`); single-target `default_target` preselection at `utils.py:192` (already tracked in `ADV:91` / `qubes-issues#6768`); spoofed `/connected-to` QubesDB values only emit UI `admin.Events` notifications while `USBDeviceExtension.ensure_detach` is a no-op and no actual attach or policy change occurs.
+- **Network & firewall (g):** Clean; no networking or firewall logic.
+- **Error paths & resource exhaustion (h):** Clean under Qubes OS defaults; `confirm_device_attachment:164-169` fails closed on exceptions, `ext.devices_cache[vm.name]` is replaced rather than appended, and the timeout-free polling loop at `utils.py:205-206` is unreachable here (and in live `qubes.ext.utils` only runs with trusted `dom0` GuiVM and non-default `ask-to-attach` / conflicting assignments).
+- **Historical QSB, `r43`, & cross-repo variant check (i):** Clean; `qubesusbproxy/utils.py` and `qubes-core-admin/qubes/ext/utils.py` are byte-for-byte identical between `r43` and `r44`, all related historical items in `history.tsv` and `ref/tracker` were checked, and `qubesidx.py similar` / `qubesidx.py query` confirmed `qubes-core-admin/qubes/ext/utils.py` as the active twin with the `Port`, `RemoteVM`, and `backend_domain` fixes already in place.
