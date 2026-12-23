@@ -1,0 +1,573 @@
+================ Q44-G-0098-01 (<lanes>/QF-Q44-G-0098/FINDINGS.md) ================
+## LEAD Q44-G-0098-01 | qubes-core-admin/qubes/firewall.py:150 | `DstHost.__init__` preserves leading zeros in CIDR prefix lengths, causing `nftables` octal subnet widening and conntrack desync
+
+- **Trust boundary & call chain:**
+  - Boundary 1 (`backup-restore-mgmt / delegated admin -> dom0 -> NetVM/sys-firewall`): `@tag:backup-restore-mgmt` (paranoid backup restore DispVM, permitted under default `qubes-core-admin/qubes-rpc-policy/85-admin-backup-restore.policy:19`) or a delegated management/GuiVM -> `QubesAdminAPI.vm_firewall_set` (`qubes/api/admin.py:2359-2375`) -> `Rule.from_api_string` (`qubes/firewall.py:421-430`) -> `DstHost.__init__` (`qubes/firewall.py:101-168`) -> `Firewall.save` (`qubes/firewall.py:517-560`) -> `NetVMMixin.reload_firewall_for_vm` (`qubes/vm/mix/net.py:516-520`) -> `Firewall.qdb_entries` (`qubes/firewall.py:578`) -> `DstHost.rule` (`qubes/firewall.py:170-172`) -> `sys-firewall` `NftablesWorker.prepare_rules` (`qubes-core-agent-linux/qubesagent/firewall.py:550-553`) -> `nft -f /dev/stdin` (`qubesagent/firewall.py:430-437`).
+  - Boundary 2 (`guest AppVM -> NetVM/sys-firewall`): When a user, script, or restored backup configures a zero-padded CIDR rule (e.g. `1.2.3.4/032`, `192.168.1.0/024`, `2001:db8::1/064`), a compromised AppVM behind `sys-firewall` reaches destinations outside the validated/displayed subnet (or keeps conntrack flows open when `drop` rules disagree between `nft` and `is_blocked`).
+
+- **Attacker control, vulnerable code, and failure mode:**
+  In `qubes-core-admin/qubes/firewall.py:140-168`:
+  ```python
+        else:
+            untrusted_host, untrusted_prefixlen = untrusted_value.split("/", 1)
+            if not untrusted_prefixlen.isdigit():
+                raise ValueError("bad prefix length")
+            prefixlen = int(untrusted_prefixlen)
+            if prefixlen < 0:
+                raise ValueError("netmask must be non-negative")
+            self.prefixlen = prefixlen
+            try:
+                socket.inet_pton(socket.AF_INET6, untrusted_host)
+                value = untrusted_value
+                if prefixlen > 128:
+                    raise ValueError("netmask for IPv6 must be <= 128")
+                self.type = "dst6"
+            except socket.error:
+                try:
+                    socket.inet_pton(socket.AF_INET, untrusted_host)
+                    if prefixlen > 32:
+                        raise ValueError("netmask for IPv4 must be <= 32")
+                    self.type = "dst4"
+                    if untrusted_host.count(".") != 3:
+                        raise ValueError(
+                            "Invalid number of dots in IPv4 address"
+                        )
+                    value = untrusted_value
+                except socket.error:
+                    raise ValueError("Invalid IP address: " + untrusted_host)
+
+        super().__init__(value)
+  ```
+  Unlike `DstPorts.__init__` (`qubes/firewall.py:189-193`) and `IcmpType.__init__` (`qubes/firewall.py:209`), which canonicalize parsed integers back to decimal strings, `DstHost.__init__` parses `untrusted_prefixlen` in base 10 via `int(untrusted_prefixlen)` (`line 144`) but stores the raw `untrusted_value` verbatim (`lines 150, 164`).
+  - Downstream, `NftablesWorker.prepare_rules()` (`qubes-core-agent-linux/qubesagent/firewall.py:550-553`) interpolates `rule['dst4']` / `rule['dst6']` verbatim into `nft` (`ip daddr ...` / `ip6 daddr ...`), and `nft`'s lexer parses leading-zero prefix lengths as **octal**:
+    - Verified via `/usr/sbin/nft --debug=netlink -c`:
+      - `1.2.3.4/032` (validated by dom0 as decimal `/32` = 1 host, displayed as `1.2.3.4/032` in `qvm-firewall`) compiles in `nft` to mask `0xc0ffffff` = **`/26`** (`1.2.3.0/26`, 64 hosts).
+      - `1.2.3.4/024` (`/24`, 256 hosts) compiles to **`/20`** (4,096 hosts).
+      - `1.2.3.4/020` (`/20`, 4,096 hosts) compiles to **`/16`** (65,536 hosts).
+      - `1.2.3.4/010` (`/10`, 4M hosts) compiles to **`/8`** (16.7M hosts).
+      - `2001:db8::1/0100` (`/100`) compiles to **`/64`** (`2^36` times wider); `2001:db8::1/064` (`/64`) compiles to **`/52`** (4,096 `/64` subnets).
+      - Non-octal leading-zero prefixes (e.g., `10.0.0.0/08`, `2001:db8::1/0128`) fail `nft` syntax checking (`Error: syntax error, unexpected accept, expecting comma`), causing `RuleApplyError` in `sys-firewall` and dropping all traffic for that VM.
+  - Furthermore, `FirewallWorker.is_blocked()` (`qubesagent/firewall.py:262-264`) uses Python `ipaddress.ip_network(rule['dst4'], False)`, which parses `032` as **decimal `/32`**. Thus on a `drop` rule like `action=drop dst4=1.2.3.4/032` followed by `action=accept`, `nft` drops `1.2.3.50` (`/26`) while `is_blocked()` treats the rule as `/32` and fails to drop an existing conntrack flow to `1.2.3.50`.
+
+- **Preconditions & unverified assumptions:**
+  - Requires a firewall rule containing a leading-zero CIDR prefix length (`0[0-7]+` for silent widening/desync, or `0.*[89].*` for `nft` syntax failure), either from an untrusted backup restored in paranoid mode (`85-admin-backup-restore.policy:19`), a delegated management qube, or user/script input in dom0.
+  - Netlink bytecode behavior was verified locally using `/usr/sbin/nft --debug=netlink -c` on this host; live Qubes `sys-firewall` runtime behavior with Fedora's shipped `nft` version should be confirmed during verification.
+
+- **Decisive verification observation:**
+  - Set `action=accept dst4=1.2.3.4/032` via `qvm-firewall` or `admin.vm.firewall.Set` on a test qube behind `sys-firewall` (default policy `drop`). Observe that dom0 accepts the rule with `dsthost.prefixlen == 32` and `admin.vm.firewall.Get` outputs `action=accept dst4=1.2.3.4/032`, while `nft list chain ip qubes-firewall qbs-<vm-ip>` in `sys-firewall` shows `ip daddr 1.2.3.0/26 accept` and packets from the qube to `1.2.3.50` are forwarded instead of blocked. Repeat with `10.0.0.0/08` and observe `nft` syntax failure (`RuleApplyError`).
+
+- **Duplicate check:**
+  - **New.** Not present in `<lanes>/qubeswave/history.tsv` or `<lanes>/qubeswave/ref/tracker/`. (Prior `octal` / `leading zero` entries in `tracker/advisories/02-outside-threat-model-worth-fixing/11-LOW-dom0-qubesd-startup-and-save-failures.md` concerned `qubes.ConnectTCP` ports, not `qubes/firewall.py` `DstHost` CIDR prefixes.)
+
+- **`r43` tree status:**
+  - **Present (identical code)** at `<lanes>/qubeswave/trees/r43/qubes-core-admin/qubes/firewall.py:140-168` (lines 150 and 164 store `value = untrusted_value`).
+
+- **Cross-repo variant check:**
+  - `qubesidx.py similar r44:qubes-core-admin/qubes/firewall.py:DstHost.__init__`: checked `DstPorts.__init__` (`qubes/firewall.py:176-193`, clean — canonicalizes via `str(int)`), `IcmpType.__init__` (`qubes/firewall.py:201-209`, clean — canonicalizes via `int()`), `NetVMMixin.vmid_to_ipv4` (`qubes/vm/mix/net.py:109-118`, clean — integer arithmetic), `FirewallWorker.is_ip6` (`qubesagent/firewall.py:279-281`, clean).
+  - `qubesidx.py query --tree r44 "CIDR IP prefix length validation leading zero octal nftables"` and `"inet_pton netmask prefixlen leading zero cidr validation"`: checked `NetVMMixin.on_feature_pre_set_net_fake_nm` (`qubes/vm/mix/net.py:702-711`, also uses `newvalue.isdigit()` without rejecting leading zeros, though consumed by guest `setup-ip` rather than `nft`), `NftablesWorker.prepare_rules` (`qubesagent/firewall.py:550-553`, passes `dst4`/`dst6` directly to `nft`), `qubes-core-agent-linux/init/functions:get_prefix_from_subnet` (`189-201`, subnet mask string conversion, clean).
+
+- **Confidence:** `high` — verbatim source confirms missing canonicalization in `DstHost.__init__`, and `/usr/sbin/nft --debug=netlink -c` directly proved octal mask generation (`0xc0ffffff` for `/032`).
+
+---
+
+
+================ Q44-G-0044-01 (<lanes>/QF-Q44-G-0044/FINDINGS.md) ================
+## LEAD Q44-G-0044-01 | qubes-core-qrexec/qrexec/policy/parser.py:431 | IntendedTarget.verify creates a default-config cross-qube domain-name and UUID existence oracle via @default allow rules
+
+- **Trust boundary:** `guest -> dom0` (confidentiality break: compromised AppVM, DispVM, TemplateVM, NetVM, USBVM, or Whonix `@tag:anon-vm` qube learns whether arbitrary other qube names or UUIDs exist on the host, including `vault`, custom compartmentalized qubes, and hidden `internal=1` preloaded disposables).
+- **Exact call chain:**
+  1. Untrusted guest sends `MSG_TRIGGER_SERVICE3` (or `MSG_TRIGGER_SERVICE` / `MSG_TRIGGER_SERVICE4`) with guest-controlled `target_domain` and `service_name="qubes.Notifications"` (any qube) or `service_name="qubes.UpdatesProxy"` (any TemplateVM).
+  2. `qubes-core-qrexec/daemon/qrexec-daemon.c:1495-1522` (`handle_message_from_agent`) -> `handle_execute_service` (`:1280`) -> `connect_daemon_socket` (`:1081`) -> `send_request_to_daemon` (`:1002-1021`) sends `source=<guest>`, `intended_target=<target_domain>`, `service_and_arg=<service_name>` to `/run/qubes/policy.sock`.
+  3. `qubes-core-qrexec/qrexec/tools/qrexec_policy_daemon.py:86-135` (`handle_client_connection`) -> `qubes-core-qrexec/qrexec/tools/qrexec_policy_exec.py:343-405` (`handle_request`) instantiates `parser.Request(...)` (`:387`).
+  4. `qubes-core-qrexec/qrexec/policy/parser.py:1040` (`Request.__init__`) calls `IntendedTarget(target).verify(system_info=system_info)` -> `IntendedTarget.verify` (`parser.py:431-462`).
+  5. `AbstractPolicy.evaluate` (`parser.py:1873`) -> `find_matching_rule` (`:1880`) -> `Rule.is_match` (`:1601`) evaluates `qubes.Notifications * @anyvm @default allow target=dom0` (`qubes-core-admin/qubes-rpc-policy/90-default.policy:68`) or `qubes.UpdatesProxy * @type:TemplateVM @default allow target=sys-net` / `@tag:whonix-updatevm @default allow target=sys-whonix` (`90-default.policy:74,78`).
+- **Attacker control, vulnerable code, and failure mechanism:**
+  The compromised guest fully controls `intended_target` (sanitized by `qrexec-daemon.c:861` to `[A-Za-z0-9_.\-@:]`, which allows any valid qube name or `uuid:<uuid>`).
+  ```python
+
+================ Q44-G-0045-01 (<lanes>/QF-Q44-G-0045/FINDINGS.md) ================
+## LEAD Q44-G-0045-01 | qubes-core-qrexec/qrexec/policy/parser.py:1066 | Request.__init__ accepts uuid:<uuid> in requested_source without canonicalizing to domain name
+
+- **Trust boundary & call chain:** `compromised relayvm -> target AppVM / VaultVM / DispVM` (cross-qube RPC / `guest -> VaultVM`), and `compromised relayvm -> dom0` (`qrexec-policy-daemon` / `qrexec-policy-agent`).
+  1. Compromised `relayvm` sends vchan `MSG_TRIGGER_SERVICE4` with 64-byte `source_domain` set to `"uuid:<36-char-remotevm-uuid>"` (41 bytes + NUL <= 64 bytes in `libqrexec/qrexec.h:158`).
+  2. `daemon/qrexec-daemon.c:1554` sanitizes `source_domain` with `sanitize_name(untrusted_params4->source_domain, "@:")`, which explicitly allows `:`.
+  3. `daemon/qrexec-daemon.c:1018-1019` sends `requested_source=uuid:<remotevm_uuid>` to `qrexec-policy-daemon` (`qrexec/tools/qrexec_policy_daemon.py:118`) -> `qrexec/tools/qrexec_policy_exec.py:386` -> `Request.__init__` (`qrexec/policy/parser.py:1011-1067`).
+  4. `qrexec/utils.py:165-171` (`get_system_info()`) populates `system_info["domains"]["uuid:" + j["uuid"]] = j` alongside `system_info["domains"][name] = j`.
+  5. `Request.__init__` (`parser.py:1047-1067`) accepts `"uuid:<remotevm_uuid>"` and sets `self.source = self.requested_source` without converting to `requested_source_info["name"]` (or `uuid_to_name()`).
+  6. `Rule.is_match_but_target` (`parser.py:1627`) matches `Source` via `match_strings()` (`parser.py:224-239`), so policy rules naming `<remotevm_name>` still match `"uuid:<remotevm_uuid>"`.
+  7. `AllowResolution.execute` (`parser.py:834-835, 874-875, 887-888`) emits `policy_source=uuid:<remotevm_uuid>`, which `daemon/qrexec-daemon.c:966-971` and `1221` accept verbatim and pass into `QUBESRPC <svc>+<arg> uuid:<remotevm_uuid>`.
+  8. `libqrexec/exec.c:633` extracts `cmd->source_domain` verbatim and sets `QREXEC_REMOTE_DOMAIN="uuid:<remotevm_uuid>"` in the target qube.
+- **Attacker control, vulnerable code, and what goes wrong:**
+  The `relayvm` controls `source_domain` in `MSG_TRIGGER_SERVICE4` (any string up to 63 chars in `[A-Za-z0-9@_:.-]`). Vulnerable code in `qubes-core-qrexec/qrexec/policy/parser.py:1047-1067`:
+  ```python
+        if self.requested_source:
+            requested_source_info = self.system_info["domains"].get(
+                self.requested_source, {}
+            )
+            if not requested_source_info:
+                raise RequestError(
+                    f"unknown requested source qube '{self.requested_source}'"
+                )
+            if requested_source_info.get("type") != "RemoteVM":
+                raise RequestError(
+                    f"{self.requested_source}: requested source is only "
+                    "authorized for RemoteVM"
+                )
+            if requested_source_info.get("relayvm", None) != self.source:
+                raise RequestError(
+                    f"{self.source} is not a relay for {self.requested_source}"
+                )
+            self.relayvm = self.source
+            self.source = self.requested_source
+  ```
+  Because `self.source` is assigned the raw `uuid:<uuid>` alias rather than `requested_source_info["name"]`, downstream consumers that expect `request.source` / `QREXEC_REMOTE_DOMAIN` to be a canonical domain name break security and UI invariants:
+  - **Split-GPG2 per-client policy bypass (`qubes-app-linux-split-gpg2/splitgpg2/__init__.py:1505-1516`):** `load_config_files(client_domain)` looks up section `'client:' + client_domain` (`[client:<remotevm_name>]`). With `QREXEC_REMOTE_DOMAIN="uuid:<remotevm_uuid>"`, `config.has_section('client:uuid:<remotevm_uuid>')` is `False` and Split-GPG2 silently falls back to `config['DEFAULT']`, bypassing any stricter per-client settings (`auto_accept`, `allow_keygen`, key restrictions) configured for that RemoteVM.
+  - **Split-GPG v1 prompt spoofing & timer separation (`qubes-app-linux-split-gpg/qubes.Gpg.service:29-40`):** displays `uuid:<remotevm_uuid>` instead of the RemoteVM's name in the VaultVM confirmation prompt and creates a separate `/var/run/qubes-gpg-split/stat.uuid:<uuid>` timer file.
+  - **Filecopy destination mismatch (`qubes-core-agent-linux/qubes-rpc/qfile-unpacker.c:208-221`):** writes received files to `~/QubesIncoming/uuid:<remotevm_uuid>` instead of `~/QubesIncoming/<remotevm_name>`.
+  - **Loopback guard bypass (`parser.py:804`):** `if request.source == target:` evaluates `"uuid:<remotevm_uuid>" == "<remotevm_name>"` as `False`.
+  - **`qrexec-policy-agent` crash on `policy.Ask` (`qrexec_policy_exec.py:76-103`, `qrexec_policy_agent.py:254-262`):** `icons` excludes `uuid:` keys, so `VMListModeler.apply_icon(self._source_entry, "uuid:<remotevm_uuid>")` raises `ValueError("The specified source qube does not exist!")` when a RemoteVM with a `guivm` triggers an `ask` rule.
+- **Preconditions under Qubes OS defaults & unverified assumptions:**
+  - Opt-in `RemoteVM` with a configured `relayvm` is required (no `RemoteVM` exists in an unmodified default Qubes OS install).
+  - Attacker must control `relayvm` (or the `source_domain` argument sent by the relay transport to `qrexec-client-vm`).
+  - For Split-GPG2 per-client bypass, the VaultVM must have a `[client:<remotevm_name>]` config section stricter than `[DEFAULT]`.
+  - Unverified at runtime: whether `qrexec-daemon` / `qrexec-agent` on a live system passes `policy_source=uuid:...` cleanly through `qrexec-client` (source inspection of `qrexec-daemon.c:966-971, 1221, 1249` and `libqrexec/exec.c:633` shows no validation rejecting `:`).
+- **Decisive verification observation:**
+  Instantiate `Request("qubes.Gpg2", "+", "relay-vm", "vault", system_info=..., requested_source=f"uuid:{remote_uuid}")` (where `remote-work` is a `RemoteVM` with `relayvm="relay-vm"` and UUID `remote_uuid`) and evaluate an `allow` rule `qubes.Gpg2 * remote-work vault allow`. Before fix: `request.source == f"uuid:{remote_uuid}"`, `AllowResolution.execute()` emits `policy_source=uuid:{remote_uuid}`, and `splitgpg2.load_config_files(f"uuid:{remote_uuid}")` returns `config['DEFAULT']` instead of `config['client:remote-work']`. After fix (`self.source = requested_source_info["name"]` or rejecting `uuid:` in `requested_source`): `request.source == "remote-work"`, `policy_source=remote-work`, and Split-GPG2 loads `[client:remote-work]`.
+- **Duplicate check:** **NEW.** Not present in `<lanes>/qubeswave/history.tsv` or `<lanes>/qubeswave/ref/tracker/`. Distinct from `ADV:20` / `QubesOS/qubes-core-qrexec#263`, which covers `request.target` vs `self.target` in `AllowResolution.execute` (`parser.py:865`) and missing `policy_source=` for `dom0` targets (`parser.py:809-821`).
+- **`r43` status:** **Same vulnerable code present in `r43`** (`trees/r43/qubes-core-qrexec/qrexec/policy/parser.py:1020-1065` is functionally identical).
+- **Cross-repo variant check:**
+  - `qubesidx.py similar r44:qubes-core-qrexec/qrexec/policy/parser.py:Request.__init__` checked hits: `AllowResolution.__init__` (`parser.py:765`), `AskResolution.__init__` (`parser.py:913`), `AllowResolution.from_ask_resolution` (`parser.py:780`), `AbstractResolution.__init__` (`parser.py:735`) — none handles `requested_source`.
+  - `qubesidx.py query --tree r44 "requested_source RemoteVM uuid domain name canonicalization"` checked hits: `qubes-core-admin/qubes/api/__init__.py:decode_vm` (`142-163`, returns `QubesVM` object so canonical name is always used), `qubes-core-admin/qubes/ext/relay.py:Relay.on_domain_start` (`34-42`), `qubes-core-admin/qubes/vm/qubesvm.py:QubesVM.libvirt_domain` (`1172-1193`). No other `requested_source` parser found.
+- **Confidence:** **high** — entire chain from vchan sanitization (`qrexec-daemon.c:1554`) through `Request.__init__`, `AllowResolution.execute`, `parse_policy_response`, `libqrexec/exec.c:633`, and `splitgpg2/__init__.py:1505-1516` verified directly in source.
+
+---
+
+
+================ Q44-G-0046-03 (<lanes>/QF-Q44-G-0046/FINDINGS.md) ================
+## LEAD Q44-G-0046-03 | qubes-core-qrexec/qrexec/policy/parser.py:1890 | Late @dispvm/@adminvm normalization, unhandled KeyError, and cross-rule action-attribute loss in collect_targets_for_ask
+
+- **Trust boundary & call chain:**
+  `guest -> dom0` and `compromised GuiVM (sys-gui*) -> dom0 / target qube`.
+  Call chain:
+  1. Untrusted guest qrexec call (`qrexec-daemon`) -> `qrexec/tools/qrexec_policy_daemon.py:124` (`handle_client_connection`) -> `qrexec/tools/qrexec_policy_exec.py:345` (`handle_request`)
+  2. `qrexec/policy/parser.py:1874-1875` (`AbstractPolicy.evaluate`) -> `1321` (`Ask.evaluate`) -> `1890-1959` (`AbstractPolicy.collect_targets_for_ask`)
+  3. `qrexec/tools/qrexec_policy_exec.py:98-115` (`AgentAskResolution.execute` sends `targets_for_ask` to `domains[source]["guivm"]` over `policy.Ask`)
+  4. `qrexec/policy/parser.py:958-964` (`AskResolution.handle_user_response` validates only `target in self.targets_for_ask`, without re-evaluating policy) -> `784-794` (`AllowResolution.from_ask_resolution` inherits `ask_resolution.user` and `ask_resolution.autostart`).
+
+- **Attacker-controlled input, vulnerable code, and defect:**
+  The calling qube controls `(service, argument, intended_target)` (e.g. requesting `@default` or another allowed VM to match an `ask` rule rather than a higher-priority `deny` or restricted rule). In an opt-in GuiVM setup, a compromised GuiVM additionally controls the `policy.Ask` response string (`allow:<target>`) returned to dom0.
+
+  ```python
+
+================ Q44-G-0108-06 (<lanes>/QF-Q44-G-0108/FINDINGS.md) ================
+## LEAD Q44-G-0108-06 | qubes-core-admin/qubes/ext/audio.py:147 | `AUDIO.on_property_set_default_audiovm` omits `property-reset:default_audiovm`, leaving stale `audiovm-sys-audio` policy tags on all VMs after resetting `default_audiovm`
+
+- **Trust boundary:** Compromised / decommissioned `sys-audio` (AudioVM) -> `dom0` / all default-AudioVM qubes via stale `@tag:audiovm-sys-audio` qrexec / Admin API policies.
+- **Exact call chain:**
+  1. On a system using an AudioVM (`qubes-prefs default_audiovm sys-audio`), every VM inheriting the default `audiovm` receives protected tag `audiovm-sys-audio` (via `on_property_set_default_audiovm` at `ext/audio.py:147-158`) and `/qubes-audio-domain-xid=<sys-audio xid>` in QubesDB.
+  2. An administrator revokes `sys-audio` as the system default by resetting `default_audiovm` back to its default (`dom0`) via `qubes-prefs -D default_audiovm` or `admin.property.Reset+default_audiovm` (`qubes/api/admin.py:431-450`).
+  3. `QubesAdminAPI._property_reset()` executes `delattr(self.app, "default_audiovm")` (`api/admin.py:449`).
+  4. `property.__delete__()` (`qubes-core-admin/qubes/__init__.py:283-321`) fires `property-pre-reset:default_audiovm` and `property-reset:default_audiovm` (and deprecated `property-del:default_audiovm`), **never** `property-set:default_audiovm`.
+  5. `AUDIO.on_property_set_default_audiovm()` (`qubes-core-admin/qubes/ext/audio.py:147-158`) listens **only** to `"property-set:default_audiovm"`, so the handler does not run at all (contrast with `Qubes.on_property_set_default_netvm` at `qubes/app.py:2037` and `Qubes.on_property_set_default_dispvm` at `qubes/app.py:2070`, which both subscribe to `"property-set:..."` AND `"property-reset:..."`).
+  6. Every VM with default `audiovm` now reports `vm.audiovm == dom0`, yet still retains:
+     - the protected policy tag `audiovm-sys-audio` (and lacks `audiovm-dom0`), persisted in `qubes.xml` and served live by `SystemInfoCache` (because no `domain-tag-delete`/`domain-tag-add` event fired);
+     - stale `/qubes-audio-domain-xid` pointing to `sys-audio`'s Xen domid in running VMs (and stale stubdom audio target in HVM stubdoms).
+  7. Until `qubesd` is restarted (or each VM's `audiovm` property is manually touched), the decommissioned/untrusted `sys-audio` continues to match `@tag:audiovm-sys-audio` qrexec/Admin API rules (`admin.Events`, `admin.vm.List`, `admin.vm.CurrentState`, `admin.vm.property.Get`, etc.) for every VM on the system, and running qubes/stubdoms keep routing audio to `sys-audio`.
+- **Attacker-controlled data & vulnerable code:**
+  A compromised `sys-audio` uses the retained `audiovm-sys-audio` tags in `SystemInfoCache` to continue exercising `@tag:audiovm-sys-audio` Admin API/qrexec permissions and receiving audio from running qubes after the user reset `default_audiovm`.
+  ```python
+
+================ Q44-G-0110-01 (<lanes>/QF-Q44-G-0110/FINDINGS.md) ================
+## LEAD Q44-G-0110-01 | qubes-core-admin/qubes/ext/gui.py:132 | Missing property-reset:default_guivm handler leaves stale guivm-* authorization tags on all default-GuiVM qubes
+
+- **Trust boundary & call chain:** `Former GuiVM (or newly created qube reusing former GuiVM name) -> dom0 / peer qubes`
+  1. Administrator resets `default_guivm` back to `dom0` via `admin.property.Reset+default_guivm` (`qubes-core-admin/qubes/api/admin.py:439-450` -> `delattr(app, "default_guivm")`), or deletes the `default_guivm` domain triggering `Qubes.on_domain_deleted` (`qubes-core-admin/qubes/app.py:1982-1994` -> `delattr(self, "default_guivm")`).
+  2. `qubes.property.__delete__` (`qubes-core-admin/qubes/__init__.py:310-314`) fires `"property-reset:default_guivm"` on `app` (and never fires `"property-set:default_guivm"`).
+  3. `GUI.on_property_set_default_guivm` (`qubes-core-admin/qubes/ext/gui.py:132-143`) registers ONLY for `"property-set:default_guivm"`, so it does not run.
+  4. `SystemInfoCache` (`qubes-core-admin/qubes/api/internal.py:41-66, 103-108`) also registers no `property-reset:default_guivm` handler on `app`, relying on per-VM `property-set:guivm` / `domain-tag-*` events that never fire.
+  5. `qrexec-policy-daemon` (`qubes-core-qrexec/qrexec/tools/qrexec_policy_daemon.py:247-259`, `policy.EvalGUI`) and Admin API / qrexec policies referencing `@tag:guivm-<old_guivm>` continue authorizing the former GuiVM across all default-`guivm` domains.
+
+- **Attacker control, vulnerable code, and failure mode:**
+  A compromised GuiVM (e.g., `sys-gui`) that an administrator revokes by resetting `default_guivm` to default (`dom0`), or a later VM created with the deleted GuiVM's name, exploits the stale protected tag `guivm-<old_guivm>` remaining on every VM whose `guivm` property is default.
+
+  ```python
+
+================ Q44-G-0109-01 (<lanes>/QF-Q44-G-0109/FINDINGS.md) ================
+## LEAD Q44-G-0109-01 | qubes-core-admin/qubes/ext/block.py:270 | Cyclic or long /qubes-block-devices/*/parent causes RecursionError DoS in dom0 qubesd (breaks detach, victim VM startup, events, and listing)
+
+- **Trust boundary:** `guest -> dom0` and `USBVM -> dom0` (any compromised running qube — AppVM, DispVM, TemplateVM, `sys-usb`, or `sys-net` — attacking dom0 `qubesd` and victim qubes that have block devices attached or assigned from it).
+- **Exact call chains:**
+  1. **Zero-interaction `qubesd` watch/event failure & cache wedging (default desktop with `admin.Events` listener such as `qui-devices` / `qui-domains`):**
+     - `qubes-core-admin/qubes/ext/block.py:340` (`BlockDeviceExtension.on_domain_init_load` watches `/qubes-block-devices` on every domain)
+     - `qubes-core-admin/qubes/vm/__init__.py:650-669` (`LocalVM._qdb_watch_reader` fires `domain-qdb-change:/qubes-block-devices`)
+     - `qubes-core-admin/qubes/ext/block.py:356-365` (`BlockDeviceExtension.on_qdb_change` -> `utils.device_list_change`)
+     - `qubes-core-admin/qubes/ext/utils.py:66-69` (`vm.fire_event("device-added:block", device=device)`)
+     - `qubes-core-admin/qubes/api/admin.py:70-87` (`QubesMgmtEventsDispatcher.vm_handler` -> `self.send_event`)
+     - `qubes-core-admin/qubes/api/__init__.py:573` (`f"{k}\0{v}\0"` calls `BlockDevice.__str__`)
+     - `qubes-core-admin/qubes/device_protocol.py:567-568` (`VirtualDevice.__str__` accesses `self.device_id`)
+     - `qubes-core-admin/qubes/ext/block.py:270-287` (`BlockDevice.device_id`) <-> `qubes-core-admin/qubes/ext/block.py:204-240` (`BlockDevice.parent_device`) -> `qubes-core-admin/qubes/devices.py:456-474` (`DeviceCollection.__getitem__`) -> `qubes-core-admin/qubes/ext/block.py:436-444, 389-408` (`on_device_get_block` -> `device_get`).
+  2. **Blocking `qvm-block detach`, `attach`, `Attached`, and `Available` on a victim VM:**
+     - `qubes-core-admin/qubes/api/admin.py:2176-2200` (`vm_device_detach`) -> `qubes-core-admin/qubes/devices.py:354-380` (`DeviceCollection.detach`) -> `qubes-core-admin/qubes/devices.py:406-423` (`get_attached_devices`) -> `qubes-core-admin/qubes/device_protocol.py:1291-1292` (`DeviceAssignment.__init__` accesses `device.device_id`) -> `block.py:270-287`.
+     - Same `get_attached_devices()` path blocks `DeviceCollection.attach` (`qubes/devices.py:231`) for any other block device on the same victim VM, and `admin.py:1915` (`vm_device_available`) / `admin.py:2029` (`vm_device_attached`) fail on `dev.device_id` / `serialize()`.
+  3. **Killing a starting victim VM with a non-required `auto-attach` or `ask-to-attach` block assignment:**
+     - `qubes-core-admin/qubes/vm/qubesvm.py:1723-1738` (`QubesVM.start` fires `domain-start`; on any `Exception` calls `self.kill()` and re-raises)
+     - `qubes-core-admin/qubes/ext/block.py:590-622` (`BlockDeviceExtension.on_domain_start` iterates `assignment.devices` and checks `assignment.matches(device)` without catching exceptions)
+     - `qubes-core-admin/qubes/device_protocol.py:1395-1406, 1529` (`DeviceAssignment.devices` / `matches` accesses `dev.device_id`) -> `block.py:270-287`.
+- **Attacker-controlled input and vulnerable code:**
+  Any running qube has full write access to its own QubesDB subtree `/qubes-block-devices/*` and watch key `/qubes-block-devices`. Writing `/qubes-block-devices/<id>/parent` with `<id>` (a self-loop, e.g., `sda -> sda`) or a mutual cycle (`sda -> sdb -> sda`), or an acyclic chain (`d0 -> d1 -> ... -> dN`), reaches:
+  ```python
+
+================ Q44-G-0109-02 (<lanes>/QF-Q44-G-0109/FINDINGS.md) ================
+## LEAD Q44-G-0109-02 | qubes-core-admin/qubes/ext/block.py:401 | Unbounded parent_id length from untrusted QubesDB exceeds QDB_MAX_PATH (64) and raises unhandled qubesdb.Error in device_get
+
+- **Trust boundary:** `guest -> dom0` and `USBVM -> dom0` (any compromised running qube attacking dom0 `qubesd`).
+- **Exact call chain:**
+  - Any access to `BlockDevice.parent_device` (reached via `BlockDevice.device_id`, `BlockDevice.manufacturer`, `BlockDevice.serialize`, `DeviceInfo.description`, `admin.Events` on `device-added:block`, `admin.vm.device.block.Available`, `DeviceCollection.detach`/`attach`, and `BlockDeviceExtension.on_domain_start`):
+  - `qubes-core-admin/qubes/ext/block.py:215-231` (`BlockDevice.parent_device` reads `/qubes-block-devices/<port_id>/parent` up to `QDB_MAX_DATA = 3072` bytes and passes unbounded `parent_ident` to `self.backend_domain.devices[devclass][parent_ident]`)
+  - `qubes-core-admin/qubes/devices.py:456-474` (`DeviceCollection.__getitem__` fires `device-get:block` or `device-get:usb`)
+  - `qubes-core-admin/qubes/ext/block.py:436-444` (`on_device_get_block`) -> `qubes-core-admin/qubes/ext/block.py:389-408` (`BlockDeviceExtension.device_get`)
+  - `qubes-core-qubesdb/python/qubesdb.c:157-189, 442-458` (`qdbpy_list` -> `qdb_list` -> `none(errno == ENOENT)`)
+  - `qubes-core-qubesdb/client/qdb-client.c:363-372, 440-450` (`qdb_list` -> `verify_path` checks `strlen(path) >= QDB_MAX_PATH (64)` and returns `0` without setting `errno = ENOENT`).
+- **Attacker-controlled input and vulnerable code:**
+  A compromised qube writes `/qubes-block-devices/sda/desc = b"x"` and `/qubes-block-devices/sda/parent = b"a" * 50` (50 bytes, well within `QDB_MAX_DATA = 3072` bytes). `BlockDevice.parent_device` does not check `len(parent_ident)` or `name_re`, and `device_get` does not validate `port_id` before formatting the QubesDB path:
+  ```python
+
+================ Q44-G-0131-03 (<lanes>/QF-Q44-G-0131/FINDINGS.md) ================
+## LEAD Q44-G-0131-03 | qubes-core-admin/qubes/vm/appvm.py:58 | domain_loaded triggers template_changed_update_storage_tree on alphabetically-later disposables whose storage is still None, crashing qubesd startup and qvm-backup
+
+- **Trust boundary & call chain**:
+  - Primarily a dom0 availability / reliability defect (with cross-boundary relevance only if a running disposable template with a deferred template change halts during `qubesd` downtime/reboot, or when dom0 runs `qvm-backup` while the disposable template is running with a pending template change). No untrusted guest can initiate the template change on its own.
+  - Call chain: `Qubes.load()` (`qubes/app.py:1497-1499`, iterating `self.domains` sorted alphabetically by `vm.name` via `VMCollection.vms` at `qubes/app.py:772` and `BaseVM.__lt__` at `qubes/vm/__init__.py:319`) -> `vm.fire_event("domain-load")` -> `AppVM.on_domain_loaded` (`qubes/vm/appvm.py:180-183`) -> `domain_loaded` (`qubes/vm/appvm.py:103-108`) -> `apply_deferred_template` (`qubes/vm/appvm.py:79-100`) -> `template_changed_update_storage_tree` (`qubes/vm/appvm.py:46-58`) -> `template_changed_update_storage` (`qubes/vm/appvm.py:31-43`, line 43 `vm.storage.init_volume(...)`).
+  - Also triggered unconditionally during live backup via `Backup.backup_do()` (`qubes/backup.py:845`: `backup_app = qubes.Qubes(qubes_xml, offline_mode=True)`), where `offline_mode=True` forces `is_halted() == True` for every VM even while running.
+- **Attacker control, vulnerable code, and failure mode**:
+  - Vulnerable code in `qubes-core-admin/qubes/vm/appvm.py:31-58, 98-108`:
+    ```python
+    def template_changed_update_storage(vm):
+        for volume_name, conf in vm.default_volume_config.items():
+            if (
+                conf.get("snap_on_start", False)
+                and conf.get("source", None) is None
+            ):
+                config = conf.copy()
+                vm.volume_config[volume_name] = config
+                vm.storage.init_volume(volume_name, config)
+
+
+    def template_changed_update_storage_tree(vm):
+        template_changed_update_storage(vm)
+        if not getattr(vm, "template_for_dispvms", False):
+            return
+        for qube in vm.app.domains.get_vms_based_on(vm):
+            if not qube.is_halted():
+                continue
+            template_changed_update_storage(qube)
+    ```
+    ```python
+        del vm.active_template
+        template_changed_update_storage_tree(vm)
+        vm.app.save()
+
+
+    def domain_loaded(vm):
+        """
+        Apply deferred template changes, when appropriate.
+        """
+        assert vm.template
+        apply_deferred_template(vm)
+    ```
+  - During `Qubes.load()` (`qubes/app.py:1468-1499`), every VM starts with `self.storage = None` (`qubes/vm/__init__.py:475`), and `self.storage = qubes.storage.Storage(self)` is only created when that VM's own `QubesVM.on_domain_init_loaded` (`qubes/vm/qubesvm.py:1354-1355`) runs during `domain-load` (or recursively upward for `vm.template` in `Storage.init_volume`, never downward for child VMs).
+  - Because `self.domains` iterates alphabetically by `vm.name`, default disposable templates such as `debian-13-dvm`, `default-dvm`, or `fedora-44-dvm` are visited BEFORE default named disposables such as `sys-firewall`, `sys-net`, `sys-usb` (or `disp*` after `debian-13-dvm`/`default-dvm`).
+  - When a disposable template has a pending deferred template (`active_template != template`) and is halted at `Qubes.load()` time (e.g., after reboot/shutdown or in `backup_do()` with `offline_mode=True`), `apply_deferred_template(vm)` calls `template_changed_update_storage_tree(vm)`, which iterates `get_vms_based_on(vm)` and calls `template_changed_update_storage(qube)` on each halted descendant `qube`. For any descendant whose name sorts after `vm.name`, `qube.storage` is still `None`, so line 43 (`vm.storage.init_volume(volume_name, config)`) raises an unhandled `AttributeError: 'NoneType' object has no attribute 'init_volume'`.
+  - `Qubes.load()` (`qubes/app.py:1497-1499`) has no exception handler around `vm.fire_event("domain-load")`, so `qubesd` fails to start on boot/restart until `/var/lib/qubes/qubes.xml` is manually edited, and `qvm-backup` crashes whenever any such disposable template is running with a pending template change.
+- **Preconditions under Qubes OS defaults & unverified assumptions**:
+  - Precondition: Qubes OS 4.4 with a disposable template (`template_for_dispvms=True`) that has a halted descendant disposable sorting alphabetically after it (standard in default Qubes setups, e.g., `fedora-44-dvm` -> `sys-firewall`/`sys-net`/`sys-usb` or `debian-13-dvm` -> `sys-net`), and a deferred template change still present in `qubes.xml` when `Qubes.load()` runs (host reboot/poweroff while the disposable template was running with a pending change, `qubesd` restart after the disposable template halted during `qubesd` downtime, or `qvm-backup` run while the disposable template is running with a pending change).
+  - Source-review finding; not yet executed in a live Qubes lab (per audit scope constraints).
+- **Decisive observation for verification**:
+  - Construct a `qubes.xml` containing a disposable template `debian-13-dvm` with `template=tpl2`, `active_template=tpl1`, and a halted named disposable `sys-net` with `template=debian-13-dvm`. Load it via `qubes.Qubes(qubes_xml, offline_mode=True)` (or restart `qubesd` with both halted). Observe `AttributeError: 'NoneType' object has no attribute 'init_volume'` at `qubes/vm/appvm.py:43` aborting `Qubes.load()`.
+- **Duplicate check**:
+  - **New** — not present in `<lanes>/qubeswave/history.tsv` or `<lanes>/qubeswave/ref/tracker/`.
+- **r43 tree comparison**:
+  - Not present in `r43`: `r43` `AppVM.on_domain_loaded` only executes `assert self.template` and does not have deferred templates or `template_changed_update_storage_tree`.
+- **Cross-repo variant check**:
+  - `qubesidx.py similar r44:qubes-core-admin/qubes/vm/appvm.py:template_changed_update_storage_tree:46` and `qubesidx.py query --tree r44 "template_changed_update_storage_tree storage init_volume None"`: checked hits `template_changed_update_storage` (`appvm.py:31`), `apply_deferred_template` (`appvm.py:79`), `Storage.init_volume` (`storage/__init__.py:587`), `Storage._update_volume_config_source` (`storage/__init__.py:571`), `DispVM._update_ephemeral_storage` (`dispvm.py:498`).
+  - Related defect in `Storage.init_volume` (`qubes/storage/__init__.py:596-605`): during `domain-load`, `Storage.init_volume` recursively initializes `getattr(self.vm, "template", None).storage`, NOT `active_template.storage`. If a VM with a deferred template loads before its `active_template` `TemplateVM`, `pool.volumes[volume_config["source"]]` misses the uninitialized `active_template` volume (raising `KeyError` on `ReflinkPool`/`FilePool` or returning an uncached stub `Volume` on `ThinPool`/`ZFSPool`).
+- **Confidence**: `high` — every line of the call chain (`qubes/app.py:772,1497-1499`, `qubes/vm/__init__.py:319,475`, `qubes/vm/qubesvm.py:1354-1355`, `qubes/vm/appvm.py:43,55-58,98-108`, `qubes/backup.py:845`) is verified directly in the `r44` source tree.
+
+---
+
+
+================ Q44-G-0061-02 (<lanes>/QF-Q44-G-0061/FINDINGS.md) ================
+## LEAD Q44-G-0061-02 | qubes-core-qubesdb/python/qubesdb.c:112 | Stale errno inspection in qdbpy_read/none on overlong guest-derived paths breaks dom0 USB listing and qubesd restart
+
+- **Trust boundary and exact call chain:**
+  - Primary boundary: `guest -> dom0` (any compromised running AppVM, DispVM, TemplateVM, or `sys-usb` -> dom0 `qubesd`).
+  - Call chain 1 (live watch / USB device list disruption):
+    - Compromised guest writes a 51-63 byte key matching `usb_device_re` under `/qubes-usb-devices/` (e.g., `/qubes-usb-devices/1-` followed by 33-44 digits, valid `< QDB_MAX_PATH = 64`), and updates `/qubes-usb-devices` (`qubes-core-qubesdb/daemon/db-cmds.c:405-451` accepts guest writes to arbitrary valid paths, with no per-VM restriction).
+    - `qubes-app-linux-usb-proxy/qubesusbproxy/core3ext.py:560-564` registers `vm.watch_qdb_path("/qubes-usb-devices")` for **every** VM in `app.domains` on `domain-init` / `domain-load`.
+    - -> `qubes-core-admin/qubes/vm/__init__.py:659,670` (`_qdb_watch_reader` fires `domain-qdb-change:/qubes-usb-devices`)
+    - -> `core3ext.py:599-606` (`on_qdb_change` iterates `self.on_device_list_usb(vm, None)` and accesses `dev.attachment`) — or `qubes-core-admin/qubes/api/admin.py:1892-1915` (`admin.vm.device.usb.Available` calls `dev.serialize()` which accesses `dev.vendor`, `dev.interfaces`, `dev.attachment`)
+    - -> `core3ext.py:624-636` (`on_device_list_usb` matches `untrusted_qdb_ident` against `usb_device_re = re.compile(r"^[0-9]+-[0-9]+(_[0-9]+)*$")` at `:110`, which has **no length limit**, and constructs `USBDevice` with `self._qdb_path = "/qubes-usb-devices/" + self._qdb_ident` at `:144`)
+    - -> `core3ext.py:367` (`self.backend_domain.untrusted_qdb.read(self._qdb_path + "/connected-to")`, length 64-76 bytes `>= QDB_MAX_PATH`), plus `core3ext.py:250` (`+ "/interfaces"`, up to 74 bytes) and `core3ext.py:278` (`+ "/desc"`, up to 68 bytes)
+    - -> `qubes-core-qubesdb/python/qubesdb.c:88-114` (`qdbpy_read`)
+    - -> `qubes-core-qubesdb/client/qdb-client.c:375-384` (`qdb_read` calls `verify_path(path)` at `:366-372`, sees `strlen(path) >= QDB_MAX_PATH`, returns `NULL` **without modifying `errno`**)
+    - -> `qubes-core-qubesdb/python/qubesdb.c:112` (`return none(errno == ENOENT);`)
+    - -> `qubes-core-qubesdb/python/qubesdb.c:442-458` (`none`).
+  - Call chain 2 (`qubesd` startup failure on restart while the guest is running):
+    - `qubes-core-admin/qubes/tools/qubesd.py:59` (`parser.parse_args(args)` loads `Qubes()`)
+    - -> `qubes-core-admin/qubes/app.py:1497-1499` (`for vm in self.domains: vm.events_enabled = True; vm.fire_event("domain-load")` — no `try/except`)
+    - -> `core3ext.py:560-573` (`on_domain_init_load` evaluates `{dev.port_id: dev.attachment for dev in self.on_device_list_usb(vm, None)}` for every running VM)
+    - -> `core3ext.py:367` -> `python/qubesdb.c:88-114` (`qdbpy_read`) -> `python/qubesdb.c:442-458` (`none`).
+  - Secondary boundary (`upstream NetVM / DNS -> sys-firewall`):
+    - `qubes-core-agent-linux/qubesagent/firewall.py:173-181` calls `self.qdb.write('/dns/{}/{}'.format(source, host), str(hostaddrs))` (`qdbpy_write`, `python/qubesdb.c:126-145`) and tries to suppress path-length failures with `if len(path) > 64 and err.args == (0, 'Error'):`, which re-raises and crashes `qubes-firewall` whenever stale `errno != 0` (or on glibc where `strerror(0)` is `'Success'`, or when `len(path) == 64`, or when DNS returns enough addresses that `len(str(hostaddrs)) > QDB_MAX_DATA`).
+
+- **Attacker-controlled inputs, vulnerable code, and failure mode:**
+  - The untrusted guest controls the QubesDB key name under `/qubes-usb-devices/` up to 63 bytes (`QDB_MAX_PATH - 1`). Choosing an identifier of 32-44 bytes matching `^[0-9]+-[0-9]+(_[0-9]+)*$` causes `core3ext.py` to construct a 64-76 byte path for `qdbpy_read`.
+  - Vulnerable code (`qubes-core-qubesdb/python/qubesdb.c:96-114` and `442-458`):
+    ```c
+        if (!parse_handle_path(self, args, &qdb, &path))
+            return NULL;
+
+        Py_BEGIN_ALLOW_THREADS
+        value = qdb_read(qdb, path, &value_len);
+        Py_END_ALLOW_THREADS
+        if (value) {
+
+================ Q44-G-0107-01 (<lanes>/QF-Q44-G-0107/FINDINGS.md) ================
+## LEAD Q44-G-0107-01 | qubes-core-admin/qubes/api/misc.py:56 | Unvalidated QubesDB feature keys in qubes.FeaturesRequest allow any qube to poison dom0 vm.features with /, :, @ and break Admin API management
+
+- **Trust boundary & call chain**:
+  - `guest -> dom0` (any untrusted AppVM, DispVM, TemplateVM, or StandaloneVM attacking dom0 `qubesd` and Admin API management tools).
+  - Guest writes QubesDB path `/features-request/supported-rpc.<name>` containing `/`, `:`, or `@` with value `"1"` -> accepted by `qubesdb-daemon` `verify_hdr()` -> `verify_path()` (`qubes-core-qubesdb/daemon/db-cmds.c:38-72`, lines 61-64) and stored by `handle_write()` (`qubes-core-qubesdb/daemon/db-cmds.c:405-450`).
+  - Guest invokes `qubes.FeaturesRequest` (`qubes-core-admin/qubes-rpc-policy/90-default.policy:25`: `qubes.FeaturesRequest * @anyvm dom0 allow`) -> `/etc/qubes-rpc/qubes.FeaturesRequest:3-4` -> `qubesd-query -c /var/run/qubesd.misc.sock` -> `QubesMiscAPI.qubes_features_request()` (`qubes-core-admin/qubes/api/misc.py:36-80`).
+  - `misc.py:77` fires `features-request` -> `SupportedFeaturesExtension.supported_rpc()` (`qubes-core-admin/qubes/ext/supported_features.py:76-106`, which runs for all VM classes including AppVMs and DispVMs) -> `vm.features[feature] = True` (`qubes-core-admin/qubes/features.py:59-95`) -> `self.app.save()` (`misc.py:79`) persists it in `/var/lib/qubes/qubes.xml`.
+  - For TemplateVMs and StandaloneVMs, `SupportedFeaturesExtension.supported_features()` (`supported_features.py:34-74`), `ServicesExtension.supported_services()` (`services.py:224-275`), and `CoreFeatures.qubes_features_request()` (`core_features.py:123-165` for `boot-mode.{kernelopts,name,default-user}.*`) likewise store unvalidated key names containing `/`, `:`, or `@`.
+
+- **Attacker control, vulnerable code, and failure mode**:
+  - The attacker controls both the QubesDB key suffix (up to 45 characters from `[a-zA-Z0-9-_/.:@]`, including `/`, `:`, `@`) and value under `/features-request/`.
+  - Vulnerable code (`qubes-core-admin/qubes/api/misc.py:56-79`):
+    ```python
+        keys = self.src.untrusted_qdb.list(prefix)
+        try:
+            untrusted_features = {
+                key[len(prefix) :]: self.src.untrusted_qdb.read(key).decode(
+                    "ascii", errors="strict"
+                )
+                for key in keys
+            }
+        except UnicodeDecodeError:
+            raise qubes.exc.ProtocolError(
+                "Feature value contains non-ASCII characters"
+            )
+
+        safe_set = string.ascii_letters + string.digits + "-.,_= "
+        for untrusted_key in untrusted_features:
+            untrusted_value = untrusted_features[untrusted_key]
+            self.enforce(
+                all((c in safe_set) for c in untrusted_value),
+                reason="Value outside safe set: " + safe_set,
+            )
+
+        await self.src.fire_event_async(
+            "features-request", untrusted_features=untrusted_features
+        )
+        self.app.save()
+    ```
+  - `misc.py` validates `untrusted_value` against `safe_set`, but **never validates `untrusted_key`**, nor does `qubes/ext/supported_features.py:76-106` or `qubes/features.py:59-95`.
+  - Meanwhile, `AbstractQubesAPI.__init__` (`qubes-core-admin/qubes/api/__init__.py:209-215`) restricts every API `arg` to `_allowed_arg_chars = string.ascii_letters + string.digits + "-+_."`, and `_validate_feature_name()` (`qubes-core-admin/qubes/api/admin.py:105-114`, called by `admin.vm.feature.Remove` at `:1526` and `admin.vm.feature.Set` at `:1543`) restricts feature names to `\A[a-zA-Z0-9_.+-]+\Z`. Neither allows `/`, `:`, or `@`.
+  - However, `admin.vm.feature.List` (`qubes/api/admin.py:1403-1405`) returns all stored `vm.features.keys()` verbatim, including the poisoned key.
+  - As a result, every Admin API client that enumerates `vm.features` (`qvm-features <vm>` in `qubesadmin/tools/qvm_features.py:67`, `qvm-clone` in `qubesadmin/app.py:509`, `qubesadmin/backup/restore.py:2143`, and dom0 Salt modules `ext_module_qvm.py:1327,1541` and `qvm_features.py:29`) fetches the key via `admin.vm.feature.List` and immediately crashes with `ProtocolError: Argument contains characters outside safe set` when calling `admin.vm.feature.Get+<poisoned_key>`.
+  - Worse, an administrator **cannot remove** the poisoned feature using `qvm-features --unset` or `admin.vm.feature.Remove`, because both `AbstractQubesAPI.__init__` and `_validate_feature_name` reject `/`, `:`, and `@` with `ProtocolError`. Once saved to `qubes.xml`, the denial of management persists across reboots (until `qubes.xml` is manually edited or the guest sends a replacement `supported-rpc.*` list).
+
+- **Preconditions & unverified assumptions**:
+  - Default Qubes OS configuration only: `90-default.policy:25` allows `@anyvm -> dom0` for `qubes.FeaturesRequest`. No opt-in features or elevated privileges required.
+  - Unverified assumption: `qubes-core-admin-client` is not in `<lanes>/qubeswave/trees/r44`; client call sites (`qubesadmin/features.py`, `qvm_features.py`, `app.py`, `backup/restore.py`) were inspected in the shipped Qubes 4.3/4.4 packages under `<lanes>/qubeswave/ref/tracker/work/EXP-U7/shipped/`.
+
+- **Decisive verification observation**:
+  - In a unit test or live VM, write `/features-request/supported-rpc.test/bad` (or `supported-rpc.test:bad` / `supported-rpc.test@bad`) with value `1` in an AppVM's QubesDB and invoke `qubes.FeaturesRequest`.
+  - Observe that `qubes.FeaturesRequest` succeeds and `admin.vm.feature.List` includes `supported-rpc.test/bad`, while subsequent `admin.vm.feature.Get+supported-rpc.test/bad`, `admin.vm.feature.Remove+supported-rpc.test/bad`, `qvm-features <vm>`, and `qvm-clone <vm>` all fail with `ProtocolError`. After adding key validation in `misc.py` (matching `_validate_feature_name` or rejecting illegal feature names), `qubes.FeaturesRequest` should reject the request with `ProtocolError` and store no illegal key.
+
+- **Duplicate check**:
+  - Checked `<lanes>/qubeswave/history.tsv` and `<lanes>/qubeswave/ref/tracker/`. **New**.
+  - `QubesOS/qubes-core-admin#1023` (`EXP-U7`) only adds a key-count limit (`MAX_FEATURES_REQUEST = 1024`) to `misc.py` and explicitly did not notice missing key character validation (`work/EXP-U7/covered-clean.md:24`). `work/ENTRY-ADMINAPI-20261217/FINDINGS.md:87` only noted `+` in `_validate_feature_name`.
+
+- **r43 tree check**:
+  - Same vulnerability is present in `<lanes>/qubeswave/trees/r43/qubes-core-admin/qubes/api/misc.py:51-69` (and `r43/qubes-core-admin/qubes/api/admin.py` is even stricter on feature names, also excluding `+` alongside `/`, `:`, `@`).
+
+- **Cross-repo variant check**:
+  - `qubesidx.py similar r44:qubes-core-admin/qubes/api/misc.py:QubesMiscAPI.qubes_features_request` hits checked:
+    - `qubes-core-admin/qubes/api/misc.py:QubesMiscAPI.qubes_notify_tools` (82-124): safe (uses fixed 5-key allowlist `expected_features`).
+    - `qubes-core-admin/qubes/ext/core_features.py:CoreFeatures.qubes_features_request` (31-235): **affected downstream** (`boot-mode.{kernelopts,name,default-user}.*` at lines 123-165 checks only `split(".")` length 3, allowing `/`, `:`, `@` in `bootmode_name` from TemplateVM/StandaloneVM).
+    - `qubes-core-admin/qubes/ext/supported_features.py:SupportedFeaturesExtension.supported_features` (34-74) and `supported_rpc` (76-106): **affected downstream** (neither validates key characters; `supported_rpc` accepts requests from `@anyvm`).
+    - `qubes-core-admin/qubes/ext/services.py:ServicesExtension.supported_services` (224-275): **affected downstream** (no key character check for `supported-service.*` from TemplateVM/StandaloneVM).
+    - `qubes-core-admin/qubes/ext/windows.py:WindowsFeatures.qubes_features_request` (27-64): safe (checks only fixed keys `"os"` and `"qrexec"`).
+  - `qubesidx.py query --tree r44 "untrusted_qdb list read features-request validate feature key name"` hits checked: returned the same `misc.py`, `core_features.py`, `supported_features.py`, `admin.py` (`vm_feature_get`), and guest-side `qvm-features-request` (client-side only, untrusted); no other dom0 endpoint imports untrusted QubesDB keys directly into `vm.features`.
+
+- **Confidence**: `high` — every link in the chain (`verify_path` in `db-cmds.c`, missing key check in `misc.py`, unconditional storage in `supported_features.py`/`features.py`, and `ProtocolError` rejection in `qubes/api/__init__.py` and `admin.py`) is directly confirmed in source.
+
+---
+
+
+================ Q44-G-0112-01 (<lanes>/QF-Q44-G-0112/FINDINGS.md) ================
+## LEAD Q44-G-0112-01 | qubes-core-admin/qubes/ext/supported_features.py:81 | Untrusted qube can inject invalid feature names containing `/`, `:`, or `@` via `qubes.FeaturesRequest` (`supported_rpc` / `supported_features` / `supported_services`), breaking dom0 Admin API enumeration, cloning, and removal
+
+- **Trust boundary:** `guest (any AppVM or DispVM for supported_rpc; StandaloneVM or TemplateVM for supported_features and supported_services) -> dom0 (qubesd, qubes.xml, Admin API tools such as qvm-features and qvm-clone)`.
+- **Call chain:**
+  1. Default qrexec policy `qubes-core-admin/qubes-rpc-policy/90-default.policy:25` allows any qube to invoke `qubes.FeaturesRequest` targeting `dom0`:
+     `qubes.FeaturesRequest   *           @anyvm	        dom0	    allow`
+  2. Inside the untrusted qube, any process (including an unprivileged user) can write QubesDB entries under `/features-request/` whose path passes `qubes-core-qubesdb/daemon/db-cmds.c:38-72` (`verify_path()`), which permits `[a-zA-Z0-9._:/@-]` up to 63 bytes — specifically allowing `/`, `:`, and `@` (e.g., `/features-request/supported-rpc.a/b` = `1`, `/features-request/supported-rpc.a:b` = `1`, `/features-request/supported-rpc.a@b` = `1`).
+  3. `qubes-core-admin/qubes/api/misc.py:54-80` (`QubesMiscAPI.qubes_features_request`) lists `/features-request/`, validates **only the feature values** against `safe_set = string.ascii_letters + string.digits + "-.,_= "` (lines 69-75), never validates the feature **keys**, fires `features-request`, and calls `self.app.save()`.
+  4. `SupportedFeaturesExtension.supported_rpc` (`qubes-core-admin/qubes/ext/supported_features.py:76-106`) has no template check, accepts every key starting with `"supported-rpc."` whose value is `"1"`, and stores it directly in `vm.features[feature] = True` (line 103). Sibling handlers `SupportedFeaturesExtension.supported_features` (`supported_features.py:34-74`, line 69) and `ServicesExtension.supported_services` (`qubes-core-admin/qubes/ext/services.py:224-275`, line 259) have the exact same missing key validation for StandaloneVMs and TemplateVMs.
+  5. Later, any dom0 or GUI/management client using the Admin API to inspect, clone, or delete that VM's features hits `AbstractQubesAPI.__init__` (`qubes-core-admin/qubes/api/__init__.py:210-217`), which rejects any argument containing characters outside `string.ascii_letters + string.digits + "-+_."` (and `admin.vm.feature.Remove` / `admin.vm.feature.Set` additionally enforce `_validate_feature_name` at `qubes/api/admin.py:105-115` with `\A[a-zA-Z0-9_.+-]+\Z`), raising `ProtocolError`.
+
+- **Attacker control and vulnerable code:**
+  The untrusted qube controls the suffix of `requested_feature` / `requested_service` within QubesDB's allowed path charset `[a-zA-Z0-9._:/@-]` (up to 45 characters after `/features-request/`).
+
+  `qubes-core-admin/qubes/ext/supported_features.py:76-106`:
+  ```python
+    @qubes.ext.handler("features-request")
+    def supported_rpc(self, vm, event, untrusted_features):
+        """Handle advertisement of supported rpc services"""
+
+================ Q44-G-0111-01 (<lanes>/QF-Q44-G-0111/FINDINGS.md) ================
+## LEAD Q44-G-0111-01 | qubes-core-admin/qubes/ext/pci.py:516 | Compromised PCI-holding guest can OOM-kill dom0 qubesd, hang detach, or veto PCI detach via `qubes.DetachPciDevice`
+
+### Trust boundary and call chain
+- **Trust boundary:** `guest -> dom0` (compromised HVM qube holding a PCI device — such as `sys-net` or `sys-usb` under Qubes OS defaults — attacking `qubesd` running as `root` in `dom0`).
+- **Call chain:**
+  1. `admin.vm.device.pci.Detach` -> `QubesAdminAPI.vm_device_detach` (`qubes-core-admin/qubes/api/admin.py:2176`)
+  2. `DeviceCollection.detach` (`qubes-core-admin/qubes/devices.py:352-387`) -> `self._vm.fire_event_async("device-pre-detach:pci", pre_event=True, port=port)` (`qubes-core-admin/qubes/devices.py:383`)
+  3. `PCIDeviceExtension.on_device_pre_detached_pci` (`qubes-core-admin/qubes/ext/pci.py:487-538`)
+  4. `await vm.run_service_for_stdio("qubes.DetachPciDevice", user="root", input="00:{}".format(vmdev).encode())` (`qubes-core-admin/qubes/ext/pci.py:516-520`)
+  5. `QubesVM.run_service_for_stdio` (`qubes-core-admin/qubes/vm/qubesvm.py:2327-2356`) -> `QubesVM.run_service` (`qubes-core-admin/qubes/vm/qubesvm.py:2250-2325`) -> `qrexec-client -d <vm> root:QUBESRPC qubes.DetachPciDevice dom0` and `await p.communicate(input=input)` (`qubes-core-admin/qubes/vm/qubesvm.py:2350`).
+
+### Attacker-controlled input, vulnerable code, and impact
+Root inside any compromised qube that holds a PCI device (default installs assign PCI devices to `sys-net` and `sys-usb`) controls `/etc/qubes-rpc/qubes.DetachPciDevice`, including its stdout/stderr streams, execution duration, and exit status.
+
+Vulnerable code (`qubes-core-admin/qubes/ext/pci.py:515-538`):
+```python
+        try:
+            await vm.run_service_for_stdio(
+                "qubes.DetachPciDevice",
+                user="root",
+                input="00:{}".format(vmdev).encode(),
+            )
+            vm.libvirt_domain.detachDevice(
+                vm.app.env.get_template("libvirt/devices/pci.xml").render(
+                    device=device,
+                    vm=vm,
+                    power_mgmt=vm.app.domains[0].features.get(
+                        "suspend-s0ix", False
+                    ),
+                )
+            )
+        except (subprocess.CalledProcessError, libvirt.libvirtError) as e:
+            vm.log.exception(
+                "Failed to detach PCI device {!r} on the fly,"
+                " changes will be seen after VM restart.".format(
+                    device.port_id
+                ),
+                e,
+            )
+            raise
+```
+
+And `QubesVM.run_service_for_stdio` (`qubes-core-admin/qubes/vm/qubesvm.py:2342-2356`):
+```python
+        kwargs.setdefault("stdin", subprocess.PIPE)
+        kwargs.setdefault("stdout", subprocess.PIPE)
+        kwargs.setdefault("stderr", subprocess.PIPE)
+        if kwargs["stdin"] == subprocess.PIPE and input is None:
+
+================ Q44-G-0022-02 (<lanes>/QF-Q44-G-0022/FINDINGS.md) ================
+## LEAD Q44-G-0022-02 | qubes-gui-daemon/window-icon-updater/icon-receiver:274 | Uncaught xcb.XError in handle_pending_events from unchecked ChangeProperty and stale watch_window lets a qube disconnect other qubes' icon-sender sessions and stall event draining
+
+- **Trust boundary & call chain:** `guest -> GuiVM/dom0` (cross-qube availability impact on unrelated qubes' `icon-sender` sessions and shared X11 event loop). Reached via default policy `qubes.WindowIconUpdater * @anyvm dom0 allow` (`qubes-gui-daemon/common/90-default-gui-daemon.policy:14`):
+  1. Injection path: `IconReceiver.handle_client` (`icon-receiver:387-388`) -> `IconReceiver.search_for_window` (`icon-receiver:248-260`) -> `IconReceiver.refresh_windows_mapping` (`icon-receiver:164-246`) -> `IconReceiver.watch_window` (`icon-receiver:157-162`) and `IconReceiver.set_icon_for_window` (`icon-receiver:324-333`).
+  2. Victim impact path: asyncio fd reader (`icon-receiver:263-264`) OR another qube's `IconReceiver.handle_client` (`icon-receiver:387`) -> `IconReceiver.search_for_window` (`icon-receiver:255`) -> `IconReceiver.handle_pending_events` (`icon-receiver:266-288`) -> `self.conn.poll_for_event()` (`xcffib/__init__.py:608-615, 644-649, 683-687`).
+- **Attacker control, vulnerable code, and failure:** An untrusted GUI qube controls both the creation/destruction of its own proxy windows (via `qubes-guid` `MSG_CREATE`/`MSG_DESTROY`) and the timing/burst rate of icon frames on its `qubes.WindowIconUpdater` stream.
+
+```python
+
+================ Q44-G-0020-02 (<lanes>/QF-Q44-G-0020/FINDINGS.md) ================
+## LEAD Q44-G-0020-02 | qubes-gui-daemon/qubesguidaemon/mic.py:144 | `check_with_netvm` lets a networked AudioVM's NetVM block microphone detach/attach, and unguarded `run_service_for_stdio` lets a compromised AudioVM OOM or hang `qubesd`
+
+- **Trust boundary:**
+  - Sub-issue A (`check_with_netvm`): `NetVM (sys-net / sys-firewall) -> AudioVM / dom0 (mic attach & detach revocation)`.
+  - Sub-issue B (unguarded `run_service_for_stdio`): `AudioVM (sys-audio) -> dom0 (qubesd availability / memory exhaustion)`.
+- **Exact call chain:**
+  1. Attacker feature advertisement: Compromised NetVM (Sub-issue A) or compromised AudioVM (Sub-issue B) invokes `qrexec-client-vm dom0 qubes.FeaturesRequest` (permitted for `@anyvm` by `qubes-core-admin/qubes-rpc-policy/90-default.policy:25`) -> `qubes/api/misc.py:37` -> `SupportedFeaturesExtension.supported_rpc()` (`qubes-core-admin/qubes/ext/supported_features.py:76-107`, which has *no* template-based VM restriction) -> sets `vm.features["supported-rpc.qubes.AudioInputEnable"] = True` and/or `vm.features["supported-rpc.qubes.AudioInputDisable"] = True`.
+  2. Trigger in `mic.py`:
+     - Detach: `admin.vm.device.mic.Detach` -> `DeviceCollection.detach()` (`qubes/devices.py:384`) -> `MicDeviceExtension.on_device_pre_detach_mic()` (`mic.py:162-194`).
+     - Attach: `admin.vm.device.mic.Attach` (or `on_domain_start` -> `attach_and_notify`, `mic.py:303`) -> `MicDeviceExtension.on_device_pre_attach_mic()` (`mic.py:122-159`).
+  3. Feature traversal: `audiovm.features.check_with_netvm(...)` (`qubes/features.py:169-176, 202-205`) walks `audiovm` -> `audiovm.netvm` -> `audiovm.netvm.netvm` ... until a domain defines the key.
+  4. Service execution: `await audiovm.run_service_for_stdio(...)` (`qubes/vm/qubesvm.py:2327-2356`) sets `stdout=subprocess.PIPE, stderr=subprocess.PIPE` and awaits `p.communicate(input=b"")` with no size limit and no timeout.
+- **Attacker-controlled input and vulnerable code:**
+
+  ```python
+
+================ Q44-G-0008-02 (<lanes>/QF-Q44-G-0008/FINDINGS.md) ================
+## LEAD Q44-G-0008-02 | qubes-gui-daemon/gui-daemon/xside.c:1184 | Holding global inter_appviewer_lock across unbounded waitpid in run_clipboard_rpc lets an untrusted VM deadlock GUI window mapping and clipboard across all qubes
+
+- **Trust boundary & call chain**:
+  - Boundary: `guest -> dom0/GuiVM` (cross-boundary persistent denial of service freezing window creation/resizing and global clipboard for all other qubes).
+  - Call chains:
+    - Copy: `is_special_keypress` (`xside.c:1822`) -> `fetch_qubes_clipboard_using_qrexec` (`xside.c:1271`, acquires `inter_appviewer_lock(g, 1)`) -> `run_clipboard_rpc(g, CLIPBOARD_COPY)` (`xside.c:1184-1255`, blocks at `waitpid(pid, &status, 0)` `L1253`).
+    - Paste: `is_special_keypress` (`xside.c:1842`, acquires `inter_appviewer_lock(g, 1)` -> `L1896`) -> `paste_qubes_clipboard_using_qrexec` (`xside.c:1288-1319`) -> `run_clipboard_rpc(g, CLIPBOARD_PASTE)` (`xside.c:1184-1255`, blocks at `waitpid` `L1253`).
+    - Contended victim paths in EVERY other qube's `qubes-guid`: `qubes_xcb_send_xen_fd` (`xside.c:3991`, called on every `MSG_MFNDUMP`/`MSG_WINDOW_DUMP` window map/resize), `handle_clipboard_data` (`xside.c:1397`), `handle_clipboard_data_image` (`xside.c:1536`), `is_special_keypress` paste (`xside.c:1842`), all blocking in `flock(g->inter_appviewer_lock_fd, LOCK_EX)` (`xside.c:3956`) on `/run/qubes/appviewer.lock`.
+
+- **Attacker control, vulnerable code, and impact**:
+  - An untrusted HVM/stubdom qube (or standalone/template qube with `rpc-clipboard=1` / `-Q`) controls its `qubes.ClipboardCopy` and `qubes.ClipboardPaste` qrexec service handlers and can hold the qrexec data vchan open indefinitely without exiting.
+  - Vulnerable code (`qubes-gui-daemon/gui-daemon/xside.c:1244-1255`, `1271-1283`, `1310-1318`):
+    ```c
+            if (g->in_dom0) {
+                if ((unsigned)snprintf(domid_str, sizeof(domid_str), "%d", g->target_domid)
+                    >= sizeof(domid_str))
+                    abort();
+                execl(QREXEC_CLIENT_PATH, QREXEC_CLIENT, "-T", "-d", domid_str, service_call, (char*)NULL);
+            } else
+                execl(QREXEC_CLIENT_VM_PATH, QREXEC_CLIENT_VM, "-T", "--", g->vmname, service_call, (char*)NULL);
+            perror("execl");
+            _exit(1);
+        default:
+            waitpid(pid, &status, 0);
+    }
+    return WIFEXITED(status) && WEXITSTATUS(status) == 0;
+    ```
+    and `fetch_qubes_clipboard_using_qrexec` (`xside.c:1271-1272`):
+    ```c
+    inter_appviewer_lock(g, 1);
+    ret = run_clipboard_rpc(g, CLIPBOARD_COPY);
+    ```
+    and `paste_qubes_clipboard_using_qrexec` (`xside.c:1310`, entered with `inter_appviewer_lock` held from `xside.c:1842`):
+    ```c
+    ret = run_clipboard_rpc(g, CLIPBOARD_PASTE);
+    ```
+  - Verified in `qubes-core-qrexec/daemon/qrexec-client.c:406-423` and `qubes-core-qrexec/libqrexec/process_io.c:207-383`: `connection_timeout` (10s) only bounds initial vchan handshake; once the VM's `qrexec-agent` accepts the connection, `qrexec_process_io` runs with no execution timeout until the remote service exits.
+  - While `run_clipboard_rpc` waits indefinitely in `waitpid`, `/run/qubes/appviewer.lock` stays exclusively locked (and the lock FD is also inherited across `fork`/`exec` by `qrexec-client` because `open("/run/qubes/appviewer.lock", ...)` at `xside.c:747` omits `O_CLOEXEC`). Every other qube's `qubes-guid` deadlocks in `qubes_xcb_send_xen_fd` (`xside.c:3991`) on its next window open/resize and on any global clipboard operation until the stalling qube or `qrexec-client` is manually killed.
+  - Secondary code defects in `run_clipboard_rpc`:
+    - `int status;` (`xside.c:1190`) is uninitialized and `waitpid(pid, &status, 0)` (`xside.c:1253`) does not check its return value or retry on `EINTR` (contrast `evaluate_clipboard_policy_domU` `xside.c:1621`); on any `waitpid` error, `WIFEXITED(status)` reads uninitialized stack memory and returns while `qrexec-client` is still running and writing to `QUBES_CLIPBOARD_FILENAME`.
+    - `open(path_stdout, ..., 0644)` under `umask(0007)` (`xside.c:1221-1222`) yields `0640` instead of group-writable `0660`/`0664`.
+
+- **Preconditions & unverified assumptions**:
+  - Target qube uses `g->qrexec_clipboard = 1` (default for HVM stubdom qubes, Windows/QWT qubes, or any standalone/template qube that requests `rpc-clipboard=1` via `qubes.FeaturesRequest`).
+  - User presses `Ctrl+Shift+C` or `Ctrl+Shift+V` once while a window of the compromised qube has focus.
+  - Killing the hanging qube or `qrexec-client` releases the lock (availability-only impact).
+
+- **Decisive verification observation**:
+  - Configure a `qubes.ClipboardCopy` or `qubes.ClipboardPaste` handler inside a `-Q` / HVM qube to sleep without exiting; press `Ctrl+Shift+C` (or `Ctrl+Shift+V`) in that qube; then attempt to launch a new GUI window in an unrelated AppVM (e.g. `work`). Observe `qubes-guid` of the attacker qube blocked in `do_wait` holding `FLOCK WRITE` on `/run/qubes/appviewer.lock` (also open in child `qrexec-client`), and `qubes-guid` of the unrelated AppVM blocked in `flock` (`locks_lock_inode_wait`) so its new window never maps until the attacker qube's RPC exits or is killed.
+
+- **Duplicate check**:
+  - **Already recorded in tracker, unfixed in `r44` and `r43`**: `<lanes>/qubeswave/ref/tracker/docs/audits/entry-points-2026-12-17.md:81-112` ("A qube can hold the shared GUI lock", rated `bug:low`, verified live on Qubes OS 4.3.2 on the copy path). The paste path (`paste_qubes_clipboard_using_qrexec`), inherited `inter_appviewer_lock_fd` without `O_CLOEXEC`, and uninitialized `status` / unchecked `waitpid` are newly detailed here.
+
+- **`r43` parity**:
+  - **Yes**: `r43` has identical code in `qubes-gui-daemon/gui-daemon/xside.c:1103-1238`.
+
+- **Cross-repo variant check**:
+  - `qubesidx.py similar r44:qubes-gui-daemon/gui-daemon/xside.c:run_clipboard_rpc` checked top hits: `fetch_qubes_clipboard_using_qrexec` (`xside.c:1258`, affected), `paste_qubes_clipboard_using_qrexec` (`xside.c:1288`, affected), `evaluate_clipboard_policy_dom0` (`xside.c:1647`, talks only to trusted dom0 `policy.EvalSimple`), `evaluate_clipboard_policy_domU` (`xside.c:1590`, talks only to trusted `@adminvm` `policy.EvalGUI` and retries `waitpid` on `EINTR`), `libqrexec/exec.c:execute_qubes_rpc_command` / `execute_parsed_qubes_rpc_command` (no shared lock).
+  - `qubesidx.py query "flock lock held across blocking waitpid fork qrexec untrusted VM"` checked top hits: `inter_appviewer_lock` (`xside.c:3949`), `get_boot_lock` (`xside.c:5180`, per-domid boot lock), `policy.RegisterArgument:_lock` (dom0-only local lock), `do_fork_exec` / `handle_just_exec` (no shared lock held across untrusted VM I/O). Also note the sibling lock-hold path in `is_special_keypress` (`xside.c:1842,1891`) -> `double_buffer_append` (`gui-common/double-buffer.c:48-67`, already noted in `entry-points-2026-12-17.md:89` and `QubesOS/qubes-gui-daemon#190`).
+
+- **Confidence**:
+  - **high** — verified end-to-end across `xside.c`, `qrexec-client.c`, and `libqrexec/process_io.c`, and previously confirmed live on Qubes OS 4.3.2 (`entry-points-2026-12-17.md:93-110`).
+
+---
+
