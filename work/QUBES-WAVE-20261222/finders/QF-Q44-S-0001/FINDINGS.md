@@ -1,0 +1,13 @@
+No leads
+
+Chunk `Q44-S-0001` covers only `qubes-core-vchan-xen/windows/include/libvchan.h:1-128` (`<header-defs>`, identical to `r43`), which is a declarations-only public C API header for the Windows guest `libvchan.dll` (not built on Linux dom0, Linux VMs, or stubdomains). Every bug-class sweep came back clean:
+
+- **a. C memory & integer safety:** No executable code, inline functions, function-like macros, or public struct definitions exist in lines 1-128. `libvchan_t` is opaque (`lines 54-55`), and all 14 exported prototypes plus `libvchan_logger_t` (`lines 57-110`) match their implementations in `windows/src/init.c` and `windows/src/io.c` and mirror the Linux `vchan/libvchan.h` signed-`int` / `size_t` API contract.
+- **b. Shared memory & double-fetch:** No shared-memory ring structs, barriers, or inline ring accessors appear in the header; all grant-ring access lives in `libxenvchan` and `windows/src/{init,io}.c` (`Q44-S-0002`).
+- **c. Path, filename & filesystem safety:** No path templates, XenStore paths, or filesystem operations exist in this header.
+- **d. Protocol framing & escaping:** No wire-framing structs or escaping helpers exist in this header. `libvchan_logger_t` (`line 57`) matches `windows/src/init.c:34-56`, `windows/src/vchan-test.c:150`, and `qubes-core-qubesdb/daemon/db-daemon.c:863`. Stale macros `QREXEC_RING_V2` (`line 39`) and `ASYNC_INIT` (`lines 40,43` while `libvchan_client_init_async*` are commented out at `lines 112-122`) are unused across `r44` and have no security impact.
+- **e. Command & option injection:** Only object-like macros and C prototypes exist; `LIBVCHAN_EXPORTS` (`line 32`) is defined explicitly in `windows/src/init.c:22` and `windows/src/io.c:22`, preventing any DLL import/export mismatch.
+- **f. Policy, authorization & state machine:** `VCHAN_DISCONNECTED` (`0`), `VCHAN_CONNECTED` (`1`), and `VCHAN_WAITING` (`2`) (`lines 48-52`) match `vchan/libvchan.h:37-41` and `windows/src/io.c:146-166`; no authorization or state-machine logic executes in the header.
+- **g. Network & firewall:** No networking, routing, DNS, or firewall definitions appear in this file.
+- **h. Error paths & resource exhaustion:** No executable error paths or resource allocations exist in the header; lifecycle functions (`libvchan_cleanup`, `libvchan_close`, `lines 95,98`) are declared consistently with `windows/src/io.c:107-125`.
+- **i. Historical QSB & duplicate check:** Checked `/srv/lanes/qubeswave/history.tsv`, `QSB-010`/`QSB-023`/`QSB-089`, `tracker/docs/audits/exp-u33-2026-12-14.md`, `r43` (byte-for-byte identical), and `qubesidx.py similar`/`query` across `r44`. No historical regression or cross-repo variant arises from `windows/include/libvchan.h`.

@@ -1,0 +1,11 @@
+No leads
+
+Chunk `Q44-S-0025` (`qubes-core-agent-linux/boot/redhat/qubes-serial-login:1-7`, 1 function `<script-main>`) produced no cross-boundary security leads under Qubes OS defaults.
+
+Why each bug-class sweep came back clean:
+- **Reachability (overall):** `boot/redhat/qubes-serial-login` is a legacy Upstart login wrapper referenced only by `boot/redhat/serial.conf:21`, which `rpm_spec/core-agent.spec.in:555-558` installs into `/etc/init/serial.conf` only when `/etc/init/serial.conf` already exists (`README.md:50`). Under Qubes OS 4.3/4.4 systemd defaults, `/etc/init/serial.conf` does not exist, serial console login uses `vm-systemd/serial-getty@.service.d/30_qubes.conf` directly, and `qubes-serial-login` is not packaged on Debian or Arch. On Fedora it is installed non-setuid (`0755`, `boot/redhat/Makefile:11`, `rpm_spec/core-agent.spec.in:1020`).
+- **C memory & integer safety (a) / Network & firewall (g):** Not applicable to a 7-line POSIX shell script with no C or network code.
+- **Shared memory & double-fetch (b) / Protocol framing (d) / Error paths & DoS (h):** No cross-domain shared memory, protocol parsing, loops, or resource allocation; line 2 failure falls back cleanly to `exec /bin/login "$@"`, and line 4 `exit` guards failed `exec`.
+- **Path safety (c) / Command & option injection (e):** Line 2 (`/bin/ls -l /proc/self/fd/0 | grep -q /dev/hvc0`) uses an unanchored substring match and `PATH`-resolved `grep`/`su`, and line 3 (`exec su - "$2"`) omits `--` before `"$2"`. Neither creates a security defect: no cross-boundary caller reaches the script under Qubes OS defaults, direct local invocation in a Fedora VM runs non-setuid with the caller's own privileges, and even on a legacy Upstart system `/dev/hvc0` is dom0-owned (`xenconsoled` / `admin.vm.Console`) and intentionally grants passwordless root console login.
+- **Policy & authorization (f):** No qrexec or `qubesd` authorization logic; legacy passwordless login on `/dev/hvc0` matches the higher-trust dom0 console model.
+- **Historical QSB & duplicate check (i):** No matching QSB or tracker advisory in `/srv/lanes/qubeswave/history.tsv` or `/srv/lanes/qubeswave/ref/tracker/`; `r43` and `r44` are identical (`r43-delta.tsv:272`), and `qubesidx.py` shows no callers or duplicate copies across repos.

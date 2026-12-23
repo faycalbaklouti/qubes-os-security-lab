@@ -1,0 +1,13 @@
+No leads
+
+All nine bug-class sweeps for chunk `Q44-S-0031` (`qubes-core-agent-linux/qubes-rpc/bookmark/qvm_bookmark.sh:1-11`, `<script-main>`) came back clean:
+
+- **a. C memory & integer safety:** Clean; POSIX `/bin/sh` script with no C memory/integer operations and a static `printf '%s\n'` format string (`qvm_bookmark.sh:10`).
+- **b. Shared memory & double-fetch:** Clean; no vchan, SHM, QubesDB, or XenStore access. A benign local check-then-act race exists between `! test -e "$created"` (line 9) and `touch -- "$created"` (line 11), which at worst appends a duplicate bookmark line during concurrent initial `qubes.Filecopy` calls and closes permanently once `$created` exists.
+- **c. Path, filename & filesystem safety:** Clean; operates only on `$HOME/.config/gtk-3.0/{bookmarks,qubes-incoming-bookmark-created}` owned by the target VM user, exits via `test -d "$dir" || exit 0` (line 7) if missing or if `HOME` is empty, and never traverses `$HOME/QubesIncoming`. Peer files are restricted by `qfile-unpacker` to `~/QubesIncoming/<source_vm>/`.
+- **d. Protocol framing & escaping:** Clean; `qubes.Filecopy:4` redirects `stdin`/`stdout`/`stderr` to `/dev/null`, and line 10 prints `"file://$incoming_dir"` via `printf '%s\n'`. Lack of URI percent-encoding for spaces/metacharacters in `$HOME` is strictly local/non-security (`$HOME` is `/home/user` by default and never peer-controlled).
+- **e. Command & option injection:** Clean; `qubes.Filecopy:4` passes no arguments, no `QREXEC_*` environment variables are referenced, `HOME` comes from the target VM (`qrexec-agent.c:263` / `qrexec-fork-server.c:50`), all expansions are double-quoted, 2-arg POSIX `test` is unambiguous, and `touch` uses `--` (line 11).
+- **f. Policy, authorization & state machine:** Clean; `qubes.Filecopy` defaults to `ask` for `@anyvm @anyvm` (`90-default.policy:31`, excluding dom0), runs unprivileged as the target VM's default user (mode `0755`, non-SUID), and is shipped in guest VM packages only.
+- **g. Network & firewall:** Clean; not applicable (no networking or firewall code).
+- **h. Error paths & resource exhaustion:** Clean; no loops, blocking reads, or unbounded resource use, and `qubes.Filecopy` ignores non-zero exit status from `qvm_bookmark.sh`.
+- **i. Historical QSB & duplicate check:** Clean; no historical QSBs or tracker findings affect `qvm_bookmark.sh`. In `r43`, the file did not exist and was preceded by `qubes-core-agent-linux/qubes-rpc/nautilus/qvm_nautilus_bookmark.sh:1-6`; `r44` hardens quoting, `HOME` lookup, directory existence checking, and `touch --`. Cross-repo `qubesidx.py` searches found no vulnerable sibling scripts.

@@ -1,0 +1,13 @@
+No leads
+
+Chunk `Q44-S-0012` (`qubes-linux-utils/dracut/simple/init.sh:1-147` and `qubes-linux-utils/dracut/simple/module-setup.sh:1-36`, identical across `r44` and `r43`) builds and runs the minimal initramfs for Qubes OS guests using a dom0-provided kernel. Across all six functions, no cross-boundary security defects were found under Qubes OS defaults:
+
+- **a. C memory & integer safety**: Shell scripts only; arithmetic (`init.sh:57-58,64-66`) uses script constants and kernel sysfs block size.
+- **b. Shared memory & double-fetch**: No vchan, Xen grant, X11 SHM, QubesDB, or XenStore access; `scrub_pages` is re-enabled immediately after mounting `/sys` (`init.sh:9-11`).
+- **c. Path, filename & filesystem safety**: `ROOT_DEV` lookup is scoped strictly to `/sys/block/xvda/xvda*/uevent` (`init.sh:34`), so external block devices attached from `sys-usb` (`xvdi+`) cannot hijack root selection; `/dev/xvdd` (`modules.img`) is enforced `<readonly />` by dom0 Xen blkback (`qubes-core-admin/qubes/storage/kernels.py:139`, `xen.xml:150-152`); persistent `xvdb` is untouched; `$NEWROOT` is the same VM's root filesystem executed via `switch_root` at `init.sh:147`.
+- **d. Protocol framing & escaping**: Only structured write is `/run/udev/rules.d/99-qubes-root.rules` (`init.sh:102-103`) using kernel-generated `$ROOT_DEV` (`xvda` or `xvda[0-9]+`); `/proc/cmdline` is not parsed.
+- **e. Command & option injection**: `module-setup.sh` runs in trusted dom0/build context (`qubes-prepare-vm-kernel:68-75`) with hardcoded module and binary names; `init.sh` uses no attacker-controlled shell inputs or `eval`.
+- **f. Policy, authorization & state machine**: `module-setup.sh:check()` unconditionally returns `255`, preventing accidental inclusion in dom0's initramfs; `xvdd` is reserved as a system disk whenever `vm.kernel` is set (`qubes-core-admin/templates/libvirt/devices/block.xml:6`).
+- **g. Network & firewall**: Not applicable; no network or firewall operations.
+- **h. Error paths & resource exhaustion**: Critical setup errors fail closed (`exit 1` / PID 1 panic); minor non-security inconsistencies (`init.sh:19` missing `exit 1` on pre-existing `/dev/mapper/dmroot` in fresh `devtmpfs`, hardcoded `/usr/sbin/gptfix` at `init.sh:32`, and `gptfix` exit code `8` falling through to raw `xvda` at `init.sh:47`) have no cross-boundary security impact.
+- **i. Historical QSB & duplicate check**: Verified against `/srv/lanes/qubeswave/history.tsv` and `/srv/lanes/qubeswave/ref/tracker/`; `r44` and `r43` already contain the `xvda`-scoped root lookup fix and have no unpatched QSB variants in `dracut/simple`.

@@ -1,0 +1,13 @@
+No leads
+
+All 4 functions across both files in chunk `Q44-S-0013` (`qubes-linux-utils/dracut/xen-balloon-scrub-pages/module-setup.sh:1-17` and `qubes-linux-utils/dracut/xen-balloon-scrub-pages/scrub_pages.sh:1-20`, identical in `r43` and `r44`) came back clean after a line-by-line review and full bug-class sweep:
+
+- **(a) C memory and integer safety:** Not applicable; both files are small POSIX/bash shell scripts (`#!/bin/bash` and `#!/bin/sh`) with no C code or integer arithmetic.
+- **(b) Shared memory and double-fetch:** Clean; no shared guest memory, Xen grant tables, vchan, QubesDB, or XenStore reads exist. Only local root-owned `/usr/share/qubes/marker-vm` (during root-run `dracut`) and kernel `sysfs` `/sys/devices/system/xen_memory/xen_memory0/scrub_pages` (during early VM initramfs boot) are touched.
+- **(c) Path, filename, and filesystem safety:** Clean; all paths are hardcoded (`/usr/share/qubes/marker-vm`, `/sys/devices/system/xen_memory/xen_memory0/scrub_pages`) or dracut's own `$moddir` (`/usr/lib/dracut/modules.d/80xen-scrub-pages`), with no temp files, symlinks in untrusted directories, or traversal vectors.
+- **(d) Protocol framing and escaping:** Clean; only constant strings (`""` on `prereqs` and `1` to sysfs) are written.
+- **(e) Command and option injection:** Clean; no untrusted argv, environment, or cross-boundary inputs enter either script. Unquoted `$moddir/scrub_pages.sh` at `module-setup.sh:16` (`shellcheck` SC2086) is minor shell hygiene only because `$moddir` is set internally by root-run `dracut` to `/usr/lib/dracut/modules.d/80xen-scrub-pages`.
+- **(f) Policy, authorization, and state machine:** Clean; `check()` gates automatic inclusion to VMs via `/usr/share/qubes/marker-vm`, and `scrub_pages.sh` runs during early VM initramfs boot (`pre-trigger` priority 60 in dracut, `local-top` in `initramfs-tools`, `run_earlyhook` in Arch `mkinitcpio`) to re-enable guest Xen balloon page scrubbing after initial boot balloon-down (`xen_scrub_pages=0`). No untrusted qube, USBVM, NetVM, stub domain, or peer qube can trigger cross-boundary impact through these hooks.
+- **(g) Network and firewall:** Not applicable; no network or firewall operations exist in this chunk.
+- **(h) Error paths and resource exhaustion:** Clean; absent `/usr/share/qubes/marker-vm` returns `255` cleanly, `prereqs` exits `0` during `initramfs-tools` generation, and an absent/non-writable sysfs node is skipped without breaking boot.
+- **(i) Historical QSB and duplicate check:** Clean; `/srv/lanes/qubeswave/history.tsv` and `/srv/lanes/qubeswave/ref/tracker/` contain no QSBs, advisories, or open/merged PRs targeting `dracut/xen-balloon-scrub-pages/`, and `qubesidx.py` cross-repo checks confirmed no cross-boundary callers.

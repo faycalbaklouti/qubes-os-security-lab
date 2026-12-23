@@ -1,0 +1,13 @@
+No leads
+
+All bug-class sweeps over chunk `Q43-D-0094` (`r43` `qubes-core-agent-linux/qubes-rpc/nautilus/qvm_nautilus_bookmark.sh:1-6`, `<script-main>`) came back clean:
+
+- **C memory & integer safety (a):** Not applicable; pure 6-line POSIX `/bin/sh` script.
+- **Shared memory & double-fetch (b):** No shared memory, vchan, QubesDB, or XenStore access. A brief first-run check-then-touch race between lines 2 and 5 can at most write a few duplicate fixed bookmark lines under concurrent `qubes.Filecopy` calls before the sentinel file appears, with no security or persistent DoS impact.
+- **Path, filename & filesystem safety (c):** Operates solely as the unprivileged local VM user (non-setuid `0755`) inside local `~/.config/gtk-3.0/` using PAM/login-session `HOME`. Untrusted peer qubes cannot write to `~/.config/gtk-3.0/` (files from `qubes.Filecopy` are chroot-confined by `qfile-unpacker.c:199-227` to `~/QubesIncoming/<source>`). Hardcoded `file:///home/user/QubesIncoming` (line 4) and missing directory check are minor non-security functional bugs already fixed in `r44`'s replacement `qubes-core-agent-linux/qubes-rpc/bookmark/qvm_bookmark.sh`.
+- **Protocol framing & escaping (d):** Appends only a static literal string (`"file:///home/user/QubesIncoming"`) with no interpolation or attacker-controlled bytes.
+- **Command & option injection (e):** Caller `qubes-core-agent-linux/qubes-rpc/qubes.Filecopy:4` passes zero arguments and redirects `</dev/null >/dev/null 2>&1`. The script reads no positional parameters and none of the `QREXEC_*` environment variables exported by `libqrexec/exec.c:140-217`. POSIX tilde expansion is not subject to word splitting or globbing, and local `pw->pw_dir` prevents leading-dash option issues on `touch` (line 5; `--` was added in `r44`).
+- **Policy, authorization & state machine (f):** VM-only package (`qubes-core-agent-nautilus`, never installed in `dom0`); `qubes.Filecopy` defaults to `ask` (`90-default.policy:31`). Even though `qubes.Filecopy` invokes this script before checking `$1`, the script takes no untrusted input and makes no authorization decision.
+- **Network & firewall (g):** Not applicable; no networking or firewall rules.
+- **Error paths & resource exhaustion (h):** Missing `~/.config/gtk-3.0` fails harmlessly with output discarded and no disk writes; once the sentinel exists, subsequent calls exit after a single `stat`.
+- **Historical QSB & duplicate check (i):** No prior QSB, advisory, or open finding applies to `qvm_nautilus_bookmark.sh`, and `r44` already replaced the file with `qubes-rpc/bookmark/qvm_bookmark.sh`.

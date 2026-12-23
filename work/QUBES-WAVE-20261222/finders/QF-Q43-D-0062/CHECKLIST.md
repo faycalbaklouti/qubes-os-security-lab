@@ -1,0 +1,63 @@
+# Bug-Class Checklist: Q43-D-0062
+
+Chunk: `Q43-D-0062` (tree `r43`, class `R43D`, 390 lines, 16 functions)
+Files reviewed:
+- `qubes-core-admin/qubes/qmemman/algo.py:1-293`
+- `qubes-core-admin/qubes/qmemman/client.py:1-49`
+- `qubes-core-admin/qubes/qmemman/domainstate.py:1-48`
+
+## a. C memory & integer safety (and Python numeric/float/socket framing equivalents)
+- Checked: Pure Python 3 modules (no C code, `ctypes`, or native memory writes in this chunk). Checked Python arbitrary-precision `int` -> IEEE-754 `float` conversion, division-by-zero, negative targets, partial Unix socket `send`/`recv`, and unsigned/signed conversion across boundaries to `xen.lowlevel.xc` (`domain_setmaxmem`, `domain_set_target_mem`) and XenStore (`memory/target`).
+- `qubes-core-admin/qubes/qmemman/algo.py:37-44` (`sanitize_and_parse_meminfo`), `47-51` (`refresh_meminfo_for_domain`), `54-60` (`pref_mem`): **LEAD (Q43-D-0062-01)**. `untrusted_meminfo.isdigit()` accepts arbitrary-length ASCII digit strings up to the XenStore entry-size quota (2,048 bytes). Values of >= 306 digits multiply by `1024` into an `int >= 2**1024`, then `dom.mem_used * CACHE_FACTOR` at `algo.py:56` raises `OverflowError: int too large to convert to float`. Because `refresh_meminfo_for_domain` persists `dom.mem_used` before `do_balance()` runs and `qmemmand.py:165-166` swallows the exception without clearing `dom.mem_used`, `dom_dict[domid]` stays poisoned and every subsequent `do_balance()`, `do_balloon()`, and `do_balloon_dom()` fails until the offending qube is shut down. Also note `algo.py:60` applies `max(..., MIN_PREFMEM)` outside `min(mem_used, dom.mem_max)`, so if `dom.mem_max < MIN_PREFMEM` then `pref_mem(dom)` exceeds `dom.mem_max` (not guest-triggerable under defaults since domU `maxmem` is >= 400 MiB or 0).
+- `qubes-core-admin/qubes/qmemman/algo.py:73-104` (`balloon`): **LEAD (Q43-D-0062-03)**. Line 99-101 computes `mem_borrowed = mem * scale * REQ_SAFETY_NET_FACTOR` (`1.05`) and `mem_target = int(dom_dict[domid].mem_actual - mem_borrowed)` without clamping `mem_target >= pref_mem(dom)` or `mem_target >= 0`. When `scale` approaches `1.0` and a donor's `mem_actual > 21 * pref_mem(dom)` (e.g., `mem_actual >= 4200 MiB` with `pref_mem == 200 MiB`), `mem_target` drops to `<= 0`, and `SystemState.mem_set` (`systemstate.py:194-198`) writes a negative `memory/target` (`int(val/1024 - 16*1024)`) into XenStore (and passes negative `int(val/1024)` to `xc.domain_set_target_mem`). Even at `mem_actual == 4000 MiB`, `mem_target` drops to `10 MiB` (resulting in `-6144 KiB` in XenStore `memory/target` after the 16 MiB subtraction), far below `MIN_PREFMEM` (200 MiB).
+- `qubes-core-admin/qubes/qmemman/algo.py:127,147,209`: Division-by-zero checks:
+  - `algo.py:127` (`scale = 1.0 * pref_mem(dom) / total_mem_pref`): only reached when the loop body executes (`dom.mem_used is not None and not dom.no_progress`), in which case `pref_mem(dom) >= MIN_PREFMEM > 0` (for domU) or `>= DOM0_MEM_BOOST > 0` (for dom0 with default positive `mem_max`), so `total_mem_pref > 0` unless config sets `MIN_PREFMEM = 0` or `dom.mem_max == 0`.
+  - `algo.py:147` (`mem_left / acceptors_count`): guarded by `while mem_left > 0 and acceptors_count > 0:` (`algo.py:140`).
+  - `algo.py:209` (`scale = 1.0 * pref_mem(dom) / total_mem_pref_acceptors`): only reached for `domid in acceptors`, and `mem_info` (`algo.py:249-251`) added `pref_mem(dom)` for every `domid` in `acceptors`, so `total_mem_pref_acceptors > 0` under positive `MIN_PREFMEM`/`DOM0_MEM_BOOST`.
+- `qubes-core-admin/qubes/qmemman/client.py:28-36` (`QMemmanClient._send`): sends small ASCII commands (< 64 bytes) over local `AF_UNIX` stream socket and reads up to 1024 bytes (`OK\n`/`FAIL\n`/`INVALID_ARG\n`). Both client and server run in dom0; no untrusted guest bytes traverse `qmemman.sock`.
+
+## b. Shared memory & double-fetch
+- Checked: All XenStore reads of guest-writable `/local/domain/<domid>/memory/meminfo`.
+- `qmemmand.py:146-148` reads `untrusted_meminfo_key` once per watch event and passes the `bytes` object into `SystemState.refresh_meminfo` -> `algo.refresh_meminfo_for_domain` (`algo.py:47-51`) -> `algo.sanitize_and_parse_meminfo` (`algo.py:37-44`). No double-fetch inside this chunk.
+- `qubesvm.py:2909-2925` (`QubesVM.get_pref_mem`) likewise performs a single `xs.read` and passes the result to `refresh_meminfo_for_domain`.
+- `client.py` and `domainstate.py` do not read XenStore or shared memory.
+
+## c. Path, filename & filesystem safety
+- Checked: Hardcoded paths and file/socket operations in this chunk.
+- `client.py:33`: connects to hardcoded dom0 path `"/var/run/qubes/qmemman.sock"` (created by root-owned `qmemmand` in `/var/run/qubes`, not guest-writable). Sets `FD_CLOEXEC` at `client.py:30-32`.
+- `algo.py` and `domainstate.py`: zero filesystem operations.
+
+## d. Protocol framing & escaping
+- Checked: `client.py:28-45` (`_send`, `request_mem`, `set_mem`) and `algo.py:37-44` (`sanitize_and_parse_meminfo`).
+- `client.py:39` (`request_mem`): casts `int(amount)` and appends `\n`; no newline or space injection possible.
+- `client.py:41-45` (`set_mem`): formats `"{}:{}".format(key, value)` joined by spaces. Only called from `DispVM.on_domain_pre_paused` (`dispvm.py:618`) with trusted `{self.xid: 0}`. No untrusted input reaches `dom_memset`.
+- `algo.py:42`: `untrusted_meminfo.isdigit()` rejects whitespace, signs (`-`/`+`), newlines, and non-digits on `bytes` (ASCII `0-9` only). Note that on Python `str` (if any caller ever passed `str`, e.g., mock/future binding returning `str`), `str.isdigit()` accepts Unicode superscript digits like `'²'` which cause `int()` to raise `ValueError`, whereas `xen.lowlevel.xs.xs.read()` returns `bytes` in production (`test_000_meminfo` in `qubes/tests/qmemman.py:51` confirms `bytes`).
+- `domainstate.py:47-48` (`__repr__`): returns `self.__dict__.__repr__()`, safe against format-string injection when formatted with `{!r}`.
+
+## e. Command & option injection (Shell/C/Python)
+- Checked: Entire chunk (`algo.py`, `client.py`, `domainstate.py`).
+- No `subprocess`, `os.system`, `popen`, `eval`, `exec`, `pickle`, or shell invocation anywhere in these three files. Clean.
+
+## f. Policy, authorization & state machine
+- Checked: Memory balancing state transitions, donor/acceptor classification, paused/no_progress handling, and error-marker interactions with `SystemState` (`systemstate.py`).
+- `qubes-core-admin/qubes/qmemman/algo.py:179-214` (`balance_when_low_on_mem`): **LEAD (Q43-D-0062-02)**. Line 202 writes `squeezed_mem -= avail` where `avail = -needed_mem(dom) > 0` (`algo.py:197`). Instead of adding the memory reclaimed from donors to `squeezed_mem` (`squeezed_mem += avail`), it **subtracts** it. Whenever donors have total `avail > xen_free_mem` (which is typical under low memory where `xen_free_mem` is near `0`, or whenever a single untrusted guest reports a small `meminfo` while holding more than `xen_free_mem + 10 MiB` of RAM), `squeezed_mem` becomes negative and line 205-206 immediately returns `donors_rq` with **zero acceptors**. Because `SystemState.do_balance()` (`systemstate.py:512-548`) only calls `debug_stuck_balance()` (which marks stubborn donors `no_progress = True`) when an acceptor wait loop times out (`systemstate.py:534-538`), returning no acceptors means an untrusted donor that refuses to balloon down is **never** marked `no_progress` and can indefinitely withhold existing free Xen memory (and benign donors' reclaimed memory) from starving domains including dom0 and peer qubes. Even when `squeezed_mem` stays slightly positive, subtracting `avail` under-allocates acceptors by `2 * sum(avail)` compared to the intended calculation.
+- `qubes-core-admin/qubes/qmemman/algo.py:121-169` (`balance_when_enough_mem`): Checked `paused` handling and `acceptors_count` accounting:
+  - At `algo.py:130-136`, if `target == dom.mem_max` (exact equality), `else: acceptors_count += 1` counts a domain that cannot accept any more memory (`if target < dom.mem_max:` at line 146 is False), causing `mem_bonus` to be slightly smaller on the first pass and `new_acceptors_count` never decremented for that domain; however, `mem_left` only comes from domains that exceeded `dom.mem_max`, and if `mem_bonus > 0` only when `target < dom.mem_max`, wait — double-checked loop termination: if `domA` has `target == dom.mem_max` (counted in `acceptors_count`, never hits `target < dom.mem_max`), and `domB` had `target > dom.mem_max` (setting `mem_left > 0`, not counted in `acceptors_count`), then in the `while mem_left > 0 and acceptors_count > 0:` loop, `new_mem_left` is `0` on the first iteration because `domA` fails `target < dom.mem_max` so nothing adds to `new_mem_left`; thus `mem_left` becomes `0` after 1 iteration and the loop always terminates! Still, `mem_left` is silently dropped instead of redistributed (minor functional/fairness quirk, not a security defect).
+  - Checked `dom.paused`: `SystemState.refresh_mem_actual` (`systemstate.py:129-130`) always sets `dom.no_progress = True` whenever `dom.paused` is True, so paused domains are already skipped at `algo.py:122` (`mem_info:244`, `balloon:80`).
+- `qubes-core-admin/qubes/qmemman/algo.py:120-137` + `140-156` (`balance_when_enough_mem`): Checked the `FIXME: the current algo is broken here` comment in `qubes/tests/qmemman.py:199`. The `test_200_balance_when_enough_mem` test passed `total_available_mem = 4096 MB` while `total_needed_mem` was nonzero (`dom 0, 1, 5` had negative `needed_mem` i.e. surplus already above `pref_mem`), so `sum(target - mem_actual) = sum(target - pref_mem) + sum(pref_mem - mem_actual) = total_available_mem + total_needed_mem = xen_free_mem`, which is bounded by `xen_free_mem` (verified numerically: `net delta <= xen_free_mem`). Not an over-allocation bug in `balance_when_enough_mem` itself.
+
+## g. Network & firewall
+- Checked: Not applicable to this chunk (`qmemman` performs Xen memory management in dom0 only; zero network, firewall, routing, DNS, or proxy logic).
+
+## h. Error paths & resource exhaustion
+- Checked: Exception propagation, lock/FD leaks, and persistent DoS across all 16 functions.
+- `algo.py:37-60` (`sanitize_and_parse_meminfo`, `refresh_meminfo_for_domain`, `pref_mem`): **LEAD (Q43-D-0062-01)**. Uncaught `OverflowError` on guest-controlled `meminfo` leaves `dom.mem_used` poisoned in `system_state.dom_dict`, wedging all system-wide `do_balance()` and `do_balloon()` calls in `qmemmand` (blocking new VM starts when Xen free memory is below `mem_required`) and crashing `QubesVM.get_pref_mem()` if called in `qubesd`.
+- `algo.py:140-156` (`balance_when_enough_mem`): Verified loop termination. Every iteration either sets `new_mem_left = 0` or hits `target + mem_bonus >= dom.mem_max` for at least one domain (decrementing `new_acceptors_count` by >= 1). Therefore the `while` loop executes at most `len(target_mem) + 1` iterations; cannot hang CPU.
+- `client.py:28-36` (`QMemmanClient._send`): If `self.sock.connect()` fails with `OSError`, `self.sock` was already created and assigned, and `QubesVM.request_mem` (`qubesvm.py:2119-2120`) re-raises `IOError` without calling `qmemman_client.close()` (unlike `DispVM.on_domain_pre_paused` at `dispvm.py:649-650`). GC eventually closes the FD; purely dom0-local error path on `qmemmand` outage, not guest-triggerable.
+
+## i. Historical QSB & duplicate check
+- Searched `/srv/lanes/qubeswave/history.tsv` and `/srv/lanes/qubeswave/ref/tracker/`:
+  - `ADV:06-LOW-DOS-qmemman-freeze-and-qubesdb-dom0-memory-exhaustion` (`tracker/advisories/02-outside-threat-model-worth-fixing/06-LOW-DOS-qmemman-freeze-and-qubesdb-dom0-memory-exhaustion.md`) already covers **LEAD Q43-D-0062-01** (`sanitize_and_parse_meminfo` / `pref_mem` 306+/310-digit `OverflowError` DoS in `algo.py:42-44,56`). The tracker contains a local patch (`patches/qubes-core-admin.patch` commit `1dd5be1` rejecting >16 digits), which is **not** applied upstream in either `r43` or `r44`.
+  - `QubesOS/qubes-core-admin#1006` (closed PR, `[closed/perf:mid] qmemman: do not re-balance surplus on every meminfo update`) and `QubesOS/qubes-linux-utils#155` (merged PR on `swapinfo`) are performance items unrelated to the three leads.
+  - **LEAD Q43-D-0062-02** (`balance_when_low_on_mem` inverted sign `squeezed_mem -= avail` at `algo.py:202`) and **LEAD Q43-D-0062-03** (`balloon` missing lower-bound clamp at `algo.py:99-101` producing targets below `MIN_PREFMEM` / negative `memory/target`) were **not** found in `history.tsv` or `ref/tracker/` and are **new**; both are also unfixed in `r44`.
+  - No historical QSB specifically covers `qubes/qmemman/algo.py`, `client.py`, or `domainstate.py`.

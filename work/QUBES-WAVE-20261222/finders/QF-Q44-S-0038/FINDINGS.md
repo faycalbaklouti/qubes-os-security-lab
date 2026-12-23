@@ -1,0 +1,10 @@
+No leads
+
+Chunk `Q44-S-0038` (`qubes-app-linux-split-gpg/qubes-gpg.sh:1-16`, single block `<script-main>` at lines 6-12) is a VM-local `/etc/profile.d/qubes-gpg.sh` environment snippet that is not installed in `dom0` and consumes no cross-boundary untrusted input.
+
+Summary of bug-class sweep:
+- **C memory & integer safety (a) / Network & firewall (g):** Not applicable; the file is a 16-line POSIX shell snippet with no C code or networking logic.
+- **Shared memory & double-fetch (b) / Path & filesystem safety (c) / Protocol framing (d):** Clean; the only file accessed is the hardcoded, root-owned local VM config path `/rw/config/gpg-split-domain` (created by root in `qubes-core-agent-linux/init/setup-rw.sh:30`), which no untrusted peer qube, stubdom, USBVM, or NetVM can write.
+- **Command & option injection (e):** Clean across trust boundaries. When sourced via `/bin/sh -lc` during qrexec RPC startup (`qubes-core-qrexec/libqrexec/exec.c:175`), `/etc/profile` runs before `QREXEC_*` environment variables are exported, and `qubes-gpg.sh` reads no positional arguments or stdin. Line 7 uses unquoted legacy backticks (`export QUBES_GPG_DOMAIN=\`cat /rw/config/gpg-split-domain\``), which is minor local shell hygiene (`shellcheck` SC2006/SC2046/SC2155), does not word-split or glob-expand in tested `sh`/`dash`/`bash`/`bash --posix`, and reads only root-owned local configuration.
+- **Policy, authorization & state machine (f) / Error paths & DoS (h):** Clean; defaulting `QUBES_GPG_DOMAIN` to `@default` when unconfigured (lines 8-11) leaves target resolution and authorization entirely to dom0's qrexec policy, and `/rw/config/gpg-split-domain` overriding `$QUBES_GPG_DOMAIN` when `gpg-client-wrapper:335` sources the script is a purely local client-VM behavior with no cross-boundary impact.
+- **Historical QSB & duplicate check (i):** Checked `/srv/lanes/qubeswave/history.tsv` and `/srv/lanes/qubeswave/ref/tracker/`; none of the Split GPG QSBs (`QSB-037`, `QSB-071`, `QSB-084`, `QSB-124`) or prior advisories apply to `qubes-gpg.sh`, and no sibling variants exist here.

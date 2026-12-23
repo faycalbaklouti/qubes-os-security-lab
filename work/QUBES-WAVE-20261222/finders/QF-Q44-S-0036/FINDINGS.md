@@ -1,0 +1,13 @@
+No leads
+
+All bug-class sweeps for `Q44-S-0036` (`qubes-core-agent-linux/vm-systemd/user-environment-generators/30-qubes.sh:1-6`) came back clean:
+
+- **a. C memory & integer safety**: Clean (not applicable) — 6-line POSIX `/bin/sh` script with no C or native code.
+- **b. Shared memory & double-fetch**: Clean — no Xen grants, vchan, or X11 SHM; only a single `[ -f /run/qubes-service/minimal-netvm ]` regular-file existence check with no file content read or write.
+- **c. Path, filename & filesystem safety**: Clean — hardcoded literal path `/run/qubes-service/minimal-netvm` inside root-owned (`0755`) `/run/qubes-service` created by `qubes-sysinit.sh:22` before `sysinit.target`; installed mode `0755` via `Makefile:172`; no temp files, symlinks written, or user-controlled path components.
+- **d. Protocol framing & escaping**: Clean — emits only the static constant `GIO_USE_VFS=local` line to stdout for `systemd --user` (`systemd.environment-generator(7)`) and exits `0` on both branches.
+- **e. Command & option injection**: Clean — uses only POSIX shell syntax and builtins (`[` and `echo`) with constant literals; passes `sh -n` and `shellcheck` with no warnings; reads no argv, stdin, or untrusted environment variables.
+- **f. Policy, authorization & state machine**: Clean — runs only inside Linux guest VMs under `systemd --user` (never in dom0); `/run/qubes-service/minimal-netvm` is populated from dom0-controlled QubesDB `/qubes-service/` (`qubes-core-admin/qubes/ext/services.py:106` -> `qubes-sysinit.sh:72-82`). The `r44` vs `r43` delta (removal of `|| [ -f /run/qubes-service/minimal-usbvm ]` at line 4) matches the coordinated `r44` removal of `minimal-usbvm` from `vm-systemd/user/gvfs-daemon.service.d/30_qubes.conf` and removal of `vm-systemd/polkit.service.d/30_qubes.conf`, and does not introduce a cross-boundary vulnerability under the Qubes OS threat model (`sys-usb` is already an untrusted driver domain isolated from dom0 and AppVMs).
+- **g. Network & firewall**: Clean (not applicable) — touches no networking, routing, DNS, or firewall state; in `minimal-netvm` it only keeps GIO clients on the local VFS backend.
+- **h. Error paths & resource exhaustion**: Clean — constant-time `stat()` and optional 18-byte stdout write with exit status `0` in all cases; no loops, allocations, or retained resources.
+- **i. Historical QSB & duplicate check**: Clean — no QSBs or prior tracker advisories in `/srv/lanes/qubeswave/history.tsv` or `/srv/lanes/qubeswave/ref/tracker/` involve `30-qubes.sh` or systemd user-environment-generators, and `qubesidx.py` callers/similar/query checks found no untrusted callers or cross-repo bug variants.
