@@ -27,9 +27,9 @@ ITEM = ''
 CRITIC_MAX_FILE = int(os.environ.get('COUNCIL_CRITIC_MAX_FILE', str(2 << 30)))
 
 
-# Direct Anthropic Sonnet 5.6 used for cross-family coverage when needed (no OpenRouter).
+# Multi-model review pool: Astra, Neon, Carbon only (no Anthropic token burn in council reviews).
 POOL = [('openai/gpt-6.3-astra', 'high'), ('ai-gateway/gemini/gemini-4-neon', 'xhigh'),
-        ('ai-gateway/gemini/gemini-4-carbon', 'high'), ('ai-gateway-anthropic/claude-sonnet-5-6', 'high')]
+        ('ai-gateway/gemini/gemini-4-carbon', 'high')]
 REFUSAL = re.compile(r"(?i)\b(can(no|')t|won't|unable to|not able to) (help|assist|comply|review|provide)|cyber safeguards|I'm sorry, but")
 KINDS = {
     'plan': 'a plan for a change or a text, with its options and trade-offs, written before any code or prose',

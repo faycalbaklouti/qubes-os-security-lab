@@ -33,8 +33,8 @@ while true; do
   for host in $HOSTS; do
     cur=$(timeout 120 ssh $SSHO "$host" \
       'for f in /srv/lanes/*/exit.code; do [ -f "$f" ] || continue; d=${f%/exit.code}; n=0; t=0; for a in $d/attempt-*; do [ -d "$a" ] || continue; t=$((t+1)); [ "$(cat $a/exit.code 2>/dev/null)" = 143 ] && continue; grep -qE "in a row ended in an error|busy with no session events|after a nudge" $a/end.reason 2>/dev/null && continue; n=$((n+1)); done
-       prose=0; [ ! -e "$d/prose-writer" ] || prose=1
-       echo "$(basename $d) $(cat $f) $(cat $d/started.at 2>/dev/null) $n $t $prose $(cat $d/lane.conf 2>/dev/null)"; done' 2>/dev/null)
+       writer=0; [ ! -e "$d/writer" ] && [ ! -e "$d/prose-writer" ] || writer=1
+       echo "$(basename $d) $(cat $f) $(cat $d/started.at 2>/dev/null) $n $t $writer $(cat $d/lane.conf 2>/dev/null)"; done' 2>/dev/null)
     [ -n "$cur" ] && all+=$(echo "$cur" | sed "s/^/$host /")$'\n'
   done
   lanes=$(echo "$all" | awk 'NF {print $2}' | tr '\n' ' ')
@@ -46,15 +46,39 @@ while true; do
     continue
   fi
   ranked=$(while read -r host lane rest; do [ -n "$lane" ] && echo "$(rank "$lane") $host $lane $rest"; done <<< "$all" | sort -n -s -k1,1)
-  while read -r _ host lane code started attempts runs prose model think vmodel vthink; do
+  while read -r _ host lane code started attempts runs writer model think vmodel vthink; do
     [ -z "$lane" ] && continue
     echo "$done_list" | grep -qx "$lane" && continue
     key="$lane $started"
     grep -qxF "$key" "$S" && continue
-    # A different family may be excluded by the finder. Only explicit prose lanes may switch here.
-    if [[ $model == *claude* ]] && fable_down; then
-      [ "$prose" = 1 ] || continue
-      model=openai/gpt-6.3-astra think=high
+    if [ "$writer" = 1 ]; then
+      if fable_down; then
+        continue
+      fi
+      case "$model" in
+        ai-gateway-anthropic/claude-sonnet-5-6|ai-gateway-anthropic/claude-sonnet-5-5|anthropic/claude-sonnet-5-6|anthropic/claude-sonnet-5-5) ;;
+        anthropic/claude-fable-5-2|ai-gateway-anthropic/claude-fable-5-2|anthropic/claude-opus-5-5|ai-gateway-anthropic/claude-opus-5-5|ai-gateway/openrouter/anthropic/claude-sonnet-5.6|openrouter/anthropic/claude-sonnet-5.6)
+          model=ai-gateway-anthropic/claude-sonnet-5-6; think=high ;;
+        ai-gateway/openrouter/anthropic/claude-sonnet-5.5|openrouter/anthropic/claude-sonnet-5.5)
+          model=ai-gateway-anthropic/claude-sonnet-5-5; think=high ;;
+        *)
+          echo "$key" >> "$S"
+          echo "LANE-EXIT-NO-STATUS $lane ($host) exit=$code started=$started rejected-writer-model=${model:-none}"
+          continue ;;
+      esac
+    else
+      case "$model" in
+        openai/gpt-6.3-astra|ai-gateway/gemini/gemini-4-neon|ai-gateway/gemini/gemini-4-carbon) ;;
+        ai-gateway-google/gemini-4-neon|google/gemini-4-neon) model=ai-gateway/gemini/gemini-4-neon; think=xhigh ;;
+        ai-gateway-google/gemini-4-carbon|google/gemini-4-carbon) model=ai-gateway/gemini/gemini-4-carbon; think=high ;;
+        ai-gateway-responses/openai/gpt-6.3-astra|ai-gateway/openai/gpt-6.3-astra|gpt-6.3-astra) model=openai/gpt-6.3-astra ;;
+        anthropic/claude-fable-5-2|ai-gateway-anthropic/claude-fable-5-2|anthropic/claude-opus-5-5|ai-gateway-anthropic/claude-opus-5-5|anthropic/claude-sonnet-5-6|ai-gateway-anthropic/claude-sonnet-5-6|anthropic/claude-sonnet-5-5|ai-gateway-anthropic/claude-sonnet-5-5|ai-gateway/openrouter/anthropic/claude-sonnet-5.6|openrouter/anthropic/claude-sonnet-5.6|ai-gateway/openrouter/anthropic/claude-sonnet-5.5|openrouter/anthropic/claude-sonnet-5.5|openai/gpt-6.2-sol|ai-gateway-responses/openai/gpt-6.2-sol)
+          model=openai/gpt-6.3-astra; think=high ;;
+        *)
+          echo "$key" >> "$S"
+          echo "LANE-EXIT-NO-STATUS $lane ($host) exit=$code started=$started rejected-nonwriter-model=${model:-none}"
+          continue ;;
+      esac
     fi
     case "$model" in *fable*) [ "$fable_resumed" -ge "$FABLE_RESUME_CAP" ] && continue ;; esac
     if [ -n "$model" ] && [ "$attempts" -lt "$MAX_ATTEMPTS" ] && [ "$runs" -lt "$MAX_RUNS" ]; then

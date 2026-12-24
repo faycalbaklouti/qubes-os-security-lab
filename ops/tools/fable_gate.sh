@@ -1,11 +1,11 @@
 #!/bin/bash
 # Writer gate. Writes "up|down <epoch> <writer model>" to ledger/fable.state and to each runner's /srv/lanes/.fable.state:
-# the first direct Anthropic model in WRITERS available on the gateway (checked via zero-token /v1/models).
+# the first direct Claude Sonnet model in WRITERS available on the gateway (checked via zero-token /v1/models; never Fable 5.2 or Opus 5.5).
 # run_lane2.sh starts Claude writer lanes on that model; lane_exit_watch.sh and lane_queue.py hold non-prose Claude lanes
 # while none is available (a state older than 30 min counts as unknown).
 G=/home/user/sec/ledger/fable.state
 SSHO="-o BatchMode=yes -o ConnectTimeout=15 -o ControlMaster=no -o ControlPath=none"
-WRITERS="anthropic/claude-fable-5-2 anthropic/claude-opus-5-5 ai-gateway-anthropic/claude-sonnet-5-6 ai-gateway-anthropic/claude-sonnet-5-5"
+WRITERS="ai-gateway-anthropic/claude-sonnet-5-6 ai-gateway-anthropic/claude-sonnet-5-5"
 probe() {
   local mid="${1#ai-gateway-anthropic/}"
   mid="${mid#anthropic/}"

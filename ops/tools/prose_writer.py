@@ -16,12 +16,11 @@ OMO = '/root/.omo/binary-runtime/5.1.160/omo'
 AGENT_DIR = '/srv/lanes/writer-agent'  # symlinks to the credentials and settings, without AGENTS.md or our skills
 CARD = '/srv/lanes/WRITER-CARD.md'
 WORK = '/srv/prose-writer'  # outside /srv/lanes, so no project AGENTS.md is found above the working folder
-CHAIN = 'ai-gateway-anthropic/claude-sonnet-5-6:high,ai-gateway-anthropic/claude-sonnet-5-5:high,anthropic/claude-opus-5-5:max'
+CHAIN = 'ai-gateway-anthropic/claude-sonnet-5-6:high,ai-gateway-anthropic/claude-sonnet-5-5:high'
 KIND_TEXT = {'pr-body': 'the description of a pull request', 'issue': 'an issue', 'reply': 'a reply or comment in a thread',
              'mail': 'a mailing-list mail', 'commit-msg': 'a commit message'}
 DIRECT_CLAUDE_RE = re.compile(
-    r'^(?:(?:ai-gateway-)?anthropic/|ai-gateway-bedrock/bedrock/(?:global\.)?anthropic\.)?'
-    r'claude-(?:sonnet-5-6|sonnet-5-5|opus-5-5|fable-5-2)$'
+    r'^(?:ai-gateway-)?anthropic/claude-(?:sonnet-5-6|sonnet-5-5)$'
 )
 
 

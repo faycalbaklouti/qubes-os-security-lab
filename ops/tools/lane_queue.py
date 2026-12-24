@@ -65,11 +65,51 @@ while True:
     for entry in ready:
         if slots <= 0:
             break
-        args = entry['args']
-        if 'claude' in args[1] and fable_down():
-            if not entry['prose']:
+        args = list(entry['args'])
+        if entry['writer']:
+            if fable_down():
                 continue
-            args = [entry['lane'], 'openai/gpt-6.3-astra', 'high', args[3]]
+            if args[1] in ('anthropic/claude-fable-5-2', 'ai-gateway-anthropic/claude-fable-5-2',
+                           'anthropic/claude-opus-5-5', 'ai-gateway-anthropic/claude-opus-5-5',
+                           'ai-gateway/openrouter/anthropic/claude-sonnet-5.6', 'openrouter/anthropic/claude-sonnet-5.6'):
+                args[1], args[2] = 'ai-gateway-anthropic/claude-sonnet-5-6', 'high'
+            elif args[1] in ('ai-gateway/openrouter/anthropic/claude-sonnet-5.5', 'openrouter/anthropic/claude-sonnet-5.5'):
+                args[1], args[2] = 'ai-gateway-anthropic/claude-sonnet-5-5', 'high'
+            elif args[1] not in ('ai-gateway-anthropic/claude-sonnet-5-6', 'ai-gateway-anthropic/claude-sonnet-5-5',
+                                 'anthropic/claude-sonnet-5-6', 'anthropic/claude-sonnet-5-5'):
+                print(f'QUEUE-ERROR {entry["lane"]}: disallowed writer model {args[1]}', flush=True)
+                SKIP.add(entry['lane'])
+                continue
+        else:
+            legacy_map = {
+                'anthropic/claude-fable-5-2': ('openai/gpt-6.3-astra', 'high'),
+                'ai-gateway-anthropic/claude-fable-5-2': ('openai/gpt-6.3-astra', 'high'),
+                'anthropic/claude-opus-5-5': ('openai/gpt-6.3-astra', 'high'),
+                'ai-gateway-anthropic/claude-opus-5-5': ('openai/gpt-6.3-astra', 'high'),
+                'anthropic/claude-sonnet-5-6': ('openai/gpt-6.3-astra', 'high'),
+                'ai-gateway-anthropic/claude-sonnet-5-6': ('openai/gpt-6.3-astra', 'high'),
+                'anthropic/claude-sonnet-5-5': ('openai/gpt-6.3-astra', 'high'),
+                'ai-gateway-anthropic/claude-sonnet-5-5': ('openai/gpt-6.3-astra', 'high'),
+                'ai-gateway/openrouter/anthropic/claude-sonnet-5.6': ('openai/gpt-6.3-astra', 'high'),
+                'openrouter/anthropic/claude-sonnet-5.6': ('openai/gpt-6.3-astra', 'high'),
+                'ai-gateway/openrouter/anthropic/claude-sonnet-5.5': ('openai/gpt-6.3-astra', 'high'),
+                'openrouter/anthropic/claude-sonnet-5.5': ('openai/gpt-6.3-astra', 'high'),
+                'openai/gpt-6.2-sol': ('openai/gpt-6.3-astra', 'high'),
+                'ai-gateway-responses/openai/gpt-6.2-sol': ('openai/gpt-6.3-astra', 'high'),
+                'ai-gateway-responses/openai/gpt-6.3-astra': ('openai/gpt-6.3-astra', args[2]),
+                'ai-gateway/openai/gpt-6.3-astra': ('openai/gpt-6.3-astra', args[2]),
+                'gpt-6.3-astra': ('openai/gpt-6.3-astra', args[2]),
+                'ai-gateway-google/gemini-4-neon': ('ai-gateway/gemini/gemini-4-neon', 'xhigh'),
+                'google/gemini-4-neon': ('ai-gateway/gemini/gemini-4-neon', 'xhigh'),
+                'ai-gateway-google/gemini-4-carbon': ('ai-gateway/gemini/gemini-4-carbon', 'high'),
+                'google/gemini-4-carbon': ('ai-gateway/gemini/gemini-4-carbon', 'high'),
+            }
+            if args[1] in legacy_map:
+                args[1], args[2] = legacy_map[args[1]]
+            elif args[1] not in ('openai/gpt-6.3-astra', 'ai-gateway/gemini/gemini-4-neon', 'ai-gateway/gemini/gemini-4-carbon'):
+                print(f'QUEUE-ERROR {entry["lane"]}: disallowed non-writer model {args[1]}', flush=True)
+                SKIP.add(entry['lane'])
+                continue
         env = dict(os.environ, LANE_HOST=target_host)
         env.pop('PROSE_WRITER_LANE', None)
         if entry['writer']:

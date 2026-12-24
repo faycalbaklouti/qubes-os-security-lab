@@ -16,8 +16,8 @@ chain_without() {
       *) norm="$norm $d" ;;
     esac
   done
-  # Direct Anthropic Sonnet 5.6 (no OpenRouter).
-  for r in ai-gateway/gemini/gemini-4-neon:xhigh ai-gateway/gemini/gemini-4-carbon:high openai/gpt-6.3-astra:high openai/gpt-6.2-sol:high ai-gateway-anthropic/claude-sonnet-5-6:high; do
+  # Astra/Neon/Carbon only for verifier/findings refusal fallbacks (zero Anthropic token burn).
+  for r in ai-gateway/gemini/gemini-4-neon:xhigh ai-gateway/gemini/gemini-4-carbon:high openai/gpt-6.3-astra:high; do
     f=$(fam "$r")
     skip=0
     for d in $norm; do
@@ -39,6 +39,79 @@ apply_chain_without() {
     echo "$(date -u +%FT%TZ) refusal fallback disabled without $dom ($why): no non-excluded rung" >> family.note
   fi
 }
+claude='^(ai-gateway-)?anthropic/claude-(sonnet-5-6|sonnet-5-5)$'
+nonwriter='^(openai/gpt-6\.3-astra|ai-gateway/gemini/gemini-4-neon|ai-gateway/gemini/gemini-4-carbon)$'
+# Validate and map ONLY explicitly recognized legacy IDs before verifier auto-switch; reject unknown models with exit 2.
+case "$MODEL" in
+  ai-gateway/openrouter/anthropic/claude-sonnet-5.6|ai-gateway/openrouter/anthropic/claude-sonnet-5-6|openrouter/anthropic/claude-sonnet-5.6|openrouter/anthropic/claude-sonnet-5-6)
+    if [ -e writer ] || [ -e prose-writer ]; then
+      MODEL=ai-gateway-anthropic/claude-sonnet-5-6
+    else
+      MODEL=openai/gpt-6.3-astra
+      THINK=high
+    fi
+    echo "$(date -u +%FT%TZ) OpenRouter route replaced with $MODEL" >> family.note ;;
+  ai-gateway/openrouter/anthropic/claude-sonnet-5.5|ai-gateway/openrouter/anthropic/claude-sonnet-5-5|openrouter/anthropic/claude-sonnet-5.5|openrouter/anthropic/claude-sonnet-5-5)
+    if [ -e writer ] || [ -e prose-writer ]; then
+      MODEL=ai-gateway-anthropic/claude-sonnet-5-5
+    else
+      MODEL=openai/gpt-6.3-astra
+      THINK=high
+    fi
+    echo "$(date -u +%FT%TZ) OpenRouter route replaced with $MODEL" >> family.note ;;
+  anthropic/claude-fable-5-2|ai-gateway-anthropic/claude-fable-5-2|anthropic/claude-opus-5-5|ai-gateway-anthropic/claude-opus-5-5)
+    old_m=$MODEL
+    if [ -e writer ] || [ -e prose-writer ]; then
+      MODEL=ai-gateway-anthropic/claude-sonnet-5-6
+    else
+      MODEL=openai/gpt-6.3-astra
+    fi
+    THINK=high
+    echo "$(date -u +%FT%TZ) expensive Claude route $old_m replaced with $MODEL" >> family.note ;;
+  anthropic/claude-sonnet-5-6|ai-gateway-anthropic/claude-sonnet-5-6|anthropic/claude-sonnet-5-5|ai-gateway-anthropic/claude-sonnet-5-5)
+    if [ ! -e writer ] && [ ! -e prose-writer ]; then
+      old_m=$MODEL
+      MODEL=openai/gpt-6.3-astra
+      THINK=high
+      echo "$(date -u +%FT%TZ) non-writer Claude route $old_m replaced with $MODEL" >> family.note
+    fi ;;
+  openai/gpt-6.2-sol|ai-gateway-responses/openai/gpt-6.2-sol)
+    if [ -e writer ] || [ -e prose-writer ]; then
+      echo "Disallowed writer model: $MODEL" >> family.note
+      exit 2
+    fi
+    old_m=$MODEL
+    MODEL=openai/gpt-6.3-astra
+    THINK=high
+    echo "$(date -u +%FT%TZ) retired Sol route $old_m replaced with $MODEL" >> family.note ;;
+  ai-gateway-responses/openai/gpt-6.3-astra|ai-gateway/openai/gpt-6.3-astra|gpt-6.3-astra)
+    if [ ! -e writer ] && [ ! -e prose-writer ]; then
+      old_m=$MODEL
+      MODEL=openai/gpt-6.3-astra
+      echo "$(date -u +%FT%TZ) canonicalized Astra route $old_m -> $MODEL" >> family.note
+    fi ;;
+  ai-gateway-google/gemini-4-neon|google/gemini-4-neon)
+    if [ ! -e writer ] && [ ! -e prose-writer ]; then
+      old_m=$MODEL
+      MODEL=ai-gateway/gemini/gemini-4-neon
+      echo "$(date -u +%FT%TZ) canonicalized Neon route $old_m -> $MODEL" >> family.note
+    fi ;;
+  ai-gateway-google/gemini-4-carbon|google/gemini-4-carbon)
+    if [ ! -e writer ] && [ ! -e prose-writer ]; then
+      old_m=$MODEL
+      MODEL=ai-gateway/gemini/gemini-4-carbon
+      echo "$(date -u +%FT%TZ) canonicalized Carbon route $old_m -> $MODEL" >> family.note
+    fi ;;
+esac
+if [ -e writer ] || [ -e prose-writer ]; then
+  if ! [[ $MODEL =~ $claude ]]; then
+    echo "Disallowed writer model: $MODEL" >> family.note
+    exit 2
+  fi
+elif ! [[ $MODEL =~ $nonwriter ]]; then
+  echo "Disallowed non-writer model: $MODEL" >> family.note
+  exit 2
+fi
 case "$LANE" in
   *-ver|*-XFAM)
     case "$LANE" in *-ver) BASE=${LANE%-ver} ;; *) BASE=${LANE%-XFAM} ;; esac
@@ -78,31 +151,12 @@ if ! { read -r FST FTS FWM < /srv/lanes/.fable.state; } 2>/dev/null ||
    ! [[ $FTS =~ ^[0-9]+$ ]] || ! (( (age = $(date +%s) - 10#$FTS) >= 0 && age < 1800 )); then
   FST=unknown
 fi
-claude='^((ai-gateway-)?anthropic/|ai-gateway-bedrock/bedrock/(global\.)?anthropic\.)?claude-(sonnet-5-6|sonnet-5-5|opus-5-5|fable-5-2)$'
-# Never allow cached OpenRouter routes (even on unmarked resumed lanes when gate state is unknown).
-case "$MODEL" in
-  *openrouter*claude-sonnet-5.6*|*openrouter*claude-sonnet-5-6*)
-    echo "$(date -u +%FT%TZ) OpenRouter route $MODEL replaced with ai-gateway-anthropic/claude-sonnet-5-6" >> family.note
-    MODEL=ai-gateway-anthropic/claude-sonnet-5-6 ;;
-  *openrouter*claude-sonnet-5.5*|*openrouter*claude-sonnet-5-5*)
-    echo "$(date -u +%FT%TZ) OpenRouter route $MODEL replaced with ai-gateway-anthropic/claude-sonnet-5-5" >> family.note
-    MODEL=ai-gateway-anthropic/claude-sonnet-5-5 ;;
-  *openrouter*)
-    echo "Disallowed OpenRouter model: $MODEL" >> family.note
-    exit 2 ;;
-esac
 # Keep the queued model in lane.conf so each resume asks the gate again.
-if [[ $MODEL =~ $claude || ( ! -e writer && ! -e prose-writer && $MODEL == *claude* ) ]]; then
+if [[ $MODEL =~ $claude ]]; then
   queued=$MODEL
-  if [[ $FST == down && -e prose-writer ]]; then
-    MODEL=openai/gpt-6.3-astra
-    THINK=high
-  elif [[ $FST == up && $FWM == */* && $FWM =~ $claude &&
-          ( $MODEL == *claude-fable* || $MODEL == *claude-opus-5-5* || ( $MODEL == *claude-sonnet-5-* && $FWM == *claude-sonnet-5-* ) ) ]]; then
+  if [[ $FST == up && $FWM == */* && $FWM =~ $claude ]]; then
     MODEL=$FWM
     [ "$THINK" != max ] || THINK=high
-  elif [[ $FST == up && $FWM == */* && $FWM =~ $claude ]]; then
-    MODEL=$FWM
   fi
   if [ "$MODEL" != "$queued" ]; then
     echo "$(date -u +%FT%TZ) writer model $queued -> $MODEL (writer gate: $FST)" >> family.note
@@ -110,34 +164,16 @@ if [[ $MODEL =~ $claude || ( ! -e writer && ! -e prose-writer && $MODEL == *clau
 fi
 if [ -e writer ] || [ -e prose-writer ]; then
   sonnet=ai-gateway-anthropic/claude-sonnet-5-6:high,ai-gateway-anthropic/claude-sonnet-5-5:high
-  gpt=openai/gpt-6.3-astra:high,ai-gateway-responses/openai/gpt-6.3-astra:high,openai/gpt-6.2-sol:high,ai-gateway-responses/openai/gpt-6.2-sol:high
   unset SENPI_NO_FALLBACK
-  if [[ $MODEL =~ $claude ]]; then
-    if [ -e prose-writer ]; then
-      export REFUSAL_FALLBACK_CHAIN="$sonnet,$gpt"
-    else
-      export REFUSAL_FALLBACK_CHAIN="$sonnet"
-    fi
-  elif [[ -e prose-writer && $MODEL =~ ^((ai-gateway-responses/)?openai/)?gpt-(6\.3-astra|6\.2-sol)$ ]]; then
-    export REFUSAL_FALLBACK_CHAIN="$gpt"
-  else
-    echo "Disallowed writer model: $MODEL" >> family.note
-    exit 2
+  export REFUSAL_FALLBACK_CHAIN="$sonnet"
+else
+  if [ "${SENPI_NO_FALLBACK:-0}" != 1 ]; then
+    [ -n "${REFUSAL_FALLBACK_CHAIN:-}" ] || REFUSAL_FALLBACK_CHAIN=$(python3 -c 'import json; print(",".join(json.load(open("/root/.omo/agent/refusal-fallback.json"))["chain"]))')
+    REFUSAL_FALLBACK_CHAIN=$(echo "$REFUSAL_FALLBACK_CHAIN" | tr ',' '\n' | grep -E '^(openai/gpt-6\.3-astra|ai-gateway/gemini/gemini-4-neon|ai-gateway/gemini/gemini-4-carbon):[a-z]+$' | paste -sd, -)
+    export REFUSAL_FALLBACK_CHAIN
+    [ -n "$REFUSAL_FALLBACK_CHAIN" ] || export SENPI_NO_FALLBACK=1
+    echo "$(date -u +%FT%TZ) writer gate $FST: refusal fallback chain allow-listed to Astra/Neon/Carbon: $REFUSAL_FALLBACK_CHAIN" >> family.note
   fi
-elif [[ ${SENPI_NO_FALLBACK:-0} != 1 && ( $FST == down || ( $FST == up && $FWM != *fable* ) ) ]]; then
-  [ -n "${REFUSAL_FALLBACK_CHAIN:-}" ] || REFUSAL_FALLBACK_CHAIN=$(python3 -c 'import json; print(",".join(json.load(open("/root/.omo/agent/refusal-fallback.json"))["chain"]))')
-  omit=fable
-  [ "$FST" != down ] || omit=claude
-  REFUSAL_FALLBACK_CHAIN=$(echo "$REFUSAL_FALLBACK_CHAIN" | tr ',' '\n' | grep -v "$omit" | paste -sd, -)
-  export REFUSAL_FALLBACK_CHAIN
-  [ -n "$REFUSAL_FALLBACK_CHAIN" ] || export SENPI_NO_FALLBACK=1
-  echo "$(date -u +%FT%TZ) writer gate $FST: refusal fallback chain without $omit: $REFUSAL_FALLBACK_CHAIN" >> family.note
-fi
-if [ -n "${REFUSAL_FALLBACK_CHAIN:-}" ] && [[ $REFUSAL_FALLBACK_CHAIN == *openrouter* ]]; then
-  REFUSAL_FALLBACK_CHAIN=$(echo "$REFUSAL_FALLBACK_CHAIN" | tr ',' '\n' | grep -vi 'openrouter' | paste -sd, -)
-  export REFUSAL_FALLBACK_CHAIN
-  [ -n "$REFUSAL_FALLBACK_CHAIN" ] || export SENPI_NO_FALLBACK=1
-  echo "$(date -u +%FT%TZ) stripped OpenRouter rungs from inherited REFUSAL_FALLBACK_CHAIN" >> family.note
 fi
 date -u +%FT%TZ > started.at
 /srv/lanes/run_lane_rpc.py "$LANE" "$MODEL" "$THINK"

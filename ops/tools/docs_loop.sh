@@ -118,18 +118,19 @@ start_refresh() {
     echo "DOCS-PUBLISH-FAIL $lane: refresh not launched, its brief could not be built; next pass tries again"
     return
   fi
+  if { read -r st ts _ < "$L/fable.state"; } 2>/dev/null && [[ $st == down && $ts =~ ^[0-9]+$ ]]; then
+    age=$(( $(date +%s) - 10#$ts ))
+    if (( age >= 0 && age < 1800 )); then
+      rm -f "$B/$lane.remote.md"
+      return 0
+    fi
+  fi
   if ! { echo "refresh $now $lane" > "$LAUNCH.$$" && ln -T "$LAUNCH.$$" "$LAUNCH"; }; then
     rm -f "$LAUNCH.$$"
     echo "DOCS-PUBLISH-FAIL $lane: refresh not launched, $LAUNCH could not be created; next pass tries again"
     return
   fi
   rm -f "$LAUNCH.$$"
-  if { read -r st ts _ < "$L/fable.state"; } 2>/dev/null && [[ $st == down && $ts =~ ^[0-9]+$ ]]; then
-    age=$(( $(date +%s) - 10#$ts ))
-    if (( age >= 0 && age < 1800 )); then
-      model=openai/gpt-6.3-astra think=high
-    fi
-  fi
   res=$(LANE_HOST=$host WRITER_LANE=1 PROSE_WRITER_LANE=1 timeout 240 bash "$L/remote_lane.sh" "$lane" "$model" "$think" "$B/$lane.remote.md" "$B/DOCS-FABLE.template.md" 2>&1 </dev/null)
   rc=$?
   receipt=${res##*$'\n'}
