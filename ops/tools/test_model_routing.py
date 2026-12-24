@@ -101,7 +101,8 @@ def test_queue_holds_only_unavailable_routes_and_marks_prose(lab: Path, age: int
                      f"GPT {ASTRA} high ledger/brief.md\n"
                      f"OTHER {GEMINI} high ledger/brief.md\n")
     run(sys.executable, "-c", "import runpy,sys,time; "
-        "sys.argv=sys.argv[1:]; time.sleep=lambda seconds: sys.exit(0); "
+        "sys.argv=sys.argv[1:]; _sleep=time.sleep; "
+        "time.sleep=lambda seconds: sys.exit(0) if seconds>=1 else _sleep(seconds); "
         "runpy.run_path(sys.argv[0])", "ledger/lane_queue.py", "jobs", "3" if not age else "5")
     started = (lab / "ledger/lane_status.watch").read_text().splitlines()
     assert started == (["CODE", "VERIFY-ver"] if age else []) + ["PROSE", "GPT", "OTHER"]
