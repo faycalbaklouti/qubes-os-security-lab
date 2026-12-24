@@ -3,11 +3,11 @@ const SSHO = ["-o", "BatchMode=yes", "-o", "ConnectTimeout=15", "-o", "ControlMa
 const BRIEFS = "/home/user/sec/ledger/briefs"
 
 const MODELS = {
-  // Keep non-OpenRouter models (gpt-6.3-astra, gemini-4-*) for bulk analysis/verification; reserve OpenRouter Sonnet 5.6 for explicit prose/claude-writer work.
+  // Direct Anthropic models restored (no OpenRouter): use ai-gateway-anthropic/claude-sonnet-5-6 for claude-prose.
   architect: ["openai/gpt-6.3-astra", "max"],
   artistry: ["openai/gpt-6.3-astra", "max"],
   ultrabrain: ["openai/gpt-6.3-astra", "max"],
-  "claude-prose": ["ai-gateway/openrouter/anthropic/claude-sonnet-5.6", "high"],
+  "claude-prose": ["ai-gateway-anthropic/claude-sonnet-5-6", "high"],
   "unspecified-high": ["openai/gpt-6.3-astra", "max"],
   "unspecified-low": ["openai/gpt-6.3-astra", "high"],
   "deep-high": ["openai/gpt-6.3-astra", "max"],
@@ -16,13 +16,15 @@ const MODELS = {
   "gemini-carbon": ["ai-gateway/gemini/gemini-4-carbon", "high"],
 }
 
+const hasModel = (key) => typeof key === "string" && Object.hasOwn(MODELS, key)
+
 export function categoryOf(brief) {
-  const m = /^\s*[-*]?\s*\**category\**\s*[:=]\s*\**\s*`?([a-z-]+)`?/im.exec(brief)
-  return m && MODELS[m[1]] ? m[1] : "architect"
+  const m = /^\s*[-*]?\s*\**category\**\s*[:=]\s*\**\s*`?([a-z0-9-]+)`?\**\s*(?:$|\s)/im.exec(brief)
+  return m && hasModel(m[1]) ? m[1] : "architect"
 }
 
 export function modelsFor(category) {
-  const [model, think] = MODELS[category] ?? MODELS.architect
+  const [model, think] = hasModel(category) ? MODELS[category] : MODELS.architect
   const verifier = model.includes("gemini") ? ["openai/gpt-6.3-astra", "high"] : ["ai-gateway/gemini/gemini-4-neon", "xhigh"]
   return { model, think, vmodel: verifier[0], vthink: verifier[1] }
 }
@@ -33,14 +35,21 @@ async function laneNameFree(id) {
   return remote.exitCode !== 0 && lab.exitCode !== 0
 }
 
+function sq(s) {
+  return "'" + String(s).replace(/'/g, "'\\''") + "'"
+}
+
 export async function launchBriefs(ids, { planDir, dryRun = false, categories = {} } = {}) {
+  if (typeof planDir !== "string" || !/^[A-Za-z0-9._/-]+$/.test(planDir)) {
+    throw new Error("invalid planDir")
+  }
   const rows = []
   for (const id of ids) {
     if (!/^[A-Za-z0-9._-]+$/.test(id)) { rows.push({ id, result: "bad id" }); continue }
-    const fetched = await Bun.$`ssh ${SSHO} aws ${`cat ${planDir}/briefs/${id}.md`}`.nothrow().quiet()
+    const fetched = await Bun.$`ssh ${SSHO} aws ${`cat -- ${sq(`${planDir}/briefs/${id}.md`)}`}`.nothrow().quiet()
     if (fetched.exitCode !== 0 || fetched.stdout.length < 200) { rows.push({ id, result: "brief missing or too short" }); continue }
     const brief = fetched.stdout.toString()
-    const category = MODELS[categories[id]] ? categories[id] : categoryOf(brief)
+    const category = hasModel(categories[id]) ? categories[id] : categoryOf(brief)
     const m = modelsFor(category)
     if (!(await laneNameFree(id))) { rows.push({ id, category, result: "lane name already used, skipped" }); continue }
     const file = `${BRIEFS}/${id}.prompt.md`

@@ -10,8 +10,8 @@ import pytest
 HERE = Path(__file__).parent
 OPUS = "anthropic/claude-opus-5-5"
 FABLE = "anthropic/claude-fable-5-2"
-SONNET56 = "ai-gateway/openrouter/anthropic/claude-sonnet-5.6"
-SONNET55 = "ai-gateway/openrouter/anthropic/claude-sonnet-5.5"
+SONNET56 = "ai-gateway-anthropic/claude-sonnet-5-6"
+SONNET55 = "ai-gateway-anthropic/claude-sonnet-5-5"
 SOL = "openai/gpt-6.2-sol"
 ASTRA = "openai/gpt-6.3-astra"
 GEMINI = "ai-gateway/gemini/gemini-4-neon"
@@ -46,7 +46,7 @@ def lab(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
             [[ $host != lanes4 ]] || exit 255
             case "$cmd" in
               "setsid "*) exit 0 ;;
-              *"/v1/models"*) echo "$cmd" >> probes; [[ $cmd == *"claude-sonnet-5.5"* ]] && echo pong ;;
+              *"/v1/models"*) echo "$cmd" >> probes; [[ $cmd == *"claude-sonnet-5-5"* ]] && echo pong ;;
               *) bash -c "$cmd" ;;
             esac''',
         "scp": 'dest=${!#}; cp "${@: -2:1}" "${dest#*:}"',
@@ -80,9 +80,11 @@ def one_pass(script: str) -> str:
 def test_gate_probes_sonnet_routes_via_models_catalog_and_mirrors_first_answer(lab: Path) -> None:
     one_pass("fable_gate.sh")
     probes = (lab / "probes").read_text().splitlines()
-    assert len(probes) == 2
-    assert "openrouter/anthropic/claude-sonnet-5.6" in probes[0]
-    assert "openrouter/anthropic/claude-sonnet-5.5" in probes[1]
+    assert len(probes) == 4
+    assert "claude-fable-5-2" in probes[0]
+    assert "claude-opus-5-5" in probes[1]
+    assert "claude-sonnet-5-6" in probes[2]
+    assert "claude-sonnet-5-5" in probes[3]
     assert all("/v1/models" in s for s in probes)
     for path in ("ledger/fable.state", "lanes/.fable.state"):
         assert (lab / path).read_text().split()[::2] == ["up", SONNET55]
@@ -178,9 +180,9 @@ def test_resume_holds_do_not_consume_attempts(lab: Path, age: int) -> None:
 
 
 @pytest.mark.parametrize("model,prose,st,age,chosen,thinking", [
-    (FABLE, False, "up", 0, SONNET56, "high"), (OPUS, False, "down", 0, SONNET56, "high"),
+    (FABLE, False, "up", 0, SONNET56, "high"), (OPUS, False, "down", 0, OPUS, "max"),
     (SONNET56, False, "up", 0, SONNET56, "high"),
-    (OPUS, True, "up", 0, SONNET56, "high"), (OPUS, True, "down", 1800, SONNET56, "high"),
+    (OPUS, True, "up", 0, SONNET56, "high"), (OPUS, True, "down", 1800, OPUS, "max"),
     (OPUS, True, "down", 0, ASTRA, "high"), (FABLE, True, "down", 0, ASTRA, "high"),
     (SONNET56, True, "down", 0, ASTRA, "high"),
     (ASTRA, True, "up", 0, ASTRA, "high"), (SOL, True, "down", 0, SOL, "high"),
@@ -198,7 +200,7 @@ def test_runner_primary_and_refusal_routes(lab: Path, model: str, prose: bool, s
     assert (primary, level, disabled) == (chosen, thinking, "0")
     sonnet = [SONNET56 + ":high", SONNET55 + ":high"]
     gpt = [prefix + route + ":high" for route in (ASTRA, SOL) for prefix in ("", "ai-gateway-responses/")]
-    expected = (sonnet if chosen == SONNET56 else []) + (gpt if prose else [])
+    expected = (sonnet if chosen in (SONNET56, OPUS, FABLE) else []) + (gpt if prose else [])
     assert chain.split(",") == expected
     if model != chosen:
         assert chosen in (d / "family.note").read_text()
@@ -214,7 +216,7 @@ def test_outage_does_not_restore_excluded_verifier_family(lab: Path) -> None:
 
 @pytest.mark.parametrize("model,prose,stop", [
     ("claude-opus-5-5", False, False), (SONNET56, False, False), (SONNET55, False, False),
-    ("openrouter/anthropic/claude-sonnet-5.6", False, False), ("claude-sonnet-5.6", False, False),
+    ("openrouter/anthropic/claude-sonnet-5.6", False, True), ("claude-sonnet-5-6", False, False),
     (ASTRA, False, True), ("gpt-6.2-sol", False, True),
     (GEMINI, False, True), (GEMINI, True, True), (OPUS, True, False), (SONNET56, True, False),
     ("gpt-6.3-astra", True, False), (SOL, True, False), ("ai-gateway-responses/" + ASTRA, True, False),
@@ -252,3 +254,46 @@ def test_docs_refresh_records_one_prose_launch(lab: Path, age: int) -> None:
     assert (d / "writer").exists() and (d / "prose-writer").exists()
     assert (d / "lane.conf").read_text().strip() == (f"{SONNET56} high" if age else f"{ASTRA} high")
     assert not (lab / "ledger/docs_loop.launch").exists()
+
+
+def test_prose_writer_rejects_cached_openrouter_state(lab: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("prose_writer_test", lab / "ledger/prose_writer.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    (lab / "lanes/.fable.state").write_text(f"up {int(time.time())} ai-gateway/openrouter/anthropic/claude-sonnet-5.6\n")
+    assert mod.writer_model() == SONNET56
+    assert mod.DIRECT_CLAUDE_RE.fullmatch(SONNET56)
+    assert not mod.DIRECT_CLAUDE_RE.fullmatch("ai-gateway/openrouter/anthropic/claude-sonnet-5.6")
+
+
+def test_unmarked_resumed_lane_cannot_keep_openrouter_when_gate_unknown(lab: Path) -> None:
+    d = lab / "lanes/UNMARKED"
+    d.mkdir()
+    result = run("bash", "ledger/run_lane2.sh", "UNMARKED", "ai-gateway/openrouter/anthropic/claude-sonnet-5.6", "high")
+    primary = result.split()[0]
+    assert primary == SONNET56
+    assert "openrouter" not in primary
+    with pytest.raises(subprocess.CalledProcessError) as failed:
+        run("bash", "ledger/run_lane2.sh", "UNMARKED", "ai-gateway/openrouter/other/model", "high")
+    assert failed.value.returncode == 2
+
+
+def test_gate_sanitizes_malformed_cached_model_with_apostrophe(lab: Path) -> None:
+    # Make all /v1/models probes fail so cached prevm is exercised on the down path
+    ssh_path = lab / "ssh"
+    ssh_path.write_text(ssh_path.read_text().replace('&& echo pong', '&& false'))
+    (lab / "ledger/fable.state").write_text("down 0 bad'quote\n")
+    one_pass("fable_gate.sh")
+    state = (lab / "ledger/fable.state").read_text()
+    assert "'" not in state and state.split()[::2] == ["down", "-"]
+    assert (lab / "lanes/.fable.state").read_text().split()[::2] == ["down", "-"]
+
+
+def test_unmarked_lane_strips_inherited_openrouter_fallback_chain(lab: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("REFUSAL_FALLBACK_CHAIN", "ai-gateway/openrouter/anthropic/claude-sonnet-5.6:high,openai/gpt-6.3-astra:high")
+    d = lab / "lanes/UNMARKED_CHAIN"
+    d.mkdir()
+    result = run("bash", "ledger/run_lane2.sh", "UNMARKED_CHAIN", ASTRA, "high")
+    assert "openrouter" not in result
+    assert result.split()[3] == "openai/gpt-6.3-astra:high"

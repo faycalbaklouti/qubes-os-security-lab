@@ -16,8 +16,8 @@ chain_without() {
       *) norm="$norm $d" ;;
     esac
   done
-  # Keep non-OpenRouter models first to conserve OpenRouter balance; OpenRouter Sonnet 5.6 sits last.
-  for r in ai-gateway/gemini/gemini-4-neon:xhigh ai-gateway/gemini/gemini-4-carbon:high openai/gpt-6.3-astra:high openai/gpt-6.2-sol:high ai-gateway/openrouter/anthropic/claude-sonnet-5.6:high; do
+  # Direct Anthropic Sonnet 5.6 (no OpenRouter).
+  for r in ai-gateway/gemini/gemini-4-neon:xhigh ai-gateway/gemini/gemini-4-carbon:high openai/gpt-6.3-astra:high openai/gpt-6.2-sol:high ai-gateway-anthropic/claude-sonnet-5-6:high; do
     f=$(fam "$r")
     skip=0
     for d in $norm; do
@@ -78,7 +78,19 @@ if ! { read -r FST FTS FWM < /srv/lanes/.fable.state; } 2>/dev/null ||
    ! [[ $FTS =~ ^[0-9]+$ ]] || ! (( (age = $(date +%s) - 10#$FTS) >= 0 && age < 1800 )); then
   FST=unknown
 fi
-claude='^((ai-gateway-)?anthropic/|ai-gateway-bedrock/bedrock/(global\.)?anthropic\.|ai-gateway/openrouter/anthropic/|openrouter/anthropic/)?claude-(sonnet-5\.6|sonnet-5\.5|opus-5-5|fable-5-2)$'
+claude='^((ai-gateway-)?anthropic/|ai-gateway-bedrock/bedrock/(global\.)?anthropic\.)?claude-(sonnet-5-6|sonnet-5-5|opus-5-5|fable-5-2)$'
+# Never allow cached OpenRouter routes (even on unmarked resumed lanes when gate state is unknown).
+case "$MODEL" in
+  *openrouter*claude-sonnet-5.6*|*openrouter*claude-sonnet-5-6*)
+    echo "$(date -u +%FT%TZ) OpenRouter route $MODEL replaced with ai-gateway-anthropic/claude-sonnet-5-6" >> family.note
+    MODEL=ai-gateway-anthropic/claude-sonnet-5-6 ;;
+  *openrouter*claude-sonnet-5.5*|*openrouter*claude-sonnet-5-5*)
+    echo "$(date -u +%FT%TZ) OpenRouter route $MODEL replaced with ai-gateway-anthropic/claude-sonnet-5-5" >> family.note
+    MODEL=ai-gateway-anthropic/claude-sonnet-5-5 ;;
+  *openrouter*)
+    echo "Disallowed OpenRouter model: $MODEL" >> family.note
+    exit 2 ;;
+esac
 # Keep the queued model in lane.conf so each resume asks the gate again.
 if [[ $MODEL =~ $claude || ( ! -e writer && ! -e prose-writer && $MODEL == *claude* ) ]]; then
   queued=$MODEL
@@ -86,19 +98,18 @@ if [[ $MODEL =~ $claude || ( ! -e writer && ! -e prose-writer && $MODEL == *clau
     MODEL=openai/gpt-6.3-astra
     THINK=high
   elif [[ $FST == up && $FWM == */* && $FWM =~ $claude &&
-          ( $MODEL == *claude-fable* || $MODEL == *claude-opus-5-5* || ( $MODEL == *claude-sonnet-5.* && $FWM == *claude-sonnet-5.* ) ) ]]; then
+          ( $MODEL == *claude-fable* || $MODEL == *claude-opus-5-5* || ( $MODEL == *claude-sonnet-5-* && $FWM == *claude-sonnet-5-* ) ) ]]; then
     MODEL=$FWM
     [ "$THINK" != max ] || THINK=high
-  elif [[ $MODEL == *claude-fable* || $MODEL == *claude-opus-5-5* ]]; then
-    MODEL=ai-gateway/openrouter/anthropic/claude-sonnet-5.6
-    [ "$THINK" != max ] || THINK=high
+  elif [[ $FST == up && $FWM == */* && $FWM =~ $claude ]]; then
+    MODEL=$FWM
   fi
   if [ "$MODEL" != "$queued" ]; then
     echo "$(date -u +%FT%TZ) writer model $queued -> $MODEL (writer gate: $FST)" >> family.note
   fi
 fi
 if [ -e writer ] || [ -e prose-writer ]; then
-  sonnet=ai-gateway/openrouter/anthropic/claude-sonnet-5.6:high,ai-gateway/openrouter/anthropic/claude-sonnet-5.5:high
+  sonnet=ai-gateway-anthropic/claude-sonnet-5-6:high,ai-gateway-anthropic/claude-sonnet-5-5:high
   gpt=openai/gpt-6.3-astra:high,ai-gateway-responses/openai/gpt-6.3-astra:high,openai/gpt-6.2-sol:high,ai-gateway-responses/openai/gpt-6.2-sol:high
   unset SENPI_NO_FALLBACK
   if [[ $MODEL =~ $claude ]]; then
@@ -121,6 +132,12 @@ elif [[ ${SENPI_NO_FALLBACK:-0} != 1 && ( $FST == down || ( $FST == up && $FWM !
   export REFUSAL_FALLBACK_CHAIN
   [ -n "$REFUSAL_FALLBACK_CHAIN" ] || export SENPI_NO_FALLBACK=1
   echo "$(date -u +%FT%TZ) writer gate $FST: refusal fallback chain without $omit: $REFUSAL_FALLBACK_CHAIN" >> family.note
+fi
+if [ -n "${REFUSAL_FALLBACK_CHAIN:-}" ] && [[ $REFUSAL_FALLBACK_CHAIN == *openrouter* ]]; then
+  REFUSAL_FALLBACK_CHAIN=$(echo "$REFUSAL_FALLBACK_CHAIN" | tr ',' '\n' | grep -vi 'openrouter' | paste -sd, -)
+  export REFUSAL_FALLBACK_CHAIN
+  [ -n "$REFUSAL_FALLBACK_CHAIN" ] || export SENPI_NO_FALLBACK=1
+  echo "$(date -u +%FT%TZ) stripped OpenRouter rungs from inherited REFUSAL_FALLBACK_CHAIN" >> family.note
 fi
 date -u +%FT%TZ > started.at
 /srv/lanes/run_lane_rpc.py "$LANE" "$MODEL" "$THINK"

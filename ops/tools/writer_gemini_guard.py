@@ -7,9 +7,8 @@ import time
 
 
 def allowed(model: str, prose: bool) -> bool:
-    if re.fullmatch(r'(?:(?:ai-gateway-)?anthropic/|ai-gateway-bedrock/bedrock/(?:global\.)?anthropic\.|'
-                    r'(?:ai-gateway/)?openrouter/anthropic/)?'
-                    r'claude-(?:sonnet-5\.6|sonnet-5\.5|opus-5-5|fable-5-2)', model):
+    if re.fullmatch(r'(?:(?:ai-gateway-)?anthropic/|ai-gateway-bedrock/bedrock/(?:global\.)?anthropic\.)?'
+                    r'claude-(?:sonnet-5-6|sonnet-5-5|opus-5-5|fable-5-2)', model):
         return True
     return prose and re.fullmatch(r'(?:(?:ai-gateway-responses/)?openai/)?gpt-(?:6\.3-astra|6\.2-sol)', model) is not None
 

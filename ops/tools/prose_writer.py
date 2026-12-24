@@ -4,6 +4,7 @@ fact sheet, the final diff or commit message and example texts from the target r
 import argparse
 import json
 import os
+import re
 import select
 import shutil
 import signal
@@ -15,19 +16,23 @@ OMO = '/root/.omo/binary-runtime/5.1.160/omo'
 AGENT_DIR = '/srv/lanes/writer-agent'  # symlinks to the credentials and settings, without AGENTS.md or our skills
 CARD = '/srv/lanes/WRITER-CARD.md'
 WORK = '/srv/prose-writer'  # outside /srv/lanes, so no project AGENTS.md is found above the working folder
-CHAIN = 'ai-gateway/openrouter/anthropic/claude-sonnet-5.6:high,ai-gateway/openrouter/anthropic/claude-sonnet-5.5:high'
+CHAIN = 'ai-gateway-anthropic/claude-sonnet-5-6:high,ai-gateway-anthropic/claude-sonnet-5-5:high,anthropic/claude-opus-5-5:max'
 KIND_TEXT = {'pr-body': 'the description of a pull request', 'issue': 'an issue', 'reply': 'a reply or comment in a thread',
              'mail': 'a mailing-list mail', 'commit-msg': 'a commit message'}
+DIRECT_CLAUDE_RE = re.compile(
+    r'^(?:(?:ai-gateway-)?anthropic/|ai-gateway-bedrock/bedrock/(?:global\.)?anthropic\.)?'
+    r'claude-(?:sonnet-5-6|sonnet-5-5|opus-5-5|fable-5-2)$'
+)
 
 
 def writer_model():
     try:
         state, stamp, model = open('/srv/lanes/.fable.state').read().split()[:3]
-        if state == 'up' and time.time() - float(stamp) < 1800:
+        if state == 'up' and time.time() - float(stamp) < 1800 and DIRECT_CLAUDE_RE.fullmatch(model):
             return model
     except (OSError, ValueError):
         pass
-    return 'ai-gateway/openrouter/anthropic/claude-sonnet-5.6'
+    return 'ai-gateway-anthropic/claude-sonnet-5-6'
 
 
 def run_writer(route, thinking, prompt_path, work, env):
@@ -58,8 +63,14 @@ def run_writer(route, thinking, prompt_path, work, env):
             if msg.get('stopReason') == 'error':
                 error = msg.get('errorMessage') or 'provider error'
                 continue
-            if msg.get('model') and msg['model'] not in models:
-                models.append(msg['model'])
+            m_id = (msg.get('model') or '').strip()
+            prov = (msg.get('provider') or '').strip()
+            if prov and (not m_id or not m_id.startswith(prov + '/')):
+                m_id = f'{prov}/{m_id}' if m_id else f'{prov}/<missing>'
+            if not m_id:
+                m_id = '<missing>'
+            if m_id not in models:
+                models.append(m_id)
             parts = [c.get('text', '') for c in msg.get('content') or [] if isinstance(c, dict) and c.get('type') == 'text']
             if any(p.strip() for p in parts):
                 text = '\n'.join(parts).strip()
@@ -105,14 +116,14 @@ def main():
     env = {**os.environ, 'OMO_CODING_AGENT_DIR': AGENT_DIR, 'REFUSAL_FALLBACK_CHAIN': CHAIN, 'TMPDIR': os.path.join(work, 'tmp')}
     # A one-shot run ends at its first provider error. The gateway sometimes routes Claude to a cloud project without the model
     # ("404 Publisher model ... not found", 16 Dec: issues 11325 and 11351 failed 19 times each), so retry on the other route.
-    alt = ('ai-gateway/openrouter/anthropic/claude-sonnet-5.5'
-           if '5.6' in model else 'ai-gateway/openrouter/anthropic/claude-sonnet-5.6')
+    alt = ('ai-gateway-anthropic/claude-sonnet-5-5'
+           if '5-6' in model or '5.6' in model else 'ai-gateway-anthropic/claude-sonnet-5-6')
     for attempt, route in enumerate([model, alt, model, alt]):
         text, models, error = run_writer(route, args.thinking, prompt_path, work, env)
         if text or 'Cyber safeguards' in error:
             break
         print(f'WRITER-RETRY {args.item}: attempt {attempt + 1} on {route} gave no text ({error[:120] or "no error"})', flush=True)
-    if not text or any('claude' not in m for m in models):
+    if not text or not models or any(not DIRECT_CLAUDE_RE.fullmatch(m) for m in models):
         reason = 'refused by the model\'s cyber safeguards' if 'Cyber safeguards' in error else f'no text ({error[:160] or "no error"})'
         print(f'WRITER-FAILED {args.item}: {reason}; models {", ".join(models) or "none"}', flush=True)
         sys.exit(4 if 'Cyber safeguards' in error else 3)
