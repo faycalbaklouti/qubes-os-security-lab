@@ -1,4 +1,6 @@
-# Xen per-file audit: 22 December 2026
+# Xen per-file audit: 24 December 2026
+
+By 24 December 2026, the Xen audit had filed five verified reports in QubesOS/qubes-issues and finished cross-family routing for all 45 remaining triage rows. Eight finalized Xen mails are staged but unsent.
 
 The audit finished its first pass over all guest-reachable and dom0-class chunks in scope across both Xen trees. By 17:35 UTC on 22 December 2026, all 1,226 leads had source verdicts and 27 still needed lab retries.
 
@@ -129,7 +131,7 @@ Four proof summaries are public at tracker commit `95a4a5e8b8a4561424601d91434b1
 
 All four notification drafts for `security@xenproject.org` went through review. The revised drafts link to the published proofs and request no embargo. They remain staged and unsent while Proton requires a CAPTCHA.
 
-The remaining lab retries are waiting for the test host to recover. Reporting decisions for Batches 5 to 12 still need independent technical review. Any remaining live checks need the test host, and any resulting mail is also subject to the Proton CAPTCHA block.
+The remaining lab retries still need a working test host.
 
 Separate Qubes fixes from the wider audit have merged. They are not fixes for the four Xen reports.
 
@@ -146,6 +148,31 @@ Separate Qubes fixes from the wider audit have merged. They are not fixes for th
 [b4-taa]: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/95a4a5e8b8a4561424601d91434b1f2c2c580177/proofs/xenproject__xen__taa-tsx-unpriv-mmio-smt-off/README.md
 [b4-11448]: https://github.com/QubesOS/qubes-issues/issues/11448
 [b4-11449]: https://github.com/QubesOS/qubes-issues/issues/11449
+
+### Reporting status on 24 December 2026
+
+The audit filed five verified reports in QubesOS/qubes-issues, including the two Batch 4 issues above.
+
+| Qubes issue | Title tag | Priority label |
+|---|---|---|
+| [QubesOS/qubes-issues#11448][b4-11448] | `[sec:mid]` | `P: default` |
+| [QubesOS/qubes-issues#11449][b4-11449] | `[sec:low]` | `P: minor` |
+| [QubesOS/qubes-issues#11450][xen-11450] | `[sec:low]` | `P: minor` |
+| [QubesOS/qubes-issues#11451][xen-11451] | `[sec:low]` | `P: minor` |
+| [QubesOS/qubes-issues#11452][xen-11452] | `[sec:low]` | `P: minor` |
+
+Tracker commit `95a4a5e8b` contains the four Batch 4 proof summaries above. Commit `475dac60d` contains the [Batch 7][b7-proof] and [Batch 12][b12-proof] proof summaries. The [xenoprof build-option proof][xenoprof-proof] was already public.
+
+Cross-family reviewers finished routing 45/45 rows from B5 through B12 (`0ff400fe9`). Routing records where a report belongs, not whether anyone sent it or shipped a fix. All 17 non-security tracker notes are public in [the companion notes](xen-per-file-2026-12-notes.md) at `279024b3d`.
+
+The audit finalized eight mails: four Batch 4 reports to `security@xenproject.org` and four patchless B5 through B12 reports to `xen-devel`. All eight await Proton CAPTCHA resolution. None went out.
+
+[xen-11450]: https://github.com/QubesOS/qubes-issues/issues/11450
+[xen-11451]: https://github.com/QubesOS/qubes-issues/issues/11451
+[xen-11452]: https://github.com/QubesOS/qubes-issues/issues/11452
+[b7-proof]: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/475dac60de6ffdffb2a8ab00de91039183d9ee96/proofs/xenproject__xen__pirq-msi-list-race/README.md
+[b12-proof]: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/475dac60de6ffdffb2a8ab00de91039183d9ee96/proofs/xenproject__xen__libxl-disk-cd-eject-uaf/README.md
+[xenoprof-proof]: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/1d6342d6687c7fdc95faac43b52794d3b74d147b/proofs/QubesOS__qubes-vmm-xen__xenoprof-build-option/README.md
 
 ## Companion notes and test results
 
@@ -183,7 +210,11 @@ Opus is Claude Opus 5.5. Neon is Gemini 4 Neon. Carbon is Gemini 4 Carbon. Astra
 | Report plan and prose review | Neon |
 | B4 proof summaries and notification drafts | Sol, with earlier evidence and review credited on each proof page |
 | B4 reporting status refresh | Sol |
+| B5 to B12 cross-family routing review | Neon |
+| B7 and B12 proof summaries | Sol, with earlier evidence and review credited on each proof page |
+| Companion non-security notes | Sol |
+| 24 December reporting update | Sol |
 
 </details>
 
-Written with AI assistance: GPT-6.2 Sol updated reporting status from records by Claude Opus 5.5, Gemini 4 Neon, Gemini 4 Carbon and GPT 6.3 Astra, without new lab tests or human review.
+Written with AI assistance: GPT 6.2 Sol used records by Claude Opus 5.5, Gemini 4 Neon, Gemini 4 Carbon and GPT 6.3 Astra, with no new lab tests or human review.
