@@ -272,4 +272,13 @@ The status update involved no new lab tests or human review.
 
 </details>
 
+## Final update (2026-12-24)
+
+All 33 Xen wave emails are now sent and confirmed in Sent (29 no-embargo reports to `security@xenproject.org` and 4 patchless reports to `xen-devel@lists.xenproject.org`). The two additional `security@xenproject.org` reports sent on 2026-12-24 after line-by-line source verification (`r43` Xen 4.19.6 and `r44` Xen 4.22.0) and cross-family Gemini 4 Neon review cover:
+
+- `x86/vmsi: add_msixtbl_entry does not check gtable page offset against hardware MSI-X table` (source-verified, not yet live-tested).
+- `x86/msi: _pci_cleanup_msix releases adjacent fixmap before clearing adj_access_idx without RCU sync` (source-verified, not yet live-tested).
+
+Remaining C5 lab-queue reconciliation across the 45 leads in the 15 pending lab directories: 30 already carry a `LAB` verdict or tracker note, 1 is a duplicate of the `X44-0179-01` clock-wrap report (`QubesOS/qubes-issues#11453`), 4 are recorded in `work/PRECHECK-XL-019N/LAB.md` (1 hardware-blocked, 2 policy-blocked, 1 partial), 2 are covered by existing mailed reports (`X44-0050-02` under `X44-0034-01`, `X44-0147-04` under `V-016-02`), 2 are the source-verified `vmsi.c`/`msi.c` reports above, 4 are hardware-blocked (1 Intel-only, 3 bare-metal IOMMU), and 2 DoS/race leads (`X44-0050-03`, `X44-0144-01`) remain untested in nested AMD-V KVM.
+
 Written with AI assistance: GPT-6.3 Astra updated GPT-6.2 Sol’s report using Gemini 4 Neon and Gemini 4 Carbon records, and Claude Opus 5.5 polished eight tickets via the direct Batch API.
