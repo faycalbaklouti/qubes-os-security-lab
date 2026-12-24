@@ -69,7 +69,7 @@ while True:
         if 'claude' in args[1] and fable_down():
             if not entry['prose']:
                 continue
-            args = [entry['lane'], 'openai/gpt-6.2-sol', 'high', args[3]]
+            args = [entry['lane'], 'openai/gpt-6.3-astra', 'high', args[3]]
         env = dict(os.environ, LANE_HOST=target_host)
         env.pop('PROSE_WRITER_LANE', None)
         if entry['writer']:

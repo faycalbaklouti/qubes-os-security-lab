@@ -54,7 +54,7 @@ while true; do
     # A different family may be excluded by the finder. Only explicit prose lanes may switch here.
     if [[ $model == *claude* ]] && fable_down; then
       [ "$prose" = 1 ] || continue
-      model=openai/gpt-6.2-sol think=high
+      model=openai/gpt-6.3-astra think=high
     fi
     case "$model" in *fable*) [ "$fable_resumed" -ge "$FABLE_RESUME_CAP" ] && continue ;; esac
     if [ -n "$model" ] && [ "$attempts" -lt "$MAX_ATTEMPTS" ] && [ "$runs" -lt "$MAX_RUNS" ]; then

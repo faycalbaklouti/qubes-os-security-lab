@@ -7,7 +7,9 @@ import time
 
 
 def allowed(model: str, prose: bool) -> bool:
-    if model.rsplit('/', 1)[-1].startswith('claude-'):
+    if re.fullmatch(r'(?:(?:ai-gateway-)?anthropic/|ai-gateway-bedrock/bedrock/(?:global\.)?anthropic\.|'
+                    r'(?:ai-gateway/)?openrouter/anthropic/)?'
+                    r'claude-(?:sonnet-5\.6|sonnet-5\.5|opus-5-5|fable-5-2)', model):
         return True
     return prose and re.fullmatch(r'(?:(?:ai-gateway-responses/)?openai/)?gpt-(?:6\.3-astra|6\.2-sol)', model) is not None
 
@@ -24,6 +26,10 @@ def assistant_messages(path, tail_bytes):
             except ValueError:
                 continue
             if m.get('role') == 'assistant' and m.get('stopReason') != 'error':
+                model = m.get('model') or ''
+                provider = m.get('provider')
+                if provider and not model.startswith(provider + '/'):
+                    m['model'] = f'{provider}/{model}'
                 yield m
 
 

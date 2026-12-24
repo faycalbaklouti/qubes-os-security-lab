@@ -11,11 +11,11 @@ import subprocess
 import sys
 import time
 
-OMO = '/root/.omo/binary-runtime/5.1.107/omo'
+OMO = '/root/.omo/binary-runtime/5.1.160/omo'
 AGENT_DIR = '/srv/lanes/writer-agent'  # symlinks to the credentials and settings, without AGENTS.md or our skills
 CARD = '/srv/lanes/WRITER-CARD.md'
 WORK = '/srv/prose-writer'  # outside /srv/lanes, so no project AGENTS.md is found above the working folder
-CHAIN = 'anthropic/claude-opus-5-5:max,ai-gateway-anthropic/claude-opus-5-5:max'
+CHAIN = 'ai-gateway/openrouter/anthropic/claude-sonnet-5.6:high,ai-gateway/openrouter/anthropic/claude-sonnet-5.5:high'
 KIND_TEXT = {'pr-body': 'the description of a pull request', 'issue': 'an issue', 'reply': 'a reply or comment in a thread',
              'mail': 'a mailing-list mail', 'commit-msg': 'a commit message'}
 
@@ -27,7 +27,7 @@ def writer_model():
             return model
     except (OSError, ValueError):
         pass
-    return 'anthropic/claude-opus-5-5'
+    return 'ai-gateway/openrouter/anthropic/claude-sonnet-5.6'
 
 
 def run_writer(route, thinking, prompt_path, work, env):
@@ -105,7 +105,9 @@ def main():
     env = {**os.environ, 'OMO_CODING_AGENT_DIR': AGENT_DIR, 'REFUSAL_FALLBACK_CHAIN': CHAIN, 'TMPDIR': os.path.join(work, 'tmp')}
     # A one-shot run ends at its first provider error. The gateway sometimes routes Claude to a cloud project without the model
     # ("404 Publisher model ... not found", 16 Dec: issues 11325 and 11351 failed 19 times each), so retry on the other route.
-    for attempt, route in enumerate([model, 'ai-gateway-anthropic/claude-opus-5-5', model, 'ai-gateway-anthropic/claude-opus-5-5']):
+    alt = ('ai-gateway/openrouter/anthropic/claude-sonnet-5.5'
+           if '5.6' in model else 'ai-gateway/openrouter/anthropic/claude-sonnet-5.6')
+    for attempt, route in enumerate([model, alt, model, alt]):
         text, models, error = run_writer(route, args.thinking, prompt_path, work, env)
         if text or 'Cyber safeguards' in error:
             break

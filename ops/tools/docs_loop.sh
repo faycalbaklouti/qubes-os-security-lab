@@ -74,7 +74,7 @@ read_inputs() {
 # Dec never started: none reached lane_hosts.map). A refresh that doesn't start is reported under DOCS-PUBLISH-FAIL,
 # which the docs monitor's filter matches; the next pass tries again unless the launch may have started the lane.
 start_refresh() {
-  local pending watch line lines unrec= mark lane since res rc receipt host=aws2 model=anthropic/claude-fable-5-2 think=max
+  local pending watch line lines unrec= mark lane since res rc receipt host=aws2 model=ai-gateway/openrouter/anthropic/claude-sonnet-5.6 think=high
   local st ts age
   pending=$(lab_lanes "$rw_lanes" '[ "$s" != done ]') || {
     echo "DOCS-PUBLISH-FAIL DOCS-REFRESH: refresh due but not launched, the lab status check failed (exit $?); next pass tries again"
@@ -127,7 +127,7 @@ start_refresh() {
   if { read -r st ts _ < "$L/fable.state"; } 2>/dev/null && [[ $st == down && $ts =~ ^[0-9]+$ ]]; then
     age=$(( $(date +%s) - 10#$ts ))
     if (( age >= 0 && age < 1800 )); then
-      model=openai/gpt-6.2-sol think=high
+      model=openai/gpt-6.3-astra think=high
     fi
   fi
   res=$(LANE_HOST=$host WRITER_LANE=1 PROSE_WRITER_LANE=1 timeout 240 bash "$L/remote_lane.sh" "$lane" "$model" "$think" "$B/$lane.remote.md" "$B/DOCS-FABLE.template.md" 2>&1 </dev/null)

@@ -10,6 +10,8 @@ import pytest
 HERE = Path(__file__).parent
 OPUS = "anthropic/claude-opus-5-5"
 FABLE = "anthropic/claude-fable-5-2"
+SONNET56 = "ai-gateway/openrouter/anthropic/claude-sonnet-5.6"
+SONNET55 = "ai-gateway/openrouter/anthropic/claude-sonnet-5.5"
 SOL = "openai/gpt-6.2-sol"
 ASTRA = "openai/gpt-6.3-astra"
 GEMINI = "ai-gateway/gemini/gemini-4-neon"
@@ -44,7 +46,7 @@ def lab(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
             [[ $host != lanes4 ]] || exit 255
             case "$cmd" in
               "setsid "*) exit 0 ;;
-              "cd /tmp "*) echo "$cmd" >> probes; [[ $cmd == *" --model ai-gateway-anthropic/"* ]] && echo pong ;;
+              *"/v1/models"*) echo "$cmd" >> probes; [[ $cmd == *"claude-sonnet-5.5"* ]] && echo pong ;;
               *) bash -c "$cmd" ;;
             esac''',
         "scp": 'dest=${!#}; cp "${@: -2:1}" "${dest#*:}"',
@@ -61,8 +63,8 @@ def lab(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return tmp_path
 
 
-def gate(state: str, age: int = 0) -> None:
-    report = f"{state} {int(time.time()) - age} {OPUS}\n"
+def gate(state: str, age: int = 0, model: str = SONNET56) -> None:
+    report = f"{state} {int(time.time()) - age} {model}\n"
     Path("ledger/fable.state").write_text(report)
     Path("lanes/.fable.state").write_text(report)
 
@@ -75,23 +77,25 @@ def one_pass(script: str) -> str:
     return run("bash", "-c", 'sleep() { exit 0; }; source "$1"', "test", "ledger/" + script)
 
 
-def test_gate_probes_opus_routes_and_mirrors_first_answer(lab: Path) -> None:
+def test_gate_probes_sonnet_routes_via_models_catalog_and_mirrors_first_answer(lab: Path) -> None:
     one_pass("fable_gate.sh")
     probes = (lab / "probes").read_text().splitlines()
-    assert [s.split("--model ")[1].split()[0] for s in probes] == [OPUS, "ai-gateway-" + OPUS]
-    assert all("OMO_REFUSAL_FALLBACK=0" in s and "--no-model-fallback" in s for s in probes)
+    assert len(probes) == 2
+    assert "openrouter/anthropic/claude-sonnet-5.6" in probes[0]
+    assert "openrouter/anthropic/claude-sonnet-5.5" in probes[1]
+    assert all("/v1/models" in s for s in probes)
     for path in ("ledger/fable.state", "lanes/.fable.state"):
-        assert (lab / path).read_text().split()[::2] == ["up", "ai-gateway-" + OPUS]
+        assert (lab / path).read_text().split()[::2] == ["up", SONNET55]
 
 
 @pytest.mark.parametrize("age", [0, 1800])
 def test_queue_holds_only_unavailable_routes_and_marks_prose(lab: Path, age: int) -> None:
     gate("down", age)
     queue = lab / "jobs"
-    queue.write_text(f"CODE {OPUS} max ledger/brief.md writer\n"
+    queue.write_text(f"CODE {SONNET56} high ledger/brief.md writer\n"
                      f"VERIFY-ver {FABLE} max ledger/brief.md\n"
-                     f"PROSE {OPUS} max ledger/brief.md prose-writer\n"
-                     f"WAIT {SOL} high ledger/brief.md prose-writer after=CODE\n"
+                     f"PROSE {SONNET56} high ledger/brief.md prose-writer\n"
+                     f"WAIT {ASTRA} high ledger/brief.md prose-writer after=CODE\n"
                      f"GPT {ASTRA} high ledger/brief.md\n"
                      f"OTHER {GEMINI} high ledger/brief.md\n")
     run(sys.executable, "-c", "import runpy,sys,time; "
@@ -101,7 +105,7 @@ def test_queue_holds_only_unavailable_routes_and_marks_prose(lab: Path, age: int
     assert started == (["CODE", "VERIFY-ver"] if age else []) + ["PROSE", "GPT", "OTHER"]
     prose = lab / "lanes/PROSE"
     assert (prose / "writer").exists() and (prose / "prose-writer").exists()
-    assert (prose / "lane.conf").read_text().strip() == (f"{OPUS} max" if age else f"{SOL} high")
+    assert (prose / "lane.conf").read_text().strip() == (f"{SONNET56} high" if age else f"{ASTRA} high")
     assert not (lab / "lanes/GPT/writer").exists()
     if age:
         assert (lab / "lanes/CODE/writer").exists() and not (lab / "lanes/CODE/prose-writer").exists()
@@ -165,7 +169,7 @@ def test_resume_holds_do_not_consume_attempts(lab: Path, age: int) -> None:
         if lane == "TEXT":
             (d / "prose-writer").touch()
     one_pass("lane_exit_watch.sh")
-    expected = {f"GPT {ASTRA} high", f"GOOGLE {GEMINI} high", f"TEXT {FABLE if age else SOL} high"}
+    expected = {f"GPT {ASTRA} high", f"GOOGLE {GEMINI} high", f"TEXT {FABLE if age else ASTRA} high"}
     if age:
         expected.update({f"CODE {OPUS} high", f"CHECK-ver {FABLE} high", f"CHECK-XFAM {OPUS} high"})
     assert set((lab / "resumed").read_text().splitlines()) == expected
@@ -174,9 +178,11 @@ def test_resume_holds_do_not_consume_attempts(lab: Path, age: int) -> None:
 
 
 @pytest.mark.parametrize("model,prose,st,age,chosen,thinking", [
-    (FABLE, False, "up", 0, OPUS, "max"), (OPUS, False, "down", 0, OPUS, "max"),
-    (OPUS, True, "up", 0, OPUS, "max"), (OPUS, True, "down", 1800, OPUS, "max"),
-    (OPUS, True, "down", 0, SOL, "high"), (FABLE, True, "down", 0, SOL, "high"),
+    (FABLE, False, "up", 0, SONNET56, "high"), (OPUS, False, "down", 0, SONNET56, "high"),
+    (SONNET56, False, "up", 0, SONNET56, "high"),
+    (OPUS, True, "up", 0, SONNET56, "high"), (OPUS, True, "down", 1800, SONNET56, "high"),
+    (OPUS, True, "down", 0, ASTRA, "high"), (FABLE, True, "down", 0, ASTRA, "high"),
+    (SONNET56, True, "down", 0, ASTRA, "high"),
     (ASTRA, True, "up", 0, ASTRA, "high"), (SOL, True, "down", 0, SOL, "high"),
 ])
 def test_runner_primary_and_refusal_routes(lab: Path, model: str, prose: bool, st: str,
@@ -187,13 +193,12 @@ def test_runner_primary_and_refusal_routes(lab: Path, model: str, prose: bool, s
     (d / "writer").touch()
     if prose:
         (d / "prose-writer").touch()
-    result = run("bash", "ledger/run_lane2.sh", "JOB", model, "high" if model in {ASTRA, SOL} else "max")
+    result = run("bash", "ledger/run_lane2.sh", "JOB", model, "high" if model in {ASTRA, SOL, SONNET56} else "max")
     primary, level, disabled, chain = result.split()
     assert (primary, level, disabled) == (chosen, thinking, "0")
-    claude = [OPUS + ":max", "ai-gateway-" + OPUS + ":max",
-              "ai-gateway-bedrock/bedrock/global.anthropic.claude-opus-5-5:max"]
+    sonnet = [SONNET56 + ":high", SONNET55 + ":high"]
     gpt = [prefix + route + ":high" for route in (ASTRA, SOL) for prefix in ("", "ai-gateway-responses/")]
-    expected = (claude if chosen == OPUS else []) + (gpt if prose else ["ai-gateway-" + FABLE + ":max"])
+    expected = (sonnet if chosen == SONNET56 else []) + (gpt if prose else [])
     assert chain.split(",") == expected
     if model != chosen:
         assert chosen in (d / "family.note").read_text()
@@ -203,13 +208,15 @@ def test_outage_does_not_restore_excluded_verifier_family(lab: Path) -> None:
     gate("down")
     d = lab / "lanes/VERIFY"
     d.mkdir()
-    (d / "exclude_family").write_text("google\n")
+    (d / "exclude_family").write_text("google\nopenai\n")
     assert run("bash", "ledger/run_lane2.sh", "VERIFY", ASTRA, "high").split() == [ASTRA, "high", "1"]
 
 
 @pytest.mark.parametrize("model,prose,stop", [
-    ("claude-opus-5-5", False, False), (ASTRA, False, True), ("gpt-6.2-sol", False, True),
-    (GEMINI, False, True), (GEMINI, True, True), (OPUS, True, False),
+    ("claude-opus-5-5", False, False), (SONNET56, False, False), (SONNET55, False, False),
+    ("openrouter/anthropic/claude-sonnet-5.6", False, False), ("claude-sonnet-5.6", False, False),
+    (ASTRA, False, True), ("gpt-6.2-sol", False, True),
+    (GEMINI, False, True), (GEMINI, True, True), (OPUS, True, False), (SONNET56, True, False),
     ("gpt-6.3-astra", True, False), (SOL, True, False), ("ai-gateway-responses/" + ASTRA, True, False),
     ("gpt-6.2-sol-preview", True, True), ("other", True, True), ("gpt-6x3-astra", True, True),
 ])
@@ -220,7 +227,7 @@ def test_guard_reports_only_the_disallowed_span(lab: Path, model: str, prose: bo
         (d / marker).touch()
     if prose:
         (d / "prose-writer").touch()
-    turns = [(GEMINI, "stop"), (ASTRA if prose else OPUS, "stop"), (model, "stop"), (GEMINI, "error")]
+    turns = [(GEMINI, "stop"), (ASTRA if prose else SONNET56, "stop"), (model, "stop"), (GEMINI, "error")]
     (d / "out.jsonl").write_text("".join(json.dumps({
         "type": "message_end", "message": {"role": "assistant", "model": route,
                                           "stopReason": reason, "timestamp": n * 1000}
@@ -235,7 +242,7 @@ def test_docs_refresh_records_one_prose_launch(lab: Path, age: int) -> None:
     (lab / "runs/OLD").mkdir()
     (lab / "runs/OLD/STATUS").write_text("done\n")
     (lab / "runs/OLD/PUBLISHED.md").touch()
-    (lab / "ledger/docs.queue").write_text(f"OLD {OPUS} max brief writer\n")
+    (lab / "ledger/docs.queue").write_text(f"OLD {SONNET56} high brief writer\n")
     (lab / "ledger/briefs").mkdir()
     for name in ("REMOTE-LANE-HEADER.md", "DOCS-REFRESH.template.md", "DOCS-FABLE.template.md"):
         (lab / "ledger/briefs" / name).touch()
@@ -243,5 +250,5 @@ def test_docs_refresh_records_one_prose_launch(lab: Path, age: int) -> None:
     _, _, lane = (lab / "ledger/docs_loop.state").read_text().split()
     d = lab / "lanes" / lane
     assert (d / "writer").exists() and (d / "prose-writer").exists()
-    assert (d / "lane.conf").read_text().strip() == (f"{FABLE} max" if age else f"{SOL} high")
+    assert (d / "lane.conf").read_text().strip() == (f"{SONNET56} high" if age else f"{ASTRA} high")
     assert not (lab / "ledger/docs_loop.launch").exists()

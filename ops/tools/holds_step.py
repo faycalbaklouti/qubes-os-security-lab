@@ -138,7 +138,7 @@ def ask_priority_judge(item, target, reason):
     for key, value in (('{NAME}', name), ('{TARGET}', target), ('{ITEM}', item), ('{REASON}', reason)):
         body = body.replace(key, value)
     open(brief, 'w').write(open(f'{L}/briefs/REMOTE-LANE-HEADER.md').read() + body)
-    out = subprocess.run(['bash', f'{L}/remote_lane.sh', name, 'anthropic/claude-opus-5-5', 'high', brief], capture_output=True, text=True,
+    out = subprocess.run(['bash', f'{L}/remote_lane.sh', name, 'ai-gateway/openrouter/anthropic/claude-sonnet-5.6', 'high', brief], capture_output=True, text=True,
                          timeout=240, env=dict(os.environ, WRITER_LANE='1', LANE_HOST='aws2'))
     return (out.stdout.strip().splitlines() or [out.stderr.strip()[:200]])[-1]
 
@@ -186,7 +186,7 @@ def proof_rewrites():
         note = f'{L}/briefs/RESUME-{lane}-proof-readme-auto.md'
         open(note, 'w').write(f"# {lane}: rewrite the held proof READMEs\n\n" + PROOF_REWRITE.format(
             items='\n'.join(f'- {i}' for i in items), lane=lane) + CLOSE)
-        out = subprocess.run(['bash', f'{L}/remote_resume.sh', lane, 'anthropic/claude-opus-5-5', 'high', note],
+        out = subprocess.run(['bash', f'{L}/remote_resume.sh', lane, 'ai-gateway/openrouter/anthropic/claude-sonnet-5.6', 'high', note],
                              capture_output=True, text=True, timeout=300, stdin=subprocess.DEVNULL)
         last = (out.stdout.strip().splitlines() or [out.stderr.strip()[:200]])[-1]
         if 'REMOTE-RESUMED' in last:
@@ -227,7 +227,7 @@ def main():
     for lane, items in found.get('lanes', {}).items():
         note = f'{L}/briefs/RESUME-{lane}-holds-auto.md'
         open(note, 'w').write(note_for(lane, items))
-        out = subprocess.run(['bash', f'{L}/remote_resume.sh', lane, 'anthropic/claude-opus-5-5', 'high', note],
+        out = subprocess.run(['bash', f'{L}/remote_resume.sh', lane, 'ai-gateway/openrouter/anthropic/claude-sonnet-5.6', 'high', note],
                              capture_output=True, text=True, timeout=300)
         last = (out.stdout.strip().splitlines() or [out.stderr.strip()[:200]])[-1]
         if 'REMOTE-RESUMED' in last:

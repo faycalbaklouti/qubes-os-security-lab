@@ -31,7 +31,7 @@ import sys
 BRIEFS = pathlib.Path(__file__).with_name('briefs')
 FINDER = ('ai-gateway/gemini/gemini-4-neon', 'xhigh')
 LAB = FINDER
-CLAUDE = ('anthropic/claude-opus-5-5', 'max')
+CLAUDE = ('ai-gateway/openrouter/anthropic/claude-sonnet-5.6', 'high')
 LAB_HOST = os.environ.get('XENWAVE_LAB_HOST', 'aws')
 RUNNER_HOST = os.environ.get('XENWAVE_RUNNER_HOST', 'aws2')
 RUNS = os.environ.get('XENWAVE_RUNS', '/srv/qubes-lab/runs/completion-20261212')

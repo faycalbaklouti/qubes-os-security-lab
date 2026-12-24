@@ -3,13 +3,15 @@ const SSHO = ["-o", "BatchMode=yes", "-o", "ConnectTimeout=15", "-o", "ControlMa
 const BRIEFS = "/home/user/sec/ledger/briefs"
 
 const MODELS = {
-  architect: ["anthropic/claude-fable-5-2", "max"],
-  artistry: ["anthropic/claude-fable-5-2", "max"],
-  ultrabrain: ["anthropic/claude-fable-5-2", "max"],
-  "unspecified-high": ["anthropic/claude-opus-5-5", "max"],
-  "unspecified-low": ["anthropic/claude-opus-5-5", "high"],
-  "deep-high": ["anthropic/claude-opus-5-5", "max"],
-  "deep-low": ["anthropic/claude-opus-5-5", "max"],
+  // Keep non-OpenRouter models (gpt-6.3-astra, gemini-4-*) for bulk analysis/verification; reserve OpenRouter Sonnet 5.6 for explicit prose/claude-writer work.
+  architect: ["openai/gpt-6.3-astra", "max"],
+  artistry: ["openai/gpt-6.3-astra", "max"],
+  ultrabrain: ["openai/gpt-6.3-astra", "max"],
+  "claude-prose": ["ai-gateway/openrouter/anthropic/claude-sonnet-5.6", "high"],
+  "unspecified-high": ["openai/gpt-6.3-astra", "max"],
+  "unspecified-low": ["openai/gpt-6.3-astra", "high"],
+  "deep-high": ["openai/gpt-6.3-astra", "max"],
+  "deep-low": ["openai/gpt-6.3-astra", "high"],
   "gemini-neon": ["ai-gateway/gemini/gemini-4-neon", "xhigh"],
   "gemini-carbon": ["ai-gateway/gemini/gemini-4-carbon", "high"],
 }
@@ -21,7 +23,7 @@ export function categoryOf(brief) {
 
 export function modelsFor(category) {
   const [model, think] = MODELS[category] ?? MODELS.architect
-  const verifier = model.includes("gemini") ? ["anthropic/claude-fable-5-2", "max"] : ["ai-gateway/gemini/gemini-4-neon", "xhigh"]
+  const verifier = model.includes("gemini") ? ["openai/gpt-6.3-astra", "high"] : ["ai-gateway/gemini/gemini-4-neon", "xhigh"]
   return { model, think, vmodel: verifier[0], vthink: verifier[1] }
 }
 

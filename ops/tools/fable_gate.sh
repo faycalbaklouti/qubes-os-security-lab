@@ -1,13 +1,14 @@
 #!/bin/bash
 # Writer gate. Writes "up|down <epoch> <writer model>" to ledger/fable.state and to each runner's /srv/lanes/.fable.state:
-# the first model in WRITERS that answers a probe with the model fallback off. run_lane2.sh starts lanes queued on Fable
-# on that model; lane_exit_watch.sh and lane_queue.py hold them while none answers (a state older than 30 min counts as
-# unknown). Put anthropic/claude-fable-5-2 back in front when access is unconstrained.
+# the first model in WRITERS available on the gateway (checked via zero-token /v1/models to conserve OpenRouter balance).
+# run_lane2.sh starts Claude writer lanes on that model; lane_exit_watch.sh and lane_queue.py hold non-prose Claude lanes
+# while none is available (a state older than 30 min counts as unknown).
 G=/home/user/sec/ledger/fable.state
 SSHO="-o BatchMode=yes -o ConnectTimeout=15 -o ControlMaster=no -o ControlPath=none"
-WRITERS="anthropic/claude-opus-5-5 ai-gateway-anthropic/claude-opus-5-5 ai-gateway-bedrock/bedrock/global.anthropic.claude-opus-5-5"
+WRITERS="ai-gateway/openrouter/anthropic/claude-sonnet-5.6 ai-gateway/openrouter/anthropic/claude-sonnet-5.5"
 probe() {
-  timeout 75 ssh -n $SSHO aws2 "cd /tmp && OMO_REFUSAL_FALLBACK=0 timeout 60 /root/.omo/binary-runtime/5.1.160/omo -p --no-session --no-tools --no-model-fallback --model $1 --thinking low 'Reply with the single word pong.' 2>/dev/null | tail -n 10" | grep -qi pong
+  local mid="${1#ai-gateway/}"
+  timeout 30 ssh -n $SSHO aws2 "python3 -c 'import json,os,urllib.request; k=json.load(open(\"/root/.omo/agent/auth.json\"))[\"ai-gateway\"][\"key\"]; d=json.loads(urllib.request.urlopen(urllib.request.Request(\"http://localhost:4002/v1/models\",headers={\"Authorization\":\"Bearer \"+k}),timeout=10).read().decode()); print(\"pong\" if any(m.get(\"id\")==\"$mid\" for m in d.get(\"data\",[])) else \"\")' 2>/dev/null" | grep -qi pong
 }
 { read -r prev _ prevm < "$G"; } 2>/dev/null || true
 # After a fall-back, require consecutive probes before moving back from a working route.

@@ -7,11 +7,25 @@ D=/srv/lanes/$LANE
 cd "$D" || exit 1
 fam() { case "$1" in *claude*) echo anthropic;; *gemini*) echo google;; *gpt*) echo openai;; *) echo other;; esac; }
 chain_without() {
-  local c="" r
-  for r in ai-gateway/gemini/gemini-4-neon:xhigh ai-gateway/gemini/gemini-4-carbon:high anthropic/claude-opus-5-5:max; do
-    case " $* " in *" $(fam "$r") "*) ;; *) c="${c:+$c,}$r" ;; esac
+  local norm="" d r f skip out=""
+  for d in "$@"; do
+    case "$d" in
+      gemini|google) norm="$norm google" ;;
+      claude|anthropic) norm="$norm anthropic" ;;
+      gpt|openai) norm="$norm openai" ;;
+      *) norm="$norm $d" ;;
+    esac
   done
-  echo "$c"
+  # Keep non-OpenRouter models first to conserve OpenRouter balance; OpenRouter Sonnet 5.6 sits last.
+  for r in ai-gateway/gemini/gemini-4-neon:xhigh ai-gateway/gemini/gemini-4-carbon:high openai/gpt-6.3-astra:high openai/gpt-6.2-sol:high ai-gateway/openrouter/anthropic/claude-sonnet-5.6:high; do
+    f=$(fam "$r")
+    skip=0
+    for d in $norm; do
+      [ "$f" = "$d" ] && skip=1
+    done
+    [ "$skip" = 0 ] && out="${out:+$out,}$r"
+  done
+  echo "$out"
 }
 apply_chain_without() {
   local dom="$1" why="$2" c
@@ -42,7 +56,7 @@ case "$LANE" in
         fi
         case "$DOM" in
           anthropic) NEW=ai-gateway/gemini/gemini-4-neon; NT=xhigh ;;
-          *) NEW=anthropic/claude-opus-5-5; NT=max ;;
+          *) NEW=openai/gpt-6.3-astra; NT=high ;;
         esac
         echo "$(date -u +%FT%TZ) verifier model $MODEL switched to $NEW: finder ${LANE%-ver} ran mostly on $DOM (refusal fallback)" >> family.note
         MODEL=$NEW
@@ -64,31 +78,34 @@ if ! { read -r FST FTS FWM < /srv/lanes/.fable.state; } 2>/dev/null ||
    ! [[ $FTS =~ ^[0-9]+$ ]] || ! (( (age = $(date +%s) - 10#$FTS) >= 0 && age < 1800 )); then
   FST=unknown
 fi
+claude='^((ai-gateway-)?anthropic/|ai-gateway-bedrock/bedrock/(global\.)?anthropic\.|ai-gateway/openrouter/anthropic/|openrouter/anthropic/)?claude-(sonnet-5\.6|sonnet-5\.5|opus-5-5|fable-5-2)$'
 # Keep the queued model in lane.conf so each resume asks the gate again.
-if [[ $MODEL == *claude* ]]; then
+if [[ $MODEL =~ $claude || ( ! -e writer && ! -e prose-writer && $MODEL == *claude* ) ]]; then
   queued=$MODEL
   if [[ $FST == down && -e prose-writer ]]; then
-    MODEL=openai/gpt-6.2-sol
+    MODEL=openai/gpt-6.3-astra
     THINK=high
-  elif [[ $FST == up && ( $MODEL == *claude-fable* || ( $MODEL == *claude-opus-5-5 && $FWM == */claude-opus-5-5 ) ) &&
-          $FWM =~ ^(ai-gateway-)?anthropic/claude-(opus-5-5|fable-5-2)$ ]]; then
+  elif [[ $FST == up && $FWM == */* && $FWM =~ $claude &&
+          ( $MODEL == *claude-fable* || $MODEL == *claude-opus-5-5* || ( $MODEL == *claude-sonnet-5.* && $FWM == *claude-sonnet-5.* ) ) ]]; then
     MODEL=$FWM
-  elif [[ $MODEL == *claude-fable* && $MODEL != *claude-fable-5-2 ]]; then
-    MODEL=anthropic/claude-opus-5-5
+    [ "$THINK" != max ] || THINK=high
+  elif [[ $MODEL == *claude-fable* || $MODEL == *claude-opus-5-5* ]]; then
+    MODEL=ai-gateway/openrouter/anthropic/claude-sonnet-5.6
+    [ "$THINK" != max ] || THINK=high
   fi
   if [ "$MODEL" != "$queued" ]; then
     echo "$(date -u +%FT%TZ) writer model $queued -> $MODEL (writer gate: $FST)" >> family.note
   fi
 fi
 if [ -e writer ] || [ -e prose-writer ]; then
-  opus=anthropic/claude-opus-5-5:max,ai-gateway-anthropic/claude-opus-5-5:max
+  sonnet=ai-gateway/openrouter/anthropic/claude-sonnet-5.6:high,ai-gateway/openrouter/anthropic/claude-sonnet-5.5:high
   gpt=openai/gpt-6.3-astra:high,ai-gateway-responses/openai/gpt-6.3-astra:high,openai/gpt-6.2-sol:high,ai-gateway-responses/openai/gpt-6.2-sol:high
   unset SENPI_NO_FALLBACK
-  if [[ ${MODEL##*/} == claude-* ]]; then
+  if [[ $MODEL =~ $claude ]]; then
     if [ -e prose-writer ]; then
-      export REFUSAL_FALLBACK_CHAIN="$opus,$gpt"
+      export REFUSAL_FALLBACK_CHAIN="$sonnet,$gpt"
     else
-      export REFUSAL_FALLBACK_CHAIN="$opus,ai-gateway-anthropic/claude-fable-5-2:max"
+      export REFUSAL_FALLBACK_CHAIN="$sonnet"
     fi
   elif [[ -e prose-writer && $MODEL =~ ^((ai-gateway-responses/)?openai/)?gpt-(6\.3-astra|6\.2-sol)$ ]]; then
     export REFUSAL_FALLBACK_CHAIN="$gpt"

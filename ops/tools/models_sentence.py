@@ -32,6 +32,8 @@ NAMES = [
     (re.compile(r'\bclaude[- ]opus[- ]5[-.]5\b|\bopus 5\.5\b', re.I), 'Claude Opus 5.5'),
     (re.compile(r'\bclaude[- ]fable[- ]5[-.]2\b|\bfable 5\.2\b', re.I), 'Claude Fable 5.2'),
     (re.compile(r'\bclaude[- ]fable[- ]5[-.]1\b|\bfable 5\.1\b', re.I), 'Claude Fable 5.1'),
+    (re.compile(r'\bclaude[- ]sonnet[- ]5[-.]6\b|\bsonnet 5\.6\b', re.I), 'Claude Sonnet 5.6'),
+    (re.compile(r'\bclaude[- ]sonnet[- ]5[-.]5\b|\bsonnet 5\.5\b', re.I), 'Claude Sonnet 5.5'),
     (re.compile(r'\bclaude[- ]sonnet[- ][\d.-]+\b|\bsonnet [\d.]+\b', re.I), 'Claude Sonnet'),
     (re.compile(r'\bgpt[- ]?6\.3[- ]astra\b', re.I), 'GPT 6.3 Astra'),
     (re.compile(r'\bgemini[- ]4[- ]neon\b', re.I), 'Gemini 4 Neon'),

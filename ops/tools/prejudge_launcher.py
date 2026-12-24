@@ -162,7 +162,7 @@ def launch(family, spec, header, stamp):
             continue
         path = f'{B}/{lane}.remote.md'
         open(path, 'w').write(header + template.replace('{ITEMS}', ', '.join(claimed)).replace('{LANE}', lane))
-        s = subprocess.run(['bash', f'{L}/remote_lane.sh', lane, 'anthropic/claude-opus-5-5', 'high', path],
+        s = subprocess.run(['bash', f'{L}/remote_lane.sh', lane, 'ai-gateway/openrouter/anthropic/claude-sonnet-5.6', 'high', path],
                            capture_output=True, text=True, timeout=240, env=dict(os.environ, WRITER_LANE='1', LANE_HOST=JUDGE_HOST))
         last = (s.stdout.strip().splitlines() or [s.stderr.strip()[:200]])[-1]
         if 'REMOTE-LANE-STARTED' not in last:
