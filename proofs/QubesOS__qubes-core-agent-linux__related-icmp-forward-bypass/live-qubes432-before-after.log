@@ -1,0 +1,86 @@
+=== LIVE NAT-translated forged RELATED ICMP across Qubes OS 4.3.2 test-fw ===
+IPA=10.137.0.94 IPB=10.137.0.95
+table ip qubes {
+	chain postrouting {
+		type nat hook postrouting priority srcnat; policy accept;
+		oifgroup 2 accept
+		oif "lo" accept
+		masquerade
+	}
+}
+net.ipv4.conf.all.rp_filter = 0
+--- test-fw conntrack BEFORE forged ICMP ---
+ipv4     2 udp      17 27 src=10.137.0.95 dst=198.51.100.99 sport=44444 dport=5353 [UNREPLIED] src=198.51.100.99 dst=198.51.100.1 sport=5353 dport=44444 mark=0 secctx=system_u:object_r:unlabeled_t:s0 zone=0 use=2
+SENT_NAT_ICMP 10.137.0.94 -> 198.51.100.1 (expecting NAT rewrite to 10.137.0.95 )
+--- test-fw forward & input counters AFTER forged ICMP ---
+table ip qubes {
+	chain forward {
+		type filter hook forward priority filter; policy accept;
+		jump custom-forward
+		ct state invalid counter packets 0 bytes 0 drop
+		ct state established,related accept
+		oifgroup 2 counter packets 0 bytes 0 drop
+	}
+}
+table ip qubes {
+	chain input {
+		type filter hook input priority filter; policy drop;
+		jump custom-input
+		ct state invalid counter packets 0 bytes 0 drop
+		iifgroup 2 udp dport 68 counter packets 0 bytes 0 drop
+		ct state established,related accept
+		iifgroup 2 meta l4proto icmp accept
+		iif "lo" accept
+		iifgroup 2 counter packets 0 bytes 0 reject with icmp host-prohibited
+		counter packets 0 bytes 0
+	}
+}
+--- test-vmb received ICMP log ---
+SENT_UDP_FLOW
+RECV_ICMP from=10.137.0.94 type=3 code=1 len=88 marker=True
+SNIFFER_DONE got=1
+
+=== COMPLETE LIVE PROOF (qvm-firewall DROP-ALL bypass + IPv6 + IPv4 fix BEFORE/AFTER) ===
+--- qvm-firewall test-vma (strict DROP-ALL) ---
+NO  ACTION  HOST  PROTOCOL  PORT(S)  SPECIAL TARGET  ICMP TYPE  EXPIRE  COMMENT
+0   drop    -     -         -        -               -          -       -
+IPA=10.137.0.19 IPB=10.137.0.20 | IP6A=fd09:24ef:4179::a89:13 IP6B=fd09:24ef:4179::a89:14
+CONTROL outbound ping from DROP-ALL test-vma to 198.51.100.1: [1 packets transmitted, 1 received, 0% packet loss, time 0ms
+rtt min/avg/max/mdev = 3.137/3.137/3.137/0.000 ms]
+CONTROL outbound ping from normal test-vmb to 198.51.100.1: [1 packets transmitted, 1 received, 0% packet loss, time 0ms
+rtt min/avg/max/mdev = 1.983/1.983/1.983/0.000 ms]
+--- BEFORE FIX (IPv4 with qvm-firewall DROP-ALL on test-vma) ---
+VMA_SENT_IPV4
+RECV_ICMP4 from=10.137.0.19 type=3 code=1 marker=True
+IPV4_RESULT got_forged=1
+--- BEFORE FIX (IPv6 forged RELATED ICMPv6 from DROP-ALL test-vma -> test-vmb) ---
+table ip6 qubes {
+	chain forward {
+		type filter hook forward priority filter; policy accept;
+		jump custom-forward
+		ct state invalid counter packets 0 bytes 0 drop
+		ct state established,related accept
+		oifgroup 2 counter packets 0 bytes 0 drop
+	}
+}
+conntrack6 entry: [ipv6     10 udp      17 27 src=fd09:24ef:4179:0000:0000:0000:0a89:0014 dst=2001:0db8:0099:0000:0000:0000:0000:0099 sport=44446 dport=5353 [UNREPLIED] src=2001:0db8:0099:0000:0000:0000:0000:0099 dst=2001:0db8:0099:0000:0000:0000:0000:0001 sport=5353 dport=44446 mark=0 secctx=system_u:object_r:unlabeled_t:s0 zone=0 use=2]
+VMA_SENT_IPV6 fd09:24ef:4179::a89:13 -> 2001:db8:99::1
+RECV_ICMP6 from=fd09:24ef:4179::a89:13 type=1 code=3 marker=True
+IPV6_RESULT got_forged=1
+--- APPLY 1-LINE FIX ON test-fw (oifgroup 2 drop before ct state established,related) & RE-TEST ---
+VMA_SENT_IPV4
+AFTER FIX test-vmb log:
+AFTER FIX test-fw forward chain counters:
+table ip qubes {
+	chain forward {
+		type filter hook forward priority filter; policy accept;
+		iifgroup 2 oifgroup 2 counter packets 3 bytes 246 drop
+		jump custom-forward
+		ct state invalid counter packets 0 bytes 0 drop
+		ct state established,related accept
+		oifgroup 2 counter packets 0 bytes 0 drop
+	}
+}
+AFTER FIX regression check (test-vmb normal ping to 198.51.100.1):
+1 packets transmitted, 1 received, 0% packet loss, time 0ms
+rtt min/avg/max/mdev = 0.881/0.881/0.881/0.000 ms
