@@ -1,10 +1,10 @@
-# Qube name validation accepts Dom0, DOM0, and domain-0
+# qvm-create on Qubes OS 4.3.2 accepts Dom0, DOM0, and domain-0 as qube names
 
-`qubes.vm.validate_name()` in `qubes-core-admin` (`qubes/vm/__init__.py`) accepts `Dom0`, `DOM0`, `DoM0`, and `domain-0` (only exact lowercase `dom0` is rejected elsewhere). Combined with `label=black` during paranoid-mode backup restore or Admin API creation, an AppVM can take a name visually identical or nearly identical to `dom0` in window titles and menus.
+On Qubes OS 4.3.2 with `qubes-core-dom0-4.3.51-1.fc41.noarch`, `qvm-create --label black` succeeded for the names `Dom0`, `DOM0`, and `domain-0`. Each resulting AppVM was listed with the `black` label in the `Halted` state.
 
-## Live output (Qubes OS 4.3.2, `qubes-core-dom0-4.3.51-1.fc41.noarch`, `KSM=0`)
+The relevant name check is `qubes.vm.validate_name()` in `qubes-core-admin` (`qubes/vm/__init__.py`). Based on the source, the exact lowercase name `dom0` is rejected elsewhere, but these variants are not.
 
-![Live Qubes OS 4.3.2 dom0 accepting qvm-create --label black for Dom0, DOM0, and domain-0](dom0-name-spoof-live-4.3.2.png)
+## Live output
 
 ```text
 === CREATE Dom0 ===
@@ -20,9 +20,12 @@ domain-0  Halted  AppVM  black  fedora-44-xfce  sys-firewall
 
 All three throwaway qubes were removed immediately with `qvm-remove -f`.
 
-## Untested scope
+## Scope and limits
 
-- Did not run a full paranoid-mode backup restore end to end or capture a started `Dom0` GUI window frame.
-- Did not boot-test Qubes OS 4.4 (same validation check present in `r44`).
+No end-to-end security impact was demonstrated. None of the qubes were started, and no GUI window or menu was captured, so the test does not show that a user could mistake one of these qubes for `dom0`.
 
-Written with AI assistance: Gemini 4 Neon discovered and ranked the lead, Gemini Helium ran the live Qubes OS 4.3.2 test and wrote this proof note, and no human checked it by hand.
+Paranoid-mode backup restore and direct Admin API calls from another qube were not tested. `DoM0` was not part of the live test.
+
+Qubes OS 4.4 was not boot-tested. The same validation check was noted in the `r44` source, but its runtime behavior was not observed.
+
+Written with AI assistance: Gemini 4 Neon discovered and ranked the lead, Gemini Helium ran the live Qubes OS 4.3.2 test and wrote the original proof note, Claude Sonnet 5.6 rewrote this proof note, and no human checked it by hand.

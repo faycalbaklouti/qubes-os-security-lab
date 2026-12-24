@@ -1,18 +1,40 @@
-# qubes-gui-daemon: unbounded MSG_CREATE can truncate or abort XQueryTree in restack_windows
+# X11 XQueryTree child count width check under Xvfb
 
-`handle_create()` in `qubes-gui-daemon/gui-daemon/xside.c` (`r43:2995-3053`, `r44:3249-3307`) enforces no limit on the number of windows a VM can create. Each `MSG_CREATE` creates a child window of `g->root_win`.
+This note records an isolated test of the 16-bit child count in the X11 core protocol.
 
-When any qube maps an `override_redirect` window, `restack_windows()` (`r43:3526-3555`, `r44:3790`) calls `XQueryTree(g->display, g->root_win, ..., &children_count)`. In the X11 core protocol, `QueryTree` encodes `nChildren` as a 16-bit `CARD16` (maximum 65,535).
+## Source location
 
-## Isolated X11 reproduction (Xvfb, not yet run through qubes-guid)
+The inspected file is `gui-daemon/xside.c` in `qubes-gui-daemon`, at commit `04fa479dd3b6`:
 
-Environment:
-- `xserver-xorg-xvfb=2:21.1.12-1ubuntu1.9`
-- `libx11-6=2:1.8.7-1ubuntu0.1`
-- `libxcb1=1.15-1ubuntu2`
-- Reference live Qubes OS 4.3.2 versions checked on dom0: `xorg-x11-server-Xorg-21.1.23-3.fc41.x86_64`, `libX11-1.8.11-1.fc41.x86_64`, `libxcb-1.17.0-3.fc41.x86_64`, `qubes-gui-dom0-4.3.18-1.fc41.x86_64`.
+- [`handle_create`](https://github.com/QubesOS/qubes-gui-daemon/blob/04fa479dd3b6/gui-daemon/xside.c#L3249-L3307)
+- [`restack_windows`](https://github.com/QubesOS/qubes-gui-daemon/blob/04fa479dd3b6/gui-daemon/xside.c#L3785-L3815)
 
-Two-client test (attacker client creates 65,540 unmapped children of the root window; victim client calls `XQueryTree(root)`):
+## Protocol background
+
+The X11 `XQueryTree` reply encodes `nChildren` as a `CARD16`, with a maximum value of 65,535.
+
+## Test environment
+
+The test ran in an isolated Xvfb instance:
+
+- Xvfb 21.1.12
+- libX11 1.8.7
+- libxcb 1.15
+
+## Observed result
+
+The test created 65,540 children of the root window.
+
+The two-client test has CLIENT_A create 65,540 unmapped child windows under the root window, after which CLIENT_B calls XQueryTree(root).
+
+The three-client test has client lv run XQueryTree(root) once more than 65,535 root children exist while an override-redirect popup triggers restacking, which hits a libX11 XCB-transport assertion in _XReply.
+
+| Test | Result |
+| --- | --- |
+| Two-client | `nChildren` wrapped to 4 |
+| Three-client | A libX11 XCB-transport assertion (`xcb_io.c:673: _XReply`) caused an exit with code 134 |
+
+Raw stdout:
 
 ```text
 CLIENT_A created 65540 unmapped root children
@@ -20,8 +42,6 @@ CLIENT_B calling XQueryTree(root)...
 CLIENT_B survived: st=1 n=4
 CLIENT_B exit_code=0
 ```
-
-Three-client locker/popup test (baseline vs 65,536 unmapped attacker windows, then victim creates a `xfce4-screensaver` window and a popup and runs the `restack_windows()` scan):
 
 ```text
 [BASELINE] XQueryTree n=2 cur=1 goal=0 -> RESTACKED_BELOW_LOCKER
@@ -32,10 +52,8 @@ lv: ../../src/xcb_io.c:673: _XReply: Assertion `!xcb_xlib_extra_reply_data_left'
 exit_code=134
 ```
 
-## Untested scope
+## Scope and limits
 
-- Not yet reproduced through a running `qubes-guid` binary and a guest GUI agent sending `MSG_CREATE` on Qubes OS 4.3.2 dom0 (to avoid crashing the shared desktop display).
-- Does not establish a privilege escalation beyond `qubes-guid` abort / restack bypass.
+Live `qubes-guid` and Qubes OS dom0 were not tested. No end-to-end security impact was demonstrated. The results above apply to the standalone Xvfb test in the listed environment.
 
-Written with AI assistance: Gemini 4 Neon discovered and triaged the lead, Gemini Helium ran the isolated Xvfb test and wrote this proof note, and no human checked it by hand.
-
+Written with AI assistance: Gemini 4 Neon noted the source location, Gemini Helium ran the isolated Xvfb test, Claude Sonnet 5.6 rewrote this note, Gemini 4 Carbon reviewed it, and no human checked it by hand.
