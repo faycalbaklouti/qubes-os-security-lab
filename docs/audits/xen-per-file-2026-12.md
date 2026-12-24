@@ -1,6 +1,6 @@
 # Xen per-file audit: 24 December 2026
 
-By 24 December 2026, the Xen audit had filed five verified reports in QubesOS/qubes-issues and finished cross-family routing for all 45 remaining triage rows. Eight finalized Xen mails are staged but unsent.
+The audit sent all 31 Xen reports and filed all 12 Qubes tracking tickets for batches B4 through B12 by 24 December 2026. All 15 C5 lab lanes remain open.
 
 The audit finished its first pass over all guest-reachable and dom0-class chunks in scope across both Xen trees. By 17:35 UTC on 22 December 2026, all 1,226 leads had source verdicts and 27 still needed lab retries.
 
@@ -100,6 +100,8 @@ The collector keeps these first-pass variants because they have lab records. A r
 
 ## Lab results and reporting status
 
+### Lab results on 22 December 2026
+
 | Outcome for `needs-lab` leads | Count |
 |---|---:|
 | Reproduced | 55 |
@@ -109,16 +111,30 @@ The collector keeps these first-pass variants because they have lab records. A r
 
 Lab records for leads with other verdicts add 3 reproductions and 2 blocked results. The findings index has 69 entries: 58 lab reproductions across all verdicts and 11 source confirmations. It does not count distinct vulnerabilities or published reports.
 
-| Entry | Status on 22 December |
+### C5 lab status on 24 December 2026
+
+A new KVM host is online for Qubes OS 4.3.2 tests with nested AMD-V. All 15 C5 lab lanes remain open (0/15 complete). These counts refer to lab assignments, not the individual leads in the 22 December table.
+
+<details>
+<summary>Open C5 lab lanes</summary>
+
+`XL-001C`, `XL-006C`, `XL-007C`, `XL-008C`, `XL-010C`,
+`XL-011C`, `XL-012C`, `XL-013C`, `XL-015C`, `XL-018C`,
+`XL-019C`, `XL-020C`, `XL-023C`, `XL-026C`, `XL-037C`
+
+</details>
+
+### Earlier reporting decisions
+
+| Entry | Earlier reports as of 22 December 2026 |
 |---|---|
 | S1 (`X44-0020-01`) | Report sent to `security@xenproject.org`. |
-| S2 (`X44-0075-01`) | Evidence published in the tracker. Mail queued, not sent. |
-| Triage batches B1 to B4 | Routing decisions accepted. That does not mean the reports were sent or fixes shipped. |
-| Triage batches B5 to B12 | Awaiting independent technical review. Checks of the records did not clear them for reporting. |
+| S2 (`X44-0075-01`) | The tracker had published the evidence and the report was in the mail queue on 22 December. |
+| Triage batches B1 to B4 | Reviewers had agreed where to send the reports. |
 
 The [submissions index](../submissions.md) lists public tracker-linked issues and pull requests. It does not list mail-only reports or queued items.
 
-### Batch 4 reporting on 23 December 2026
+### Batch 4 proofs published on 23 December 2026
 
 Four proof summaries are public at tracker commit `95a4a5e8b8a4561424601d91434b1f2c2c580177`.
 
@@ -129,9 +145,7 @@ Four proof summaries are public at tracker commit `95a4a5e8b8a4561424601d91434b1
 | [Boot CPU lacks `BHI_DIS_S`][b4-bhi] | [QubesOS/qubes-issues#11448][b4-11448], `[sec:mid]`, `P: default` |
 | [TSX stays enabled with `spec-ctrl=unpriv-mmio` and `smt=off`][b4-taa] | [QubesOS/qubes-issues#11449][b4-11449], `[sec:low]`, `P: minor` |
 
-All four notification drafts for `security@xenproject.org` went through review. The revised drafts link to the published proofs and request no embargo. They remain staged and unsent while Proton requires a CAPTCHA.
-
-The remaining lab retries still need a working test host.
+All four Batch 4 reports went to `security@xenproject.org` on 24 December. Each linked to the published proof and requested no embargo.
 
 Separate Qubes fixes from the wider audit have merged. They are not fixes for the four Xen reports.
 
@@ -149,27 +163,64 @@ Separate Qubes fixes from the wider audit have merged. They are not fixes for th
 [b4-11448]: https://github.com/QubesOS/qubes-issues/issues/11448
 [b4-11449]: https://github.com/QubesOS/qubes-issues/issues/11449
 
-### Reporting status on 24 December 2026
+### Xen reports sent on 24 December 2026
 
-The audit filed five verified reports in QubesOS/qubes-issues, including the two Batch 4 issues above.
+Proton’s `Sent` folder confirms 31/31 messages for B4 through B12 (0 held, 0 failed).
 
-| Qubes issue | Title tag | Priority label |
-|---|---|---|
-| [QubesOS/qubes-issues#11448][b4-11448] | `[sec:mid]` | `P: default` |
-| [QubesOS/qubes-issues#11449][b4-11449] | `[sec:low]` | `P: minor` |
-| [QubesOS/qubes-issues#11450][xen-11450] | `[sec:low]` | `P: minor` |
-| [QubesOS/qubes-issues#11451][xen-11451] | `[sec:low]` | `P: minor` |
-| [QubesOS/qubes-issues#11452][xen-11452] | `[sec:low]` | `P: minor` |
+The audit sent 27/27 reports to `security@xenproject.org` and requested no embargo on any of them.
+
+| Batch | Reports sent to Xen security |
+|---|---:|
+| B4 | 4 |
+| B5 | 6 |
+| B6 | 4 |
+| B7 to B8 | 6 |
+| B8 to B12 | 7 |
+
+The audit sent 4/4 public bug reports to `xen-devel@lists.xenproject.org` without patches:
+
+- `X43-0020-01`
+- `X44-0147R-02`
+- `X44-0219-03`
+- `X44-0243-02`
+
+### Qubes tracking tickets on 24 December 2026
+
+The audit filed 12/12 tracking tickets for B4 through B12 in `QubesOS/qubes-issues`. Each ticket includes inline code snippets and links to the source at the exact commit SHA.
+
+| Ticket | What the ticket tracks | Title tag | Priority | Xen report on 24 December |
+|---|---|---|---|---|
+| [#11448][b4-11448] | CPU 0 lacks `BHI_DIS_S` | `[sec:mid]` | `P: default` | Xen security |
+| [#11449][b4-11449] | TSX stays enabled with `spec-ctrl=unpriv-mmio` and `smt=off` | `[sec:low]` | `P: minor` | Xen security |
+| [#11450][xen-11450] | A locking race between `map_pirq` and PCI configuration writes | `[sec:low]` | `P: minor` | Public `xen-devel` |
+| [#11451][xen-11451] | libxl uses freed memory when changing stubdom CD-ROM media on Xen 4.20 or later | `[sec:low]` | `P: minor` | Public `xen-devel` |
+| [#11452][xen-11452] | A stubdom triggers a xenheap crash with `CONFIG_XENOPROF=y` on Qubes OS 4.3 | `[sec:low]` | `P: minor` | Xen 4.22.0 removed Xenoprof |
+| [#11453][xen-11453] | Xen skips a TLB flush when the clock wraps | `[sec:low]` | `P: minor` | Xen security |
+| [#11454][xen-11454] | Xen loses `MSR_SPEC_CTRL` after idle | `[sec:low]` | `P: minor` | Xen security |
+| [#11455][xen-11455] | A guest retains access to a PCI device after detach | `[sec:low]` | `P: minor` | Xen security |
+| [#11456][xen-11456] | Stale `DR6` state crosses domains | `[sec:low]` | `P: minor` | Xen security |
+| [#11457][xen-11457] | libxl closes file descriptor 0 after a failed HVM soft reset | `[sec:low]` | `P: minor` | Xen security |
+| [#11458][xen-11458] | x86 idle tracking leaves interrupt readers outside RCU | `[sec:low]` | `P: minor` | Xen security |
+| [#11459][xen-11459] | Starting a secondary vCPU exposes `PKRU` across guests | `[sec:mid]` | `P: default` | Xen security |
+
+Six tickets are borderline or fall below the strict Qubes Security Bulletin (QSB) threshold: [#11450][xen-11450] through [#11453][xen-11453], [#11457][xen-11457] and [#11458][xen-11458]. They await triage by maintainers and users.
+
+The audit used the direct Batch API to polish eight tickets: [#11448][b4-11448], [#11449][b4-11449] and [#11453][xen-11453] through [#11458][xen-11458].
 
 Tracker commit `95a4a5e8b` contains the four Batch 4 proof summaries above. Commit `475dac60d` contains the [Batch 7][b7-proof] and [Batch 12][b12-proof] proof summaries. The [xenoprof build-option proof][xenoprof-proof] was already public.
 
 Cross-family reviewers finished routing 45/45 rows from B5 through B12 (`0ff400fe9`). Routing records where a report belongs, not whether anyone sent it or shipped a fix. All 17 non-security tracker notes are public in [the companion notes](xen-per-file-2026-12-notes.md) at `279024b3d`.
 
-The audit finalized eight mails: four Batch 4 reports to `security@xenproject.org` and four patchless B5 through B12 reports to `xen-devel`. All eight await Proton CAPTCHA resolution. None went out.
-
 [xen-11450]: https://github.com/QubesOS/qubes-issues/issues/11450
 [xen-11451]: https://github.com/QubesOS/qubes-issues/issues/11451
 [xen-11452]: https://github.com/QubesOS/qubes-issues/issues/11452
+[xen-11453]: https://github.com/QubesOS/qubes-issues/issues/11453
+[xen-11454]: https://github.com/QubesOS/qubes-issues/issues/11454
+[xen-11455]: https://github.com/QubesOS/qubes-issues/issues/11455
+[xen-11456]: https://github.com/QubesOS/qubes-issues/issues/11456
+[xen-11457]: https://github.com/QubesOS/qubes-issues/issues/11457
+[xen-11458]: https://github.com/QubesOS/qubes-issues/issues/11458
+[xen-11459]: https://github.com/QubesOS/qubes-issues/issues/11459
 [b7-proof]: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/475dac60de6ffdffb2a8ab00de91039183d9ee96/proofs/xenproject__xen__pirq-msi-list-race/README.md
 [b12-proof]: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/475dac60de6ffdffb2a8ab00de91039183d9ee96/proofs/xenproject__xen__libxl-disk-cd-eject-uaf/README.md
 [xenoprof-proof]: https://github.com/faycalbaklouti/qubes-os-security-lab/blob/1d6342d6687c7fdc95faac43b52794d3b74d147b/proofs/QubesOS__qubes-vmm-xen__xenoprof-build-option/README.md
@@ -192,9 +243,9 @@ The audit retired its AMD IOMMU MSI report as a duplicate of [Stefano Stabellini
 <details>
 <summary>Models used at each step</summary>
 
-The model records distinguish the family that did the work from the intended routing. The collector groups the 27 pending leads into 12 retries but does not record the assigned models.
+The model records distinguish the family that did the work from the intended routing. On 22 December, the collector grouped the 27 pending leads into 12 retries without recording the assigned models.
 
-Opus is Claude Opus 5.5. Neon is Gemini 4 Neon. Carbon is Gemini 4 Carbon. Astra is GPT 6.3 Astra. Sol is GPT-6.2 Sol.
+Opus is Claude Opus 5.5. Neon is Gemini 4 Neon. Carbon is Gemini 4 Carbon. Astra is GPT-6.3 Astra. Sol is GPT-6.2 Sol.
 
 | Step | Recorded models |
 |---|---|
@@ -213,8 +264,12 @@ Opus is Claude Opus 5.5. Neon is Gemini 4 Neon. Carbon is Gemini 4 Carbon. Astra
 | B5 to B12 cross-family routing review | Neon |
 | B7 and B12 proof summaries | Sol, with earlier evidence and review credited on each proof page |
 | Companion non-security notes | Sol |
-| 24 December reporting update | Sol |
+| Initial 24 December reporting update | Sol |
+| Wording of eight Qubes tickets | Claude Opus 5.5 via the direct Batch API |
+| 24 December mail, ticket and C5 status | Astra |
+
+The status update involved no new lab tests or human review.
 
 </details>
 
-Written with AI assistance: GPT 6.2 Sol used records by Claude Opus 5.5, Gemini 4 Neon, Gemini 4 Carbon and GPT 6.3 Astra, with no new lab tests or human review.
+Written with AI assistance: GPT-6.3 Astra updated GPT-6.2 Sol’s report using Gemini 4 Neon and Gemini 4 Carbon records, and Claude Opus 5.5 polished eight tickets via the direct Batch API.
