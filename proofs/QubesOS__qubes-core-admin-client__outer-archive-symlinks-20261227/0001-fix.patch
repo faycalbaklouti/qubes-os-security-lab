@@ -1,0 +1,450 @@
+From 16b2c45ce1c63b77dc9f211ec1d5879171b6671c Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 11:55:41 +0000
+Subject: [PATCH 1/2] Reject symlinks in the outer backup archive
+
+Extracting the outer archive from a local backup follows symlinks and
+overwrites existing files. A crafted backup can place a symlink at the
+decrypted output path of a chunk, so scrypt follows it and writes the
+decrypted data outside the temporary directory, even with
+`--verify-only`. GNU tar without `-k` can also replace a file that
+scrypt has already written.
+
+Add `-k` to tar and open archive files below the temporary directory
+with O_NOFOLLOW, walking each directory component with a directory file
+descriptor. Create decrypted output with O_CREAT, O_EXCL and O_NOFOLLOW,
+and pass both file descriptors to scrypt so it writes to stdout instead
+of opening a path. Reset the v2/v3 hmac file name on every loop
+iteration and reject symlinked backup header files instead of falling
+back to the headerless v2 format.
+---
+ qubesadmin/backup/restore.py | 284 ++++++++++++++++++++++++-----------
+ 1 file changed, 198 insertions(+), 86 deletions(-)
+
+diff --git a/qubesadmin/backup/restore.py b/qubesadmin/backup/restore.py
+index 41c4c3d..f9dd5d0 100644
+--- a/qubesadmin/backup/restore.py
++++ b/qubesadmin/backup/restore.py
+@@ -36,6 +36,7 @@ import os
+ import pwd
+ import re
+ import shutil
++import stat
+ import subprocess
+ import sys
+ import tempfile
+@@ -259,7 +260,8 @@ class BackupHeader:
+ 
+ def launch_proc_with_pty(args: list[str], stdin: int | None=None,
+                          stdout: int | None=None, stderr: int | None=None,
+-                         echo: bool=True) -> tuple[Popen, FileIO]:
++                         echo: bool=True,
++                         pass_fds: tuple[int, ...]=()) -> tuple[Popen, FileIO]:
+     """Similar to pty.fork, but handle stdin/stdout according to parameters
+     instead of connecting to the pty
+ 
+@@ -279,13 +281,14 @@ def launch_proc_with_pty(args: list[str], stdin: int | None=None,
+     (pty_master, pty_slave) = os.openpty()
+     # pylint: disable=subprocess-popen-preexec-fn,consider-using-with
+     p = subprocess.Popen(args, stdin=stdin, stdout=stdout,
+-        stderr=stderr,
++        stderr=stderr, pass_fds=pass_fds,
+         preexec_fn=lambda: set_ctty(pty_slave, pty_master))
+     os.close(pty_slave)
+     return p, open(pty_master, 'wb+', buffering=0)
+ 
+-def launch_scrypt(action: str, input_name: str, output_name: str,
+-                  passphrase: str) -> Popen:
++def launch_scrypt(action: str, input_name: str, output_name: str | None,
++                  passphrase: str, input_fd: int | None=None,
++                  output_fd: int | None=None) -> Popen:
+     '''
+     Launch 'scrypt' process, pass passphrase to it and return
+     subprocess.Popen object.
+@@ -294,14 +297,24 @@ def launch_scrypt(action: str, input_name: str, output_name: str,
+     :param input_name: input path or '-' for stdin
+     :param output_name: output path or '-' for stdout
+     :param passphrase: passphrase
++    :param input_fd: open file descriptor to use as input instead of
++        *input_name*
++    :param output_fd: open file descriptor to write output to; requires
++        *output_name* to be :py:obj:`None`
+     :return: subprocess.Popen object
+     '''
+-    command_line = ['scrypt', action, '-f', input_name, output_name]
++    if input_fd is not None:
++        input_name = '/proc/self/fd/{}'.format(input_fd)
++    command_line = ['scrypt', action, '-f', input_name]
++    if output_fd is None:
++        command_line.append(output_name)
+     (p, pty) = launch_proc_with_pty(command_line,
+         stdin=subprocess.PIPE if input_name == '-' else None,
+-        stdout=subprocess.PIPE if output_name == '-' else None,
++        stdout=output_fd if output_fd is not None
++            else subprocess.PIPE if output_name == '-' else None,
+         stderr=subprocess.PIPE,
+-        echo=False)
++        echo=False,
++        pass_fds=tuple(fd for fd in (input_fd, output_fd) if fd is not None))
+     if action == 'enc':
+         prompts = (b'Please enter passphrase: ', b'Please confirm passphrase: ')
+     else:
+@@ -1065,7 +1078,7 @@ class BackupRestore:
+                 .format(self.tmpdir, 500 * 1024 * 1024 // block_size)
+ 
+             tar1_command = ['tar',
+-                            '-ixv',
++                            '-ixvk',
+                             '--checkpoint=10000',
+                             '--checkpoint-action=exec=' + checkpoint_command,
+                             '--occurrence=1',
+@@ -1102,6 +1115,83 @@ class BackupRestore:
+             error_pipe = typing.cast(IO, command.stderr)
+         return command, filelist_pipe, error_pipe
+ 
++    def _open_dir_in_tmpdir(self, dirname: str) -> int:
++        '''Open directory *dirname* below :py:attr:`tmpdir` without
++        following symlinks'''
++        if os.path.isabs(dirname) or '..' in dirname.split('/'):
++            raise QubesException(
++                'Invalid path in archive: {}'.format(dirname))
++        dir_fd = os.open(self.tmpdir, os.O_RDONLY | os.O_DIRECTORY)
++        for part in dirname.split('/'):
++            if not part or part == '.':
++                continue
++            try:
++                next_fd = os.open(part, os.O_RDONLY | os.O_DIRECTORY |
++                    os.O_NOFOLLOW, dir_fd=dir_fd)
++            except OSError:
++                os.close(dir_fd)
++                raise QubesException(
++                    '{} in archive is not a directory'.format(
++                        dirname)) from None
++            os.close(dir_fd)
++            dir_fd = next_fd
++        return dir_fd
++
++    def _open_in_tmpdir(self, filename: str, *,
++                        create: bool=False) -> tuple[int, str]:
++        '''Open *filename* (relative to :py:attr:`tmpdir`) safely
++
++        Walk every path component from :py:attr:`tmpdir` with
++        :py:data:`os.O_NOFOLLOW` so a crafted backup archive cannot redirect
++        reads or writes outside :py:attr:`tmpdir`. The leaf must be a regular
++        file, or a new file created with :py:data:`os.O_CREAT` and
++        :py:data:`os.O_EXCL` when *create* is true.
++
++        :param filename: path relative to :py:attr:`tmpdir`
++        :param create: create a new output file, failing if it exists
++        :return: tuple (open file descriptor, full path)
++        '''
++        dirname, leaf = os.path.split(filename)
++        if os.path.isabs(filename) or '..' in filename.split('/') or \
++                filename.endswith('/'):
++            raise QubesException(
++                'Invalid path in archive: {}'.format(filename))
++        dir_fd = self._open_dir_in_tmpdir(dirname)
++        try:
++            if leaf == '.':
++                raise QubesException(
++                    '{} in archive is not a regular file'.format(filename))
++            try:
++                if create:
++                    fd = os.open(leaf, os.O_WRONLY | os.O_CREAT | os.O_EXCL |
++                        os.O_NOFOLLOW, 0o600, dir_fd=dir_fd)
++                else:
++                    fd = os.open(leaf, os.O_RDONLY | os.O_NOFOLLOW |
++                        os.O_NONBLOCK, dir_fd=dir_fd)
++            except FileNotFoundError:
++                raise QubesException(
++                    'File {} is missing in archive'.format(filename)) from None
++            except OSError:
++                raise QubesException(
++                    '{} in archive is not a regular file'.format(
++                        filename)) from None
++            if not create and not stat.S_ISREG(os.fstat(fd).st_mode):
++                os.close(fd)
++                raise QubesException(
++                    '{} in archive is not a regular file'.format(filename))
++            return fd, os.path.join(self.tmpdir, filename)
++        finally:
++            os.close(dir_fd)
++
++    def _unlink_in_tmpdir(self, filename: str) -> None:
++        '''Remove *filename* (relative to :py:attr:`tmpdir`) safely'''
++        dirname, basename = os.path.split(filename)
++        dir_fd = self._open_dir_in_tmpdir(dirname)
++        try:
++            os.unlink(basename, dir_fd=dir_fd)
++        finally:
++            os.close(dir_fd)
++
+     def _verify_hmac(self, filename: str, hmacfile: str,
+                      algorithm: str | None=None) -> bool:
+         '''Verify hmac of a file using given algorithm.
+@@ -1142,58 +1232,75 @@ class BackupRestore:
+ 
+         passphrase = self.passphrase.encode('utf-8')
+         self.log.debug("Verifying file %s", filename)
++        filename_fd, _ = self._open_in_tmpdir(filename)
++        try:
++            hmacfile_fd, _ = self._open_in_tmpdir(hmacfile)
++        except BaseException:
++            os.close(filename_fd)
++            raise
++        try:
++            if os.fstat(hmacfile_fd).st_size > HMAC_MAX_SIZE:
++                raise QubesException('HMAC file {} too large'.format(
++                    hmacfile))
+ 
+-        if os.stat(os.path.join(self.tmpdir, hmacfile)).st_size > \
+-                HMAC_MAX_SIZE:
+-            raise QubesException('HMAC file {} too large'.format(
+-                hmacfile))
+-
+-        if hmacfile != filename + ".hmac":
+-            raise QubesException(
+-                "ERROR: expected hmac for {}, but got {}".
+-                format(filename, hmacfile))
+-
+-        if algorithm == 'scrypt':
+-            # in case of 'scrypt' _verify_hmac is only used for backup header
+-            assert filename == HEADER_FILENAME
+-            self._verify_and_decrypt(hmacfile, HEADER_FILENAME + '.dec')
+-            f_name = os.path.join(self.tmpdir, filename)
+-            with open(f_name, 'rb') as f_one:
+-                with open(f_name + '.dec', 'rb') as f_two:
+-                    if f_one.read() != f_two.read():
+-                        raise QubesException(
+-                            'Invalid hmac on {}'.format(filename))
+-                    return True
+-
+-        with open(os.path.join(self.tmpdir, filename), 'rb') as f_input:
+-            with subprocess.Popen(
++            if hmacfile != filename + ".hmac":
++                raise QubesException(
++                    "ERROR: expected hmac for {}, but got {}".
++                    format(filename, hmacfile))
++
++            if algorithm == 'scrypt':
++                # in case of 'scrypt' _verify_hmac is only used for
++                # backup header
++                assert filename == HEADER_FILENAME
++                self._verify_and_decrypt(hmacfile, HEADER_FILENAME + '.dec')
++                dec_path = HEADER_FILENAME + '.dec'
++                dec_fd, _ = self._open_in_tmpdir(dec_path)
++                try:
++                    with os.fdopen(os.dup(filename_fd), 'rb') as f_one, \
++                            os.fdopen(os.dup(dec_fd), 'rb') as f_two:
++                        if f_one.read() != f_two.read():
++                            raise QubesException(
++                                'Invalid hmac on {}'.format(filename))
++                        return True
++                finally:
++                    os.close(dec_fd)
++                    with contextlib.suppress(FileNotFoundError):
++                        self._unlink_in_tmpdir(dec_path)
++
++            with os.fdopen(os.dup(filename_fd), 'rb') as f_input:
++                with subprocess.Popen(
+ # TODO what guarantees that `algorithm`
+ # TODO (=e.g. self.header_data.hmac_algorithm) is not None ?
+-                    ["openssl", "dgst", "-" + algorithm, "-hmac", passphrase],
+-                    stdin=f_input,
+-                    stdout=subprocess.PIPE,
+-                    stderr=subprocess.PIPE) as hmac_proc:
+-                hmac_stdout, hmac_stderr = hmac_proc.communicate()
+-
+-        if hmac_stderr:
++                        ["openssl", "dgst", "-" + algorithm, "-hmac",
++                         passphrase],
++                        stdin=f_input,
++                        stdout=subprocess.PIPE,
++                        stderr=subprocess.PIPE) as hmac_proc:
++                    hmac_stdout, hmac_stderr = hmac_proc.communicate()
++
++            if hmac_stderr:
++                raise QubesException(
++                    "ERROR: verify file {0}: {1}".format(
++                        filename, hmac_stderr))
++            self.log.debug("Loading hmac for file %s", filename)
++            try:
++                with os.fdopen(os.dup(hmacfile_fd), 'r',
++                        encoding='ascii') as f_hmac:
++                    hmac = load_hmac(f_hmac.read())
++            except UnicodeDecodeError as err:
++                raise QubesException('Cannot load hmac file: ' + str(err))
++            if hmac and load_hmac(hmac_stdout.decode('ascii')) == hmac:
++                self._unlink_in_tmpdir(hmacfile)
++                self.log.debug(
++                    "File verification OK -> Sending file %s", filename)
++                return True
+             raise QubesException(
+-                "ERROR: verify file {0}: {1}".format(filename, hmac_stderr))
+-        self.log.debug("Loading hmac for file %s", filename)
+-        try:
+-            with open(os.path.join(self.tmpdir, hmacfile), 'r',
+-                    encoding='ascii') as f_hmac:
+-                hmac = load_hmac(f_hmac.read())
+-        except UnicodeDecodeError as err:
+-            raise QubesException('Cannot load hmac file: ' + str(err))
+-        if hmac and load_hmac(hmac_stdout.decode('ascii')) == hmac:
+-            os.unlink(os.path.join(self.tmpdir, hmacfile))
+-            self.log.debug(
+-                "File verification OK -> Sending file %s", filename)
+-            return True
+-        raise QubesException(
+-            "ERROR: invalid hmac for file {0}: {1}. "
+-            "Is the passphrase correct?".
+-            format(filename, load_hmac(hmac_stdout.decode('ascii'))))
++                "ERROR: invalid hmac for file {0}: {1}. "
++                "Is the passphrase correct?".
++                format(filename, load_hmac(hmac_stdout.decode('ascii'))))
++        finally:
++            os.close(filename_fd)
++            os.close(hmacfile_fd)
+ 
+     def _verify_and_decrypt(self, filename: str,
+                             output: str | None=None) -> str:
+@@ -1209,12 +1316,14 @@ class BackupRestore:
+         :return: *filename* without extension
+         '''
+         assert filename.endswith('.enc') or filename.endswith('.hmac')
+-        fullname = os.path.join(self.tmpdir, filename)
+         (origname, _) = os.path.splitext(filename)
+-        if output:
+-            fulloutput = os.path.join(self.tmpdir, output)
+-        else:
+-            fulloutput = os.path.join(self.tmpdir, origname)
++        output_name = output if output else origname
++        in_fd, fullname = self._open_in_tmpdir(filename)
++        try:
++            out_fd, _ = self._open_in_tmpdir(output_name, create=True)
++        except BaseException:
++            os.close(in_fd)
++            raise
+         if origname == HEADER_FILENAME:
+             passphrase = '{filename}!{passphrase}'.format(
+                 filename=origname,
+@@ -1225,20 +1334,27 @@ class BackupRestore:
+                 filename=origname,
+                 passphrase=self.passphrase)
+         try:
+-            p = launch_scrypt('dec', fullname, fulloutput, passphrase)
++            p = launch_scrypt('dec', fullname, None, passphrase,
++                input_fd=in_fd, output_fd=out_fd)
+         except OSError as err:
++            os.close(in_fd)
++            os.close(out_fd)
++            with contextlib.suppress(FileNotFoundError):
++                self._unlink_in_tmpdir(output_name)
+             raise QubesException('failed to decrypt {}: {!s}'.format(
+                 fullname, err))
++        os.close(in_fd)
++        os.close(out_fd)
+         (_, stderr) = p.communicate()
+         if pty := getattr(p, 'pty', None):
+             pty.close()
+         if p.returncode != 0:
+             with contextlib.suppress(FileNotFoundError):
+-                os.unlink(fulloutput)
++                self._unlink_in_tmpdir(output_name)
+             raise QubesException('failed to decrypt {}: {}'.format(
+                 fullname, stderr))
+         # encrypted file is no longer needed
+-        os.unlink(fullname)
++        self._unlink_in_tmpdir(filename)
+         return origname
+ 
+     def _retrieve_backup_header_files(self, files: list[str],
+@@ -1287,14 +1403,15 @@ class BackupRestore:
+                     actual_files, files
+                 ))
+         for fname in files:
+-            if not os.path.exists(os.path.join(self.tmpdir, fname)):
+-                if allow_none:
+-                    return None
++            try:
++                fd, _ = self._open_in_tmpdir(fname)
++                os.close(fd)
++            except QubesException:
+                 raise QubesException(
+                     'Unable to retrieve file {} from backup {}: {}'.format(
+                         fname, self.backup_location, extract_stderr
+                     )
+-                )
++                ) from None
+         return files
+ 
+     def _retrieve_backup_header(self) -> BackupHeader:
+@@ -1349,12 +1466,12 @@ class BackupRestore:
+                 raise QubesException(
+                     "Corrupted backup header (hmac verification "
+                     "failed). Is the password correct?")
+-            filename = os.path.join(self.tmpdir, filename)
+-            with open(filename, 'rb') as f_header:
++            fd, _ = self._open_in_tmpdir(filename)
++            with os.fdopen(fd, 'rb') as f_header:
+                 header_data = BackupHeader(
+                     f_header.read(),
+                     compression_filter=self.force_compression_filter)
+-            os.unlink(filename)
++            self._unlink_in_tmpdir(filename)
+ 
+         return header_data
+ 
+@@ -1493,6 +1610,7 @@ class BackupRestore:
+             hmacfile: str | None = None
+             nextfile: str | None = None
+             while True:
++                hmacfile = None
+                 if self.canceled:
+                     break
+                 if not extract_proc.is_alive():
+@@ -1545,9 +1663,13 @@ class BackupRestore:
+ 
+                 if not any(filename.startswith(x) for x in vms_dirs):
+                     self.log.debug("Ignoring VM not selected for restore")
+-                    os.unlink(os.path.join(self.tmpdir, filename))
++                    fd, _ = self._open_in_tmpdir(filename)
++                    os.close(fd)
++                    self._unlink_in_tmpdir(filename)
+                     if hmacfile:
+-                        os.unlink(os.path.join(self.tmpdir, hmacfile))
++                        fd, _ = self._open_in_tmpdir(hmacfile)
++                        os.close(fd)
++                        self._unlink_in_tmpdir(hmacfile)
+                     continue
+ 
+                 if self.header_data.version in [2, 3]:
+@@ -1555,24 +1677,14 @@ class BackupRestore:
+                     self._verify_hmac(filename, hmacfile)
+                 else:
+                     # _verify_and_decrypt will write output to a file with
+-                    # '.enc' extension cut off. This is safe because:
+-                    # - `scrypt` tool will override output, so if the file was
+-                    # already there (received from the VM), it will be removed
+-                    # - incoming archive extraction will refuse to override
+-                    # existing file, so if `scrypt` already created one,
+-                    # it can not be manipulated by the VM
+-                    # - when the file is retrieved from the VM, it appears at
+-                    # the final form - if it's visible, VM have no longer
+-                    # influence over its content
+-                    #
+-                    # This all means that if the file was correctly verified
+-                    # + decrypted, we will surely access the right file
++                    # '.enc' extension cut off, after verifying it is not a
++                    # symlink and the output is not a non-regular file
+                     filename = self._verify_and_decrypt(filename)
+ 
+                 if not self.options.verify_only:
+                     to_extract.put(os.path.join(self.tmpdir, filename))
+                 else:
+-                    os.unlink(os.path.join(self.tmpdir, filename))
++                    self._unlink_in_tmpdir(filename)
+ 
+             if self.canceled:
+                 raise BackupCanceledError("Restore canceled",
+-- 
+2.43.0
+

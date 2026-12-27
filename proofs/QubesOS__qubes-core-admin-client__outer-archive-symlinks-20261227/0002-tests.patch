@@ -1,0 +1,316 @@
+From 142e7714d1f2c96019c63e31ae24acd5abd08219 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 11:55:41 +0000
+Subject: [PATCH 2/2] tests: check symlinks in the outer backup archive
+
+Add restore tests for a symlink at the decrypted chunk path, including
+one extracted while scrypt is running, and for a symlinked backup
+header, an unselected VM's hmac file and invalid archive paths. Check
+that valid v4 and multi-file v3 backups still restore, with and without
+`--verify-only`.
+---
+ qubesadmin/tests/backup/restore.py | 275 +++++++++++++++++++++++++++++
+ 1 file changed, 275 insertions(+)
+
+diff --git a/qubesadmin/tests/backup/restore.py b/qubesadmin/tests/backup/restore.py
+index 22f7072..4eec5d5 100644
+--- a/qubesadmin/tests/backup/restore.py
++++ b/qubesadmin/tests/backup/restore.py
+@@ -21,8 +21,10 @@ import functools
+ import io
+ import multiprocessing
+ import os
++import subprocess
+ import tarfile
+ import tempfile
++import threading
+ from unittest import mock
+ 
+ import qubesadmin.exc
+@@ -59,6 +61,7 @@ class TC_00_BackupRestore(qubesadmin.tests.QubesTestCase):
+             mock.patch.object(BackupRestore, '_retrieve_backup_header'),
+             mock.patch.object(BackupRestore, '_process_qubes_xml'),
+         ]
++        self._patches = patches
+         for patch in patches:
+             patch.start()
+             self.addCleanup(patch.stop)
+@@ -168,3 +171,275 @@ class TC_00_BackupRestore(qubesadmin.tests.QubesTestCase):
+             [('dom0-home/user.000', tar_archive('user/file', b'data'))],
+             {'dom0-home/user': import_and_fail})
+         self.assertEqual(exitcode, 1)
++
++    @staticmethod
++    def scrypt_encrypt(data, passphrase):
++        with tempfile.NamedTemporaryFile(delete=False) as input_file:
++            input_file.write(data)
++            input_name = input_file.name
++        output_name = input_name + '.enc'
++        try:
++            subprocess.run(
++                ['scrypt', 'enc', '-P', '-t', '0.1',
++                 input_name, output_name],
++                input=passphrase.encode(), check=True,
++                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
++            with open(output_name, 'rb') as output_file:
++                return output_file.read()
++        finally:
++            os.unlink(input_name)
++            if os.path.exists(output_name):
++                os.unlink(output_name)
++
++    @staticmethod
++    def hmac_file(data, passphrase, algorithm='sha512'):
++        return subprocess.run(
++            ['openssl', 'dgst', '-' + algorithm, '-hmac', passphrase],
++            input=data, stdout=subprocess.PIPE, check=True).stdout
++
++    @staticmethod
++    def write_archive(entries, path):
++        with tarfile.open(path, 'w') as archive:
++            for name, data, linkname in entries:
++                info = tarfile.TarInfo(name)
++                if linkname is not None:
++                    info.type = tarfile.SYMTYPE
++                    info.linkname = linkname
++                    archive.addfile(info)
++                else:
++                    info.size = len(data)
++                    archive.addfile(info, io.BytesIO(data))
++        return path
++
++    def v4_header(self, encrypted=True):
++        return (
++            'version=4\n'
++            'hmac-algorithm=scrypt\n'
++            'encrypted={}\n'
++            'compressed=False\n'
++            'compression-filter=gzip\n'
++            'backup-id=20161020T123455-1234\n'
++        ).format(encrypted).encode()
++
++    def write_v4_archive(self, entries):
++        archive_path = os.path.join(self.restore.tmpdir, '..',
++            'backup.bin')
++        return self.write_archive(entries, archive_path)
++
++    def restore_v4(self, archive_path, encrypted=True, verify_only=False):
++        restore = BackupRestore(self.app, archive_path, None, 'qubes',
++            tmpdir=os.path.dirname(self.restore.tmpdir))
++        restore.header_data.version = 4
++        restore.header_data.backup_id = '20161020T123455-1234'
++        restore.header_data.hmac_algorithm = 'scrypt'
++        restore.header_data.encrypted = encrypted
++        restore.header_data.compressed = False
++        restore.header_data.compression_filter = 'gzip'
++        restore.options.verify_only = verify_only
++        return restore
++
++    def test_040_restore_valid_v4(self):
++        for encrypted in (True, False):
++            for verify_only in (True, False):
++                payload = self.scrypt_encrypt(
++                    tar_archive('vm1/notes.txt', b'note data'),
++                    '20161020T123455-1234!vm1/notes.txt.000!qubes')
++                archive_path = self.write_v4_archive(
++                    [('vm1/notes.txt.000.enc', payload, None)])
++                restore = self.restore_v4(archive_path,
++                    encrypted=encrypted, verify_only=verify_only)
++                restored = os.path.join(restore.tmpdir, 'restored')
++                restore._restore_vm_data(['vm1/'], 0, 0, {
++                    'vm1/notes.txt': functools.partial(
++                        BackupRestore._save_qubes_xml, restored),
++                })
++                if verify_only:
++                    self.assertFalse(os.path.exists(restored))
++                else:
++                    with open(restored, 'rb') as restored_file:
++                        self.assertEqual(restored_file.read(), b'note data')
++                os.unlink(archive_path)
++
++    def test_041_restore_symlink_rejected(self):
++        for verify_only in (True, False):
++            with tempfile.NamedTemporaryFile(delete=False) as target:
++                target.write(b'original')
++            self.addCleanup(os.unlink, target.name)
++            payload = self.scrypt_encrypt(
++                tar_archive('vm1/notes.txt', b'attacker data'),
++                '20161020T123455-1234!vm1/notes.txt.000!qubes')
++            archive_path = self.write_v4_archive([
++                ('vm1/notes.txt.000.enc', payload, None),
++                ('vm1/notes.txt.000', b'', target.name),
++                ('vm1/tail.enc', b'x', None),
++            ])
++            restore = self.restore_v4(archive_path,
++                verify_only=verify_only)
++            with self.assertRaisesRegex(qubesadmin.exc.QubesException,
++                    'vm1/notes.txt.000.*not a regular file'):
++                restore._restore_vm_data(['vm1/'], 0, 0, {})
++            with open(target.name, 'rb') as target_file:
++                self.assertEqual(target_file.read(), b'original')
++            os.unlink(archive_path)
++
++    def check_symlink_race(self, verify_only):
++        with tempfile.NamedTemporaryFile(delete=False) as target:
++            target.write(b'original')
++        self.addCleanup(os.unlink, target.name)
++        payload = self.scrypt_encrypt(
++            tar_archive('vm1/notes.txt', b'attacker data'),
++            '20161020T123455-1234!vm1/notes.txt.000!qubes')
++        entries = [('vm1/notes.txt.000.enc', payload, None)]
++        for index in range(100):
++            entries.append(('vm1/dummy{:03d}.enc'.format(index), b'x',
++                None))
++        entries.append(('vm1/notes.txt.000', b'', target.name))
++        archive_path = self.write_v4_archive(entries)
++        restore = self.restore_v4(archive_path, verify_only=verify_only)
++        real_launch = qubesadmin.backup.restore.launch_scrypt
++        entered = threading.Event()
++
++        def slow_launch(*args, **kwargs):
++            entered.set()
++            restore.processes_to_kill_on_cancel[-1].wait(timeout=5)
++            return real_launch(*args, **kwargs)
++
++        with mock.patch.object(qubesadmin.backup.restore,
++                'launch_scrypt', side_effect=slow_launch):
++            with self.assertRaises(qubesadmin.exc.QubesException):
++                restore._restore_vm_data(['vm1/'], 0, 0, {})
++        self.assertTrue(entered.is_set())
++        with open(target.name, 'rb') as target_file:
++            self.assertEqual(target_file.read(), b'original')
++        os.unlink(archive_path)
++
++    def test_042_restore_symlink_race_rejected(self):
++        for verify_only in (True, False):
++            with self.subTest(verify_only=verify_only):
++                self.check_symlink_race(verify_only)
++
++    def v3_archive_entries(self, entries, password='qubes'):
++        header = (
++            'version=3\n'
++            'hmac-algorithm=SHA512\n'
++            'crypto-algorithm=aes-256-cbc\n'
++            'encrypted=False\n'
++            'compressed=False\n'
++            'compression-filter=gzip\n'
++        ).encode()
++        return [
++            ('backup-header', header, None),
++            ('backup-header.hmac',
++             self.hmac_file(header, password), None),
++        ] + entries
++
++    def write_v3_archive(self, entries, password='qubes'):
++        archive_path = os.path.join(self.restore.tmpdir, '..',
++            'backup-v3.bin')
++        return self.write_archive(
++            self.v3_archive_entries(entries, password), archive_path)
++
++    def v3_vm_entries(self, vm, files, password='qubes'):
++        entries = []
++        for name, data in files:
++            chunk = '{}/{}.000'.format(vm, name)
++            entries.append((chunk, data, None))
++            entries.append((chunk + '.hmac',
++                self.hmac_file(data, password), None))
++        return entries
++
++    def restore_v3(self, archive_path, verify_only=False):
++        restore = BackupRestore(self.app, archive_path, None, 'qubes',
++            tmpdir=os.path.dirname(self.restore.tmpdir))
++        restore.header_data.version = 3
++        restore.header_data.hmac_algorithm = 'SHA512'
++        restore.header_data.crypto_algorithm = 'aes-256-cbc'
++        restore.header_data.encrypted = False
++        restore.header_data.compressed = False
++        restore.header_data.compression_filter = 'gzip'
++        restore.options.verify_only = verify_only
++        return restore
++
++    def test_043_restore_valid_v3_multi_file(self):
++        for verify_only in (True, False):
++            entries = self.v3_vm_entries('vm1', [
++                ('notes.txt', tar_archive('vm1/notes.txt', b'note data')),
++                ('firewall.xml',
++                 tar_archive('vm1/firewall.xml', b'<firewall/>')),
++            ])
++            archive_path = self.write_v3_archive(entries)
++            restore = self.restore_v3(archive_path,
++                verify_only=verify_only)
++            restored = os.path.join(restore.tmpdir, 'restored')
++            os.mkdir(restored)
++            handlers = {
++                'vm1/notes.txt': functools.partial(
++                    BackupRestore._save_qubes_xml,
++                    os.path.join(restored, 'notes.txt')),
++                'vm1/firewall.xml': functools.partial(
++                    BackupRestore._save_qubes_xml,
++                    os.path.join(restored, 'firewall.xml')),
++            }
++            restore._restore_vm_data(['vm1/'], 0, 0, handlers)
++            if verify_only:
++                self.assertEqual(os.listdir(restored), [])
++            else:
++                with open(os.path.join(restored, 'firewall.xml'),
++                        'rb') as restored_file:
++                    self.assertEqual(restored_file.read(), b'<firewall/>')
++            os.unlink(archive_path)
++
++    def test_044_restore_unselected_vm_hmac_symlink_rejected(self):
++        with tempfile.NamedTemporaryFile(delete=False) as target:
++            target.write(b'original')
++        self.addCleanup(os.unlink, target.name)
++        restore = self.restore_v3('/backup/location')
++        os.makedirs(os.path.join(restore.tmpdir, 'vm2'))
++        chunk = os.path.join(restore.tmpdir, 'vm2', 'private.img.000')
++        with open(chunk, 'wb') as chunk_file:
++            chunk_file.write(b'data')
++        os.symlink(target.name, chunk + '.hmac')
++        filelist = b'vm2/private.img.000\nvm2/private.img.000.hmac\nEOF\n'
++        with mock.patch.object(restore, '_start_retrieval_process',
++                return_value=(mock.Mock(), io.BytesIO(filelist),
++                    io.BytesIO(b''))):
++            with self.assertRaisesRegex(qubesadmin.exc.QubesException,
++                    'vm2/private.img.000.hmac.*not a regular file'):
++                restore._restore_vm_data(['vm1/'], 0, 0, {})
++        with open(target.name, 'rb') as target_file:
++            self.assertEqual(target_file.read(), b'original')
++
++    def test_045_restore_paths_without_regular_file_rejected(self):
++        restore = self.restore_v4('/backup/location')
++        os.mkdir(os.path.join(restore.tmpdir, 'vm1'))
++        for bad_path in ('', '.', './', 'vm1/', 'vm1/.', 'vm1/sub/',
++                'vm1/sub/.', '/etc/passwd', 'vm1/../etc/passwd'):
++            with self.subTest(path=bad_path):
++                with self.assertRaises(qubesadmin.exc.QubesException):
++                    fd, _ = restore._open_in_tmpdir(bad_path)
++                    os.close(fd)
++        with self.assertRaisesRegex(qubesadmin.exc.QubesException,
++                'is missing in archive'):
++            restore._open_in_tmpdir('vm1/missing')
++
++    def test_046_restore_symlinked_header_rejected(self):
++        with tempfile.NamedTemporaryFile(delete=False) as target:
++            target.write(b'original')
++        self.addCleanup(os.unlink, target.name)
++        header = self.v4_header()
++        archive_path = os.path.join(self.restore.tmpdir, '..',
++            'backup-header.bin')
++        self.write_archive([
++            ('backup-header', b'', target.name),
++            ('backup-header.hmac',
++             self.scrypt_encrypt(header, 'backup-header!qubes'), None),
++        ], archive_path)
++        for patch in self._patches:
++            patch.stop()
++        with self.assertRaisesRegex(qubesadmin.exc.QubesException,
++                'Unable to retrieve file backup-header'):
++            BackupRestore(self.app, archive_path, None, 'qubes',
++                tmpdir=os.path.dirname(self.restore.tmpdir))
++        with open(target.name, 'rb') as target_file:
++            self.assertEqual(target_file.read(), b'original')
++        os.unlink(archive_path)
+-- 
+2.43.0
+
