@@ -45,7 +45,7 @@ provenance: "agent suggestion, not a user decision"
 
 - For interrupted drafts and conflicting writer credits, see “Paired PR drafts” in [[reference/omo-orchestration-facts.md]].
 
-- [2026-12-27] On Qubes PRs, `mergeable: true` and successful CI and signing checks can coexist with `mergeable_state: unstable` and `policy/qubesos/maintainer-tag` pending. Check both check runs and commit statuses on the current head. Name the pending status rather than calling the PR all green.
+- [2026-12-27] On Qubes PRs, `mergeable: true` and successful CI and signing checks can coexist with `mergeable_state: unstable` and `policy/qubesos/maintainer-tag` pending. Check both check runs and commit statuses on the current head. `draft: false` means the PR is out of draft, not that it is ready to merge. Name the pending status and report CI success separately.
 
 - [2026-12-27] When the test log names an unsigned commit, keep that ID as the tested revision. Identify the signed head separately and verify the two Git tree IDs match before claiming the same content. Link earlier test jobs to their original proof page, not a new bundle that lacks their logs. Matching trees do not expand review scope. See [[reference/omo-orchestration-facts.md]].
 
