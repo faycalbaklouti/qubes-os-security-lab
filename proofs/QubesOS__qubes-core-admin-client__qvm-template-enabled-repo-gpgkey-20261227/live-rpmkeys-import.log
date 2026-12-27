@@ -1,0 +1,72 @@
+=== Live Test Start ===
+dom0 package: qubes-core-admin-client-4.3.35-1.fc41.noarch
+python3-qubesadmin-4.3.35-1.fc41.noarch
+qubes-repo-templates-4.3.2-1.fc41.noarch
+--- Stock /etc/qubes/repo-templates/qubes-templates.repo [qubes-templates-community] section ---
+[qubes-templates-community]
+name = Qubes Community Templates repository
+#baseurl = https://yum.qubes-os.org/r$releasever/templates-community
+#baseurl = http://yum.qubesosfasa4zl44o4tws22di6kepyzfeqv3tg4e3ztknltfxqrymdad.onion/r$releasever/templates-community
+metalink = https://yum.qubes-os.org/r$releasever/templates-community/repodata/repomd.xml.metalink
+enabled = 0
+fastestmirror = 1
+metadata_expire = 7d
+gpgcheck = 1
+gpgkey = file:///etc/qubes/repo-templates/keys/RPM-GPG-KEY-qubes-$releasever-templates-community
+--- Negative control: verify dummy RPM is REJECTED by ta-enabled-repo key and ACCEPTED by ta-disabled-repo key ---
+/tmp/ta-test-dummy.rpm: digests SIGNATURES NOT OK
+VERIFY_WITH_ENABLED_KEY_RC=1
+/tmp/ta-test-dummy.rpm: digests signatures OK
+VERIFY_WITH_DISABLED_KEY_RC=0
+--- Create and start untrusted throwaway UpdateVM ta-updvm ---
+Relabeled /usr/local/etc/qubes-rpc from unconfined_u:object_r:etc_t:s0 to unconfined_u:object_r:bin_t:s0
+Relabeled /usr/local/etc/qubes-rpc/qubes.TemplateDownload from unconfined_u:object_r:etc_t:s0 to unconfined_u:object_r:bin_t:s0
+Relabeled /usr/local/etc/qubes-rpc/qubes.TemplateSearch from unconfined_u:object_r:etc_t:s0 to unconfined_u:object_r:bin_t:s0
+--- Case A (STOCK /etc/qubes/repo-templates/qubes-templates.repo): ta-updvm returns reponame=qubes-templates-community despite --disablerepo=qubes-templates-community --repoid=qubes-templates-itl ---
+Downloading 'qubes-template-ta-demo-tpl-0:4.3.0-202612270000'...
+qubes-template-ta-demo-tpl-0:4.3.0-202612270000:   0% 0.00/5.74k [00:00<?, ?B/s]Error canonicalizing file: No key available!
+qubes-template-ta-demo-tpl-0:4.3.0-202612270000:   0% 0.00/5.74k [00:00<?, ?B/s]
+Error: 'qubes-template-ta-demo-tpl-0:4.3.0-202612270000' download failed.
+CASE_A_RC=1 (expected non-zero because dummy RPM is not signed by Qubes community key; check imported keyring below!)
+CASE_A_RPMKEYS_TRACE:
+[TRACE rpmkeys argv] --dbpath=/tmp/tmpakxwsuqh --import /etc/qubes/repo-templates/keys/RPM-GPG-KEY-qubes-4.3-templates-community
+CASE_A_DOM0_SENT_TO_UPDVM:
+--disablerepo=qubes-templates-community
+--repoid=qubes-templates-itl
+--releasever=4.3
+qubes-template-ta-demo-tpl
+---
+[qubes-templates-itl]
+name = Qubes Templates repository
+#baseurl = https://yum.qubes-os.org/r$releasever/templates-itl
+#baseurl = http://yum.qubesosfasa4zl44o4tws22di6kepyzfeqv3tg4e3ztknltfxqrymdad.onion/r$releasever/templates-itl
+metalink = https://yum.qubes-os.org/r$releasever/templates-itl/repodata/repomd.xml.metalink
+enabled = 1
+fastestmirror = 1
+--- Case B (STOCK /etc/qubes/repo-templates/qubes-templates.repo): ta-updvm returns unknown reponame=ta-unknown-repo -> fallback to primary keyring ---
+Downloading 'qubes-template-ta-demo-tpl-0:4.3.0-202612270000'...
+qubes-template-ta-demo-tpl-0:4.3.0-202612270000:   0% 0.00/5.74k [00:00<?, ?B/s]Error canonicalizing file: No key available!
+qubes-template-ta-demo-tpl-0:4.3.0-202612270000:   0% 0.00/5.74k [00:00<?, ?B/s]
+Error: 'qubes-template-ta-demo-tpl-0:4.3.0-202612270000' download failed.
+CASE_B_RC=1
+CASE_B_RPMKEYS_TRACE:
+[TRACE rpmkeys argv] --dbpath=/tmp/tmpmoehtjxl --import /etc/qubes/repo-templates/keys/RPM-GPG-KEY-qubes-4.3-primary
+--- Case C (END-TO-END EXIT 0 ACCEPTANCE via --repo-files=/tmp/ta-test.repo): ta-updvm returns disabled ta-disabled-repo and serves RPM signed ONLY by disabled repo key ---
+Downloading 'qubes-template-ta-demo-tpl-0:4.3.0-202612270000'...
+qubes-template-ta-demo-tpl-0:4.3.0-202612270000:   0% 0.00/5.74k [00:00<?, ?B/s]
+qubes-template-ta-demo-tpl-0:4.3.0-202612270000:   0% 0.00/5.74k [00:00<?, ?B/s]
+CASE_C_RC=0
+CASE_C_RPMKEYS_TRACE:
+[TRACE rpmkeys argv] --dbpath=/tmp/tmp0ylcfbsy --import /tmp/ta-test-disabled.asc
+[TRACE rpmkeys argv] --dbpath=/tmp/tmp98_hspe3 --import /tmp/ta-test-disabled.asc
+[TRACE rpmkeys argv] --dbpath=/tmp/tmp98_hspe3 --define=_pkgverify_level all --define=_pkgverify_flags 0x0 --checksig -
+CASE_C_DOWNLOADED_FILES:
+total 4
+drwxrwxrwx  2 root root   60 Dec 27 10:59 .
+drwxrwxrwt 15 root root  960 Dec 27 10:59 ..
+-rw-r-----  1 user user 1913 Dec 27 10:59 qubes-template-ta-demo-tpl-0:4.3.0-202612270000.rpm
+--- Verify /etc/qubes/repo-templates/ completely untouched ---
+......G..    /etc/qubes/repo-templates/qubes-templates.repo
+--- Post-test cleanup check ---
+ZERO_TA_VMS
+CLEAN_OK
