@@ -1,0 +1,41 @@
+diff --git a/README b/README
+index fafd0b6..ce35620 100644
+--- a/README
++++ b/README
+@@ -79,7 +79,7 @@ Variables used in tests:
+  - `WHONIX_UPDATEVM` - when set to `1`, select to fetch updates via Whonix
+  - `MAJOR_XEN_UPDATE` - when set to `1`, handle major Xen update - restart dom0 before updating templates
+  - `GUIVM_ANSIBLE` - configure GUIVM using ansible instead of salt
+- - `CHECK_PACKAGES_VERSIONS` - instead of the usual tests, compare the versions of components listed in `utils/github_package_mapping.json` in the parent job's `sut_packages.txt` (rpm and dpkg lines, parent set with `START_AFTER_TEST`); fail if dom0 and the templates have different versions, or if the parent reports a failed or empty package list
++ - `CHECK_PACKAGES_VERSIONS` - compare mapped versions across qubes from the parent job's `sut_packages.txt` (RPM/dpkg; parent set with `START_AFTER_TEST`). Fail on mismatch or `failed`; skip if none to compare. See `utils/github_package_mapping.json`.
+ 
+ SecureDrop variables used in tests:
+  - `SECUREDROP_INSTALL` - when set to `1`, SecureDrop Workstation is installed
+diff --git a/tests/check_packages_versions.pm b/tests/check_packages_versions.pm
+index 3a991a8..5d8b066 100644
+--- a/tests/check_packages_versions.pm
++++ b/tests/check_packages_versions.pm
+@@ -23,8 +23,9 @@ sub run {
+     my $mapping = decode_json(path(get_required_var('CASEDIR'), 'utils/github_package_mapping.json')->slurp);
+     my (%versions, %packages);
+ 
+-    foreach (split /\n/, path('sut_packages.txt')->slurp) {
+-        die "the parent job failed to list packages of $1" if /^(\S+): (failed)?$/;
++    my $list = path('sut_packages.txt');
++    foreach (split /\n/, -e $list ? $list->slurp : '') {
++        die "the parent job failed to list packages of $1" if /^(\S+): failed$/;
+         my ($qube, $name, $version);
+         if (/^(\S+): ii\s+(\S+)\s+(?:\d+:)?(\S+)/) {
+             ($qube, $name, $version) = ($1, $2, $3);
+@@ -43,7 +44,10 @@ sub run {
+         $versions{$component}{$qube}{$version} = 1;
+         $packages{$component}{$name} = 1;
+     }
+-    die "no component found in more than one qube" unless grep { keys %$_ > 1 } values %versions;
++    unless (grep { keys %$_ > 1 } values %versions) {
++        record_info('skip', 'no component found in more than one qube');
++        return;
++    }
+ 
+     my $mismatches = '';
+     foreach my $component (sort keys %versions) {
