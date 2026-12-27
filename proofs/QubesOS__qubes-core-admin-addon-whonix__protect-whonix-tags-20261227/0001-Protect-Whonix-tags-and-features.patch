@@ -1,0 +1,159 @@
+From 6d27646c471fb34f7d9241b94ddd7a4610c7b1a4 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 22:19:46 +0000
+Subject: [PATCH 1/2] Protect Whonix tags and features
+
+Refuse admin.vm.tag.Set/Remove and admin.vm.feature.Set/Remove from
+non-AdminVM callers for the Whonix policy tags and the whonix-gw and
+whonix-ws features.
+
+Only point a template's default_dispvm at a workstation dispvm when the
+template itself has whonix-ws.
+
+Accept whonix-gw/whonix-ws in features-request only for a dom0-created
+template during qubes.PostInstall, before the template has
+os-distribution, qubes-agent-version or vmexec, and only with value 1.
+Reject restored templates and those still being restored.
+
+Add the core-admin exc and AdminVM stubs and the handler decorator stub
+pylint needs.
+---
+ qubeswhonix/__init__.py           | 63 ++++++++++++++++++++++++++++++-
+ test-packages/qubes/exc.py        |  2 +
+ test-packages/qubes/ext.py        |  8 +++-
+ test-packages/qubes/vm/adminvm.py |  2 +
+ 4 files changed, 71 insertions(+), 4 deletions(-)
+ create mode 100644 test-packages/qubes/exc.py
+ create mode 100644 test-packages/qubes/vm/adminvm.py
+
+diff --git a/qubeswhonix/__init__.py b/qubeswhonix/__init__.py
+index 9c97fe8..0eddbae 100644
+--- a/qubeswhonix/__init__.py
++++ b/qubeswhonix/__init__.py
+@@ -20,15 +20,57 @@
+ 
+ """qubes-core-admin extension for handling Whonix related settings"""
+ 
++import qubes.exc
+ import qubes.ext
+ import qubes.vm
++import qubes.vm.adminvm
+ import qubes.vm.qubesvm
+ import qubes.vm.templatevm
+ 
++PROTECTED_TAGS = frozenset(
++    (
++        "anon-gateway",
++        "sdwdate-gui-server",
++        "anon-vm",
++        "sdwdate-gui-client",
++        "whonix-updatevm",
++    )
++)
++
++PROTECTED_FEATURES = frozenset(("whonix-gw", "whonix-ws"))
++
+ 
+ class QubesWhonixExtension(qubes.ext.Extension):
+     """qubes-core-admin extension for handling Whonix related settings"""
+ 
++    @qubes.ext.handler(
++        "admin-permission:admin.vm.tag.Set",
++        "admin-permission:admin.vm.tag.Remove",
++    )
++    def on_tag_set_or_remove(self, vm, event, arg, **kwargs):
++        """Forbid changing Whonix policy identity tags for non-AdminVM"""
++        # pylint: disable=unused-argument
++        if arg in PROTECTED_TAGS and not isinstance(
++            vm, qubes.vm.adminvm.AdminVM
++        ):
++            raise qubes.exc.PermissionDenied(
++                f"changing this tag is prohibited by {__name__}"
++            )
++
++    @qubes.ext.handler(
++        "admin-permission:admin.vm.feature.Set",
++        "admin-permission:admin.vm.feature.Remove",
++    )
++    def on_feature_set_or_remove(self, vm, event, arg, **kwargs):
++        """Forbid changing Whonix template features for non-AdminVM"""
++        # pylint: disable=unused-argument
++        if arg in PROTECTED_FEATURES and not isinstance(
++            vm, qubes.vm.adminvm.AdminVM
++        ):
++            raise qubes.exc.PermissionDenied(
++                f"changing this feature is prohibited by {__name__}"
++            )
++
+     @staticmethod
+     def set_ws_netvm(app, vm):
+         """Set the default NetVM for a Whonix-Workstation qube."""
+@@ -132,6 +174,7 @@ class QubesWhonixExtension(qubes.ext.Extension):
+             template_default_dispvm = getattr(template, "default_dispvm", None)
+             if (
+                 template_default_dispvm
++                and template.features.get("whonix-ws", None)
+                 and not template_default_dispvm.features.check_with_template(
+                     "whonix-ws"
+                 )
+@@ -260,10 +303,26 @@ class QubesWhonixExtension(qubes.ext.Extension):
+         #  that info on its own
+         if not isinstance(vm, qubes.vm.templatevm.TemplateVM):
+             return
+-        if "whonix-gw" in untrusted_features:
++        if "created-by-dom0" not in vm.tags:
++            return
++        if any(
++            tag == "backup-restore-in-progress"
++            or tag.startswith("restored-from-backup-")
++            for tag in vm.tags
++        ):
++            return
++        # Accept Whonix features only while qubes.PostInstall is importing a
++        # dom0-created template.  The qrexec feature is already set by then
++        # (qvm-template-postprocess), so check the features PostInstall adds.
++        if any(
++            feature in vm.features
++            for feature in ("os-distribution", "qubes-agent-version", "vmexec")
++        ):
++            return
++        if untrusted_features.get("whonix-gw") == "1":
+             vm.features["whonix-gw"] = True
+             vm.tags.add("whonix-updatevm")
+-        if "whonix-ws" in untrusted_features:
++        if untrusted_features.get("whonix-ws") == "1":
+             vm.features["whonix-ws"] = True
+             vm.tags.add("whonix-updatevm")
+ 
+diff --git a/test-packages/qubes/exc.py b/test-packages/qubes/exc.py
+new file mode 100644
+index 0000000..324e690
+--- /dev/null
++++ b/test-packages/qubes/exc.py
+@@ -0,0 +1,2 @@
++class PermissionDenied(Exception):
++    pass
+diff --git a/test-packages/qubes/ext.py b/test-packages/qubes/ext.py
+index d9a2f88..dedd725 100644
+--- a/test-packages/qubes/ext.py
++++ b/test-packages/qubes/ext.py
+@@ -1,5 +1,9 @@
+ class Extension:
+     pass
+ 
+-def handler(*events, **kwargs):
+-    pass
++
++def handler(*_events, **_kwargs):
++    def decorator(func):
++        return func
++
++    return decorator
+diff --git a/test-packages/qubes/vm/adminvm.py b/test-packages/qubes/vm/adminvm.py
+new file mode 100644
+index 0000000..a307f8d
+--- /dev/null
++++ b/test-packages/qubes/vm/adminvm.py
+@@ -0,0 +1,2 @@
++class AdminVM:
++    pass
