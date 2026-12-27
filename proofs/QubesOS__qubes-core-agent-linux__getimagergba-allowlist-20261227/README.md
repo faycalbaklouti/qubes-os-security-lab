@@ -2,7 +2,7 @@
 
 Finding: any qube permitted to fetch an image from another qube can make the target qube overwrite or read files as its user. The caller passes an arbitrary GraphicsMagick coder, for example `msl:-`, to the `qubes.GetImageRGBA` service. A compromised limited GuiVM such as `sys-gui` holds that permission for displayed AppVMs to fetch their icons. The default policy answers a direct inter-VM call with `ask`.
 
-Fix: [QubesOS/qubes-core-agent-linux#PR_NUM](https://github.com/QubesOS/qubes-core-agent-linux/pull/PR_NUM), for [QubesOS/qubes-issues#ISSUE_NUM](https://github.com/QubesOS/qubes-issues/issues/ISSUE_NUM). The PR is ready to merge, with live Qubes OS 4.3.2 before and after proof.
+Fix: [QubesOS/qubes-core-agent-linux#724](https://github.com/QubesOS/qubes-core-agent-linux/pull/724), for [QubesOS/qubes-issues#11491](https://github.com/QubesOS/qubes-issues/issues/11491). The PR is ready to merge, with live Qubes OS 4.3.2 before and after proof.
 
 | Item | Ref | Purpose |
 | --- | --- | --- |
