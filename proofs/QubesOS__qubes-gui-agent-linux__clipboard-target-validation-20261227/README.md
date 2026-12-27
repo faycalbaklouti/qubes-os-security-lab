@@ -2,7 +2,7 @@
 
 A compromised source qube can send escape sequences and bare carriage returns across the qube boundary to X11 applications in another qube. This happens when the user pastes its clipboard text into an application that requests `XA_STRING` or `COMPOUND_TEXT`. A libX11 test on the base commit confirmed the leak, since the destination agent validated clipboard bytes only for `UTF8_STRING`. The validator also accepted UTF-8 C1 controls and missed the 4-byte length of the `0xF4` case. The fix validates every text target, rejects UTF-8 C1 controls, fixes the length and converts validated UTF-8 for the two ICCCM targets.
 
-The pull request stays a draft pending a live Qubes OS AppVM paste run. Reports: [QubesOS/qubes-issues#ISSUE_NUM](https://github.com/QubesOS/qubes-issues/issues/ISSUE_NUM) and [QubesOS/qubes-gui-agent-linux#PR_NUM](https://github.com/QubesOS/qubes-gui-agent-linux/pull/PR_NUM).
+The pull request stays a draft pending a live Qubes OS AppVM paste run. Reports: [QubesOS/qubes-issues#11498](https://github.com/QubesOS/qubes-issues/issues/11498) and [QubesOS/qubes-gui-agent-linux#283](https://github.com/QubesOS/qubes-gui-agent-linux/pull/283).
 
 ## Commits
 
