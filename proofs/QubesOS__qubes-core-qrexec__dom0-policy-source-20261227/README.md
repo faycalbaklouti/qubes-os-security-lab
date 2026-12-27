@@ -10,9 +10,9 @@ An untrusted RemoteVM behind a local relay qube reaches dom0 services attributed
 | Commit 1 (production fix) | `b300137a399b70066a7576f991dfeb30ff8e1d09`, tree `65d42efc576465884b88dc997ae3721816d27bd4` |
 | Commit 2 (regression tests) | `711ae41a78bcc55d39bde8c177c9fdd67e64f812`, tree `ed0bfcef6c411751220024c3ab9f039f25c58909` |
 
-Issue: [QubesOS/qubes-issues#ISSUE_NUM](https://github.com/QubesOS/qubes-issues/issues/ISSUE_NUM)
+Issue: [QubesOS/qubes-issues#11493](https://github.com/QubesOS/qubes-issues/issues/11493)
 
-PR: [QubesOS/qubes-core-qrexec#PR_NUM](https://github.com/QubesOS/qubes-core-qrexec/pull/PR_NUM)
+PR: [QubesOS/qubes-core-qrexec#273](https://github.com/QubesOS/qubes-core-qrexec/pull/273)
 
 ## What breaks
 
