@@ -1,0 +1,252 @@
+From 88de8bb38e093eefef942ee54f4ddbf3699b54e6 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 11:29:40 +0000
+Subject: [PATCH 1/2] Reject unsafe backup paths and tar options
+
+qvm-backup-restore passes backup-path values from qubes.xml to GNU tar
+without a "--" separator, so a backup-path starting with "-" is parsed
+as a tar option. handle_dir() opens extracted files without checking
+for symlinks. It also follows parent directory symlinks and can read,
+unlink or block on arbitrary dom0 files. A crafted whole-directory
+inner archive reaches both.
+
+Validate backup-path when qubes.xml is parsed. Accept only the
+directory names Qubes writes (vm<N>, dom0-home[/user], and the legacy
+appvms/servicevms/vm-templates layout), rejecting dot segments and
+names starting with "-". Pass "--" after all tar flags in both tar
+invocations. Open handler files through a dir_fd walk with O_NOFOLLOW
+and O_NONBLOCK, accept only regular files, and mark the worker failed
+when an entry is refused.
+---
+ qubesadmin/backup/__init__.py | 22 ++++++++++
+ qubesadmin/backup/core2.py    |  4 +-
+ qubesadmin/backup/core3.py    |  4 +-
+ qubesadmin/backup/restore.py  | 81 +++++++++++++++++++++++++++--------
+ 4 files changed, 92 insertions(+), 19 deletions(-)
+
+diff --git a/qubesadmin/backup/__init__.py b/qubesadmin/backup/__init__.py
+index 3d2688d..fefae3b 100644
+--- a/qubesadmin/backup/__init__.py
++++ b/qubesadmin/backup/__init__.py
+@@ -21,9 +21,31 @@
+ '''Qubes backup'''
+ import collections
+ import io
++import re
+ 
++from qubesadmin.exc import QubesValueError
+ from qubesadmin.vm import QubesVM
+ 
++# backup-path is a relative directory name inside the backup archive, as
++# written by Qubes backup: vm<qid>, dom0-home, or the legacy R2/R3 layout.
++# Reject anything else (leading dash, absolute path, '..', control chars).
++# A subcomponent must start with an alphanumeric or '_' so '.' and '..'
++# and names starting with '-' are rejected.
++_subcomponent = r'[A-Za-z0-9_][A-Za-z0-9_.-]*'
++_backup_path_re = re.compile(
++    r'(?:vm[0-9]+|dom0-home(?:/' + _subcomponent + r')?|'
++    r'(?:appvms|servicevms|vm-templates)/' + _subcomponent + r')/?')
++
++
++def validate_backup_path(backup_path: str | None) -> str | None:
++    '''Validate *backup_path* from qubes.xml, raise QubesValueError if bad'''
++    if backup_path is None:
++        return None
++    if not isinstance(backup_path, str) or not _backup_path_re.fullmatch(
++            backup_path):
++        raise QubesValueError('Invalid backup-path: {!r}'.format(backup_path))
++    return backup_path
++
+ 
+ class BackupApp:
+     '''Interface for backup collection'''
+diff --git a/qubesadmin/backup/core2.py b/qubesadmin/backup/core2.py
+index 78f6a89..e02c41d 100644
+--- a/qubesadmin/backup/core2.py
++++ b/qubesadmin/backup/core2.py
+@@ -30,6 +30,7 @@ from lxml.etree import _Element
+ 
+ from qubesadmin.firewall import Rule, Action, Proto, DstHost, SpecialTarget
+ import qubesadmin.backup
++from qubesadmin.backup import validate_backup_path
+ from qubesadmin.vm import QubesVM
+ 
+ service_to_feature = {
+@@ -278,7 +279,8 @@ class Core2Qubes(qubesadmin.backup.BackupApp):
+                 vm.klass = "AppVM"
+ 
+         vm.backup_content = element.get('backup_content', False) == 'True'
+-        vm.backup_path = element.get('backup_path', None)
++        vm.backup_path = validate_backup_path(
++            element.get('backup_path', None))
+         vm.size = element.get('backup_size', 0)
+ 
+         if vm.klass == 'AdminVM':
+diff --git a/qubesadmin/backup/core3.py b/qubesadmin/backup/core3.py
+index ec78010..efa68a9 100644
+--- a/qubesadmin/backup/core3.py
++++ b/qubesadmin/backup/core3.py
+@@ -30,6 +30,7 @@ import qubesadmin.backup
+ import qubesadmin.firewall
+ from qubesadmin import utils
+ from qubesadmin.vm import QubesVM
++from qubesadmin.backup import validate_backup_path
+ 
+ 
+ class Core3VM(qubesadmin.backup.BackupVM):
+@@ -152,7 +153,8 @@ class Core3Qubes(qubesadmin.backup.BackupApp):
+         vm.properties.pop('qid', None)
+ 
+         if vm.features.pop('backup-content', False):
+-            vm.backup_path = vm.features.pop('backup-path', None)
++            vm.backup_path = validate_backup_path(
++                vm.features.pop('backup-path', None))
+             vm.size = vm.features.pop('backup-size', 0)
+             # backup-size can be too low; the data can't exceed the volume sizes
+             vm.max_size = sum(
+diff --git a/qubesadmin/backup/restore.py b/qubesadmin/backup/restore.py
+index 41c4c3d..6423710 100644
+--- a/qubesadmin/backup/restore.py
++++ b/qubesadmin/backup/restore.py
+@@ -36,6 +36,7 @@ import os
+ import pwd
+ import re
+ import shutil
++import stat
+ import subprocess
+ import sys
+ import tempfile
+@@ -474,6 +475,24 @@ class ExtractWorker3(Process):
+             self.log.exception('ERROR')
+             raise
+ 
++    def _open_dir(self, parts: list[str]) -> int:
++        '''Open the directory *parts* under :py:attr:`base_dir` without
++        following symlinks, return its file descriptor'''
++        dir_fd = os.open(self.base_dir, os.O_RDONLY | os.O_DIRECTORY)
++        try:
++            for part in parts:
++                if part in ('', '.', '..'):
++                    raise OSError(errno.EINVAL, 'Invalid path component')
++                next_fd = os.open(part,
++                    os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW,
++                    dir_fd=dir_fd)
++                os.close(dir_fd)
++                dir_fd = next_fd
++        except BaseException:
++            os.close(dir_fd)
++            raise
++        return dir_fd
++
+     def handle_dir(self, dirname: str) -> None:
+         ''' Relocate files in given director when it's already extracted
+ 
+@@ -484,17 +503,46 @@ class ExtractWorker3(Process):
+         for fname, data_func in self.handlers.items():
+             if not fname.startswith(dirname + '/'):
+                 continue
+-            if not os.path.exists(fname):
++            leaf = fname.rsplit('/', 1)[1]
++            fd = None
++            try:
++                parent_fd = self._open_dir(fname.split('/')[:-1])
++                try:
++                    fd = os.open(leaf,
++                        os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK,
++                        dir_fd=parent_fd)
++                    if not stat.S_ISREG(os.fstat(fd).st_mode):
++                        self.log.error(
++                            'Refusing non-regular file %s', fname)
++                        self.extract_failed = True
++                        continue
++                    fcntl.fcntl(fd, fcntl.F_SETFL,
++                        fcntl.fcntl(fd, fcntl.F_GETFL) & ~os.O_NONBLOCK)
++                    with os.fdopen(fd, 'rb') as input_file:
++                        fd = None
++                        data_func_kwargs = {}
++                        if 'file_size' in inspect.getfullargspec(
++                                data_func).kwonlyargs:
++                            data_func_kwargs['file_size'] = \
++                                os.fstat(input_file.fileno()).st_size
++                        data_func(input_file, **data_func_kwargs)
++                    os.unlink(leaf, dir_fd=parent_fd)
++                finally:
++                    if fd is not None:
++                        os.close(fd)
++                    os.close(parent_fd)
++            except FileNotFoundError:
+                 # for example firewall.xml
+                 continue
+-            with open(fname, 'rb') as input_file:
+-                data_func_kwargs = {}
+-                if 'file_size' in inspect.getfullargspec(data_func).kwonlyargs:
+-                    data_func_kwargs['file_size'] = \
+-                        os.stat(input_file.fileno()).st_size
+-                data_func(input_file, **data_func_kwargs)
+-            os.unlink(fname)
+-        shutil.rmtree(dirname)
++            except OSError as err:
++                self.log.error('Failed to open %s: %s', fname, err)
++                self.extract_failed = True
++        try:
++            os.close(self._open_dir(dirname.split('/')))
++            shutil.rmtree(os.path.join(self.base_dir, dirname))
++        except OSError as err:
++            self.log.error('Refusing to remove %s: %s', dirname, err)
++            self.extract_failed = True
+ 
+     def cleanup_tar2(self, wait: bool=True, terminate: bool=False) -> None:
+         '''Cleanup running :py:attr:`tar2_process`
+@@ -668,8 +716,7 @@ class ExtractWorker3(Process):
+                             any(x.startswith(os.path.dirname(inner_name) + '/')
+                             for x in self.handlers)):
+                         tar2_cmdline = ['tar',
+-                            '-%s' % ("t" if self.verify_only else "x"),
+-                            inner_name]
++                            '-%s' % ("t" if self.verify_only else "x")]
+                     else:
+                         # ignore this directory
+                         tar2_cmdline = None
+@@ -679,8 +726,7 @@ class ExtractWorker3(Process):
+ 
+                 elif inner_name in self.handlers:
+                     tar2_cmdline = ['tar',
+-                        '-%svvO' % ("t" if self.verify_only else "x"),
+-                        inner_name]
++                        '-%svvO' % ("t" if self.verify_only else "x")]
+                     redirect_stdout = subprocess.PIPE
+                 else:
+                     # no handlers for this file, ignore it
+@@ -691,7 +737,6 @@ class ExtractWorker3(Process):
+                     os.remove(filename)
+                     continue
+ 
+-                tar_compress_cmd = None
+                 if self.compressed:
+                     if self.compression_filter:
+                         tar_compress_cmd = self.compression_filter
+@@ -701,8 +746,10 @@ class ExtractWorker3(Process):
+                         # Replaces 'cat' for compressed dom0-home!
+                         tar2_cmdline = [tar_compress_cmd, "-d"]
+                     else:
+-                        tar2_cmdline.insert(-1, "--use-compress-program=%s " %
+-                                            tar_compress_cmd)
++                        tar2_cmdline.append(
++                            "--use-compress-program=%s" % tar_compress_cmd)
++                if tar2_cmdline[0] == 'tar':
++                    tar2_cmdline.extend(['--', inner_name])
+ 
+                 self.log.debug("Running command %s", str(tar2_cmdline))
+                 # pylint: disable=consider-using-with
+@@ -1069,7 +1116,7 @@ class BackupRestore:
+                             '--checkpoint=10000',
+                             '--checkpoint-action=exec=' + checkpoint_command,
+                             '--occurrence=1',
+-                            '-C', self.tmpdir] + filelist
++                            '-C', self.tmpdir, '--'] + filelist
+ 
+         tar1_env = os.environ.copy()
+         tar1_env['UPDATES_MAX_BYTES'] = str(limit_bytes)
+-- 
+2.43.0
+
