@@ -1,0 +1,56 @@
+From 923082c07ede59f9fa87cccbedf19531433a6d89 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 00:09:52 +0000
+Subject: [PATCH] Refuse to start a qube with an IP in use on its netvm
+
+The netvm stores firewall rules per IP address, so a second qube with
+the same address would replace the rules of the first. Name the netvm
+and the qvm-ls --prefs command to run in its interface qube, without
+naming the other qube.
+
+Fixes QubesOS/qubes-issues#11365
+---
+ qubes/vm/mix/net.py | 27 +++++++++++++++++++++++++++
+ 1 file changed, 27 insertions(+)
+
+diff --git a/qubes/vm/mix/net.py b/qubes/vm/mix/net.py
+index 8fabb07..7e26fb2 100644
+--- a/qubes/vm/mix/net.py
++++ b/qubes/vm/mix/net.py
+@@ -761,6 +761,33 @@ class NetVMMixin(qubes.events.Emitter):
+         if self.is_running() and self.netvm:
+             self.netvm.reload_firewall_for_vm(self)  # pylint: disable=no-member
+ 
++    @qubes.events.handler("domain-pre-start")
++    def on_domain_pre_start(self, _event, **_kwargs):
++        """Refuse to start with an IP address that another qube uses.
++
++        The netvm keeps firewall rules per IP address, so the rules of this
++        qube would replace those of the other one.
++        """
++        if not self.netvm:
++            return
++        pairs = (("ip", self.ip), ("ip6", self.ip6))
++        for vm in self.netvm.connected_vms:
++            if vm is self:
++                continue
++            for prop, addr in pairs:
++                if addr is None or getattr(vm, prop) != addr:
++                    continue
++                if vm.is_halted():
++                    break
++                raise qubes.exc.QubesVMError(
++                    self,
++                    "IP address already in use by a qube connected to "
++                    "{!s}. To list qubes with this address, run "
++                    "'qvm-ls --prefs {!s}={!s}' in the interface qube.".format(
++                        self.netvm, prop, addr
++                    ),
++                )
++
+     @qubes.events.handler("domain-pre-spawn")
+     def on_pre_spawn(self, event, **kwargs):
+         """Prepare qubesdb in netvm entries before relevant interface
+-- 
+2.56.1
+

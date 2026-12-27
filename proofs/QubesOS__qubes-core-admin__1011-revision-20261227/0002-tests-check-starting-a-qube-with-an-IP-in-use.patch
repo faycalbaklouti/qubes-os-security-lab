@@ -1,0 +1,61 @@
+From 50b3bd5b39f3cb8ac11905f71155e312e548de29 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 00:10:48 +0000
+Subject: [PATCH] tests: check starting a qube with an IP in use
+
+Check that an IPv4 or IPv6 address used by a running qube on the same
+netvm is refused with the qvm-ls hint, and that other cases still start.
+
+QubesOS/qubes-issues#11365
+---
+ qubes/tests/vm/mix/net.py | 34 ++++++++++++++++++++++++++++++++++
+ 1 file changed, 34 insertions(+)
+
+diff --git a/qubes/tests/vm/mix/net.py b/qubes/tests/vm/mix/net.py
+index 9b1f891..9e67a82 100644
+--- a/qubes/tests/vm/mix/net.py
++++ b/qubes/tests/vm/mix/net.py
+@@ -405,6 +405,40 @@ class TC_00_NetVMMixin(
+                 mock_vmm.is_xen = True
+                 self.loop.run_until_complete(vm.netvm.shutdown())
+ 
++    @patch("qubes.vm.qubesvm.QubesVM.is_halted", return_value=False)
++    def test_190_start_with_ip_in_use(self, mock_halted):
++        vm = self.get_vm()
++        self.setup_netvms(vm)
++        other = self.nonetvm
++        vm.fire_event("domain-pre-start", pre_event=True)
++        vm.ip6 = "abcd:efff::1"
++        for prop, addr in (("ip", vm.ip), ("ip6", vm.ip6)):
++            setattr(other, prop, addr)
++            with self.subTest(prop=prop):
++                with self.assertRaises(qubes.exc.QubesVMError) as error:
++                    vm.fire_event("domain-pre-start", pre_event=True)
++                self.assertEqual(
++                    str(error.exception),
++                    "IP address already in use by a qube connected to "
++                    "{!s}. To list qubes with this address, run "
++                    "'qvm-ls --prefs {!s}={!s}' in the interface qube.".format(
++                        vm.netvm, prop, addr
++                    ),
++                )
++                self.assertNotIn(other.name, str(error.exception))
++                # a halted qube may have the same address
++                mock_halted.return_value = True
++                vm.fire_event("domain-pre-start", pre_event=True)
++                # so may a qube behind another netvm
++                mock_halted.return_value = False
++                other.netvm = self.netvm2
++                vm.fire_event("domain-pre-start", pre_event=True)
++            del other.netvm
++            delattr(other, prop)
++            mock_halted.return_value = False
++        # a qube without a netvm
++        self.netvm1.fire_event("domain-pre-start", pre_event=True)
++
+     def test_200_vmid_to_ipv4(self):
+         testcases = (
+             (1, "0.1"),
+-- 
+2.56.1
+
