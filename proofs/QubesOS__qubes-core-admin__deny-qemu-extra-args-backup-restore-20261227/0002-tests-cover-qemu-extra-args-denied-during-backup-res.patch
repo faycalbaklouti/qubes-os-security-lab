@@ -1,0 +1,93 @@
+From c6de52691d7ec18283d1143f5d778b56e1f74dca Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 14:51:06 +0000
+Subject: [PATCH 2/2] tests: cover qemu-extra-args denied during backup restore
+
+Load the restore policy and check that the paranoid-mode restore
+disposable cannot set qemu-extra-args on the qube it is restoring,
+while other features stay allowed.
+---
+ qubes/tests/ext_admin.py | 63 ++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 63 insertions(+)
+
+diff --git a/qubes/tests/ext_admin.py b/qubes/tests/ext_admin.py
+index 9f80610c..86c8d60a 100644
+--- a/qubes/tests/ext_admin.py
++++ b/qubes/tests/ext_admin.py
+@@ -20,6 +20,11 @@
+ 
+ from unittest import mock
+ 
++import pathlib
++
++import qrexec.exc
++import qrexec.policy.parser
++
+ import qubes.ext.admin
+ import qubes.tests
+ 
+@@ -84,3 +89,61 @@ class TC_50_Admin(qubes.tests.QubesTestCase):
+         self.ext.on_tag_set_or_remove(
+             "test-vm1", "admin-permission:admin.vm.tag.Set", "work"
+         )
++
++    def test_002_restore_policy_denies_qemu_extra_args(self):
++        # prefer location in git checkout
++        policy_path = (
++            pathlib.Path(__file__).parents[2]
++            / "qubes-rpc-policy"
++            / "85-admin-backup-restore.policy"
++        )
++        if not policy_path.exists():
++            # but if not there, look for package installed one
++            policy_path = pathlib.Path(
++                "/etc/qubes/policy.d/85-admin-backup-restore.policy"
++            )
++        policy = qrexec.policy.parser.StringPolicy(
++            policy=policy_path.read_text(encoding="utf-8")
++        )
++        system_info = {
++            "domains": {
++                "dom0": {
++                    "tags": [],
++                    "type": "AdminVM",
++                    "default_dispvm": None,
++                    "template_for_dispvms": False,
++                    "guivm": None,
++                },
++                "test-mgmt": {
++                    "tags": ["backup-restore-mgmt"],
++                    "type": "DispVM",
++                    "default_dispvm": None,
++                    "template_for_dispvms": False,
++                    "guivm": "dom0",
++                },
++                "test-restored": {
++                    "tags": ["backup-restore-in-progress"],
++                    "type": "StandaloneVM",
++                    "default_dispvm": None,
++                    "template_for_dispvms": False,
++                    "guivm": "dom0",
++                },
++            }
++        }
++
++        def evaluate(feature):
++            return policy.evaluate(
++                qrexec.policy.parser.Request(
++                    "admin.vm.feature.Set",
++                    "+" + feature,
++                    "test-mgmt",
++                    "test-restored",
++                    system_info=system_info,
++                )
++            )
++
++        with self.assertRaises(qrexec.exc.AccessDenied):
++            evaluate("qemu-extra-args")
++        self.assertIsInstance(
++            evaluate("gui"), qrexec.policy.parser.AllowResolution
++        )
+-- 
+2.43.0
+
