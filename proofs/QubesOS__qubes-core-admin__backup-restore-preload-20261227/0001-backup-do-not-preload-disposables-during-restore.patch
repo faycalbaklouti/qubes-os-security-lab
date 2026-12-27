@@ -1,0 +1,63 @@
+From 0921b300279b336c0a6b8f1cb85456c08b22d13a Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 12:53:32 +0000
+Subject: [PATCH 1/2] backup: do not preload disposables during restore
+
+Untrusted disp-backup-restore can set features on qubes tagged
+backup-restore-in-progress in paranoid mode. Setting preload-dispvm-max
+makes qubesd create and start a disposable from a qube whose volumes
+are still being restored.
+
+Deny setting the preload features from that policy, and skip preloading
+in dvmtemplate while the qube carries the backup-restore-in-progress
+tag. The tag check also covers system resume, autostart and the
+preload-dispvm script, which do not go through the restore policy.
+---
+ qubes-rpc-policy/85-admin-backup-restore.policy | 5 ++++-
+ qubes/vm/mix/dvmtemplate.py                     | 7 +++++++
+ 2 files changed, 11 insertions(+), 1 deletion(-)
+
+diff --git a/qubes-rpc-policy/85-admin-backup-restore.policy b/qubes-rpc-policy/85-admin-backup-restore.policy
+index 42b8c333..e9b992ad 100644
+--- a/qubes-rpc-policy/85-admin-backup-restore.policy
++++ b/qubes-rpc-policy/85-admin-backup-restore.policy
+@@ -14,7 +14,10 @@ admin.vm.List                              *   @tag:backup-restore-mgmt @anyvm
+ admin.vm.property.Get  +provides_network       @tag:backup-restore-mgmt @anyvm               allow target=dom0
+ admin.vm.property.Get  +template_for_dispvms   @tag:backup-restore-mgmt @anyvm               allow target=dom0
+ 
+-## Allow it to configure just created qubes
++## Allow it to configure just created qubes, except for features that
++## would start a disposable from the qube being restored
++admin.vm.feature.Set +preload-dispvm-max   @tag:backup-restore-mgmt @tag:backup-restore-in-progress deny
++admin.vm.feature.Set +preload-dispvm-delay @tag:backup-restore-mgmt @tag:backup-restore-in-progress deny
+ admin.vm.feature.Set            *   @tag:backup-restore-mgmt @tag:backup-restore-in-progress allow target=dom0
+ admin.vm.firewall.Set           *   @tag:backup-restore-mgmt @tag:backup-restore-in-progress allow target=dom0
+ admin.vm.property.Set           *   @tag:backup-restore-mgmt @tag:backup-restore-in-progress allow target=dom0
+diff --git a/qubes/vm/mix/dvmtemplate.py b/qubes/vm/mix/dvmtemplate.py
+index 523c6a5c..974e5336 100644
+--- a/qubes/vm/mix/dvmtemplate.py
++++ b/qubes/vm/mix/dvmtemplate.py
+@@ -547,6 +547,10 @@ class DVMTemplateMixin(qubes.events.Emitter):
+             event_log += " with a delay of %s second(s)" % f"{delay:.1f}"
+         self.log.info(event_log)
+ 
++        if "backup-restore-in-progress" in self.tags:
++            self.log.info("Not preloading while restore is in progress")
++            return
++
+         supported, missing_services = self.supports_preload()
+         if not supported:
+             raise qubes.exc.QubesValueError(
+@@ -716,6 +720,9 @@ class DVMTemplateMixin(qubes.events.Emitter):
+ 
+         :rtype: bool
+         """
++        assert isinstance(self, qubes.vm.BaseVM)
++        if "backup-restore-in-progress" in self.tags:
++            return False
+         preload_dispvm_max = self.get_feat_preload_max()
+         preload_dispvm = self.get_feat_preload()
+         if len(preload_dispvm) < preload_dispvm_max:
+-- 
+2.43.0
+

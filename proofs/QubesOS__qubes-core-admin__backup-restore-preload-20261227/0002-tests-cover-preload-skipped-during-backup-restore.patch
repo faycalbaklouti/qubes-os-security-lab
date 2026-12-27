@@ -1,0 +1,46 @@
+From ff2cc31cee1f920ae4b3cd33b6b570ddd995af31 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 12:53:32 +0000
+Subject: [PATCH 2/2] tests: cover preload skipped during backup restore
+
+Check that a disposable template tagged backup-restore-in-progress
+does not report preload vacancy and does not create a preloaded
+disposable on the preload event.
+---
+ qubes/tests/vm/mix/dvmtemplate.py | 13 +++++++++++++
+ 1 file changed, 13 insertions(+)
+
+diff --git a/qubes/tests/vm/mix/dvmtemplate.py b/qubes/tests/vm/mix/dvmtemplate.py
+index a9d9b6a5..0d228590 100755
+--- a/qubes/tests/vm/mix/dvmtemplate.py
++++ b/qubes/tests/vm/mix/dvmtemplate.py
+@@ -294,6 +294,8 @@ class TC_00_DVMTemplateMixin(
+                 self.appvm.features["preload-dispvm-max"] = preload_max
+                 self.appvm.features["preload-dispvm"] = preload_list
+                 self.assertEqual(self.appvm.can_preload(), expected_value)
++        self.appvm.tags.add("backup-restore-in-progress")
++        self.assertFalse(self.appvm.can_preload())
+ 
+     @mock.patch(
+         "qubes.vm.mix.dvmtemplate.DVMTemplateMixin.remove_preload_excess"
+@@ -332,6 +334,17 @@ class TC_00_DVMTemplateMixin(
+                 threshold = self.appvm.get_feat_preload_threshold()
+                 self.assertEqual(threshold, int(value or 0) * 1024**2)
+ 
++    @mock.patch("qubes.vm.dispvm.DispVM.from_appvm")
++    def test_014_dvm_preload_skips_restore_in_progress(self, mock_from_appvm):
++        self.appvm.features["preload-dispvm-max"] = "1"
++        self.appvm.tags.add("backup-restore-in-progress")
++        self.loop.run_until_complete(
++            self.appvm.on_domain_preload_dispvm_used(
++                "domain-preload-dispvm-start"
++            )
++        )
++        mock_from_appvm.assert_not_called()
++
+     @mock.patch("qubes.events.Emitter.fire_event_async")
+     @mock.patch(
+         "qubes.vm.mix.dvmtemplate.DVMTemplateMixin.remove_preload_excess"
+-- 
+2.43.0
+
