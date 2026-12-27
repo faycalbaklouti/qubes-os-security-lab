@@ -19,6 +19,8 @@ provenance: "agent suggestion, not a user decision"
 
 ## Checking tracker pages before publication
 
+- [2026-12-27] A tracker push succeeded despite a warning that the current Git remote contained credentials. The warning did not show a secret or establish that one was published. Keep `git remote -v` and raw Git configuration out of diagnostics and transcripts. Use `git remote` for names only. A clean scan of the committed tree says nothing about local remote settings.
+
 - [2026-12-27] For a fix followed by a regression-test commit, label three runs separately in the PR and proof README: base with the new test, clean fix commit alone, and full PR head. Copy the new test only into the base checkout. In the core-admin#1069 draft, the writer also copied it into the fix checkout. That repeated the head run instead of testing the intermediate commit on its own. Check the worktree before each run and match the quoted results to the code review. If they disagree, verify what ran rather than just changing the counts.
 
 - [2026-12-27] Check which inputs the test actually reached, not just which ones the command listed. In the backup restore review, validation stopped at the first of two settings. The log supported a result for the first only. Mark the second as not reached unless a separate trace shows its result. Expand every `<details>` block during review: internal test qube names survived in folded output despite clean style and privacy checks.

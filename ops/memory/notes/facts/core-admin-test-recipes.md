@@ -1,5 +1,5 @@
 ---
-description: Read when testing Qubes core changes outside CI, including core-admin policy files and ZFS, admin-client backup restore, qrexec policy fixtures and QubesDB Windows builds.
+description: Read when testing Qubes core changes outside CI, including core-admin policy files and ZFS, admin-client backup restore, qrexec policy fixtures and Linux or Windows daemon builds.
 provenance: "agent suggestion, not a user decision"
 ---
 - qubes-core-admin CI (`checks:tests`) installs OpenZFS and runs `qubes/tests/storage_zfs.py` including `TC_10_ZFSPool` on a real pool (GitLab job 18897607741 on main, 2026-12-11). A ZFS-driver PR whose TC_10 tests were never run can turn CI red; IF7's #9855 fix was held on 2026-12-13 because its new test_031 failed in setup.
@@ -32,8 +32,14 @@ Reviews on 2026-12-27 caught regressions in two proposed patches, not in a relea
 
 A denial test can pass for the wrong reason. In a 2026-12-27 review, `policy.set_deny()` made the expected denial independent of whether the parser received the requested source. Use a fixture that allows the ordinary request. Check that the test fails if the argument under test is omitted. Distinguish a policy denial from a command-line usage error.
 
+## QubesDB and qrexec Linux builds
+
+Select `qubes-core-vchan-xen/vchan/libvchan.h` explicitly for Linux. A first-match search for `libvchan.h` picked the Windows header. Check the compiler, `make` and Xen library versions inside the builder rather than relying on the image name.
+
+On 2026-12-27 the builder had `libxenvchan.so.4.21`, but the Qubes 4.3.2 dom0 copy of `libvchan-xen.so.1` needed `libxenvchan.so.4.19` and `libxenctrl.so.4.19`. Both daemons linked with `--allow-shlib-undefined`, which deferred that dependency check. Report this as a build only. The executable's `NEEDED` list does not establish that the target can resolve the indirect dependencies or that the daemon ran.
+
 ## qubes-core-qubesdb Windows build
 
 Cross-compile changes to `daemon/db-daemon.c` for Windows even when only Linux behavior changed. Keep Linux-only static helpers under the same `#ifndef _WIN32` guard as their callers. The Windows build treats warnings as errors. On 2026-12-27 a helper outside the guard passed Linux tests but was unused on Windows.
 
-Compare base and patch with the same `x86_64-w64-mingw32-gcc -Wall -Werror` settings. The reviewer used `-Wno-unused-variable` on both to isolate a pre-existing warning. Report that exception explicitly. A local comparison with a warning suppressed is not a clean Windows CI run.
+Compare the base, fix commit and final tree with the same flags per file. The 2026-12-27 cross-compile used real headers from `qubes-windows-utils` and `qubes-core-vchan-xen/windows/include/libvchan.h`. For `daemon/db-daemon.c`, `x86_64-w64-mingw32-gcc -DUNICODE -D_UNICODE -Wall -Werror -Wno-unused-variable` passed on all three trees. Keep the suppression local to that file: `daemon/db-cmds.c` passed with `-Wall -Werror` and `daemon/buffer.c` with `-Wall -Wextra -Werror`. Report the suppressed pre-existing warning explicitly. This comparison is not a clean Windows CI run.
