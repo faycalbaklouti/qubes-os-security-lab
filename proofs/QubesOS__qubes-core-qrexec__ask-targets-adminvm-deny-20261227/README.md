@@ -11,9 +11,9 @@ A compromised source qube can call a target under an ask rule despite a deny for
 | Commit 2 (regression tests) | `309af745678385bea20cabf8b773cd01e1555292`, tree `55fdbd4e1a5ff938e717ef8f816548544f4e500c` |
 | Affected release branch | `origin/release4.3` at `205db68abd6d89dff1bc03bce8ce0c88749b7248` (Qubes OS 4.3.2) |
 
-Issue: [QubesOS/qubes-issues#ISSUE_NUM](https://github.com/QubesOS/qubes-issues/issues/ISSUE_NUM)
+Issue: [QubesOS/qubes-issues#11496](https://github.com/QubesOS/qubes-issues/issues/11496)
 
-PR: [QubesOS/qubes-core-qrexec#PR_NUM](https://github.com/QubesOS/qubes-core-qrexec/pull/PR_NUM)
+PR: [QubesOS/qubes-core-qrexec#274](https://github.com/QubesOS/qubes-core-qrexec/pull/274)
 
 ## What breaks
 
