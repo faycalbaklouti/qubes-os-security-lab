@@ -1,7 +1,15 @@
 ---
-description: Archive of system/self-aware.md - full dated recurrence history of each self-awareness entry (verbatim snapshots of 2026-12-16 and 2026-12-17, compressed in system), plus expired or disconfirmed entries; read when an entry needs its evidence trail
+description: Read for operational checks and the evidence behind recurring or retired self-awareness reminders.
 ---
 ## 2026-12-27 consolidation
+
+Operational checks from [[system/self-aware.md]]:
+
+- Keep logs to decisions and failed checks. Give writers and mail judges verified records up front. Check both remote templates for duplicate searches before briefing.
+- Reserve writer markers for fix code and outgoing text, not analysis. Check actual session state in the first hour. Test switches, fallbacks and live Matrix author checks. Verify the authorized remote mail judge's model at start and verdict before sending. See [[skills/judged-mail-send/SKILL.md]].
+- Deployment: pause watchers, restore state and confirm terminal `STATUS` from their side. Check owners, permissions, callers, failures and loaded versions after restart. See [[reference/omo-orchestration-facts.md]].
+
+Evidence:
 
 - 2026-12-12 to 2026-12-21: bold heads kept returning in chat, where replies skipped Matrix's mechanical check. The public-note cleanup also covers folded subjects, addresses, Message-IDs, hashes, lane and rule labels, tools and verdict files. Check the rendered result when the source or format changes. See the 2026-12-25 catch-up in [[reference/omo-orchestration-facts.md]].
 - 2026-12-15: twice reported UTC+1 as Z. For negative claims verify the resolved host, parsed cutoff, execution location and a known positive. Never turn an error into a default result. For totals include backups, old databases, accounts and regions, with each source's date range. Progress claims failed again on 2026-12-22, 2026-12-24 and 2026-12-27 (see [[reference/self/observations.md]]).

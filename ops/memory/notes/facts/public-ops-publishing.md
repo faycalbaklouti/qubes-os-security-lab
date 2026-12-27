@@ -35,6 +35,8 @@ provenance: "agent suggestion, not a user decision"
 
 - [2026-12-27] A published proof README linked to omitted style and render logs, blocking an unrelated `ops_sync.py` push. Run `verification/maintainer-triage/check_index.py` on the full tracker with the approved proof files staged, not just the source folder. If the proof was already published, adding the missing files on `main` leaves the old permalink broken. Verify the corrected commit, update both the issue and PR links in place and check each blocked job separately.
 
+- [2026-12-27] Count placeholder occurrences, not matching lines. In the qrexec proof README, `ISSUE_NUM` and `PR_NUM` each appeared twice on one line, once in the link text and once in its destination. Compare both with the live numbers. Check the opening PR body separately from the final edit. A successful update with the proof commit SHA doesn't show what readers saw at creation.
+
 - [2026-12-27] For two PRs sharing one issue and proof page, check links in both directions. The tracker push succeeded before a missing helper stopped the GitHub updates. Check the live proof README for the issue and both repository-qualified PR numbers. Read back both PRs for the same `Fixes` target and the correct companion link. Check every proof link in all three bodies against the full published commit SHA. One issue cited the proof twice. Reconcile with `ACTIONS.md` and resume only missing approved updates, not the push or creation calls.
 
 - For interrupted drafts and conflicting writer credits, see “Paired PR drafts” in [[reference/omo-orchestration-facts.md]].

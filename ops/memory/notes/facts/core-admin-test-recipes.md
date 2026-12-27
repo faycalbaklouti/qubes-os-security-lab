@@ -1,5 +1,5 @@
 ---
-description: Read when testing Qubes core changes outside CI, including core-admin policy files and ZFS, admin-client backup restore, qrexec policy fixtures and Linux or Windows daemon builds.
+description: Read when testing Qubes core changes outside CI, including core-admin policy, feature events and ZFS, backup restore, clipboard isolation, qrexec fixtures and daemon builds.
 provenance: "agent suggestion, not a user decision"
 ---
 - qubes-core-admin CI (`checks:tests`) installs OpenZFS and runs `qubes/tests/storage_zfs.py` including `TC_10_ZFSPool` on a real pool (GitLab job 18897607741 on main, 2026-12-11). A ZFS-driver PR whose TC_10 tests were never run can turn CI red; IF7's #9855 fix was held on 2026-12-13 because its new test_031 failed in setup.
@@ -12,6 +12,10 @@ provenance: "agent suggestion, not a user decision"
 `qubes/tests/ext_admin.py` review (2026-12-27): Policy tests also run from installed packages. Resolve the checkout's `qubes-rpc-policy/<file>` first and fall back to `/etc/qubes/policy.d/<file>` only when the checkout file is absent. A checkout-only pass doesn't verify the installed layout.
 
 Check both paths without changing host policy. The reviewer copied `qubes/` into a scratch `site-packages/` without the checkout policy directory and used a private mount namespace with an overlay for `/etc`. With no installed file, the error named the expected installed path. With the base file the regression test failed, and with the patched file it passed. The patched checkout also passed with the base file installed, confirming checkout precedence. For restore tests, include a normally allowed feature such as `gui` as a positive control.
+
+## qubes-core-admin feature events
+
+Test setting a value, setting an empty string and removing a feature separately. In the 2026-12-27 review, `qvm-features --unset` used `admin.vm.feature.Remove`, which fired `domain-feature-delete:<key>` with `feature` but no `value` or `oldvalue`. A set-only test doesn't cover removal. If a handler serves both events, apply the unchanged-value shortcut only to sets: on delete, both missing arguments can default to `None`.
 
 ## qubes-core-admin-client backup restore compatibility
 
@@ -31,6 +35,10 @@ Reviews on 2026-12-27 caught regressions in two proposed patches, not in a relea
 ## qubes-core-qrexec policy tests
 
 A denial test can pass for the wrong reason. In a 2026-12-27 review, `policy.set_deny()` made the expected denial independent of whether the parser received the requested source. Use a fixture that allows the ordinary request. Check that the test fails if the argument under test is omitted. Distinguish a policy denial from a command-line usage error.
+
+## qubes-gui-daemon clipboard test isolation
+
+A 2026-12-27 review caught a proposed test writing to the live dom0 or GuiVM clipboard paths under `/run/qubes` and `/var/run/qubes`. Run as an unprivileged user and redirect the test and its child processes to a private temporary directory for the clipboard and all companion files. Clean up even on failure. Check the child exit status and verify lock release before process exit, since exit itself can release the lock.
 
 ## QubesDB and qrexec Linux builds
 
