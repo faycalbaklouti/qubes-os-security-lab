@@ -1250,3 +1250,11 @@
 - 2026-12-27 18:54 UTC | PR | QubesOS/qubes-core-qrexec#272 | Check the call again after the ask prompt is answered [sec:mid] | https://github.com/QubesOS/qubes-core-qrexec/pull/272 | draft signed head a961ba901db20922366b70ab6dab82ccccedc2f5 tree 755b3d072eacecd860b8b7f08d326c5534a983b4 | Fixes QubesOS/qubes-issues#11489
 - 2026-12-27 19:44 UTC | ISSUE | QubesOS/qubes-issues#11490 | Switching audiovm copies the old AudioVM microphone state into dom0 [sec:mid] | https://github.com/QubesOS/qubes-issues/issues/11490 | proof a74d299cfa3991b835593170fa4a529d8f725c62
 - 2026-12-27 19:44 UTC | PR | QubesOS/qubes-gui-daemon#207 | mic: do not trust AudioVM QubesDB on audiovm switch [sec:mid] | https://github.com/QubesOS/qubes-gui-daemon/pull/207 | draft signed head 94dd8bdbd2516d9ddf5a674060e8183aadad3962 tree 969f8e43f89f1eac37d1bc5215ac98288afb67aa | Fixes QubesOS/qubes-issues#11490
+- 2026-12-27T21:00:01Z | issue | QubesOS/qubes-issues#11491 | A qube allowed to fetch an image can make the target overwrite its files [sec:mid] | proof 9e468fddc09a
+- 2026-12-27T21:00:01Z | pr | QubesOS/qubes-core-agent-linux#724 | qubes.GetImageRGBA: allow only safe image coders [sec:mid] | ready-to-merge, signed C1=00a6ad3f5c94 C2=543eaac55f1a tree=528f296682f0, Fixes QubesOS/qubes-issues#11491, proof 9e468fddc09a
+- 2026-12-27T21:01:22Z | issue | QubesOS/qubes-issues#11492 | Admin API accepts invalid net.fake-* addresses, gateways, and netmasks [sec:mid] | proof 6811717a4d85
+- 2026-12-27T21:01:22Z | pr | QubesOS/qubes-core-admin#1070 | vm.mix.net: fix dead net.fake-* and ipv6 feature event handlers [sec:mid] | draft, signed C1=23ea23d74e33 C2=50cc463dcf4d tree=a7d11ac76f4e, Fixes QubesOS/qubes-issues#11492, proof 6811717a4d85
+- 2026-12-27 21:04 UTC (posted manually by the user, own GitHub client) opened https://github.com/QubesOS/qubes-issues/issues/11491
+- 2026-12-27 21:04 UTC (posted manually by the user, own GitHub client) opened https://github.com/QubesOS/qubes-core-agent-linux/pull/724
+- 2026-12-27 21:04 UTC (posted manually by the user, own GitHub client) opened https://github.com/QubesOS/qubes-issues/issues/11492
+- 2026-12-27 21:04 UTC (posted manually by the user, own GitHub client) opened https://github.com/QubesOS/qubes-core-admin/pull/1070

@@ -38,7 +38,9 @@ A denial test can pass for the wrong reason. In a 2026-12-27 review, `policy.set
 
 ## qubes-gui-daemon clipboard test isolation
 
-A 2026-12-27 review caught a proposed test writing to the live dom0 or GuiVM clipboard paths under `/run/qubes` and `/var/run/qubes`. Run as an unprivileged user and redirect the test and its child processes to a private temporary directory for the clipboard and all companion files. Clean up even on failure. Check the child exit status and verify lock release before process exit, since exit itself can release the lock.
+A 2026-12-27 review caught a proposed test writing to the live dom0 or GuiVM clipboard paths under `/run/qubes` and `/var/run/qubes`. Run as an unprivileged user and redirect the test and its child processes to a private temporary directory for the clipboard and all companion files. Clean up even on failure. Assert the test driver's exact expected exit status (`check=True` when zero is required), even when the operation under test should fail. Verify lock release before process exit, since exit itself can release the lock.
+
+After trimming table-driven tests, match each case claimed in the commit message and test summary against the final table and run results. On 2026-12-27 all eight remaining clipboard subtests passed, but the summary still listed ten. Trimming had removed the equal-timestamp case and the failed copy with a stale timestamp.
 
 ## QubesDB and qrexec Linux builds
 
