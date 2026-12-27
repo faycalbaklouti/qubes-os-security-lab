@@ -260,4 +260,6 @@ The user asked for the user-facing documents of the tracker to be rewritten by C
     Restore `linux-next` separately as a blobless clone under
     `/srv/qubes-lab/forks/`.
 
-Written with AI assistance: Claude Sonnet 5.6 and Claude Sonnet 5.5 wrote the added prose, and GPT 6.3 Astra reviewed the wording, with no human check.
+19. On 27 December 2026 central tracker publication and transcript backups moved off the primary AWS lab host. While that host is offline, `gate_push.py`, `publish_and_push.py`, `ops_sync.py` and `refresh_submissions_job.py` default to the OVH bare-metal KVM lab host, using `/srv/qubes-lab/tracker` and `/srv/qubes-lab/scripts/`. `backup_transcripts.py` writes its encrypted archives to `/srv/qubes-lab/backups/workstation/` on the same host. Set `TRACKER_HOST` to override the default, for example to return to the AWS host once it is back.
+
+Written with AI assistance: Claude Sonnet 5.6 and Claude Sonnet 5.5 wrote the added prose, and GPT 6.3 Astra and Gemini 4 Carbon reviewed the wording, with no human check.

@@ -12,7 +12,8 @@ GATE = "/tmp/opencode/completion-20261212/gate_push.py"
 TRACKER = "/srv/qubes-lab/tracker"
 PAGE = "docs/submissions.md"
 IDENTITY = ["-c", "user.name=faycalbaklouti", "-c", "user.email=133955468+faycalbaklouti@users.noreply.github.com"]
-SSH = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=20", "-o", "ControlMaster=no", "-o", "ControlPath=none", "aws"]
+TRACKER_HOST = os.environ.get("TRACKER_HOST", "ovhvm1")
+SSH = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=20", "-o", "ControlMaster=no", "-o", "ControlPath=none", TRACKER_HOST]
 
 
 def remote(cmd, stdin=None, timeout=600):

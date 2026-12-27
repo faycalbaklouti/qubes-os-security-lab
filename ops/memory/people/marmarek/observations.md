@@ -24,3 +24,4 @@ provenance: "inferred, not a user decision"
 - [2026-12-23] The assistant reported that marmarek requested a review of the 23-patch Xen TrenchBoot Secure Launch v4 series for future Anti-Evil-Maid support on Matrix at 21:07 UTC on December 23, 2026. (source: agent suggestion, not a user decision)
 - [2026-12-23] marmarek approved and merged QubesOS/qvm-create-windows-qube#102, “install.sh: Verify signature of HEAD instead of root commit [sec:mid]”, at 23:04:52 UTC on December 23, 2026. (source: agent suggestion, not a user decision)
 - [2026-12-23] marmarek approved QubesOS/qubes-app-yubikey#25, “yk-auth: refuse login when the key cannot be used [bug:mid]”, at 22:49:15 UTC on December 23, 2026. (source: agent suggestion, not a user decision)
+- [2026-12-24] The assistant reported that marmarek requested changes on QubesOS/openqa-tests-qubesos PR #71. (source: agent suggestion, not a user decision)

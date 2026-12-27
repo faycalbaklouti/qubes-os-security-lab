@@ -39,6 +39,8 @@ Nested Qubes 4.3.2 preflight (`ovhvm1`, 2026-12-24):
 
 Console screenshots (2026-12-24): Three full-size QMP captures looked cropped because long commands wrapped at the right edge and some echoed text was garbled. Inspect the original PNG and the rendered proof, not just the dimensions. Keep commands and results short enough to leave a visible right margin. Check that the last arguments and the prompt are legible. Link the full log for longer output. User feedback: [[reference/past-user-instructions.md]].
 
+Workstation disk usage (2026-12-27): Use `df -h /tmp /tmp/opencode` to distinguish tmpfs from the persistent bind mount described in [[reference/runs/2026-12-12-handoff.md]]. For a breakdown use `du -x -d1 /tmp`, not `du -shx /tmp/*`: the glob makes each child a separate starting filesystem. A top-20 listing is not total usage. Don't subtract the bind mount's size from the tmpfs figure reported by `df`.
+
 Runner disk pressure (`aws2`, 2026-12-22): Broad disk scans repeatedly timed out. Check `df -h /`, then rank directories under `/srv/lanes` with a bounded `du -x -d1` and inspect the largest subdirectories. Even `work/` and `scratch/` held deliverables, proof and scripts alongside disposable builds. Confirm the lane is finished, not just stopped, and no process still uses the files. Keep resumable work, transcripts, attempts, council records and evidence. Remove only individually verified reproducible artifacts such as downloaded ISOs or build outputs, then recheck `df`. See [[reference/omo-orchestration-facts.md]] for backup exclusions and full-disk failures.
 
 Lab snapshot on 2026-12-18, checked from aws2:
