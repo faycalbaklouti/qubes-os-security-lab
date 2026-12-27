@@ -1,0 +1,392 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 16:16:17 +0000
+Subject: [PATCH 1/2] daemon: cap the send buffer at 64 MiB
+
+A qube that stops reading its vchan ring can queue responses in the
+daemon's vchan buffer without limit. Once the buffer size and counts
+approach INT_MAX, the size check overflows and buffer_append() writes
+past the end of the heap buffer. Peers that cannot keep up also lost
+framing silently when an append failed.
+
+Refuse appends that would grow a buffer past BUFFER_SIZE_MAX, 64 MiB,
+using size_t arithmetic after validating the buffer state. Return early
+for empty appends, compact the drained prefix in place before growing,
+and clamp a growth to BUFFER_SIZE_MAX so the cap is reachable. Log one
+line when the limit is hit and return 0, so the daemon drops the
+connection or discards the stalled response. Replicated writes and rm
+now flag the vchan for reconnect when their write fails, and the main
+loop owns the reconnect and the flush failure path. A full QubesDB dump
+is far below the cap.
+---
+ daemon/buffer.c           | 54 ++++++++++++++++++++++++++--------
+ daemon/buffer.h           |  5 ++++
+ daemon/db-cmds.c          | 62 +++++++++++++++++++++++++++------------
+ daemon/db-daemon.c        | 58 +++++++++++++++++++++++++++---------
+ daemon/qubesdb_internal.h |  2 ++
+ 5 files changed, 136 insertions(+), 45 deletions(-)
+
+diff --git a/daemon/buffer.c b/daemon/buffer.c
+index a8defe1..03cc5a5 100644
+--- a/daemon/buffer.c
++++ b/daemon/buffer.c
+@@ -60,20 +60,48 @@ void buffer_free(struct buffer *b) {
+ 
+ int buffer_append(struct buffer *b, char *buf, int size)
+ {
+-    if (size + b->data_offset + b->data_count > b->buffer_size) {
+-        int newsize = b->data_count + size + BUFFER_SIZE_MIN;
+-        char *newbuf;
+-        newbuf = malloc(newsize);
+-        if (!newbuf) {
+-            perror("malloc");
+-            return 0;
++    char *newbuf;
++    size_t data_offset, data_count, newsize;
++
++    if (size < 0 || b->buffer_size < 0 || b->data_offset < 0 ||
++            b->data_count < 0 || b->data_offset > b->buffer_size ||
++            b->data_count > b->buffer_size - b->data_offset) {
++        fprintf(stderr, "buffer: invalid append size or state\n");
++        return 0;
++    }
++    if (size == 0)
++        return 1;
++    data_offset = (size_t)b->data_offset;
++    data_count = (size_t)b->data_count;
++    if (data_count > BUFFER_SIZE_MAX ||
++            (size_t)size > BUFFER_SIZE_MAX - data_count) {
++        fprintf(stderr, "buffer: refusing to grow past %d bytes\n",
++                BUFFER_SIZE_MAX);
++        return 0;
++    }
++    if (data_offset + data_count + (size_t)size >
++            (size_t)b->buffer_size) {
++        if (data_offset > 0 && data_count + (size_t)size <=
++                (size_t)b->buffer_size) {
++            memmove(b->buffer, b->buffer + data_offset, data_count);
++            buffer_secure_zero(b->buffer + data_count, data_offset);
++            b->data_offset = 0;
++        } else {
++            newsize = data_count + (size_t)size + BUFFER_SIZE_MIN;
++            if (newsize > BUFFER_SIZE_MAX)
++                newsize = BUFFER_SIZE_MAX;
++            newbuf = malloc(newsize);
++            if (!newbuf) {
++                perror("malloc");
++                return 0;
++            }
++            memcpy(newbuf, b->buffer + data_offset, data_count);
++            buffer_secure_zero(b->buffer, b->buffer_size);
++            free(b->buffer);
++            b->buffer = newbuf;
++            b->buffer_size = (int)newsize;
++            b->data_offset = 0;
+         }
+-        memcpy(newbuf, b->buffer + b->data_offset, b->data_count);
+-        buffer_secure_zero(b->buffer, b->buffer_size);
+-        free(b->buffer);
+-        b->buffer = newbuf;
+-        b->buffer_size = newsize;
+-        b->data_offset = 0;
+     }
+     memcpy(b->buffer + b->data_offset + b->data_count, buf, size);
+     b->data_count += size;
+diff --git a/daemon/buffer.h b/daemon/buffer.h
+index 6a8cc9b..c9c962f 100644
+--- a/daemon/buffer.h
++++ b/daemon/buffer.h
+@@ -37,6 +37,11 @@ struct buffer {
+ 
+ #define BUFFER_SIZE_MIN 8192
+ 
++/* Upper bound for a single buffer. A full QubesDB dump fits in a few
++ * megabytes; stopping at 64 MiB keeps a peer that does not drain its
++ * vchan connection from growing daemon memory without limit. */
++#define BUFFER_SIZE_MAX (64 * 1024 * 1024)
++
+ struct buffer *buffer_create(void);
+ void buffer_free(struct buffer *b);
+ int buffer_append(struct buffer *b, char *buf, int size);
+diff --git a/daemon/db-cmds.c b/daemon/db-cmds.c
+index abbb0b5..4acbf08 100644
+--- a/daemon/db-cmds.c
++++ b/daemon/db-cmds.c
+@@ -10,6 +10,7 @@
+ 
+ #include <qubes-io.h>
+ #else
++#include <sys/socket.h>
+ #include <unistd.h>
+ #endif
+ 
+@@ -198,8 +199,7 @@ int write_vchan_or_client(struct db_daemon_data *d, struct client *c,
+             if (errno == EAGAIN || errno == EWOULDBLOCK) {
+                 /* receiver doesn't have space for more data,
+                  * buffer actual requested data and exit */
+-                buffer_append(write_queue, data, data_len);
+-                return 1;
++                return buffer_append(write_queue, data, data_len);
+             }
+             perror("vchan/client write");
+             return 0;
+@@ -219,8 +219,7 @@ int write_vchan_or_client(struct db_daemon_data *d, struct client *c,
+             if (errno == EAGAIN || errno == EWOULDBLOCK) {
+                 /* receiver doesn't have space for more data,
+                  * buffer remaining requested data and exit */
+-                buffer_append(write_queue, data+count, data_len-count);
+-                return 1;
++                return buffer_append(write_queue, data+count, data_len-count);
+             }
+             perror("vchan/client write");
+             return 0;
+@@ -327,7 +326,8 @@ static int discard_data_and_send_error(struct db_daemon_data *d, struct client *
+  * @param client Client connection
+  * @param buf Data to send
+  * @param len Amount of data
+- * @return 1 on when everything was sent, 0 otherwise (errors, some data buffered)
++ * @return 1 when everything was sent, 0 when some data was buffered, -1 on
++ *         error (the connection must be dropped)
+  */
+ int write_client_buffered(struct client *client, char *buf, size_t size) {
+     int ret, buf_datacount, written;
+@@ -336,19 +336,26 @@ int write_client_buffered(struct client *client, char *buf, size_t size) {
+ 
+     if (fcntl(client->fd, F_SETFL, O_NONBLOCK) < 0) {
+         perror("fcntl");
+-        return 0;
++        return -1;
+     }
+     while ((buf_datacount = buffer_datacount(client->write_queue))) {
+         ret = write(client->fd, buffer_data(client->write_queue), buf_datacount);
+         if (ret < 0) {
+             if (errno == EAGAIN || errno == EWOULDBLOCK) {
+-                buffer_append(client->write_queue, buf, size);
+-                ret = 0;
++                if (!buffer_append(client->write_queue, buf, size)) {
++                    /* cannot keep the response queued; make the main loop
++                     * drop the client so a partial frame is never resumed */
++                    buffer_substract(client->write_queue, buf_datacount);
++                    shutdown(client->fd, SHUT_RDWR);
++                    ret = -1;
++                } else {
++                    ret = 0;
++                }
+                 goto out;
+             } else {
+                 /* discard the data, then probably close socket */
+                 buffer_substract(client->write_queue, buf_datacount);
+-                ret = 0;
++                ret = -1;
+                 goto out;
+             }
+             break;
+@@ -361,11 +368,17 @@ int write_client_buffered(struct client *client, char *buf, size_t size) {
+         ret = write(client->fd, buf+written, size-written);
+         if (ret < 0) {
+             if (errno == EAGAIN || errno == EWOULDBLOCK) {
+-                buffer_append(client->write_queue, buf+written, size-written);
++                if (!buffer_append(client->write_queue, buf+written,
++                            size-written)) {
++                    shutdown(client->fd, SHUT_RDWR);
++                    ret = -1;
++                } else {
++                    ret = 0;
++                }
+                 goto out;
+             } else {
+                 perror("client write");
+-                ret = 0;
++                ret = -1;
+                 goto out;
+             }
+         }
+@@ -375,7 +388,7 @@ int write_client_buffered(struct client *client, char *buf, size_t size) {
+ out:
+     if (fcntl(client->fd, F_SETFL, 0) < 0) {
+         perror("fcntl");
+-        return 0;
++        return -1;
+     }
+     return ret;
+ }
+@@ -389,6 +402,17 @@ int send_watch_notify(struct client *c, char *buf, size_t len, PIPE_SERVER ps)
+ }
+ #endif
+ 
++/** Schedule a vchan reconnect after a failed replicated write so the peer
++ * reconnects and re-synchronizes instead of reading a misframed stream.
++ * The mainloop owns d->vchan and performs the reconnect.
++ * @param d Daemon global data
++ */
++static void mark_vchan_reconnect(struct db_daemon_data *d) {
++    fprintf(stderr, "vchan write failed, reconnecting\n");
++    d->remote_connected = 0;
++    d->vchan_reconnect = 1;
++}
++
+ /** Handle 'write' command. Modify the database and send notification to other
+  * vchan side (if command received from local client). After modification (and
+  * sending response+notification) appropriate watches are fired.
+@@ -435,10 +459,11 @@ static int handle_write(struct db_daemon_data *d, struct client *client,
+     } else {
+         if (client != NULL && d->remote_connected) {
+             /* if write was from local client, duplicate it through vchan */
+-            write_vchan_or_client(d, NULL,
+-                    (char*)hdr, sizeof(*hdr));
+-            write_vchan_or_client(d, NULL,
+-                    data, hdr->data_len);
++            if (!write_vchan_or_client(d, NULL,
++                        (char*)hdr, sizeof(*hdr)) ||
++                    !write_vchan_or_client(d, NULL,
++                        data, hdr->data_len))
++                mark_vchan_reconnect(d);
+         }
+         hdr->type = QDB_RESP_OK;
+         hdr->data_len = 0;
+@@ -488,8 +513,9 @@ static int handle_rm(struct db_daemon_data *d, struct client *client,
+     } else {
+         if (client != NULL && d->remote_connected) {
+             /* if rm was from local client, duplicate it through vchan */
+-            write_vchan_or_client(d, NULL,
+-                    (char*)hdr, sizeof(*hdr));
++            if (!write_vchan_or_client(d, NULL,
++                        (char*)hdr, sizeof(*hdr)))
++                mark_vchan_reconnect(d);
+         }
+         hdr->type = QDB_RESP_OK;
+         hdr->data_len = 0;
+diff --git a/daemon/db-daemon.c b/daemon/db-daemon.c
+index 883c36f..629e26f 100644
+--- a/daemon/db-daemon.c
++++ b/daemon/db-daemon.c
+@@ -44,7 +44,7 @@ struct thread_param {
+ mode_t rw_socket_mode = 0666;
+ #endif
+ 
+-int init_vchan(struct db_daemon_data *d);
++static int init_vchan(struct db_daemon_data *d);
+ 
+ static int wait_for_full_db_sync(struct db_daemon_data *d) {
+ #ifdef _WIN32
+@@ -252,6 +252,13 @@ int mainloop(struct db_daemon_data *d) {
+ 
+         case 2: {
+             // vchan read
++            AcquireSRWLockExclusive(&d->lock);
++            if (d->vchan_reconnect) {
++                d->vchan_reconnect = 0;
++                ReleaseSRWLockExclusive(&d->lock);
++                return 0;
++            }
++            ReleaseSRWLockExclusive(&d->lock);
+             if (d->remote_connected && !libvchan_is_open(d->vchan)) {
+                 fprintf(stderr, "vchan closed\n");
+                 if (!d->remote_name) {
+@@ -468,6 +475,28 @@ static size_t fill_fdsets_for_select(struct db_daemon_data *d,
+     return total_fds;
+ }
+ 
++/** Drop and re-initialize the vchan connection after a vchan error.
++ * The VM daemon exits so systemd restarts it and dom0 does a full sync;
++ * the dom0 daemon reconnects its vchan server.
++ * @param d Daemon global data
++ * @param reason What failed, for the log
++ * @return 1 on success, 0 if the daemon must exit
++ */
++static int handle_vchan_reconnect(struct db_daemon_data *d,
++        const char *reason) {
++    d->vchan_reconnect = 0;
++    if (!d->remote_name) {
++        fprintf(stderr, "FATAL: %s\n", reason);
++        exit(1);
++    }
++    fprintf(stderr, "%s, reconnecting\n", reason);
++    if (!init_vchan(d)) {
++        fprintf(stderr, "vchan reconnection failed\n");
++        return 0;
++    }
++    return 1;
++}
++
+ static int mainloop(struct db_daemon_data *d) {
+     struct client *client;
+     int ret;
+@@ -536,24 +565,21 @@ static int mainloop(struct db_daemon_data *d) {
+                 }
+             }
+             /* trigger pending data write */
+-            if (libvchan_buffer_space(d->vchan))
+-                write_vchan_or_client(d, NULL, NULL, 0);
++            if (libvchan_buffer_space(d->vchan) &&
++                    !write_vchan_or_client(d, NULL, NULL, 0)) {
++                if (!handle_vchan_reconnect(d, "vchan write failed"))
++                    return 0;
++            }
+             while (libvchan_data_ready(d->vchan)) {
+                 int handle_ret = handle_vchan_data(d);
+-                if (!handle_ret && d->remote_name) {
++                if (!handle_ret) {
+                     /* bad data from the VM: drop the connection and wait for
+                      * the VM to reconnect and re-sync */
+-                    fprintf(stderr, "vchan data processing failed, reconnecting\n");
+-                    if (!init_vchan(d)) {
+-                        fprintf(stderr, "vchan reconnection failed\n");
++                    if (!handle_vchan_reconnect(d,
++                                "vchan data processing failed"))
+                         return 0;
+-                    }
+                     break;
+                 }
+-                if (!handle_ret) {
+-                    fprintf(stderr, "FATAL: vchan data processing failed\n");
+-                    exit(1);
+-                }
+                 /* No progress until the peer writes the rest. */
+                 if (handle_ret == 2)
+                     break;
+@@ -580,6 +606,10 @@ static int mainloop(struct db_daemon_data *d) {
+         }
+         assert(current_fd == nfds);
+ 
++        if (d->vchan_reconnect &&
++                !handle_vchan_reconnect(d, "vchan write failed"))
++            return 0;
++
+         if (fds[0].revents) {
+             accept_new_client(d, 1);
+         }
+@@ -704,7 +734,8 @@ static int init_server_socket(struct db_daemon_data *d) {
+ 
+ #endif /* !_WIN32 */
+ 
+-int init_vchan(struct db_daemon_data *d) {
++static int init_vchan(struct db_daemon_data *d) {
++    d->remote_connected = 0;
+     buffer_free(d->vchan_buffer);
+     if (d->vchan) {
+         libvchan_close(d->vchan);
+@@ -734,7 +765,6 @@ int init_vchan(struct db_daemon_data *d) {
+ #endif
+         if (!d->vchan)
+             return 0;
+-        d->remote_connected = 0;
+     } else {
+         /* VM part: connect to admin domain */
+ #ifndef _WIN32
+diff --git a/daemon/qubesdb_internal.h b/daemon/qubesdb_internal.h
+index a64a45e..3ac41d4 100644
+--- a/daemon/qubesdb_internal.h
++++ b/daemon/qubesdb_internal.h
+@@ -77,6 +77,8 @@ struct db_daemon_data {
+     int remote_connected;       /* if remote daemon connected and ready for
+                                  * processing requests (i.e. have
+                                  * synchronised database */
++    int vchan_reconnect;        /* vchan write failed; mainloop must drop and
++                                 * re-initialize the vchan connection */
+ #ifdef _WIN32
+     PIPE_SERVER pipe_server;
+     SECURITY_ATTRIBUTES sa;
+-- 
+2.43.0
+
