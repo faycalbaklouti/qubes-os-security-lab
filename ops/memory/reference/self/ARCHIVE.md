@@ -1,6 +1,14 @@
 ---
 description: Archive of system/self-aware.md - full dated recurrence history of each self-awareness entry (verbatim snapshots of 2026-12-16 and 2026-12-17, compressed in system), plus expired or disconfirmed entries; read when an entry needs its evidence trail
 ---
+## 2026-12-27 consolidation
+
+- 2026-12-12 to 2026-12-21: bold heads kept returning in chat, where replies skipped Matrix's mechanical check. The public-note cleanup also covers folded subjects, addresses, Message-IDs, hashes, lane and rule labels, tools and verdict files. Check the rendered result when the source or format changes. See the 2026-12-25 catch-up in [[reference/omo-orchestration-facts.md]].
+- 2026-12-15: twice reported UTC+1 as Z. For negative claims verify the resolved host, parsed cutoff, execution location and a known positive. Never turn an error into a default result. For totals include backups, old databases, accounts and regions, with each source's date range. Progress claims failed again on 2026-12-22, 2026-12-24 and 2026-12-27 (see [[reference/self/observations.md]]).
+- 2026-12-16 to 2026-12-18: eight remote quoting failures. SSH re-splits arguments. Send scripts over stdin (`ssh host python3 -`) or serialize data. In a read loop detach unrelated ssh, print-mode or qvm-run commands from its input (`ssh -n`, `</dev/null`). Use anchored argv or a PID file, `pgrep -x` or `[q]emu` to avoid matching the invoking shell. On 2026-12-19 a stop froze the session's own relay. Check `ss -tnp` and the configured endpoint before signalling. Never stop a frozen unit with systemctl.
+- 2026-12-14 to 2026-12-21: long or lock-taking cells exceeded the roughly 300 s limit, a judge stopped before STATUS on 2026-12-17, and sleeps blocked cells. Twice on 2026-12-21 ending a goal turn on a detached cell stalled work for about 2.5 h and 45 min. Monitor limits: 200 characters for descriptions, persistent or at most 3600000 ms. A monitor deadline kills its command. See [[notes/facts/public-ops-publishing.md]] for the 2026-12-27 backup example. A parallel read and edit can race, and opening for write before reading truncates the file. Read fully first, then replace atomically.
+- 2026-12-16 and 2026-12-21: switching `Host aws` before restoring watcher state restarted finished mail lanes. On 2026-12-17 an old extension remained loaded until restart. Check permissions, ownership, imports, real launch, TUI, RPC child and loop failure sequences. Verify the loaded version in logs, not the copy on disk.
+
 ## 2026-12-24 consolidation
 
 - The duplicate-search reminder came from SDW-2070 on 2026-12-14: the user stopped a draft when #2071 existed, the mistake recurred and the agreement reached NEEDS-HUMAN after six breaks. Check before briefing, not at submission. The counted record stays in [[system/agreements.md]].

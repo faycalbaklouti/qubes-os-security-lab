@@ -21,6 +21,7 @@ that took over AUD + COM on 2026-12-12 22:07Z. Most rules below are also encoded
 - AUD (12-12 15:05-15:07Z): "don't forget any past instructions", "matrix stuff etc", "check all past instructions", "and agentsmd/skills"
 
 ## Scope and depth of the audit
+- SEC (2026-12-27 08:05–08:07Z): The user challenged the idea that every Qubes OS project was covered and no security issues remained: “there could be more obscure bug classes like race conditions”. In coverage reports, distinguish what was reviewed from what remains unknown. A completed per-file review does not establish that no bugs remain.
 - SEC (2026-12-23 23:13–23:16Z), about the Qubes OS deep review: “so nothing sec on qubes os things?” then “ensure that nothing was just skipped for no reason”. Agent reading: account for omitted items and explain exclusions from the original assignments, not just the live verification queue. See [[reference/omo-orchestration-facts.md]] for per-lead checks.
 - SEC (2026-12-22 ~22:31Z): "create new lanes for focused deep reviews of the most risky areas of Qubes OS too", "on the same model as the Xen one". The agent interpreted “same model” as the Xen approach to per-file review and coverage reporting.
 - LAB (12-09 06:15Z): "expand lab to community stuffs starting by most used"

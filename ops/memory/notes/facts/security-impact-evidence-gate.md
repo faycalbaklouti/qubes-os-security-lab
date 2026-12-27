@@ -1,8 +1,10 @@
 ---
-description: Read before filing or correcting a security report to check the impact evidence, title tags and linked proof.
+description: Read before filing or correcting a security report or opening a Qubes fix PR to check impact evidence, issue pairing, title tags and proof.
 provenance: "agent suggestion, not a user decision"
 ---
 On 2026-12-24 the user wrote: “You must solve all uncertainty and not claim things you havent verified or leave unverified claims, verify all security impact”. Apply this to new and existing reports: verify the exact claimed impact against the affected build and configuration, with evidence and independent review. Source inspection, standalone models, and observations on a deployed component are distinct evidence tiers. If an existing report claims more than its evidence supports, correct or withdraw the unsupported claim rather than leave it standing or merely attach a caveat. Keep unresolved hypotheses separate from confirmed findings.
+
+Issue before PR (2026-12-27): The user flagged `QubesOS/qubes-builderv2#281`: “you opened pr without issue”. For a verified QSB fix, search for an existing `QubesOS/qubes-issues` ticket first. Reuse the matching ticket or file the reviewed report before opening the PR. Check the live issue number and include `Fixes QubesOS/qubes-issues#<N>` in the opening PR body, with matching `[kind:priority]` tags on both titles. A draft ticket is not a filed issue. If the PR is already open, correct its body in place rather than opening another PR.
 
 The user clarified that the audit team, not maintainers, should do the verification at scale. They asked for evidence sufficient to establish the defect and its impact for a fix, not exploit development or replay. State what the test showed and which claimed consequence it did not demonstrate. Withdrawing a security claim does not establish a functional bug or prove that the software is safe.
 
@@ -19,6 +21,8 @@ Qubes scope (2026-12-24): A verified Xen defect and a Qubes security bulletin (Q
 
 Saved evidence (2026-12-26): A field labeled “output” may repeat the report rather than quote an execution log. Match each excerpt against the report and the original logs separately. Resolve bare filenames unambiguously, count distinct files rather than references, and distinguish partial lines, repeated whole lines and unique whole lines without silently trimming whitespace. A text match locates an excerpt but does not prove the claimed effect. When counting embedded blocks, include indented Markdown fences and reconcile the section counts with the document total. A column-one search missed all seven blocks in one report. Those blocks were not separate logs.
 
+Progress reports (2026-12-27): I called four items “proven QSB findings” by combining worker verdicts and interim log observations. `QSB_READY_FOR_LIVE` means selected for testing. `E2E_CONFIRMED_QSB` is the worker's assessment, not independent sign-off. Neon and Carbon are the same model family. Count candidates, observed behaviors and independently verified QSB impacts separately, even in private updates.
+
 Audit summaries (2026-12-24): Group results by release and test environment before totaling them, including in Matrix notes. Review caught a draft counting all four reports as live Qubes OS 4.3.2 tests. The lab report `docs/audits/qubes-per-file-2026-12.md` distinguishes three live 4.3.2 results (#11462, #11466, #11467) from a test of an unreleased R4.4 binary in a mount namespace (#11468).
 
 Negative results (2026-12-24): Require a working positive control through the same interface. When both the ordinary `qvm-run` control and the test timed out without output, neither enforcement nor failure was established. Likewise, a directory listing shows which files were present at inspection time, not which paths a policy reader consults. Keep that question open until the reader's behavior is verified on the relevant build. Lab preflight: [[notes/facts/lab-speed-and-shared-lab-recipes.md]].
@@ -27,11 +31,15 @@ Policy claims (2026-12-24): A displayed rule proves configuration, not enforceme
 
 Proof READMEs (2026-12-24): Record the package version from the qube that ran the tested component. The dom0 release alone doesn't identify a guest build. For example, from dom0 use `qvm-run -p "$vm" 'rpm -q qubes-core-agent-networking'` for a Fedora networking qube. Check the README itself for unlinked helper names even after the style check passes. Link the script if readers need it to repeat the test. Otherwise, describe what it did instead of naming a private file.
 
-Source excerpts (2026-12-24): Compare each inline snippet with the exact lines at the linked commit. Review caught a mismatch even though the link worked and the style check passed. For timing claims, check both ends of the interval against the cited operations. One revised draft still described an event as relevant after the outcome was already determined. Recheck the whole explanation, not just the edited clause.
+Source excerpts (2026-12-27): Select complete statements that include the operation named in the lead-in. Copy the exact range from `git show <commit>:<path>` and match the permalink’s first and last lines to the excerpt. One draft stopped before the call it claimed to show. Another added punctuation to a partial statement. Change the range, not the quoted code. A working link and a clean style check don't establish a match.
+
+Timing claims (2026-12-24): Check both ends of the interval against the cited operations. One revised draft still described an event as relevant after the outcome was already determined. Recheck the whole explanation, not just the edited clause.
 
 When correcting a report, check the title, summary and linked proof pages together. A proof README can still assert the withdrawn impact in its heading. Correct that page or link directly to neutral evidence. For inline evidence, see [[notes/facts/upstream-screenshot-evidence.md]].
 
-Issue history (2026-12-27): Before acting on an old closing comment, compare the current `state` and `state_reason` with the chronological REST issue events and current body. On QubesOS/qubes-issues#11462 the only comment announced closure, but the events showed a later reopening on 2026-12-24. Events establish the sequence, not the reason or technical impact.
+Issue metadata (2026-12-27): Report `type.name` separately from `labels` in status updates. The creation response for qubes-issues#11480 showed type `Bug` and labels `P: default` and `needs diagnosis`. The update incorrectly called `Bug` a label.
+
+Issue history (2026-12-27): Compare `state`, `state_reason` and chronological REST events with the comments, current body and `ACTIONS.md`. Events show who changed the state and when, not why. On QubesOS/qubes-issues#11462 the 2026-12-24 closure comment cited missing end-to-end evidence. The action log recorded a later live Qubes OS 4.3.2 test in place of the isolated test, but the reopening had no explanatory comment. On 2026-12-27 andrewdavidwong asked why. When reversing a closure, explain briefly in the thread what changed and link the new evidence. An edited body alone leaves the closing comment unanswered.
 
 Disclosure checks (2026-12-27): Read the full disclosure and separate draft, rewrite, final edit and review. The preview of #11458 cut off before the final editor credit. An Opus final edit is not evidence of a Sonnet rewrite. Check the writer record before counting a rewrite as complete. Report how many issues were inventoried separately from how many had their authorship or impact verified.
 

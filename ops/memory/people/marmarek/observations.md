@@ -25,3 +25,5 @@ provenance: "inferred, not a user decision"
 - [2026-12-23] marmarek approved and merged QubesOS/qvm-create-windows-qube#102, “install.sh: Verify signature of HEAD instead of root commit [sec:mid]”, at 23:04:52 UTC on December 23, 2026. (source: agent suggestion, not a user decision)
 - [2026-12-23] marmarek approved QubesOS/qubes-app-yubikey#25, “yk-auth: refuse login when the key cannot be used [bug:mid]”, at 22:49:15 UTC on December 23, 2026. (source: agent suggestion, not a user decision)
 - [2026-12-24] The assistant reported that marmarek requested changes on QubesOS/openqa-tests-qubesos PR #71. (source: agent suggestion, not a user decision)
+- [2026-12-24] marmarek requested a review of TrenchBoot Secure Launch v4 on December 23 as a potential future anti-evil-maid implementation. The reply was posted and read back in his Matrix thread on December 24, event $ZrFAOSf9snHG0wQOwIXBIsl35_GvRfa4hUBTAbDpfUM. (source: inferred, not a user decision)
+- [2026-12-22] marmarek requested verification of QubesOS/qubes-desktop-linux-common#81 because the refactor of desktop file handling could affect security. (source: inferred, not a user decision)
