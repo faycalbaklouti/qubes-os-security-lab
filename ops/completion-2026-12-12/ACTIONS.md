@@ -1258,3 +1258,27 @@
 - 2026-12-27 21:04 UTC (posted manually by the user, own GitHub client) opened https://github.com/QubesOS/qubes-core-agent-linux/pull/724
 - 2026-12-27 21:04 UTC (posted manually by the user, own GitHub client) opened https://github.com/QubesOS/qubes-issues/issues/11492
 - 2026-12-27 21:04 UTC (posted manually by the user, own GitHub client) opened https://github.com/QubesOS/qubes-core-admin/pull/1070
+- 2026-12-27T22:44:09Z | issue | QubesOS/qubes-issues#11493 | Calls from a RemoteVM to dom0 arrive at dom0 attributed to its relay qube [sec:mid] | proof 4979851b96d9
+- 2026-12-27T22:44:09Z | pr | QubesOS/qubes-core-qrexec#273 | policy: include policy_source in dom0 allow resolutions [sec:mid] | draft, signed C1=851a5e759b94 C2=26c4f9fb9567 tree=ed0bfcef6c41, Fixes QubesOS/qubes-issues#11493, proof 4979851b96d9
+- 2026-12-27 22:45 UTC (posted manually by the user, own GitHub client) opened https://github.com/QubesOS/qubes-issues/issues/11493
+- 2026-12-27 22:45 UTC (posted manually by the user, own GitHub client) opened https://github.com/QubesOS/qubes-core-qrexec/pull/273
+- 2026-12-27T22:45:40Z | issue | QubesOS/qubes-issues#11494 | Stale qrexec clipboard copy overwrites newer clipboard [sec:mid] | proof 958a8bb34bb8
+- 2026-12-27T22:45:40Z | pr | QubesOS/qubes-gui-daemon#208 | xside: check timestamp before qrexec clipboard copy [sec:mid] | draft, signed C1=83c0c5436272 C2=4ae6adc5525b tree=635568fdb1f4, Fixes QubesOS/qubes-issues#11494, proof 958a8bb34bb8
+- 2026-12-27 22:50 UTC (posted manually by the user, own GitHub client) opened https://github.com/QubesOS/qubes-issues/issues/11494
+- 2026-12-27 22:50 UTC (posted manually by the user, own GitHub client) opened https://github.com/QubesOS/qubes-gui-daemon/pull/208
+- 2026-12-27T22:55:01Z | issue | QubesOS/qubes-issues#11495 | Qubes Global Config leaves U2F key registration and authentication open to other qubes [sec:mid] | proof 5b6325294865
+- 2026-12-27T22:55:01Z | pr | QubesOS/qubes-desktop-linux-manager#374 | global config: scope U2F policy to enabled qubes [sec:mid] | draft, signed C1=5055adcd0607 C2=a589572b1c44 tree=605fc5f4275c, Fixes QubesOS/qubes-issues#11495, proof 5b6325294865
+- 2026-12-27 22:55 UTC (posted manually by the user, own GitHub client) opened https://github.com/QubesOS/qubes-issues/issues/11495
+- 2026-12-27 22:55 UTC (posted manually by the user, own GitHub client) opened https://github.com/QubesOS/qubes-desktop-linux-manager/pull/374
+- 2026-12-27T22:58:55Z | issue | QubesOS/qubes-issues#11496 | dom0 stays selectable in ask prompts despite a matching deny rule [sec:mid] | proof 4191e963f83e
+- 2026-12-27T22:58:55Z | pr | QubesOS/qubes-core-qrexec#274 | policy: normalize dom0 targets before ask rule subtraction [sec:mid] | draft, signed C1=7f3fc1dcb257 C2=9e70bacba91d tree=55fdbd4e1a5f, Fixes QubesOS/qubes-issues#11496, proof 4191e963f83e
+- 2026-12-27 23:00 UTC (posted manually by the user, own GitHub client) opened https://github.com/QubesOS/qubes-issues/issues/11496
+- 2026-12-27 23:00 UTC (posted manually by the user, own GitHub client) opened https://github.com/QubesOS/qubes-core-qrexec/pull/274
+- 2026-12-27T23:22:15Z | issue | QubesOS/qubes-issues#11497 | Whonix tags and features can be set by untrusted qubes and templates [sec:mid] | proof 7a1cf9ab530f
+- 2026-12-27T23:22:15Z | pr | QubesOS/qubes-core-admin-addon-whonix#34 | Protect Whonix tags and features [sec:mid] | draft, signed C1=89463a938050 C2=200cc991ce64 tree=721b80eda087, Fixes QubesOS/qubes-issues#11497, proof 7a1cf9ab530f
+- 2026-12-27 23:25 UTC (posted manually by the user, own GitHub client) opened https://github.com/QubesOS/qubes-issues/issues/11497
+- 2026-12-27 23:25 UTC (posted manually by the user, own GitHub client) opened https://github.com/QubesOS/qubes-core-admin-addon-whonix/pull/34
+- 2026-12-27T23:39:24Z | issue | QubesOS/qubes-issues#11498 | Pasting text from a compromised qube can deliver escape sequences to XA_STRING or COMPOUND_TEXT clients [sec:low] | proof 02a597029da2
+- 2026-12-27T23:39:24Z | pr | QubesOS/qubes-gui-agent-linux#283 | vmside: validate clipboard data for all text targets [sec:low] | draft, signed C1=6ca039dd2575 C2=c15c0adf6f32 tree=43a62257c5d5, Fixes QubesOS/qubes-issues#11498, proof 02a597029da2
+- 2026-12-27 23:40 UTC (posted manually by the user, own GitHub client) opened https://github.com/QubesOS/qubes-issues/issues/11498
+- 2026-12-27 23:40 UTC (posted manually by the user, own GitHub client) opened https://github.com/QubesOS/qubes-gui-agent-linux/pull/283

@@ -5,7 +5,8 @@ description: Read for operational checks and the evidence behind recurring or re
 
 Operational checks from [[system/self-aware.md]]:
 
-- Keep logs to decisions and failed checks. Give writers and mail judges verified records up front. Check both remote templates for duplicate searches before briefing.
+- Keep logs to decisions and failed checks. Give writers and mail judges verified records up front. Before briefing, check both remote templates and apply the duplicate search in [[system/agreements.md]] (789edded14).
+- After a title, body or proof edit, repeat style, council and review checks. Orchestrators, monitors and judges queue fixes rather than writing them.
 - Reserve writer markers for fix code and outgoing text, not analysis. Check actual session state in the first hour. Test switches, fallbacks and live Matrix author checks. Verify the authorized remote mail judge's model at start and verdict before sending. See [[skills/judged-mail-send/SKILL.md]].
 - Deployment: pause watchers, restore state and confirm terminal `STATUS` from their side. Check owners, permissions, callers, failures and loaded versions after restart. See [[reference/omo-orchestration-facts.md]].
 
@@ -21,7 +22,7 @@ Evidence:
 
 - The duplicate-search reminder came from SDW-2070 on 2026-12-14: the user stopped a draft when #2071 existed, the mistake recurred and the agreement reached NEEDS-HUMAN after six breaks. Check before briefing, not at submission. The counted record stays in [[system/agreements.md]].
 - The 2026-12-14 through 2026-12-18 examples of fact sheets and verdict-only reporting included EXP-U67 (three writers and a judge declined). On 2026-12-18 and 2026-12-21, confusing analysis with authorship stalled EXP-INPUT-DIV-GUID for two hours and affected XV-PILOT and XV-001. The specific model assignments were outage-dependent. Check the actual work and authorship, not just process activity.
-- On 2026-12-14 a fixed watch list missed a request on #8867 for a day. On 2026-12-17 the clone list missed 78 of 202 repositories and a fixed scrub list missed addresses and costs. The inventory and redaction checks remain in [[system/self-aware.md]].
+- On 2026-12-14 a fixed watch list missed a request on #8867 for a day. On 2026-12-17 the clone list missed 78 of 202 repositories and a fixed scrub list missed addresses and costs. Compare assigned and reviewed IDs across the whole account or organization, splitting combined rows. Redact by category, then scan the published tree.
 
 ## Earlier snapshots
 

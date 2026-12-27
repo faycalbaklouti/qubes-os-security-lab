@@ -7,6 +7,12 @@ provenance: "agent suggestion, not a user decision"
 - Recipe on aws3/aws4 (Ubuntu 24.04, zfs kmod 2.4.1; `sudo apt-get install zfsutils-linux`): in a core-admin clone with a sibling `qubes-core-qrexec` clone, run `python3 setup.py -q egg_info --egg-base test-packages`, then `PYTHONPATH=test-packages:../qubes-core-qrexec QUBES_TEST=1 python3 -m pytest -v qubes/tests/storage_zfs.py -k TC_10_ZFSPool` (about 13 s).
 - qubes-core-admin-client unit tests need the package installed, because `QubesArgumentParser` reads package metadata: use a `--system-site-packages` venv with `pip install --no-deps -e .`.
 
+## Checking a split patch series
+
+Run imports, lint and the existing suite on the fix commit alone. Include any stubs required by new imports and update existing assertions that must change with the fix. Keep new regression tests separate. In a 2026-12-27 Whonix add-on review, the stubs arrived one commit too late, so the combined tree hid an import and lint failure in the fix commit.
+
+If the base already has type errors, compare the full diagnostics from the same command on the base, fix commit and final tree. Equal counts can hide a new error replacing an old one. In a 2026-12-27 qrexec review, the `mypy qrexec` diff showed only line numbers shifting after a deletion. Report “no new diagnostics”, not a clean pass.
+
 ## qubes-core-admin policy tests
 
 `qubes/tests/ext_admin.py` review (2026-12-27): Policy tests also run from installed packages. Resolve the checkout's `qubes-rpc-policy/<file>` first and fall back to `/etc/qubes/policy.d/<file>` only when the checkout file is absent. A checkout-only pass doesn't verify the installed layout.
@@ -15,7 +21,11 @@ Check both paths without changing host policy. The reviewer copied `qubes/` into
 
 ## qubes-core-admin feature events
 
+In fixtures and reproduction steps, name the qube class that owns each feature. A `TemplateVM` has no `template` property. Distinguish the installed `TemplateVM` from the `AppVM` based on it that serves as a disposable template. A 2026-12-27 Whonix review caught this mix-up after both style and rendering checks passed.
+
 Test setting a value, setting an empty string and removing a feature separately. In the 2026-12-27 review, `qvm-features --unset` used `admin.vm.feature.Remove`, which fired `domain-feature-delete:<key>` with `feature` but no `value` or `oldvalue`. A set-only test doesn't cover removal. If a handler serves both events, apply the unchanged-value shortcut only to sets: on delete, both missing arguments can default to `None`.
+
+For Whonix feature handlers, include a fresh template install as a positive control. In the installer reviewed on 2026-12-27, `qvm_template_postprocess.py` set `qrexec` before starting the template and running `qubes.PostInstall`. A fixture that starts with an empty feature map misses that ordering. Check that the installed template receives its expected Whonix features.
 
 ## qubes-core-admin-client backup restore compatibility
 
@@ -35,6 +45,10 @@ Reviews on 2026-12-27 caught regressions in two proposed patches, not in a relea
 ## qubes-core-qrexec policy tests
 
 A denial test can pass for the wrong reason. In a 2026-12-27 review, `policy.set_deny()` made the expected denial independent of whether the parser received the requested source. Use a fixture that allows the ordinary request. Check that the test fails if the argument under test is omitted. Distinguish a policy denial from a command-line usage error.
+
+When a rule match and fallthrough can yield the same final decision, also assert which rule `policy.find_matching_rule(req)` selects. In a 2026-12-27 qrexec review, a source with no default disposable could produce `AccessDenied` either way. The exception alone did not verify rule selection.
+
+For table-driven regressions, give each row a named `self.subTest(...)` or a separate parametrized test. Run the new tests on the unmodified base and the fixed tree. Check that each claimed regression fails for the expected reason on base and passes after the fix. Report controls separately. In a 2026-12-27 qrexec review, a failing loop hid a row that already passed on base because its fixture excluded the target before the rule under test ran.
 
 ## qubes-gui-daemon clipboard test isolation
 
