@@ -15,13 +15,12 @@ description: Agreements - standing working agreements with my person, with how o
 - [global] Never guess model identity. Check every assistant writing turn, including drafts, edits and fallbacks. Block on missing, unknown or ineligible provider/model metadata, not just a mismatch on the current turn. <!-- id: 65eaf238de; by: agent; n: 11; since: 2026-12-24; last: 2026-12-26; status: needs-human -->
 - [global] If OpenRouter Claude Opus 5.5 is permitted through our gateway, restrict it to outgoing human-facing prose such as issues, mail and upstream reports. Prefer the Batch API to save costs and avoid waste otherwise. <!-- id: d3fb2d7ca4; by: agent; n: 2; since: 2026-12-24; last: 2026-12-24; status: active -->
 - [project] On ovhvm1, always wrap dom0 qvm-run calls as `timeout --foreground <sec> qvm-run -p ... </dev/null` to prevent background terminal reads from stalling. <!-- id: dbbb80e403; by: agent; n: 3; since: 2026-12-24; last: 2026-12-26; status: needs-human -->
-- [project] In the R4.4 qfile-unpacker draft, state explicitly that Transfer B has already opened the incoming directory on Transfer A’s bind mount when Transfer A detaches it. <!-- id: f30c5df93d; by: agent; n: 1; since: 2026-12-24; last: 2026-12-24; status: active -->
 - [project] For Qubes issues #11460–#11465, state what was observed and what was not established in at most two short sentences per issue, without asserting unverified behavior or ruling out impact. <!-- id: f5a9ae7468; by: agent; n: 2; since: 2026-12-24; last: 2026-12-24; status: active -->
 - [project] Make the affected code visible inline in Qubes issues. Pair commit-SHA permalinks with the exact code snippets when GitHub renders the links as plain URLs. <!-- id: f5dce6e8fb; by: agent; n: 2; since: 2026-12-24; last: 2026-12-24; status: active -->
 - [project] For linuxboot/heads #2295, limit the claim that line 23 extends PCR4 with `usb` before checking USB storage to Basic local boots with `CONFIG_BASIC_USB_AUTOBOOT=y`. <!-- id: 9d888f6ade; by: agent; n: 2; since: 2026-12-25; last: 2026-12-25; status: active -->
-- [project] Write Matrix status notes in one plain-English paragraph of 2–3 short sentences. Omit headings, bullets, bold labels, dashes, semicolons, emojis, internal IDs, hashes, verdict or tool names, secrets and hostnames. <!-- id: 9f86bcef12; by: agent; n: 8; since: 2026-12-25; last: 2026-12-27; status: needs-human -->
+- [project] Write Matrix status notes in one plain-English paragraph of 2–3 short sentences. Omit headings, bullets, bold labels, dashes, semicolons, emojis, internal IDs, hashes, verdict or tool names, secrets and hostnames. <!-- id: 9f86bcef12; by: agent; n: 9; since: 2026-12-25; last: 2026-12-27; status: needs-human -->
 - [project] For linuxboot/heads PR #2295, keep the aws2 checkout read-only, isolate tests under /tmp/review-heads-2295/test-astra/ and do not post externally. Do not touch any Git repository when revising the round-two reply. <!-- id: a926b0673d; by: agent; n: 2; since: 2026-12-25; last: 2026-12-25; status: active -->
-- [project] Leave `[agent]` and `**Finished:**` out of Matrix status note text because `matrix_bot.py note --finished` adds them. Omit the AI disclosure trailer. <!-- id: cd651454be; by: agent; n: 7; since: 2026-12-25; last: 2026-12-27; status: needs-human -->
+- [project] Leave `[agent]` and `**Finished:**` out of Matrix status note text because `matrix_bot.py note --finished` adds them. Omit the AI disclosure trailer. <!-- id: cd651454be; by: agent; n: 8; since: 2026-12-25; last: 2026-12-27; status: needs-human -->
 - [project] For the `lab-gui-pci` Track H regression tests, do not post externally or edit any Git repository. <!-- id: 189f44ecfc; by: agent; n: 3; since: 2026-12-26; last: 2026-12-26; status: needs-human -->
 - [project] For Track H GUI layout and stacking captures on `lab-gui-pci`, use full-screen QMP `screendump` via `/srv/qubes-lab/vm/lab-gui-pci/qmp.sock` without a `device` key and convert the PPM to PNG. <!-- id: 38e22ea8e6; by: agent; n: 4; since: 2026-12-26; last: 2026-12-26; status: needs-human -->
 - [project] For the private 21-judgment Qubes summary, use only the supplied aggregate facts. Do not inspect the workspace, read or write files, use tools, browse, run commands, contact anyone, test VMs, post externally or conduct further review. <!-- id: 3ccb9fd9a1; by: agent; n: 2; since: 2026-12-26; last: 2026-12-26; status: active -->
@@ -43,16 +42,17 @@ description: Agreements - standing working agreements with my person, with how o
 - [project] For the digest correction alone, reread only corrected-review-input.json and the full corrected/test_resume_holds.py. Compare with the reviewed test. No execution, edits, commands, child tasks, services or external messages. <!-- id: fb15e8935d; by: agent; n: 3; since: 2026-12-26; last: 2026-12-26; status: needs-human -->
 - [project] For the 2026-12-26 audit Matrix reply, return the exact reader-checked 43 words with both minor edits if accurate, otherwise HOLD with reasons. Keep only the 21-case coverage counts, not new findings, and unfinished review. <!-- id: ffbb1b2785; by: agent; n: 3; since: 2026-12-26; last: 2026-12-26; status: needs-human -->
 - [project] In the #1041 closing comment, link both draft PRs and tell @ben-grande how the reset handler preserved tags without a stale GUI delay in all three offline switch-backs, why live testing is pending and why #1041 is closing in their favor. <!-- id: 0fad3c5071; by: agent; n: 2; since: 2026-12-27; last: 2026-12-27; status: active -->
+- [project] End the two-sentence Matrix note for Qubes #11486 and signed PR #1069 with the supplied backup-restore proof URL pinned to 321d5795341d2eec8991800b9fcc08d1529be946, without trailing punctuation. <!-- id: 11fab42e8e; by: agent; n: 1; since: 2026-12-27; last: 2026-12-27; status: active -->
 - [project] Keep the exact scope caveat in qubes-core-admin#1011: the check blocks concurrent disposables sharing a manual IP but only runs at start, missing simultaneous starts and later IP or net qube changes. <!-- id: 1263c22aef; by: agent; n: 2; since: 2026-12-27; last: 2026-12-27; status: active -->
 - [project] In the deferred-template README, source the patches from signed commits da33e923ed7b and ac029b45b231, blobs 9a0f8da77b58 and 752c3b443a16 from harness logs, and trees from code-review.md. Say signing changed neither blobs nor trees. <!-- id: 141e8b43dd; by: agent; n: 2; since: 2026-12-27; last: 2026-12-27; status: active -->
 - [project] Link both numbered patches, live-qubes-4.3.2.log and code-review.md in the Files section of the qubes-core-admin#1011 proof README. <!-- id: 1ce5c96f5e; by: agent; n: 2; since: 2026-12-27; last: 2026-12-27; status: active -->
 - [project] Lead both #1011 PR and proof with why duplicate IPs behind one net qube replace the first qube’s firewall rules in IP-keyed QubesDB and how the fix works. Keep the commit table, base, tree, signing key, exact error and limits in the proof. <!-- id: 2bc93cc45b; by: agent; n: 2; since: 2026-12-27; last: 2026-12-27; status: active -->
 - [project] In #1011 PR and proof, label main (8e45f31d198d) above the unannotated failure block. Follow it directly with the passed/skipped table: main 117/8, 923082c07ede 117/8, 50b3bd5b39f3 118/8. Cover black, pylint and mypy in Testing and proof. <!-- id: 3526537bc1; by: agent; n: 3; since: 2026-12-27; last: 2026-12-27; status: needs-human -->
-- [project] For Qubes #11485, save the Matrix note to /tmp/opencode/completion-20261212/matrix/note-11485-1068-577.txt and print the exact PI_SESSION_FILE path for MATRIX_WRITER_SESSION. Do not post to Matrix yourself. <!-- id: 3f89abcf99; by: agent; n: 1; since: 2026-12-27; last: 2026-12-27; status: active -->
 - [project] In #1011 keep all eight exact credits in the README Models used fold. Name models only there and in the supplied one-sentence closing disclosures. End the README outside the fold and the PR identically, stating there was no check by hand. <!-- id: 4528e3f1ba; by: agent; n: 3; since: 2026-12-27; last: 2026-12-27; status: needs-human -->
 - [project] For both #1041 add-on PRs, follow 1–2 short what-and-why paragraphs with a bold Testing and verification fold, plain trace folds, Fixes #11418, Related to #1041, the paired PR link and the AI disclosure, in that order. <!-- id: 4dd8117be5; by: agent; n: 2; since: 2026-12-27; last: 2026-12-27; status: active -->
 - [project] For the two-sentence Matrix note about Qubes #11485, end with the backup-restore proof URL pinned to 07c692493, not main or a placeholder, with no trailing punctuation. <!-- id: 616420c219; by: agent; n: 1; since: 2026-12-27; last: 2026-12-27; status: active -->
 - [project] Assemble #1011 without tools. Return only reply.md, pr-body.md and README.md blocks for the three-file revision, or just the latter two for the final pass. Preserve verified drafts outside requested edits. Do not invent claims. <!-- id: 6a65541adc; by: agent; n: 4; since: 2026-12-27; last: 2026-12-27; status: needs-human -->
+- [project] For Qubes #11486, save the Matrix note to /tmp/opencode/completion-20261212/matrix/note-11486-1069.txt and print the exact PI_SESSION_FILE path for MATRIX_WRITER_SESSION. Do not post to Matrix yourself. <!-- id: 865a1eba72; by: agent; n: 1; since: 2026-12-27; last: 2026-12-27; status: active -->
 - [project] For all three #1011 texts, omit semicolons, em dashes, bold-headed bullets, emojis, chatbot formulas, internal hostnames, lane IDs, KSM and “shape review”. Omit force-push history from the PR. Require zero style-check failures. <!-- id: 98f9c1b93f; by: agent; n: 3; since: 2026-12-27; last: 2026-12-27; status: needs-human -->
 - [project] For @ben-grande’s inline thread discussion_r5008021134 on qubes-core-admin#1011, change only the reply’s signed-commit sentence to say “923082c07ede for the fix and 50b3bd5b39f3 for the test” and use the supplied reply disclosure. <!-- id: a12ea5e4fb; by: agent; n: 2; since: 2026-12-27; last: 2026-12-27; status: active -->
 - [project] Use the exact B1 model table and closing disclosure in the deferred-template proof README, including separate step credits and no hand checks. Keep all model names inside the Models used fold or the closing disclosure. <!-- id: ad90344a4e; by: agent; n: 5; since: 2026-12-27; last: 2026-12-27; status: needs-human -->
@@ -207,6 +207,7 @@ description: Agreements - standing working agreements with my person, with how o
 <!-- agreement-event: 3813fb58d3e278dfb692b1339bcd0f1278d4c36fd2115c7fb37b2ea28efccd7a -->
 <!-- agreement-event: 39307df900bc915a35b7da03194730c6a3ef750e4a1bd5b936f202c91c3a46b5 -->
 <!-- agreement-event: 396bf4a5ff7998f087b18176e67577b482a199ec791bfe1c97d602049bd68c4b -->
+<!-- agreement-event: 39878a229855da091f9f6ed025f371cebe7cc6722147fdb44fe087b31114ec73 -->
 <!-- agreement-event: 3a54193bcc1748749c64b09db90c2926acbf424f4ae0dc9efd940251cf8364ab -->
 <!-- agreement-event: 3a80c4ab125df24c3f3463fbb67170fa07ba36c4bd28b909afcd09b905b1959c -->
 <!-- agreement-event: 3b3146d58ceaddec02cf00ab5a61b209e0950786dfdd00e4131e809a966c497f -->
@@ -274,6 +275,7 @@ description: Agreements - standing working agreements with my person, with how o
 <!-- agreement-event: 52d98c6a5d7e044d01ef8ef9ea4c70edab4829f0674d00c09d8d53b00d78cf91 -->
 <!-- agreement-event: 52da4d16b935d262964e77b00cb96c1e4c5c6b1c4321ac3f6a40baa3fe2d1c23 -->
 <!-- agreement-event: 536145c5b069194d8eb8410c074deef31072ce33f5933ac05a1e23683c51d53e -->
+<!-- agreement-event: 537aa7f04cfb21caad0cc407d3a5a489427cd45794d6cf6b871c0aa6d9546376 -->
 <!-- agreement-event: 5486f30619a5236f6969a86106987fd9f41e36c0c77eefa9ddfffb1741b2e7ec -->
 <!-- agreement-event: 5496eb8c8d16e787e580bc248acf23fd470070247fc826c608664b8e9bc18fc3 -->
 <!-- agreement-event: 5506f7052bbf47730b8a0136bc8a6e1fd87ee89069c54cc816145007d2808a56 -->
@@ -529,6 +531,7 @@ description: Agreements - standing working agreements with my person, with how o
 <!-- agreement-event: c8d798a17186ca3476f1d2418d6533104669f2ce8c5b200890b42b5d1c79dd6e -->
 <!-- agreement-event: c8e780b177fee7ddb17c390163bedb1b01f863e52e836537aea4a360737c86bb -->
 <!-- agreement-event: c9244a208aef67265e0cd16758e895bef092f919f848b3b786bfb99ea09b4caa -->
+<!-- agreement-event: c93712a58936fcd5b140208d55d94ecf3c7e9a572b07141ddbf6d2576f8273c5 -->
 <!-- agreement-event: c9b3120c187b53403bb5cda7ad735f42d2a06581181b183a412f86c10a9dc297 -->
 <!-- agreement-event: c9e687a4d1f5054b7ab58c41411909f8db444353b58fdbbbf9a0eeedd5e44054 -->
 <!-- agreement-event: ca4469f3d196ecbe2d8d6af7cfbd00cc5152a2018cdf63697e8f3a8be708afff -->
@@ -658,6 +661,7 @@ description: Agreements - standing working agreements with my person, with how o
 <!-- agreement-event: fb48950edd95c0d711b51c6350533d4b19afa335b20a6d580e64704765626306 -->
 <!-- agreement-event: fb5446a129b8e423f23b8adc81fc4e61f0bcf3f112ff9373400643556c8e493d -->
 <!-- agreement-event: fb695040baf927acde4ffc137d7d9711525238479903d3acce6f78840f430aef -->
+<!-- agreement-event: fc27e997ea878ee4be494aae678d81c396fc7d37a100a02d3577cbbe40e4c0f7 -->
 <!-- agreement-event: fcc0d95f36594676429054b9e27060cb073b8abf1de0ba10ab41dc255b9c63c4 -->
 <!-- agreement-event: fd771b3ceaa103abe56e2f53325c45c33de73546584786463c4d5dfcd967b750 -->
 <!-- agreement-event: fdc6c23ff37de3afc5903f2787bca8b6f8619ef57968e01ec3fe92bf52be126e -->
