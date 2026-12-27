@@ -1,0 +1,73 @@
+From e266b22310ecd3f4bae7b8b649712336610b9318 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 16:11:04 +0000
+Subject: [PATCH 1/2] daemon: preserve requested source in policy fallback
+
+When qrexec-policy-daemon is unavailable, qrexec-daemon falls back to
+qrexec-policy-exec with only the relay VM as source, so a RemoteVM call
+is evaluated as coming from the relay VM. Pass the requested source
+through the new requested-source option of qrexec-policy-exec, which
+already feeds parser.Request validation.
+---
+ daemon/qrexec-daemon.c             | 20 ++++++++++++--------
+ qrexec/tools/qrexec_policy_exec.py |  6 ++++++
+ 2 files changed, 18 insertions(+), 8 deletions(-)
+
+diff --git a/daemon/qrexec-daemon.c b/daemon/qrexec-daemon.c
+index 0a77df4..6746b19 100644
+--- a/daemon/qrexec-daemon.c
++++ b/daemon/qrexec-daemon.c
+@@ -1123,14 +1123,18 @@ static enum policy_response connect_daemon_socket(
+             }
+             if (close(fds[1]))
+                 abort();
+-            execl(policy_program,
+-                    "qrexec-policy-exec",
+-                    "--",
+-                    remote_domain_name,
+-                    target_domain,
+-                    requested_service_name,
+-                    NULL);
+-            PERROR("execl");
++            char *argv[8] = { "qrexec-policy-exec" };
++            int argc = 1;
++            if (requested_source_domain && requested_source_domain[0])
++                argv[argc++] = xasprintf("--requested-source=%s",
++                                         requested_source_domain);
++            argv[argc++] = "--";
++            argv[argc++] = (char *)remote_domain_name;
++            argv[argc++] = (char *)target_domain;
++            argv[argc++] = (char *)requested_service_name;
++            argv[argc] = NULL;
++            execv(policy_program, argv);
++            PERROR("execv");
+             daemon__exit(QREXEC_EXIT_PROBLEM);
+         default:
+             if (close(fds[1]))
+diff --git a/qrexec/tools/qrexec_policy_exec.py b/qrexec/tools/qrexec_policy_exec.py
+index f19a4f4..e4badc8 100644
+--- a/qrexec/tools/qrexec_policy_exec.py
++++ b/qrexec/tools/qrexec_policy_exec.py
+@@ -229,6 +229,11 @@ argparser.add_argument(
+     help="Use alternative policy path",
+     action="append",
+ )
++argparser.add_argument(
++    "--requested-source",
++    default=None,
++    help="Source qube requested by the relay VM",
++)
+ argparser.add_argument(
+     "args",
+     nargs="*",
+@@ -274,6 +279,7 @@ def get_result(args: Optional[List[str]]) -> Union[str, int]:
+             just_evaluate=just_evaluate,
+             assume_yes_for_ask=parsed_args.assume_yes_for_ask,
+             policy_cache=policy_cache,
++            requested_source=parsed_args.requested_source,
+         )
+     )
+ 
+-- 
+2.43.0
+
