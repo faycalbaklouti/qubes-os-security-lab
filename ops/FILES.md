@@ -23,7 +23,7 @@ machines is published once, and its entry lists the other places it goes. See `o
 - `EXP-RULES.md`: workstation `/tmp/opencode/completion-20261212/EXP-RULES.md`; also aws2 `/srv/lanes/rules/EXP-RULES.md`
 - `GX-SHARED.md`: workstation `/tmp/opencode/completion-20261212/GX-SHARED.md`
 - `ISSUE-FIX-RULES.md`: workstation `/tmp/opencode/completion-20261212/ISSUE-FIX-RULES.md`; also aws2 `/srv/lanes/rules/ISSUE-FIX-RULES.md`
-- `JUDGE-QUEUE-README.md`: aws `/srv/qubes-lab/runs/completion-20261212/JUDGE-QUEUE/README.md`
+- `JUDGE-QUEUE-README.md`: ovhvm1 `/srv/qubes-lab/runs/completion-20261212/JUDGE-QUEUE/README.md`
 - `KIT-RULES.md`: workstation `/tmp/opencode/completion-20261212/KIT-RULES.md`; also aws2 `/srv/lanes/rules/KIT-RULES.md`
 - `MEDIA-STUDY.md`: workstation `/tmp/opencode/completion-20261212/MEDIA-STUDY.md`
 - `ORCH-NOTES.md`: workstation `/tmp/opencode/completion-20261212/ORCH-NOTES.md`
@@ -41,29 +41,6 @@ machines is published once, and its entry lists the other places it goes. See `o
 - `matrix-LEADS.md`: workstation `/tmp/opencode/completion-20261212/matrix/LEADS.md`
 - `matrix-state.json`: workstation `/tmp/opencode/completion-20261212/matrix/matrix-state.json`
 
-## ops/hosts/aws/srv/qubes-lab/radicle/
-
-- `README.md`: aws `/srv/qubes-lab/radicle/README.md`
-- `install.sh`: aws `/srv/qubes-lab/radicle/install.sh`
-
-## ops/hosts/aws/srv/qubes-lab/runs/completion-20261212/
-
-- `add_traces.py`: aws `/srv/qubes-lab/runs/completion-20261212/add_traces.py`
-- `clone_new_repos.py`: aws `/srv/qubes-lab/runs/completion-20261212/clone_new_repos.py`
-- `publish_proof.py`: aws `/srv/qubes-lab/runs/completion-20261212/publish_proof.py`
-
-## ops/hosts/aws/srv/qubes-lab/scripts/
-
-- `boot-qubes-vm.sh`: aws `/srv/qubes-lab/scripts/boot-qubes-vm.sh`
-- `dom0-exec-locked.sh`: aws `/srv/qubes-lab/scripts/dom0-exec-locked.sh`
-- `dom0-exec.py`: aws `/srv/qubes-lab/scripts/dom0-exec.py`
-- `gate-commit-push.py`: aws `/srv/qubes-lab/scripts/gate-commit-push.py`
-- `install-qubes-vm.sh`: aws `/srv/qubes-lab/scripts/install-qubes-vm.sh`
-- `prep-qubes-iso.sh`: aws `/srv/qubes-lab/scripts/prep-qubes-iso.sh`
-- `public_scan.py`: aws `/srv/qubes-lab/scripts/public_scan.py`
-- `run-static-analysis.sh`: aws `/srv/qubes-lab/scripts/run-static-analysis.sh`
-- `screendump.py`: aws `/srv/qubes-lab/scripts/screendump.py`
-
 ## ops/hosts/aws2/etc/ssh/sshd_config.d/
 
 - `90-tunnel-clientalive.conf`: aws2 `/etc/ssh/sshd_config.d/90-tunnel-clientalive.conf`
@@ -78,10 +55,6 @@ machines is published once, and its entry lists the other places it goes. See `o
 - `refusal-fallback.json`: aws2 `/root/.omo/agent/refusal-fallback.json`
 - `settings.json`: aws2 `/root/.omo/agent/settings.json`
 
-## ops/hosts/aws2/root/.omo/
-
-- `omo.jsonc`: aws2 `/root/.omo/omo.jsonc`
-
 ## ops/hosts/aws2/root/.ssh/
 
 - `config.example`: aws2 `/root/.ssh/config`
@@ -94,9 +67,7 @@ machines is published once, and its entry lists the other places it goes. See `o
 ## ops/hosts/aws2/srv/lanes/
 
 - `DOCS-FABLE.template.md`: aws2 `/srv/lanes/DOCS-FABLE.template.md`
-- `council.py`: aws2 `/srv/lanes/council.py`
 - `lane_idle.sh`: aws2 `/srv/lanes/lane_idle.sh`
-- `prose_writer.py`: aws2 `/srv/lanes/prose_writer.py`
 
 ## ops/hosts/aws2/srv/lanes/rules/
 
@@ -105,7 +76,6 @@ machines is published once, and its entry lists the other places it goes. See `o
 
 ## ops/hosts/aws2/srv/lanes/
 
-- `run_lane2.sh`: aws2 `/srv/lanes/run_lane2.sh`
 - `run_lane_rpc.py`: aws2 `/srv/lanes/run_lane_rpc.py`
 
 ## ops/hosts/aws2/srv/lanes/tools/
@@ -113,9 +83,27 @@ machines is published once, and its entry lists the other places it goes. See `o
 - `README.md`: aws2 `/srv/lanes/tools/README.md`
 - `render_md.py`: aws2 `/srv/lanes/tools/render_md.py`
 
-## ops/hosts/aws2/srv/lanes/
+## ops/hosts/ovhvm1/srv/qubes-lab/radicle/
 
-- `writer_gemini_guard.py`: aws2 `/srv/lanes/writer_gemini_guard.py`
+- `README.md`: ovhvm1 `/srv/qubes-lab/radicle/README.md`
+- `install.sh`: ovhvm1 `/srv/qubes-lab/radicle/install.sh`
+
+## ops/hosts/ovhvm1/srv/qubes-lab/runs/completion-20261212/
+
+- `clone_new_repos.py`: ovhvm1 `/srv/qubes-lab/runs/completion-20261212/clone_new_repos.py`
+- `publish_proof.py`: ovhvm1 `/srv/qubes-lab/runs/completion-20261212/publish_proof.py`
+
+## ops/hosts/ovhvm1/srv/qubes-lab/scripts/
+
+- `boot-qubes-vm.sh`: ovhvm1 `/srv/qubes-lab/scripts/boot-qubes-vm.sh`
+- `dom0-exec-locked.sh`: ovhvm1 `/srv/qubes-lab/scripts/dom0-exec-locked.sh`
+- `dom0-exec.py`: ovhvm1 `/srv/qubes-lab/scripts/dom0-exec.py`
+- `gate-commit-push.py`: ovhvm1 `/srv/qubes-lab/scripts/gate-commit-push.py`
+- `install-qubes-vm.sh`: ovhvm1 `/srv/qubes-lab/scripts/install-qubes-vm.sh`
+- `prep-qubes-iso.sh`: ovhvm1 `/srv/qubes-lab/scripts/prep-qubes-iso.sh`
+- `public_scan.py`: ovhvm1 `/srv/qubes-lab/scripts/public_scan.py`
+- `run-static-analysis.sh`: ovhvm1 `/srv/qubes-lab/scripts/run-static-analysis.sh`
+- `screendump.py`: ovhvm1 `/srv/qubes-lab/scripts/screendump.py`
 
 ## ops/memory/
 
@@ -127,8 +115,11 @@ machines is published once, and its entry lists the other places it goes. See `o
 - `core-admin-test-recipes.md`: workstation `~/.omo/memory/agents/sec-f89c8a10/repo/notes/facts/core-admin-test-recipes.md`
 - `exp-u27-ver-operational-facts.md`: workstation `~/.omo/memory/agents/sec-f89c8a10/repo/notes/facts/exp-u27-ver-operational-facts.md`
 - `lab-speed-and-shared-lab-recipes.md`: workstation `~/.omo/memory/agents/sec-f89c8a10/repo/notes/facts/lab-speed-and-shared-lab-recipes.md`
+- `linux-dco-known-identity.md`: workstation `~/.omo/memory/agents/sec-f89c8a10/repo/notes/facts/linux-dco-known-identity.md`
 - `public-ops-publishing.md`: workstation `~/.omo/memory/agents/sec-f89c8a10/repo/notes/facts/public-ops-publishing.md`
+- `security-impact-evidence-gate.md`: workstation `~/.omo/memory/agents/sec-f89c8a10/repo/notes/facts/security-impact-evidence-gate.md`
 - `upstream-delta-method.md`: workstation `~/.omo/memory/agents/sec-f89c8a10/repo/notes/facts/upstream-delta-method.md`
+- `upstream-screenshot-evidence.md`: workstation `~/.omo/memory/agents/sec-f89c8a10/repo/notes/facts/upstream-screenshot-evidence.md`
 
 ## ops/memory/people/arkenoi/
 
@@ -215,7 +206,7 @@ machines is published once, and its entry lists the other places it goes. See `o
 ## ops/omo/
 
 - `omo-always-on.json`: workstation `/tmp/opencode/completion-20261212/ops/omo-always-on.json`
-- `omo.jsonc`: workstation `~/.omo/omo.jsonc`
+- `omo.jsonc`: workstation `~/.omo/omo.jsonc`; also aws2 `/root/.omo/omo.jsonc`
 - `refusal-fallback.json`: workstation `~/.omo/agent/refusal-fallback.json`
 - `settings.json`: workstation `~/.omo/agent/settings.json`
 
@@ -424,7 +415,7 @@ machines is published once, and its entry lists the other places it goes. See `o
 - `TIGHTEN-COMMENTS.prompt.md`: workstation `~/sec/ledger/briefs/TIGHTEN-COMMENTS.prompt.md`
 - `WRITER-CARD.md`: workstation `~/sec/ledger/WRITER-CARD.md`; also aws2 `/srv/lanes/WRITER-CARD.md`
 - `XFAM-REVIEW.template.md`: workstation `~/sec/ledger/briefs/XFAM-REVIEW.template.md`
-- `add_traces.py`: workstation `/tmp/opencode/completion-20261212/add_traces.py`
+- `add_traces.py`: workstation `/tmp/opencode/completion-20261212/add_traces.py`; also ovhvm1 `/srv/qubes-lab/runs/completion-20261212/add_traces.py`
 - `backup_transcripts.py`: workstation `/tmp/opencode/completion-20261212/backup_transcripts.py`
 
 ## ops/tools/bin/
@@ -446,7 +437,7 @@ machines is published once, and its entry lists the other places it goes. See `o
 
 ## ops/tools/
 
-- `council.py`: workstation `~/sec/ledger/council.py`
+- `council.py`: workstation `~/sec/ledger/council.py`; also aws2 `/srv/lanes/council.py`
 - `curl_cffi_fetch.py`: workstation `~/.venvs/curl-cffi/fetch.py`
 - `docs_loop.sh`: workstation `~/sec/ledger/docs_loop.sh`
 - `docs_publish.py`: workstation `~/sec/ledger/docs_publish.py`
@@ -469,7 +460,7 @@ machines is published once, and its entry lists the other places it goes. See `o
 - `fable_gate.sh`: workstation `~/sec/ledger/fable_gate.sh`
 - `gate_push.py`: workstation `/tmp/opencode/completion-20261212/gate_push.py`
 - `gemini_text_check.py`: workstation `~/sec/ledger/gemini_text_check.py`
-- `gh_attach.py`: workstation `/tmp/opencode/completion-20261212/gh_attach.py`; also aws `/srv/qubes-lab/runs/completion-20261212/gh_attach.py`
+- `gh_attach.py`: workstation `/tmp/opencode/completion-20261212/gh_attach.py`; also ovhvm1 `/srv/qubes-lab/runs/completion-20261212/gh_attach.py`
 - `gh_snapshot.py`: workstation `~/sec/ledger/gh_snapshot.py`
 - `gh_snapshot_loop.sh`: workstation `~/sec/ledger/gh_snapshot_loop.sh`
 - `gw_mux.test.ts`: workstation `~/sec/ledger/gw_mux.test.ts`
@@ -541,7 +532,7 @@ One-off experiment scripts from 10 to 12 December, kept for the record. They are
 - `prejudge_launcher.py`: workstation `~/sec/ledger/prejudge_launcher.py`
 - `proof_step.py`: workstation `~/sec/ledger/proof_step.py`
 - `prose_ab_blind.py`: workstation `~/sec/ledger/prose_ab_blind.py`
-- `prose_writer.py`: workstation `~/sec/ledger/prose_writer.py`
+- `prose_writer.py`: workstation `~/sec/ledger/prose_writer.py`; also aws2 `/srv/lanes/prose_writer.py`
 - `public_scan.py`: workstation `~/sec/ledger/public_scan.py`
 - `publish_and_push.py`: workstation `/tmp/opencode/completion-20261212/publish_and_push.py`
 - `publish_proof.py`: workstation `/tmp/opencode/completion-20261212/publish_proof.py`
@@ -550,14 +541,14 @@ One-off experiment scripts from 10 to 12 December, kept for the record. They are
 ## ops/tools/radicle/
 
 - `seed-boost.sh`: workstation `~/sec/ledger/radicle/seed-boost.sh`
-- `sync-backups.sh`: workstation `~/sec/ledger/radicle/sync-backups.sh`; also aws `/srv/qubes-lab/radicle/sync-backups.sh`
-- `sync-lfs.sh`: workstation `~/sec/ledger/radicle/sync-lfs.sh`; also aws `/srv/qubes-lab/radicle/sync-lfs.sh`
-- `sync-perf-review.sh`: workstation `~/sec/ledger/radicle/sync-perf-review.sh`; also aws `/srv/qubes-lab/radicle/sync-perf-review.sh`
-- `sync-tracker.sh`: workstation `~/sec/ledger/radicle/sync-tracker.sh`; also aws `/srv/qubes-lab/radicle/sync-tracker.sh`
+- `sync-backups.sh`: workstation `~/sec/ledger/radicle/sync-backups.sh`; also ovhvm1 `/srv/qubes-lab/radicle/sync-backups.sh`
+- `sync-lfs.sh`: workstation `~/sec/ledger/radicle/sync-lfs.sh`; also ovhvm1 `/srv/qubes-lab/radicle/sync-lfs.sh`
+- `sync-perf-review.sh`: workstation `~/sec/ledger/radicle/sync-perf-review.sh`; also ovhvm1 `/srv/qubes-lab/radicle/sync-perf-review.sh`
+- `sync-tracker.sh`: workstation `~/sec/ledger/radicle/sync-tracker.sh`; also ovhvm1 `/srv/qubes-lab/radicle/sync-tracker.sh`
 
 ## ops/tools/
 
-- `refresh_repos.sh`: workstation `/tmp/opencode/completion-20261212/refresh_repos.sh`; also aws `/srv/qubes-lab/scripts/refresh_repos.sh`
+- `refresh_repos.sh`: workstation `/tmp/opencode/completion-20261212/refresh_repos.sh`; also ovhvm1 `/srv/qubes-lab/scripts/refresh_repos.sh`
 - `refresh_submissions_job.py`: workstation `~/sec/ledger/refresh_submissions_job.py`
 - `remote_chain.sh`: workstation `~/sec/ledger/remote_chain.sh`
 - `remote_lane.sh`: workstation `~/sec/ledger/remote_lane.sh`
@@ -572,11 +563,12 @@ One-off experiment scripts from 10 to 12 December, kept for the record. They are
 - `run_chain.sh`: workstation `~/sec/ledger/run_chain.sh`; also aws2 `/srv/lanes/run_chain.sh`
 - `run_chain2.sh`: workstation `~/sec/ledger/run_chain2.sh`; also aws2 `/srv/lanes/run_chain2.sh`
 - `run_lane.sh`: workstation `~/sec/ledger/run_lane.sh`; also aws2 `/srv/lanes/run_lane.sh`
-- `run_lane2.sh`: workstation `~/sec/ledger/run_lane2.sh`
+- `run_lane2.sh`: workstation `~/sec/ledger/run_lane2.sh`; also aws2 `/srv/lanes/run_lane2.sh`
 - `run_lane_rpc.py`: workstation `~/sec/ledger/run_lane_rpc.py`
 - `style_check_remote.sh`: workstation `~/sec/ledger/style_check_remote.sh`
 - `style_collect.py`: workstation `~/sec/ledger/style_collect.py`
 - `style_gate.py`: workstation `~/sec/ledger/style_gate.py`
+- `test_credential_scope.py`: workstation `~/sec/ledger/test_credential_scope.py`
 - `test_docs_publish.py`: workstation `~/sec/ledger/test_docs_publish.py`
 - `test_docs_publish_parts.py`: workstation `~/sec/ledger/test_docs_publish_parts.py`
 - `test_egress_allow.py`: workstation `~/sec/ledger/test_egress_allow.py`
@@ -591,6 +583,7 @@ One-off experiment scripts from 10 to 12 December, kept for the record. They are
 - `test_proof_step.py`: workstation `~/sec/ledger/test_proof_step.py`
 - `test_public_scan.py`: workstation `~/sec/ledger/test_public_scan.py`
 - `test_resubmit_apply.py`: workstation `~/sec/ledger/test_resubmit_apply.py`
+- `test_resume_holds.py`: workstation `~/sec/ledger/test_resume_holds.py`
 - `test_work_sync.py`: workstation `~/sec/ledger/test_work_sync.py`
 - `test_work_sync_frozen.py`: workstation `~/sec/ledger/test_work_sync_frozen.py`
 - `test_work_sync_scan.py`: workstation `~/sec/ledger/test_work_sync_scan.py`
@@ -606,7 +599,7 @@ One-off experiment scripts from 10 to 12 December, kept for the record. They are
 
 - `work_mirror.py`: workstation `~/sec/ledger/work_mirror.py`
 - `work_sync.py`: workstation `~/sec/ledger/work_sync.py`
-- `writer_gemini_guard.py`: workstation `~/sec/ledger/writer_gemini_guard.py`
+- `writer_gemini_guard.py`: workstation `~/sec/ledger/writer_gemini_guard.py`; also aws2 `/srv/lanes/writer_gemini_guard.py`
 - `writer_gemini_guard.sh`: workstation `~/sec/ledger/writer_gemini_guard.sh`
 - `xen-AGENTS.md`: workstation `~/sec/ledger/xen-AGENTS.md`
 - `xenwave_coverage.py`: workstation `~/sec/ledger/xenwave_coverage.py`

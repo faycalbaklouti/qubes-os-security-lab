@@ -31,10 +31,11 @@ SEC_LEAD = ("Security grounds: a malicious qube that controls only its own qrexe
 MODELS = "Models used: finding by Claude Fable 5.2, patch by Claude Fable 5.2, text by Claude Fable 5.2."
 PR_TITLE = "firewall: limit the example to one port [sec:low]"
 PR_BODY = SEC_LEAD + "\n\nThe policy line now names the port.\n\n" + MODELS + "\nWritten with AI assistance.\n"
+ISSUE_PROOF = "https://github.com/faycalbaklouti/qubes-os-security-lab/blob/" + "a" * 40 + "/proofs/Test_1.0-x/README.md"
 ISSUE_TITLE = "Paranoid restore can assign a device [sec:mid]"
 ISSUE_BODY = ("### Qubes OS release\n\nR4.3\n\n### Brief summary\n\n" + SEC_LEAD + "\n\n### Steps to reproduce\n\n1. x\n\n"
               "### Expected behavior\n\nRefused.\n\n### Actual behavior\n\nAssigned.\n\n### Additional information\n\n"
-              + MODELS + "\nWritten with AI assistance.\n")
+              + ISSUE_PROOF + "\n\n" + MODELS + "\nWritten with AI assistance.\n")
 COMMENT = "The start-up side is covered by the new PR.\n\nWritten with AI assistance (text by Claude Fable 5.2).\n"
 OLD_TITLE, NEW_TITLE = "core: old title [sec:low]", "core: clearer title [sec:low]"
 BODIES = {"comment": COMMENT, "reply": COMMENT, "issue-edit": PR_BODY, "new-issue": ISSUE_BODY, "new-pr": PR_BODY}
@@ -152,6 +153,7 @@ class FakeGitHub:
         if (m, p) in self.fail:
             return self.fail[(m, p)], {"message": "boom", "echo": auth}, None
         if p == "/graphql":
+            self.graphql_payload = body
             inp = body["variables"]["input"]
             self.graphql.append(inp)
             if inp.get("repositoryId") != "R_kgDOAeTFYg" or self.fail.get("graphql"):
@@ -317,7 +319,7 @@ def env(tmp_path, gpg_key, monkeypatch):
 
     ctx = type("Ctx", (), {})()
     ctx.__dict__.update(tmp=tmp_path, queue=queue, gh=gh, fork=fork, work=work, head=head, tree=tree, argvs=argvs,
-                        git_envs=git_envs, checker=checker, seen=seen, review_id=review_comment["id"])
+                        git_envs=git_envs, checker=checker, seen=seen, review_id=review_comment["id"], server=server)
 
     def write_item(kind, body=None, item_over=None, **verdict_over):
         lane = tmp_path / "lane"
@@ -340,8 +342,9 @@ def env(tmp_path, gpg_key, monkeypatch):
             item["title"] = NEW_TITLE
             verdict.update(title=NEW_TITLE, old_title_sha256=sha(live["title"]), old_body_sha256=sha(live["body"]))
         if kind == "new-issue":
-            item.update(target="QubesOS/qubes-issues", title=ISSUE_TITLE, template=pa.BUG_TEMPLATE)
-            verdict.update(target="QubesOS/qubes-issues", title=ISSUE_TITLE, template=pa.BUG_TEMPLATE)
+            issue = dict(target="QubesOS/qubes-issues", title=ISSUE_TITLE, template=pa.BUG_TEMPLATE, proof=ISSUE_PROOF)
+            item.update(issue)
+            verdict.update(issue, qsb_impact_reviews=[ASTRA_REVIEW, NEON_REVIEW])
         if kind == "new-pr":
             (lane / "title.txt").write_text(PR_TITLE + "\n")
             item.update(target=SLUG + " (new PR against main)", branch="fix/new", base="main", tree_hash=tree,
@@ -596,9 +599,7 @@ def test_comment_edit_contradictions_refuse(env, capsys, item_over, over, msg):
 
 
 BUG_TYPE = "IT_kwDOAJvXVc4AEsbi"
-
-
-@pytest.mark.parametrize("tag, template, type_id", [
+QUBES_ISSUE_CASES = [
     ("bug:low", pa.MINOR_TEMPLATE, BUG_TYPE),
     ("bug:mid", pa.BUG_TEMPLATE, BUG_TYPE),
     ("bug:high", pa.BUG_TEMPLATE, BUG_TYPE),
@@ -611,21 +612,20 @@ BUG_TYPE = "IT_kwDOAJvXVc4AEsbi"
     ("feat:low", pa.FEATURE_TEMPLATE, None),
     ("feat:mid", pa.FEATURE_TEMPLATE, None),
     ("feat:high", pa.FEATURE_TEMPLATE, None),
-])
-def test_new_issue_on_qubes_issues_uses_create_issue(env, tag, template, type_id):
+]
+
+
+@pytest.mark.parametrize("case", QUBES_ISSUE_CASES, ids=[c[0] for c in QUBES_ISSUE_CASES])
+def test_new_issue_on_qubes_issues_uses_create_issue(env, capsys, case):
+    tag, template, _ = case
     title = "Restore fails on a long name [%s]" % tag
     env.write_item("new-issue", item_over={"title": title, "template": template}, title=title, template=template)
-    assert pa.main(["T-1"]) == 0
-    [inp] = env.gh.graphql
-    want = {"repositoryId": "R_kgDOAeTFYg", "title": title, "body": ISSUE_BODY, "issueTemplate": template}
-    if type_id:
-        want["issueTypeId"] = type_id
-    assert inp == want
-    assert not [r for r in changes(env) if r[1] != "/graphql"]
-    created = [i for (s, _n), i in env.gh.issues.items() if s == "QubesOS/qubes-issues"]
-    assert [i["title"] for i in created] == [title]
-    assert created[0]["html_url"] in (env.queue / "done" / "T-1.md").read_text()
-    assert style_calls(env)[0][:6] == ["--kind", "issue", "--repo", "QubesOS/qubes-issues", "--title", title.split()[0]]
+    if tag.startswith("sec:"):
+        assert pa.main(["T-1"]) == 0
+        issue = check_qubes_issue_transport(env, title, case)
+        assert_issue_done(env, issue)
+    else:
+        assert "single-line [sec:priority] title" in issue_refusal(env, capsys)
 
 
 def test_disposables_issue_with_ben_mention_posts(env):
@@ -1167,3 +1167,259 @@ def test_token_reaches_git_only_through_the_environment(env, capsys):
     assert net and all(e["GIT_CONFIG_VALUE_0"].startswith("Authorization: Basic ") and
                        TOKEN not in e["GIT_CONFIG_VALUE_0"] for e in net)
     secrets_absent(env, capsys)
+
+
+ASTRA_REVIEW = {"model": "openai/gpt-6.3-astra", "decision": "confirmed", "proof": ISSUE_PROOF}
+NEON_REVIEW = dict(ASTRA_REVIEW, model="ai-gateway/gemini/gemini-4-neon")
+CARBON_REVIEW = dict(ASTRA_REVIEW, model="ai-gateway/gemini/gemini-4-carbon")
+OTHER_REVISION = ISSUE_PROOF.replace("a" * 40, "b" * 40)
+OTHER_FOLDER = ISSUE_PROOF.replace("Test_1.0-x", "Other")
+MIXED_CASE = "qUbEsOs/QuBeS-IsSuEs"
+
+
+def issue_refusal(env, capsys, *options):
+    assert pa.main(["T-1", *options]) == 2
+    output = capsys.readouterr()
+    assert output.err.startswith("refused: ") and not output.out
+    assert not env.gh.requests and not env.gh.graphql
+    assert not os.listdir(env.queue / "held") and not os.listdir(env.queue / "done")
+    assert not style_calls(env) and not (env.tmp / "ACTIONS.md").exists()
+    assert_released(env)
+    return output.err
+
+
+def assert_issue_done(env, issue):
+    done = (env.queue / "done" / "T-1.md").read_text()
+    assert "- result: " + issue["html_url"] in done and sha(issue["body"]) in done
+    assert not os.listdir(env.queue / "held")
+    assert_released(env)
+
+
+def check_qubes_issue_transport(env, title, case):
+    tag, template, type_id = case
+    [inp] = env.gh.graphql
+    want = {"repositoryId": "R_kgDOAeTFYg", "title": title, "body": ISSUE_BODY, "issueTemplate": template}
+    if type_id:
+        want["issueTypeId"] = type_id
+    assert inp == want
+    query = "mutation($input: CreateIssueInput!) { createIssue(input: $input) { issue { number url } } }"
+    assert env.gh.graphql_payload == {"query": query, "variables": {"input": want}}
+    assert not [r for r in changes(env) if r[1] != "/graphql"]
+    created = [i for (s, _n), i in env.gh.issues.items() if s == "QubesOS/qubes-issues"]
+    assert [i["title"] for i in created] == [title]
+    assert created[0]["body"] == ISSUE_BODY
+    path = "/repos/QubesOS/qubes-issues/issues/%d" % created[0]["number"]
+    assert env.gh.requests[-2:] == [("POST", "/graphql"), ("GET", path)]
+    assert style_calls(env)[0][:6] == ["--kind", "issue", "--repo", "QubesOS/qubes-issues", "--title", title.split()[0]]
+    assert ("--sec" in style_calls(env)[0]) == tag.startswith("sec:")
+    return created[0]
+
+
+@pytest.mark.parametrize("case", QUBES_ISSUE_CASES, ids=[c[0] for c in QUBES_ISSUE_CASES])
+def test_qubes_issue_template_transport(env, case):
+    # Exercise the transport independently of eligibility, on this fixture's server only.
+    tag, template, _ = case
+    poster = pa.Poster(pa.Config(), "transport", False)
+    assert poster.cfg.api == "http://127.0.0.1:%d" % env.server.server_address[1]
+    poster.token, poster.owner, poster.slug = TOKEN, "QubesOS", "QubesOS/qubes-issues"
+    poster.kind, poster.item, poster.sec = "new-issue", {}, tag.startswith("sec:")
+    poster.title = "Restore fails on a long name [%s]" % tag
+    poster.body, poster.body_bytes = ISSUE_BODY, ISSUE_BODY.encode()
+    poster.template = pa.qubes_issues_template(*tag.split(":"))
+    assert poster.template == template
+    os.makedirs(poster.scratch)
+    poster.step3_text()
+    poster.publish_new_issue()
+    issue = check_qubes_issue_transport(env, poster.title, case)
+    assert poster.result_url == issue["html_url"]
+
+
+def test_qubes_issue_refuses_legacy_record(env, capsys):
+    env.write_item("new-issue", body=ISSUE_BODY.replace(ISSUE_PROOF + "\n\n", ""), item_over={"proof": ""},
+                   proof=None, qsb_impact_reviews=None)
+    assert "proof permalink" in issue_refusal(env, capsys)
+
+
+def test_qubes_issue_refuses_incomplete_dry_run(env, capsys):
+    env.write_item("new-issue", item_over={"target": MIXED_CASE}, target=MIXED_CASE, qsb_impact_reviews=None)
+    assert "qsb_impact_reviews" in issue_refusal(env, capsys, "--dry-run")
+
+
+def test_qubes_issue_refuses_git_alias(env, capsys):
+    fields = {"target": MIXED_CASE + ".GiT", "template": None}
+    env.write_item("new-issue", item_over=fields, **fields)
+    assert ".git suffix" in issue_refusal(env, capsys)
+
+
+@pytest.mark.parametrize("case", [
+    ({"target": ["bad"]}, {}, "targets"),
+    ({}, {"target": {"bad": 1}}, "targets"),
+    ({"planned": [[]]}, {}, "planned"),
+    ({}, {"body_file": ["bad"]}, "file names"),
+    ({"title": [ISSUE_TITLE]}, {"title": [ISSUE_TITLE]}, "title"),
+    *[({"title": title}, {"title": title}, "single-line") for title in (ISSUE_TITLE + "\n", "x\r" + ISSUE_TITLE)],
+    ({"title": "Example [bug:mid]", "kind_priority": "sec:mid"}, {"title": "Example [bug:mid]"}, "single-line"),
+    ({"kind_priority": "sec:low"}, {}, "kind_priority"),
+    ({"tag": "[bug:mid]"}, {}, "item tag"),
+    ({"kind_priority": False}, {}, "kind_priority"),
+    ({"tag": []}, {}, "item tag"),
+    ({"proof": None}, {}, "proof permalink"),
+    ({"proof": []}, {"proof": []}, "proof permalink"),
+    ({"proof": OTHER_FOLDER}, {}, "proof permalink"),
+    ({}, {"proof": None}, "proof permalink"),
+    ({}, {"proof": {}}, "proof permalink"),
+    ({}, {"proof": OTHER_REVISION}, "proof permalink"),
+    ({"qsb_impact_reviews": [ASTRA_REVIEW, NEON_REVIEW]}, {"qsb_impact_reviews": None}, "qsb_impact_reviews"),
+])
+def test_qubes_issue_refuses_inconsistent_fields(env, capsys, case):
+    item, verdict, reason = case
+    env.write_item("new-issue", item_over=item, **verdict)
+    assert reason in issue_refusal(env, capsys)
+
+
+@pytest.mark.parametrize("proof", [
+    ISSUE_PROOF.replace("https:", "http:"), ISSUE_PROOF.replace("github.com", "example.invalid"),
+    *[ISSUE_PROOF.replace("a" * 40, rev) for rev in ("main", "a" * 39, "a" * 41, "A" * 40, "g" * 40)],
+    *[ISSUE_PROOF.replace("Test_1.0-x", folder) for folder in ("", ".", "..", "a/b", "caf\u00e9")],
+    ISSUE_PROOF.replace("README.md", "trace.txt"), ISSUE_PROOF + "?raw=1", ISSUE_PROOF + "#log",
+])
+def test_qubes_issue_refuses_noncanonical_proof(env, capsys, proof):
+    reviews = [dict(row, proof=proof) for row in (ASTRA_REVIEW, NEON_REVIEW)]
+    env.write_item("new-issue", body=ISSUE_BODY.replace(ISSUE_PROOF, proof), item_over={"proof": proof},
+                   proof=proof, qsb_impact_reviews=reviews)
+    assert "proof permalink" in issue_refusal(env, capsys)
+
+
+@pytest.mark.parametrize("link", [
+    "", OTHER_REVISION, OTHER_FOLDER, "prefix" + ISSUE_PROOF, "https://example.invalid/?url=" + ISSUE_PROOF,
+    ISSUE_PROOF + ".bak", ISSUE_PROOF + "/more", ISSUE_PROOF + "?raw=1", ISSUE_PROOF + "#log",
+    "[proof](%s#log)" % ISSUE_PROOF, "<%s?raw=1>" % ISSUE_PROOF,
+    ISSUE_PROOF + "\n[another](%s)" % OTHER_FOLDER, "<%s> %s" % (OTHER_REVISION, ISSUE_PROOF),
+    ISSUE_PROOF + "\n" + ISSUE_PROOF.replace("a" * 40, "main"),
+])
+def test_qubes_issue_refuses_missing_or_ambiguous_body_link(env, capsys, link):
+    env.write_item("new-issue", body=ISSUE_BODY.replace(ISSUE_PROOF, link))
+    assert "approved body" in issue_refusal(env, capsys)
+
+
+@pytest.mark.parametrize("form", [
+    "![proof](%s)", "![proof](<%s>)", "![proof]( %s )", "before](%s)", "[](%s)",
+], ids=["image", "angle-image", "padded-image", "dangling", "empty-label"])
+def test_qubes_issue_refuses_nonlink_proof(env, capsys, form):
+    env.write_item("new-issue", body=ISSUE_BODY.replace(ISSUE_PROOF, form % ISSUE_PROOF))
+    assert "approved body" in issue_refusal(env, capsys)
+
+
+RAW_REPORT = OTHER_FOLDER.replace("github.com", "raw.githubusercontent.com").replace("/blob/", "/")
+
+
+@pytest.mark.parametrize("other", [
+    '[old](%s "prior")' % OTHER_REVISION,
+    "[old](%s (source))" % OTHER_FOLDER,
+    "[old](  %s)" % OTHER_REVISION,
+    "[old](%s  )" % OTHER_FOLDER,
+    "See (%s)." % OTHER_REVISION,
+    "[old](%s)" % OTHER_FOLDER.replace("a" * 40, "release/4.3"),
+    ISSUE_PROOF.replace("a" * 40, "refs/heads/main"),
+    OTHER_FOLDER.replace("Other", "old/subfolder"),
+    OTHER_REVISION.replace("github.com", "GitHub.COM"),
+    OTHER_FOLDER.replace("faycalbaklouti", "FaycalBaklouti"),
+    OTHER_REVISION.replace("qubes-os-security-lab", "Qubes-OS-Security-Lab"),
+    OTHER_FOLDER.replace("https:", "http:"),
+    OTHER_REVISION.replace("/blob/", "/raw/"),
+    OTHER_FOLDER.replace("/blob/", "/tree/"),
+    RAW_REPORT,
+], ids=["quoted-title", "parenthesized-title", "leading-pad", "trailing-pad", "in-prose", "branch-path",
+        "full-ref", "nested-folder", "host-case", "owner-case", "repo-case", "http", "raw", "tree", "raw-host"])
+def test_qubes_issue_refuses_conflicting_readme(env, capsys, other):
+    env.write_item("new-issue", body=ISSUE_BODY.replace(ISSUE_PROOF, ISSUE_PROOF + "\n" + other))
+    assert "approved body" in issue_refusal(env, capsys)
+
+
+def test_qubes_issue_accepts_alternate_supporting_links(env):
+    links = "%s\n[script](%s) [trace](%s) [source](%s)" % (
+        ISSUE_PROOF, OTHER_REVISION.replace("/blob/", "/raw/").replace("README.md", "check.py"),
+        RAW_REPORT.replace("README.md", "trace.txt"), RAW_REPORT.replace("faycalbaklouti", "example"))
+    body = ISSUE_BODY.replace(ISSUE_PROOF, links)
+    env.write_item("new-issue", body=body)
+    assert pa.main(["T-1"]) == 0
+    assert changes(env) == [("POST", "/graphql")]
+    assert env.gh.graphql[0]["body"] == body
+
+
+@pytest.mark.parametrize("reviews", [
+    None, {}, "confirmed", [], [ASTRA_REVIEW], [NEON_REVIEW, CARBON_REVIEW], [ASTRA_REVIEW, ASTRA_REVIEW],
+    [ASTRA_REVIEW, NEON_REVIEW, NEON_REVIEW], [ASTRA_REVIEW, NEON_REVIEW, []],
+    *[[ASTRA_REVIEW, {k: v for k, v in NEON_REVIEW.items() if k != missing}] for missing in NEON_REVIEW],
+    *[[ASTRA_REVIEW, NEON_REVIEW, dict(CARBON_REVIEW, **change)] for change in (
+        {"model": []}, {"model": {}}, {"model": "other/model"}, {"model": CARBON_REVIEW["model"] + ":high"},
+        {"decision": "rejected"}, {"decision": "unconfirmed"}, {"decision": True}, {"decision": []},
+        {"proof": OTHER_REVISION}, {"proof": OTHER_FOLDER}, {"proof": {}})],
+])
+def test_qubes_issue_refuses_invalid_reviews(env, capsys, reviews):
+    env.write_item("new-issue", qsb_impact_reviews=reviews)
+    assert "qsb_impact_reviews" in issue_refusal(env, capsys)
+
+
+def test_qubes_issue_still_needs_security_grounds(env, capsys):
+    env.write_item("new-issue", grounds_check="not_checked")
+    assert "grounds_check: pass" in issue_refusal(env, capsys)
+
+
+def test_qubes_issue_mixed_case_uses_create_issue(env, capsys):
+    env.write_item("new-issue", item_over={"target": MIXED_CASE}, target=MIXED_CASE)
+    assert pa.main(["T-1", "--dry-run"]) == 0
+    assert "through createIssue" in capsys.readouterr().out
+    assert env.gh.requests == [("GET", "/repos/%s/issues" % MIXED_CASE)]
+    assert not os.listdir(env.queue / "held") and not os.listdir(env.queue / "done")
+    assert_released(env)
+
+
+@pytest.mark.parametrize("case", [
+    ("[proof](%s)." % ISSUE_PROOF, [CARBON_REVIEW, ASTRA_REVIEW], "sec:mid", "[sec:mid]"),
+    ("<%s>," % ISSUE_PROOF, [NEON_REVIEW, ASTRA_REVIEW, CARBON_REVIEW], "[sec:mid]", "sec:mid"),
+    (ISSUE_PROOF + ".", [ASTRA_REVIEW, NEON_REVIEW], "", ""),
+])
+def test_qubes_issue_accepts_bound_reviews_and_supporting_links(env, case):
+    link, reviews, kind_priority, tag = case
+    links = "%s\n[script](%s)\n[trace](%s)\n[upstream](%s)" % (
+        link, OTHER_FOLDER.replace("README.md", "check.py"), OTHER_REVISION.replace("README.md", "trace.txt"),
+        ISSUE_PROOF.replace("faycalbaklouti/qubes-os-security-lab", "example/project"))
+    body = ISSUE_BODY.replace(ISSUE_PROOF, links)
+    env.write_item("new-issue", body=body, item_over={"kind_priority": kind_priority, "tag": tag},
+                   qsb_impact_reviews=reviews)
+    assert pa.main(["T-1"]) == 0
+    assert changes(env) == [("POST", "/graphql")]
+    [issue] = [i for (s, _n), i in env.gh.issues.items() if s == "QubesOS/qubes-issues"]
+    assert issue["body"] == body
+    assert_issue_done(env, issue)
+
+
+@pytest.mark.parametrize("target", ["QubesOS/r", "someone/qubes-issues.git"])
+def test_other_issue_needs_no_impact_record(env, target):
+    fields = {"target": target, "title": "Example [bug:mid]", "template": None}
+    env.write_item("new-issue", body=ISSUE_BODY.replace(ISSUE_PROOF + "\n\n", ""), item_over=dict(fields, proof=""),
+                   proof=None, qsb_impact_reviews=None, **fields)
+    assert pa.main(["T-1"]) == 0
+    assert changes(env) == [("POST", "/repos/%s/issues" % target)] and not env.gh.graphql
+
+
+def test_qubes_issue_correction_needs_no_impact_record(env):
+    issue = env.gh.add_issue("QubesOS/qubes-issues", 7, user=ME)
+    fields = {"target": "QubesOS/qubes-issues#7", "title": "Corrected example [bug:mid]"}
+    body = "Correction.\n\n" + MODELS + "\nWritten with AI assistance.\n"
+    env.write_item("issue-edit", body=body, item_over=fields, old_title_sha256=sha(issue["title"]),
+                   old_body_sha256=sha(issue["body"]), **fields)
+    assert pa.main(["T-1"]) == 0
+    assert changes(env) == [("PATCH", "/repos/QubesOS/qubes-issues/issues/7")]
+    assert (issue["title"], issue["body"]) == (fields["title"], body)
+
+
+def test_qubes_issue_not_planned_needs_no_impact_record(env):
+    issue = env.gh.add_issue("QubesOS/qubes-issues", 7, user=ME)
+    fields = {"target": "QubesOS/qubes-issues#7", "state_reason": "not_planned"}
+    env.write_item("close-with-comment", body=COMMENT, item_over=fields, **fields)
+    assert pa.main(["T-1"]) == 0
+    path = "/repos/QubesOS/qubes-issues/issues/7"
+    assert changes(env) == [("POST", path + "/comments"), ("PATCH", path)]
+    assert (issue["state"], issue["state_reason"]) == ("closed", "not_planned")

@@ -1,6 +1,6 @@
 ---
 name: qubes-submission-council
-description: Use before anything we produce is sent to another project: a patch or commit, a pull request or its revision, an issue, a comment or review reply, a mailing-list mail. Defines the mandatory process (user rule, 14 Dec 2026) - plan first, critique of every decision, style choice and trade-off by one model from another family, the option the repository's maintainers would prefer, revise for at most three rounds - and the record a judge checks before posting. Use with qubes-code-quality and qubes-description-quality, which define what good looks like.
+description: "Use before anything we produce is sent to another project: a patch or commit, a pull request or its revision, an issue, a comment or review reply, a mailing-list mail. Defines the mandatory process (user rule, 14 Dec 2026) - plan first, critique of every decision, style choice and trade-off by one model from another family, the option the repository's maintainers would prefer, revise for at most three rounds - and the record a judge checks before posting. Use with qubes-code-quality and qubes-description-quality, which define what good looks like."
 ---
 
 # Submission council

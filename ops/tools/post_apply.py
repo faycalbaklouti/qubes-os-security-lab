@@ -37,6 +37,16 @@ BUG_ISSUE_TYPE_ID = "IT_kwDOAJvXVc4AEsbi"
 BUG_TEMPLATE = "Bug report (Markdown template)"
 MINOR_TEMPLATE = "Minor bug report (Markdown template)"
 FEATURE_TEMPLATE = "Feature request (Markdown template)"
+QSB_ASTRA = "openai/gpt-6.3-astra"
+QSB_GEMINI = {"ai-gateway/gemini/gemini-4-neon", "ai-gateway/gemini/gemini-4-carbon"}
+TRACKER_REPO = "faycalbaklouti/qubes-os-security-lab"
+QSB_PROOF = re.compile(rf"https://github\.com/{TRACKER_REPO}/blob/"
+                       r"[0-9a-f]{40}/proofs/(?!\.{1,2}/)[A-Za-z0-9._-]+/README\.md")
+# Aliases and multi-part refs count for conflicts only, regardless of link markup.
+PROOF_README = re.compile(
+    rf"https?://(?:github\.com/{TRACKER_REPO}/(?:blob|raw|tree)|raw\.githubusercontent\.com/{TRACKER_REPO})/"
+    r"[^\s<>\[\]?#]+?/proofs/[^\s<>\[\]?#]+?/README\.md(?:[?#][^\s)<>]*)?"
+    r"(?=[)>\]\"']|[.,;:!]?(?:\s|$))", re.I)
 # Proof links, and links to companion PRs or list archives that a lane leaves for after another post (16 Dec, #1029 and #11420).
 PLACEHOLDER = re.compile(r"\b(?:TRACKER_SHA|TRACKER_PROOF_URL|PROOF_URL)\b|<PROOF>|\b[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)*_(?:PR|ARCHIVE)_URL\b")
 # ben-grande asked (status room, 14 Dec 21:22 UTC) to be mentioned on new qubes-issues issues about these topics.
@@ -79,6 +89,8 @@ class Poster(Applier):
             self.verdict = v = json.loads(self.qread(self.qpath("verdicts", self.id + ".json")))
         except (Hold, ValueError) as err:
             raise Refused("cannot read the item or its verdict: %s" % err)
+        if not isinstance(it, dict) or not isinstance(v, dict):
+            raise Refused("the item and verdict must be JSON objects")
         self.kind = it.get("kind")
         if self.kind == "body-edit":
             self.kind = "issue-edit"
@@ -93,6 +105,9 @@ class Poster(Applier):
         for key in ("reason", "checked_at", "target", "body_file", "body_sha256"):
             if not v.get(key):
                 raise Refused("verdict without %s" % key)
+        if self.kind == "new-issue" and not all(isinstance(s, str) for s in
+                                                (it.get("target", ""), v["target"], v["checked_at"])):
+            raise Refused("new-issue targets and checked_at must be strings")
         try:
             parse_time(v["checked_at"])
         except ValueError:
@@ -113,6 +128,8 @@ class Poster(Applier):
         self.owner, self.repo_name = m.group(1), m.group(2)
         self.slug = "%s/%s" % (self.owner, self.repo_name)
         self.number = int(m.group(3)[1:]) if numbered else None
+        if self.kind == "new-issue" and self.slug.lower() == QUBES_ISSUES + ".git":
+            raise Refused("use QubesOS/qubes-issues without the .git suffix")
 
         self.comment_id = None
         self.comment_api_path = None
@@ -145,6 +162,14 @@ class Poster(Applier):
             self.comment_api_path = "/repos/%s/%s/comments/%d" % (
                 self.slug, "pulls" if self.comment_is_review else "issues", self.comment_id)
 
+        qubes_issue = self.kind == "new-issue" and self.slug.lower() == QUBES_ISSUES
+        if qubes_issue:
+            planned = it.get("planned", [])
+            if not isinstance(planned, list) or not all(isinstance(p, str) for p in planned):
+                raise Refused("planned must be a list of file names")
+            fields = (it.get("title", ""), v.get("title", ""), v["body_file"], v.get("title_file", ""))
+            if not all(isinstance(s, str) for s in fields):
+                raise Refused("new-issue title and file names must be strings")
         self.planned = set(it.get("planned") or [])
         self.body_bytes = self.approved_file("body_file", "body_sha256")
         self.body = self.body_bytes.decode("utf-8")
@@ -180,19 +205,54 @@ class Poster(Applier):
             raise Refused("security item without grounds_check: pass in the verdict")
 
         self.template = None
-        if self.kind == "new-issue" and self.slug.lower() == QUBES_ISSUES:
+        if qubes_issue:
             if not tag:
                 raise Refused("title %r does not end with [kind:priority]" % self.title)
             want = qubes_issues_template(tag.group(1), tag.group(2))
             if it.get("template") != want or v.get("template") != want:
                 raise Refused("a %s title on QubesOS/qubes-issues takes the %r template; item has %r, verdict %r"
                               % (tag.group(0), want, it.get("template"), v.get("template")))
+            self.step1_qubes_issue(tag)
             self.template = want
         elif it.get("template") or v.get("template"):
             raise Refused("templates apply only to new issues on QubesOS/qubes-issues")
 
         if self.kind == "new-pr":
             self.step1_new_pr()
+
+    def step1_qubes_issue(self, tag):
+        it, v = self.item, self.verdict
+        if tag.group(1) != "sec" or self.title.splitlines() != [self.title]:
+            raise Refused("QubesOS/qubes-issues requires a single-line [sec:priority] title")
+        for key in ("kind_priority", "tag"):
+            if it.get(key, "") not in ("", tag.group(0), tag.group(0)[1:-1]):
+                raise Refused("item %s does not agree with the title's %s" % (key, tag.group(0)))
+
+        proof = it.get("proof")
+        if not isinstance(proof, str) or not QSB_PROOF.fullmatch(proof) or v.get("proof") != proof:
+            raise Refused("the item and verdict need the same tracker proof permalink")
+        url = re.escape(proof)
+        link = (rf"(?<!\S){url}(?=[.,;:!]?(?:\s|$))|(?<!\\)<{url}>"
+                rf"|(?<![!\\])\[(?!\s)[^\[\]\r\n\\]+\]\((?:{url}|<{url}>)\)")
+        # Padding or angle brackets inside an image or dangling ]( do not make a standalone link.
+        linked = any(not self.body[:m.start()].rstrip().endswith("](") for m in re.finditer(link, self.body))
+        if not linked or set(PROOF_README.findall(self.body)) != {proof}:
+            raise Refused("the approved body must link that proof README and no other")
+
+        # The judge verifies the evidence. Here every review must confirm the exact proof being posted.
+        reviews = v.get("qsb_impact_reviews")
+        if not isinstance(reviews, list):
+            raise Refused("the verdict needs a qsb_impact_reviews list")
+        models = set()
+        for review in reviews:
+            if not isinstance(review, dict) or review.get("decision") != "confirmed" or review.get("proof") != proof:
+                raise Refused("all qsb_impact_reviews must confirm the same proof")
+            model = review.get("model")
+            if not isinstance(model, str) or model in models or (model != QSB_ASTRA and model not in QSB_GEMINI):
+                raise Refused("qsb_impact_reviews must name distinct approved models")
+            models.add(model)
+        if QSB_ASTRA not in models or not models.intersection(QSB_GEMINI):
+            raise Refused("qsb_impact_reviews must include Astra and at least one approved Gemini model")
 
     def step1_close(self):
         it, v = self.item, self.verdict

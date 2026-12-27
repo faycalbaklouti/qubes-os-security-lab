@@ -19,7 +19,8 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TRACKER_LOCK = os.path.join(HERE, '.tracker.lock')
-AWS = ['ssh', '-o', 'BatchMode=yes', '-o', 'ControlMaster=no', '-o', 'ControlPath=none', 'aws']
+AWS = ['ssh', '-o', 'BatchMode=yes', '-o', 'ControlMaster=no', '-o', 'ControlPath=none',
+       os.environ.get('TRACKER_HOST', 'ovhvm1')]
 RUNS = '/srv/qubes-lab/runs/completion-20261212'
 TRK = '/srv/qubes-lab/tracker'
 

@@ -77,6 +77,27 @@ def test_an_item_waits_until_the_items_it_follows_are_posted(tmp_path):
     assert ready() == ['AFTER', 'DEP', 'FILLED', 'FREE', 'GONE']
 
 
+@pytest.mark.parametrize('family', ['rework', 'post', None], ids=['rework', 'post', 'main'])
+def test_release_judges_hold_before_dispatch(family: str | None, monkeypatch: pytest.MonkeyPatch,
+                                            capsys: pytest.CaptureFixture[str]) -> None:
+    monkeypatch.setenv('WRITER_LANE', '1')
+    monkeypatch.setenv('PROSE_WRITER_LANE', '1')
+    monkeypatch.setattr(pl, 'ssh', lambda *a, **kw: pytest.fail('held judge attempted SSH'))
+    monkeypatch.setattr(pl, 'open', lambda *a, **kw: pytest.fail('held judge opened a file'), raising=False)
+    monkeypatch.setattr(pl.subprocess, 'run', lambda *a, **kw: pytest.fail('held judge started a process'))
+
+    if family is None:
+        pl.main()
+        expected = ('rework', 'post')
+    else:
+        pl.launch(family, pl.FAMILIES[family], '', 'stamp')
+        expected = (family,)
+
+    lines = capsys.readouterr().out.splitlines()
+    assert [line.partition(':')[0] for line in lines] == [f'PREJUDGE-HOLD {name}' for name in expected]
+    assert all('Claude-only' in line for line in lines)
+
+
 def test_answers_to_a_maintainer_review_go_first_each_alone_and_past_the_cap(monkeypatch, tmp_path):
     ready = [['A', 'L1', False], ['B', 'L1', False], ['M1', 'L2', True], ['C', 'L1', False], ['M2', 'L3', True]]
     template = tmp_path / 'template.md'
@@ -85,9 +106,17 @@ def test_answers_to_a_maintainer_review_go_first_each_alone_and_past_the_cap(mon
     for name, value in (('B', str(tmp_path)), ('L', str(tmp_path)), ('RUNNER_HOSTS', ('aws2',)), ('MAX_LANES', 3), ('BATCH', 2),
                         ('MAINTAINER_EXTRA', 1)):
         monkeypatch.setattr(pl, name, value)
+    # Exercise scheduling with a reviewer available only to the process double.
+    reviewer = 'ai-gateway/gemini/gemini-4-carbon'
+    monkeypatch.setattr(pl, 'RELEASE_JUDGE_MODEL', reviewer)
+    monkeypatch.setenv('WRITER_LANE', '1')
+    monkeypatch.setenv('PROSE_WRITER_LANE', '1')
     judged = []
 
     def start(args, **kwargs):
+        assert args[3:5] == [reviewer, 'high']
+        assert kwargs['env']['LANE_HOST'] == pl.JUDGE_HOST
+        assert 'WRITER_LANE' not in kwargs['env'] and 'PROSE_WRITER_LANE' not in kwargs['env']
         judged.append(open(args[5]).read())
         return subprocess.CompletedProcess(args, 0, 'REMOTE-LANE-STARTED x', '')
     monkeypatch.setattr(pl.subprocess, 'run', start)
@@ -103,6 +132,7 @@ def test_answers_to_a_maintainer_review_go_first_each_alone_and_past_the_cap(mon
         return list(judged)
     assert launch_with(0) == ['M1', 'M2', 'A, B']
     assert launch_with(3) == ['M1']
+    assert os.environ['WRITER_LANE'] == os.environ['PROSE_WRITER_LANE'] == '1'
 
 
 def test_a_claim_without_a_verdict_is_released_after_three_hours(queue):

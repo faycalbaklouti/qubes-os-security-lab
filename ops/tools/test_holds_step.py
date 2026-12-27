@@ -2,6 +2,8 @@ import json
 import os
 import subprocess
 import sys
+from collections.abc import Callable
+from pathlib import Path
 
 import pytest
 
@@ -173,6 +175,29 @@ def priority(tmp_path, monkeypatch):
     def ask(item, target):
         return hs.ask_priority_judge(item, target, 'The tag needs the orchestrator to decide.')
     return verdict, ask
+
+
+@pytest.mark.parametrize('writer', [None, '1'], ids=['clean', 'inherited'])
+def test_priority_uses_carbon_without_writer_flags(
+    priority: tuple[Callable[[str, str], None], Callable[[str, str], str]],
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, writer: str | None,
+) -> None:
+    _, ask = priority
+    flags = ('WRITER_LANE', 'PROSE_WRITER_LANE')
+    for flag in flags:
+        if writer is None:
+            monkeypatch.delenv(flag, raising=False)
+        else:
+            monkeypatch.setenv(flag, writer)
+    monkeypatch.setenv('LANE_HOST', 'parent')
+    (tmp_path / 'ledger' / 'remote_lane.sh').write_text(
+        'echo "$1 $2 $3 $LANE_HOST ${WRITER_LANE+writer} ${PROSE_WRITER_LANE+prose}"\n')
+
+    result = ask('ITEM', 'o/r#7')
+
+    assert result.split() == ['PRIORITY-r-7', 'ai-gateway/gemini/gemini-4-carbon', 'high', 'aws2']
+    assert all(os.environ.get(flag) == writer for flag in flags)
+    assert os.environ['LANE_HOST'] == 'parent'
 
 
 def test_a_target_without_a_number_is_never_decided_by_its_repository(priority):

@@ -14,7 +14,7 @@ TRACKER_LOCK = "/tmp/opencode/completion-20261212/.tracker.lock"
 
 SECRET_FILES = [
     "/home/user/aws", "/home/user/aws2", "/home/user/aws5", "/home/user/aws6", "/home/user/aws7", "/home/user/ghub", "/home/user/hetzner", "/home/user/ovh",
-    "/home/user/ovh2", "/home/user/ovh3", "/home/user/ovh4", "/home/user/vultr", "/home/user/.proton",
+    "/home/user/ovh2", "/home/user/ovh3", "/home/user/ovh4", "/home/user/.proton",
     "/home/user/matrix-org-tok",
     "/home/user/.config/hydroxide/bridge.pass", "/home/user/.config/hydroxide/auth.json",
     "/tmp/opencode/completion-20261212/RESUME-PASSPHRASE.txt", "/tmp/opencode/completion-20261212/RAD-PASSPHRASE.txt",
@@ -58,7 +58,8 @@ def main():
     payload = {"secrets": secret_tokens(),
                "gh_pat": open("/home/user/ghub", encoding="utf-8").read().strip(),
                "message": msg}
-    cmd = ["ssh", "-o", "BatchMode=yes", "-o", "ControlMaster=no", "-o", "ControlPath=none", "aws",
+    cmd = ["ssh", "-o", "BatchMode=yes", "-o", "ControlMaster=no", "-o", "ControlPath=none",
+           os.environ.get("TRACKER_HOST", "ovhvm1"),
            "python3 -B /srv/qubes-lab/scripts/gate-commit-push.py"]
     p = subprocess.run(cmd, input=json.dumps(payload).encode(), capture_output=True, timeout=900)
     out = (p.stdout + p.stderr).decode(errors="replace")

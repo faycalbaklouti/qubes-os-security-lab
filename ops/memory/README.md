@@ -10,8 +10,8 @@ room (`people/`). `ops/tools/ops_sync.py` refreshes the snapshot from the agent'
 Left out, so that nothing private is published:
 
 - entries that quote or record private mail or name someone we wrote to by private mail, and entries with cost,
-  account or account-access data (51 entries in all; the table below gives the count per file);
-- the notes on 6 people whose notes come from private mail or from a source that isn't recorded;
+  account or account-access data (54 entries in all; the table below gives the count per file);
+- the notes on 8 people whose notes come from private mail or from a source that isn't recorded;
 - the time-boxed run state (`system/current-run.md`, `reference/runs/`), the cost and account notes
   (`reference/cost-accounting.md`) and one note on a finding.
 
@@ -43,12 +43,15 @@ for the person the agent will work for: it is the agent's card of that person.
 | `reference/omo-orchestration-facts.md` | 8 |
 | `reference/self/observations.md` | 5 |
 | `reference/self/ARCHIVE.md` | 0 |
-| `notes/facts/2026-12.md` | 34 |
+| `notes/facts/2026-12.md` | 35 |
 | `notes/facts/core-admin-test-recipes.md` | 0 |
 | `notes/facts/exp-u27-ver-operational-facts.md` | 0 |
-| `notes/facts/lab-speed-and-shared-lab-recipes.md` | 0 |
+| `notes/facts/lab-speed-and-shared-lab-recipes.md` | 2 |
+| `notes/facts/linux-dco-known-identity.md` | 0 |
 | `notes/facts/public-ops-publishing.md` | 1 |
+| `notes/facts/security-impact-evidence-gate.md` | 0 |
 | `notes/facts/upstream-delta-method.md` | 0 |
+| `notes/facts/upstream-screenshot-evidence.md` | 0 |
 | `people/arkenoi/card.md` | 0 |
 | `people/arkenoi/observations.md` | 0 |
 | `people/ben-grande/card.md` | 0 |

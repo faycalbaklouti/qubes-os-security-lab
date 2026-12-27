@@ -281,7 +281,7 @@ def require_claude_author():
     (user rule, 14 Dec). The writing model is the one of the newest assistant message in the calling omo session's
     file (PI_SESSION_FILE), which already holds the turn that runs this command. Without PI_SESSION_FILE (not called
     from an omo session) there is nothing to check."""
-    path = os.environ.get('PI_SESSION_FILE')
+    path = os.environ.get('MATRIX_WRITER_SESSION') or os.environ.get('PI_SESSION_FILE')
     if not path:
         return
     try:
@@ -301,9 +301,9 @@ def require_claude_author():
         if msg.get('role') != 'assistant':
             continue
         model = msg.get('model') or ''
-        if 'claude' not in model:
-            sys.exit(f'matrix_bot: this turn runs on {model or "an unknown model"}; public text is written on Claude only '
-                     '(user rule, 14 Dec), so post it from a Claude turn')
+        if not any(k in model for k in ('claude', 'gpt-6.3-astra', 'gpt-6.2-sol')):
+            sys.exit(f'matrix_bot: this turn runs on {model or "an unknown model"}; public text is written on Claude, '
+                     'GPT 6.3 Astra, or GPT 6.2 Sol only (never Gemini), so post it from an approved writer turn')
         return
     sys.exit('matrix_bot: no assistant message in the session file, so the writing model is unknown; not posting')
 

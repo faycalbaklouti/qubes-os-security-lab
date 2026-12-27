@@ -4,6 +4,7 @@ import os
 import subprocess
 import sys
 import time
+from typing import Final
 
 L = '/home/user/sec/ledger'
 B = f'{L}/briefs'
@@ -14,6 +15,8 @@ BATCH = int(os.environ.get('PREJUDGE_BATCH', '6'))
 # Judges of answers to a maintainer's review may start past MAX_LANES by this many (user, 16 Dec: maintainer reviews first).
 MAINTAINER_EXTRA = int(os.environ.get('PREJUDGE_MAINTAINER_EXTRA', '3'))
 JUDGE_HOST = os.environ.get('PREJUDGE_HOST', 'aws2')
+# No permitted reviewer satisfies the Claude-only posting check.
+RELEASE_JUDGE_MODEL: Final[str | None] = None
 # lanes4 is gone with the old AWS account (15 Dec); every ssh to it cost a 15 s timeout per call and pass.
 RUNNER_HOSTS = tuple(os.environ.get('PREJUDGE_RUNNERS', 'aws2').split(','))
 FAMILIES = {
@@ -136,6 +139,10 @@ def writer_lanes(lanes):
 
 
 def launch(family, spec, header, stamp):
+    model = RELEASE_JUDGE_MODEL
+    if model is None:
+        print(f'PREJUDGE-HOLD {family}: no permitted reviewer meets the Claude-only posting requirement', flush=True)
+        return
     ready = json.loads(ssh('aws', 'python3 -', LIST_READY % (spec['kinds'], spec['needs_body'])).stdout or '[]')
     if spec['writer_only']:
         ok = writer_lanes({lane for _, lane, _ in ready if lane})
@@ -151,7 +158,13 @@ def launch(family, spec, header, stamp):
     running = []
     for rhost in RUNNER_HOSTS:
         running += ssh(rhost, f"for d in /srv/lanes/{spec['prefix']}-*/; do [ -e $d/started.at ] && [ ! -e $d/exit.code ] && echo x; done").stdout.split()
+    if header is None:
+        with open(f'{B}/REMOTE-LANE-HEADER.md') as source:
+            header = source.read()
     template = open(spec['template']).read()
+    env = dict(os.environ, LANE_HOST=JUDGE_HOST)
+    env.pop('WRITER_LANE', None)
+    env.pop('PROSE_WRITER_LANE', None)
     started = 0
     for k, batch in enumerate(batches):
         if len(running) + started >= MAX_LANES + (MAINTAINER_EXTRA if batch[0] in first else 0):
@@ -162,8 +175,8 @@ def launch(family, spec, header, stamp):
             continue
         path = f'{B}/{lane}.remote.md'
         open(path, 'w').write(header + template.replace('{ITEMS}', ', '.join(claimed)).replace('{LANE}', lane))
-        s = subprocess.run(['bash', f'{L}/remote_lane.sh', lane, 'ai-gateway-anthropic/claude-sonnet-5-6', 'high', path],
-                           capture_output=True, text=True, timeout=240, env=dict(os.environ, WRITER_LANE='1', LANE_HOST=JUDGE_HOST))
+        s = subprocess.run(['bash', f'{L}/remote_lane.sh', lane, model, 'high', path],
+                           capture_output=True, text=True, timeout=240, env=env)
         last = (s.stdout.strip().splitlines() or [s.stderr.strip()[:200]])[-1]
         if 'REMOTE-LANE-STARTED' not in last:
             for i in claimed:
@@ -179,10 +192,9 @@ def launch(family, spec, header, stamp):
 
 
 def main():
-    header = open(f'{B}/REMOTE-LANE-HEADER.md').read()
     stamp = time.strftime('%Y%m%d-%H%M', time.gmtime())
     for family, spec in FAMILIES.items():
-        launch(family, spec, header, stamp)
+        launch(family, spec, None, stamp)
 
 
 if __name__ == '__main__':

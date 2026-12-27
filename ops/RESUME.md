@@ -1,5 +1,7 @@
 # Resuming the Qubes OS audit from this repository
 
+December 26, 2026: Current rules supersede the older model and restart advice below. Old commands are not permission. Held and refused jobs remain held. Don't start every saved entry or run the obsolete December 15 job.
+
 This folder lets a new operator (or a new agent session on a new machine) pick the work up if the workstation
 that ran it disappears. It holds the rules, the skills, the orchestration notes, the tools, and a status file
 that is regenerated automatically. Secrets are never stored here; the list of what you need is below.
@@ -126,8 +128,7 @@ that file: decrypt either archive as above and extract that single member into `
 3. Start the two fast steer waiters as background commands and restart each one every time it returns:
    `python3 matrix/matrix_bot.py wait 14000` (Matrix: the user or `@*:invisiblethingslab.com` wrote) and
    `python3 matrix/forum_watch.py wait 14000` (new post in the audit forum thread).
-4. Recreate the automations from `ops/completion-2026-12-12/automations.json` (name, trigger and action of each:
-   transcripts backup, ops-sync with the Radicle mirrors, Matrix digest, Matrix and forum fallback watchers).
+4. `automations.json` is a historical inventory only. It is not a set of instructions to recreate jobs or postings.
 5. Post an `[agent]` note in `#qubes-audit-status:matrix.org` that the orchestrator restarted, then read
    `ORCH-NOTES.md` (bottom up) and `STATUS.md` for the lanes that were running; their work and `SUMMARY.md` files are in
    the lane dirs on the lab host, so a new orchestrator picks them up from there.
@@ -136,28 +137,17 @@ The rules for all of this are in `ops/agents/` (`AGENTS.md` rules 6a to 7f) and 
 
 ## 8. Running the orchestrator in omo (since 12 Dec, 22:07 UTC)
 
-The orchestrator and the GitHub/mail follow-up work now run in one omo session started in `~/sec` (Claude Opus 5.5).
+The orchestrator and the GitHub/mail follow-up work now run in one omo session started in `~/sec`.
 The OpenCode automations in `automations.json` are replaced by omo monitors and scheduled prompts:
 
-1. Start every entry of `ops/omo/omo-always-on.json` from an omo eval cell with
-   `tool.monitor({ description, command, filter, persistent: true })`. The four waiters exit when they report
-   something; handle the report, then start the same waiter again. Recreate the dated jobs listed there with
-   `schedule_prompt` (their full texts are in `automations.json`).
-2. Refusal fallback: copy `ops/omo/extensions/refusal-fallback.ts` to `~/.omo/agent/extensions/` and
-   `ops/omo/refusal-fallback.json` to `~/.omo/agent/`. A turn that a model declines under its provider's usage policy
-   then runs again on `ai-gateway/gemini/gemini-4-neon` (xhigh), then `ai-gateway/gemini/gemini-4-carbon`, Opus, Fable
-   and Kimi as the last resort (never native `google/gemini-4-neon`, which hung for 11 h on 13 Dec), and the session
-   switches back to its own model afterwards. It acts only for sessions under the folders listed in the config.
-3. Availability fallback and permissions: copy the `retry`, `permissionPreset` and `permission` blocks of
-   `ops/omo/settings.json` into `~/.omo/agent/settings.json` (Opus 5.5, Fable 5.2 and Sonnet 5.5 fall back to
-   `ai-gateway/gemini/gemini-4-neon:xhigh`; `full-access` plus allow rules keep tool calls, including paths outside the
-   working folder, from waiting on an approval prompt).
+1. `ops/omo/omo-always-on.json` is the inventory. Check for existing Matrix, forum, GitHub and mail waiters, and when one exits, handle its event and only then re-arm it. These four are separate from job and publishing loops, and the inventory doesn't authorize starting dormant job, retry or publishing loops.
+2. Technical work and review follow the exact lists in section 2 of `ops/agents/workspace-AGENTS.md`, the December 24 policy. Human-facing prose uses only the direct providers that section names. A change is reviewed by a model from a different family than its writer. Availability does not grant approval or authorship.
+3. Orchestration uses the maximum supported reasoning, and thinking is never disabled. Retired models and aggregators are not used, and fallback must not switch roles. If no eligible writer is available, the item stays on hold. These are requirements, and nothing here shows they are enforced.
+   The exported settings file is `ops/omo/settings.json`. The exported refusal fallback file is `ops/omo/refusal-fallback.json`. The exported extension file is `ops/omo/extensions/refusal-fallback.ts`.
 4. Every instruction the user gave in past sessions is kept in the omo memory repo (`reference/past-user-instructions.md`
    of the `sec-*` agent) and verbatim in `~/sec/ledger/past-user-messages.md`. Both are inside the encrypted
    transcripts backup (`home/user/.omo/memory` and `home/user/sec`); read them before taking over.
-5. Interrupted lanes are restarted as omo workflow runs (mass-ulw). The prompts are built from
-   `~/sec/ledger/lanes-aborted-2026-12-12.md` plus one resume digest per lane in `~/sec/ledger/lane-resume/`.
-   This workstation has about 5 GB of RAM, so run lanes in waves of about ten.
+5. A vanished session, an exit with no `STATUS`, a saved prompt or an old decision isn't permission to run an interrupted job. Keep existing records and holds.
 6. Upstream freshness: copy `ops/tools/refresh_repos.sh` to `/srv/qubes-lab/scripts/` on the lab host. The 6-hourly
    loop in `omo-always-on.json` runs it to fetch every audited clone in `/srv/qubes-lab/repos` (fetch only, the
    `fix/security-hardening` working branches stay as they are) and writes
@@ -170,8 +160,7 @@ The OpenCode automations in `automations.json` are replaced by omo monitors and 
    record into `/srv/qubes-lab/community-repos/` (the refresh loop doesn't fetch those). Xen and Linux source trees are not
    in either folder; lanes clone their own. Upstream commits made between the old host's last refresh and the new clones
    appear in no refresh table, so review that gap by hand once.
-7. Remote lane runner on `aws2` (since 14 Dec; local RAM was the limit on lanes): analysis and verification lanes run
-   there as print-mode omo processes, while judges and every public action stay on the workstation. To rebuild it:
+7. Remote lane runner on `aws2`. To rebuild it:
    copy `~/.omo/binary-runtime/<version>/` to `/root/.omo/binary-runtime/` on `aws2`, then `omo.jsonc`, the agent
    `settings.json`, `models.json`, `refusal-fallback.json` (add `/srv/lanes` to `cwdPrefixes`), the extension, the
    skills (links resolved) and the AGENTS.md files; copy `auth.json` last with `umask 077`. Copy only leaf subtrees and
@@ -182,29 +171,15 @@ The OpenCode automations in `automations.json` are replaced by omo monitors and 
    (`ops/tools/run_lane.sh` goes to `/srv/lanes/` on `aws2`); `lane_status.sh` sees their STATUS on aws. Model calls
    from `aws2` go through the workstation's own model gateway (`models.json` points every provider at
    `http://localhost:4001`), so the reverse-tunnel loop in `omo-always-on.json` must be running before any remote lane
-   starts; without it every remote call fails with "Connection error.". On `aws2`, `/etc/ssh/sshd_config.d/90-tunnel-clientalive.conf` (ClientAliveInterval 15, ClientAliveCountMax 4) makes sshd drop a tunnel whose client vanished; without it a dead session kept 127.0.0.1:4001 for four minutes on 14 Dec (every new tunnel failed its forward and every lane call timed out) until its sshd was killed with SIGKILL. After copying `settings.json` to `aws2`, remove
-   every Gemini entry from the Claude keys of `retry.fallbackChains`: on 14 Dec two short Anthropic "out of credit"
-   errors (15:03 and 16:07 UTC) moved writer lanes onto Gemini through those chains, and Gemini never writes what we
-   submit; without a Gemini rung such an error fails the turn and the lane retries on Claude. Keep only Fable routes in the three
-   Fable keys (`claude-fable-5-2`, `anthropic/claude-fable-5-2`, `ai-gateway-anthropic/claude-fable-5-2`): on 15 Dec a Fable outage
-   (503 from bedrock) moved writer lanes onto Opus through those chains after 11 failed turns, though Opus writes only what Fable
-   declines; without an Opus rung the lane fails, run_lane_rpc.py stops it and the Fable gate holds it. `aws2` clears `/tmp` at boot, so the lane rule
+   starts; without it every remote call fails with "Connection error.". On `aws2`, `/etc/ssh/sshd_config.d/90-tunnel-clientalive.conf` (ClientAliveInterval 15, ClientAliveCountMax 4) makes sshd drop a tunnel whose client vanished; without it a dead session kept 127.0.0.1:4001 for four minutes on 14 Dec (every new tunnel failed its forward and every lane call timed out) until its sshd was killed with SIGKILL.
+   `aws2` clears `/tmp` at boot, so the lane rule
    files (`BRIEF.md`, `*-RULES.md`) live in `/srv/lanes/rules/` and the workspace `AGENTS.md` is copied to
    `/srv/lanes/AGENTS.md`, where every lane under `/srv/lanes/` loads it. Remote lanes reach the standing labs through
    the same aliases as the workstation (`dom0`, `aws3-lab-dom0`, `aws4-lab-dom0`, `e2e1-lab2-dom0`, `e2e1-lab3-dom0`),
    defined in `aws2`'s `/root/.ssh/config` with the lane key, which is authorized on each lab dom0. They have no GitHub
    token: proof folders go in the lane dir under `proof-for-publish/` and the local judge publishes them.
-   Lanes run as omo RPC sessions under `ops/tools/run_lane_rpc.py` (started by `run_lane2.sh` / `run_chain2.sh`, all
-   in `/srv/lanes/`), never in print mode: `omo -p` exits as soon as the agent ends a turn to wait for a monitor or a
-   lab job, and before the refusal fallback can rerun a declined turn. The driver ends the session when the lane's
-   STATUS says done or blocked, and nudges an agent idle for 20 minutes without one. `lane_exit_watch.sh` (always-on
-   list) restarts a lane that exits without STATUS by itself, up to two attempts, with the model settings each launch
-   writes to `/srv/lanes/<LANE>/lane.conf` and the note `ops/tools/GENERIC-RESUME.md`, and reports it after that. By
-   hand: `ops/tools/remote_resume.sh LANE MODEL THINKING NOTE [VERIFIER_MODEL VERIFIER_THINKING]`, which keeps the
-   earlier attempt's files under `attempt-N/`. It first runs `ops/tools/lane_idle.sh` on `aws2` (copy it to
-   `/srv/lanes/`): that refuses while an agent or driver still runs in the lane dir and otherwise stops leftover
-   helpers there (print-mode lanes leave an lsp-daemon behind, which once blocked a restart). `/srv/lanes/run_lane.sh`
-   is only a wrapper for `run_lane2.sh`.
+   `run_lane_rpc.py` handles remote sessions. Its exit 1 is ambiguous and does not tell an interruption from a stop.
+   `remote_resume.sh` and `resume_when_idle.sh` refuse locally with exit status 1. They open no connections and read no prompts. Even transient interruptions stay held. `test_resume_holds.py` is an offline regression test, not a production task.
    Style-guide round (14 Dec): `ops/tools/style_collect.py` pulls the latest PRs of every active QubesOS
    repository and the latest qubes-issues issues with the GitHub token into the lab host's STYLE-DATA-20261214/
    (resumable: it skips repositories with a .done marker; re-run it if COLLECT.done is missing). 16 STYLE-* lanes build
@@ -234,12 +209,11 @@ The OpenCode automations in `automations.json` are replaced by omo monitors and 
    to read it. The loop wakes the orchestrator only when a refresh fails.
 11. Optimized model gateway bridge (14 Dec): instead of 100+ raw HTTP/1.1 connections over one SSH tunnel into `socat` (backlog=5) and 200 churning `qrexec-client-vm` processes, `ops/tools/gw_mux_server.ts` runs locally on Bun 1.4.4 at `127.0.0.1:4002` (`http2: true`, `idleTimeout: 0`), decompresses zstd request bodies and forwards through a bounded persistent keep-alive pool (max 48) directly over `qrexec-client-vm '' qubes.ConnectTCP+4001`. `ops/tools/gw_mux_tunnels.sh` keeps 4 parallel reverse tunnels (`aws2` 4011..4014 -> workstation 4002), and `gw-mux-client.service` on `aws2` (`ops/tools/gw_mux_client.ts`) listens on `127.0.0.1:4002`, zstd-compresses POST bodies (>=1 KB) and multiplexes them over HTTP/2 across all 4 tunnels (`/_mux/stats` on both ends). Both `models.json` files point at `http://localhost:4002`; `:4001` stays alive as fallback. Since 15 Dec the server and each runner's tunnels run as systemd user units (`gw-mux-server-4002`, `gw-mux-tunnels-aws2`, `gw-mux-tunnels-lanes4`; `Restart=always`), because monitors run at OOM score 1000 and a local OOM (14 Dec 23:13 UTC and 15 Dec 08:29 UTC, both caused by another session) killed the tunnels and cut every remote lane off its models until someone restarted them. Their `omo-always-on.json` entries create the unit only if it isn't active and then just follow its journal, so restoring them never starts a second copy.
 12. Second remote lane runner (`lanes4`, root on `aws4`, 123 GB RAM / 32 cores, at no extra cost; 14 Dec): runs non-lab queues (`findings.queue` max 10, `docs.queue` max 8, `resubmit-prose.queue` max 10, `PREJUDGE`/`POSTJUDGE` max 6, and since 15 Dec `security-writers.queue` max 8: security writers and replies owed to maintainers, on its own standing runner so they never wait behind parked or long-running RESUBMIT lanes; add new security and owed items there) while `aws2` keeps audit and code-rework lanes. Provisioned by leaf-subtree `rsync` from `aws2` (runtime, skills, `venv-style`, `venv-render`/Playwright, tools, `gw-mux-client.service` on `:4002`), own SSH key `/root/.ssh/lanes_ed25519` (`ProxyJump aws2` to reach `aws`), 4 parallel HTTP/2 tunnels (`gw_mux_tunnels.sh lanes4`), wired into `backup_transcripts.py` (`REMOTE_RUNNERS = ['aws2', 'lanes4']`) and all 11 lane/guard/publisher scripts via `ops/tools/lane_host.sh` + `ops/state/lane_hosts.map`. Since 14 Dec ~22:0x UTC lanes4 also holds a copy of aws2's lab key (`/root/.ssh/lanes_aws2_ed25519`, added as a second IdentityFile on the lab aliases) and aws2's per-alias known_hosts files, so rework code lanes can reach every lab from there; its `aws4` alias points at 127.0.0.1 because lanes4 is aws4. Remove that key at the end of the run with the other remote credentials. The rework wave runners launch on lanes4 (wave 1 max 10, wave 2 max 14, counted across both hosts).
-10. Writer guard: `ops/tools/writer_gemini_guard.sh` (always-on loop) runs `writer_gemini_guard.py` on `aws2` (copy it to
-   `/srv/lanes/`) every minute; a writer lane whose current model is Gemini (an Anthropic error moved it there through
-   a session that started before the Claude chains lost their Gemini rung) is stopped with `lane_stop.sh` and resumed
-   on its own model by `resume_when_idle.sh` with a note to redo everything written since the Gemini span began.
+10. `writer_gemini_guard.sh` asks for a stop only when its detector reports a model mismatch for a writer. It reports the result of the stop command, which is not proof that anything stopped. It queues no retry and does not check every role.
 
 ### RESUBMIT rework (14 Dec 2026)
+
+Earlier queue and model instructions are historical and do not authorize resuming or publishing. This notice does not disable jobs.
 
 The user asked to apply the 14 Dec rules to every open submission. Three lane queues run under `ops/tools/lane_queue.py` (re-arm them from `omo-always-on.json`): wave 1 and wave 2 rework the code of all open PRs (Fable writer lanes RESUBMIT-CODE-*), and the prose queue writes new PR bodies, issue bodies and comment texts (RESUBMIT-PROSE-*, RESUBMIT-ISSUES-*, TIGHTEN-COMMENTS). The prose queue waits for the pseudo-lane STYLE-INSTALLED: after STYLE-SYNTH and STYLE-REVIEW finish, the orchestrator installs the merged skills and style checker locally and on aws2, then writes `done` into /srv/qubes-lab/runs/completion-20261212/STYLE-INSTALLED/STATUS on the lab host. Judges apply each code revision and its body in one action, as soon as both are approved (no fixed waits since 14 Dec).
 Posting the rework: `ops/tools/resubmit_apply_loop.sh` (always-on) runs every 2 minutes (16 Dec). It first starts remote pre-judge lanes (`prejudge_launcher.py`: up to 8 Opus lanes per family of up to 6 items from `ops/tools/RESUBMIT-PREJUDGE.template.md`, for items whose prose step set `body_file`; claim markers in JUDGE-QUEUE/prejudge/), which write JUDGE-QUEUE/verdicts/<id>.json. Maintainer reviews first (user, 16 Dec): items with `"priority": "maintainer"` (or kind `reply`, or `in_reply_to`) are judged before all others, each in a judge of its own and up to 3 past the cap, and the apply phase applies them first; `holds_step.py` lets an orchestrator decision written after a hold run one round past the two automatic ones. The launcher and `remote_lane.sh` only use runners that exist (`PREJUDGE_RUNNERS`, `LANE_RUNNERS`, default aws2; lanes4 is gone). An item that links queue items not posted yet names them as `"fill_links": {"PLACEHOLDER": "<item id>"}`: `links_step.py` (before each launcher call) puts each posted item's result URL in place of its placeholder, and the launcher doesn't list the item until that map is empty (16 Dec: the two #1029 PRs and their reply). It then runs `ops/tools/resubmit_apply.py <id>` on the workstation for each `post` verdict: a mechanical executor that rechecks the live PR against the verdict, runs the style checker, rebuilds the approved tree as signed commits, pushes with force-with-lease, sets the approved body and title, reads both back and writes done/ or held/ (28 tests in `test_resubmit_apply.py`; `--dry-run` stops before any push or edit). The same loop also sends new posts from writer lanes (kinds comment, reply, issue-edit, new-issue, new-pr; the producing lane has a `writer` marker on aws2 and STATUS done) to POSTJUDGE lanes from `ops/tools/POST-PREJUDGE.template.md`, and runs `ops/tools/post_apply.py` (77 tests; new PRs through our fork with signed commits, qubes-issues through the GraphQL templates, duplicate guards) on their post verdicts. Mail stays with the mail judge. Before judging, `ops/tools/proof_step.py` (same loop) publishes an item's proof folder with `publish_and_push.py` when its `proof` field still names a `proof-for-publish/` folder, then puts the README permalink into the item and into the item's own text files in place of PROOF_URL, PROOF_PERMALINK, TRACKER_PROOF_URL, <PROOF> and TRACKER_SHA; it holds items whose proof was written in a lane with Gemini turns until a Claude lane rewrites it and sets `proof_author_lane`. Pre-judges only see items whose proof is a permalink.
@@ -258,26 +232,7 @@ The user asked for the user-facing documents of the tracker to be rewritten by C
 
 13. Authorship guards (14 Dec): `matrix_bot.py` note, edit and post refuse to send when the calling omo turn runs on a non-Claude model (it reads the newest assistant message in `PI_SESSION_FILE`), because the refusal fallback can keep the orchestrator on Gemini for a stay of up to four hours. `proof_step.py` and `docs_publish.py` hold any proof README or docs patch with a line that appears in text a Gemini model wrote in the lane (`ops/tools/gemini_text_check.py`, run on the lane host).
 
-13. Writer gate (updated 22 Dec): Claude Fable 5.1 is retired. Its routes
-    are gone from `fable_gate.sh`, `run_lane2.sh`, `writer_gemini_guard.py`,
-    `docs_publish.py` and `settings.json`.
-
-    The `ops/tools/fable_gate.sh` monitor probes these routes in order with
-    model fallback off:
-
-    - `anthropic/claude-opus-5-5`
-    - `ai-gateway-anthropic/claude-opus-5-5`
-    - `ai-gateway-bedrock/bedrock/global.anthropic.claude-opus-5-5`
-
-    The gate writes the status and selected model to `ledger/fable.state`
-    and each runner's `/srv/lanes/.fable.state`. The runners chain those
-    Claude routes in `settings.json` for availability fallback.
-
-    When Anthropic is unavailable, a lane marked both `writer` and
-    `prose-writer` may write public prose on GPT 6.2 Sol
-    (`openai/gpt-6.2-sol`) or GPT 6.3 Astra (`openai/gpt-6.3-astra`).
-    Another model family must still review the text. Gemini never writes
-    public prose, and upstream fix code remains Claude-only.
+13. `fable_gate.sh` checks catalog availability of approved prose models only. It reports neither approval nor a successful request.
 
 14. lanes4 outage (15 Dec ~19:59 UTC): the second cloud account's access key is refused (EC2 `AuthFailure`; the same SigV4 call works with the main account), so `aws3` and `aws4` (and with it the runner `lanes4`) are unreachable. Changes made for it: `ops/tools/remote_lane.sh` lets a lane start on `aws2` when the other runner can't be reached (ssh exit 255) and `ops/state/lane_hosts.map` never placed that lane there; `prejudge_launcher.py` defaults to `aws2`; the seven lanes4-only loops are parked in `omo-always-on.json` (`paused_while_lanes4_down`, commands also in `ops/state/lanes4-paused-monitors.json`), and `findings.queue` (max 4) and `security-writers.queue` (max 3) run on `aws2` instead. Lanes stranded on lanes4 that owed replies or carried security work continue as `<LANE>-A2` on `aws2`; the old lane's STATUS on the lab host says `blocked: moved to <LANE>-A2`, so it is never resumed. When lanes4 answers: first copy `/srv/lanes/run_lane2.sh` (Claude-only writer refusal chain, 15 Dec 21:5x UTC) and `/srv/lanes/writer_gemini_guard.py` (stops a writer lane on any model outside Claude) from `aws2` to it with their modes, then restart the parked loops unchanged, stop the two aws2 queue loops, and leave the `-A2` lanes where they are. The user chose (21:3x UTC, "continue with whatever is left") to go on with aws2 only, with no replacement runner.
     Repositories Marta maintains (`qubes-manager`, `qubes-desktop-linux-manager`, `qubes-desktop-linux-menu`): ben asked (status room, 15 Dec 17:18 UTC) that the user write PR descriptions and commit messages there, and marmarta asked for rewrites by a person on qubes-manager#485, #487 and #488. `ops/tools/hold_marta_repos.sh`, run every 2 minutes by the hold-watcher loop with a REASON, holds every JUDGE-QUEUE item aimed at those repositories (held/<id>.md); release only on the user's word. Since 16 Dec ~01:5xZ the three old rework queues (`resubmit-wave1.queue`, `resubmit-wave2.queue`, `resubmit-prose.queue`, renamed to `*.superseded-20261216`) are retired, not parked: the v3 rework on aws2 (`rework-v3.queue`, `rework-v3-issues.queue`) replaced them, and restarting them would write competing old-standard items for the same PRs. Their entries moved to `retired_20261216` in both lists; restart only the remaining parked loops when lanes4 answers again.
@@ -293,7 +248,8 @@ The user asked for the user-facing documents of the tracker to be rewritten by C
     The `ops/tools/egress_allow.py` loop updates both firewalls when the
     VPN exit address changes, so SSH and the model tunnels keep working.
     Start it with the other loops after a restart.
-17. Granted lane resumes and round grants (16 Dec ~05:3x UTC): when a council stops at round 3 or a lane needs another run after an orchestrator decision, the orchestrator writes `GRANT-ROUND-<n>` in `/srv/lanes/council/<item>/` on aws2, a decision line in `R/<lane>/ORCHESTRATOR-DECISIONS.md`, a note in `ledger/briefs/RESUME-<lane>-*.md` and a request `ledger/resume-requests/<name>.json` ({lane, model, note, max_wait}). `holds_step.py` (pipeline, every 5 min) starts each request once no item of that lane still waits for a pre-judge (or after max_wait), writes `<name>.done`, and gives up after 4 h (`.gaveup`). ops_sync copies the folder to `ops/state/resume-requests/`; after a restart, copy back the requests without a `.done` or `.gaveup` file. Both pre-judge templates accept the decision lines, and the models step lists a rework item's per-step models before any judge sees it (the launcher waits for its notes marker).
+17. No legacy grant identifies an exact attempt. Keep both watchers off. If started, `lane_exit_watch.sh` could still poll and report a failure. If started, `holds_step.py` could mark a pending request `.gaveup` after four hours. This wording does not disable either one.
+    `ops/state/resume-requests/` holds legacy records. Historical `.done` receipts were observed. A `.gaveup` receipt is possible and was not observed.
 
 18. Source clone inventory (22 Dec): To restore the 259 audited upstream
     clones under `/srv/qubes-lab/repos/`, use both recorded inventories:
@@ -303,3 +259,5 @@ The user asked for the user-facing documents of the tracker to be rewritten by C
 
     Restore `linux-next` separately as a blobless clone under
     `/srv/qubes-lab/forks/`.
+
+Written with AI assistance: Claude Sonnet 5.6 and Claude Sonnet 5.5 wrote the added prose, and GPT 6.3 Astra reviewed the wording, with no human check.

@@ -138,8 +138,11 @@ def ask_priority_judge(item, target, reason):
     for key, value in (('{NAME}', name), ('{TARGET}', target), ('{ITEM}', item), ('{REASON}', reason)):
         body = body.replace(key, value)
     open(brief, 'w').write(open(f'{L}/briefs/REMOTE-LANE-HEADER.md').read() + body)
-    out = subprocess.run(['bash', f'{L}/remote_lane.sh', name, 'ai-gateway-anthropic/claude-sonnet-5-6', 'high', brief], capture_output=True, text=True,
-                         timeout=240, env=dict(os.environ, WRITER_LANE='1', LANE_HOST='aws2'))
+    env = dict(os.environ, LANE_HOST='aws2')
+    env.pop('WRITER_LANE', None)
+    env.pop('PROSE_WRITER_LANE', None)
+    out = subprocess.run(['bash', f'{L}/remote_lane.sh', name, 'ai-gateway/gemini/gemini-4-carbon', 'high', brief],
+                         capture_output=True, text=True, timeout=240, env=env)
     return (out.stdout.strip().splitlines() or [out.stderr.strip()[:200]])[-1]
 
 

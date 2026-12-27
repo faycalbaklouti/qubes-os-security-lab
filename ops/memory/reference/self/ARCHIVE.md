@@ -1,6 +1,14 @@
 ---
 description: Archive of system/self-aware.md - full dated recurrence history of each self-awareness entry (verbatim snapshots of 2026-12-16 and 2026-12-17, compressed in system), plus expired or disconfirmed entries; read when an entry needs its evidence trail
 ---
+## 2026-12-24 consolidation
+
+- The duplicate-search reminder came from SDW-2070 on 2026-12-14: the user stopped a draft when #2071 existed, the mistake recurred and the agreement reached NEEDS-HUMAN after six breaks. Check before briefing, not at submission. The counted record stays in [[system/agreements.md]].
+- The 2026-12-14 through 2026-12-18 examples of fact sheets and verdict-only reporting included EXP-U67 (three writers and a judge declined). On 2026-12-18 and 2026-12-21, confusing analysis with authorship stalled EXP-INPUT-DIV-GUID for two hours and affected XV-PILOT and XV-001. The specific model assignments were outage-dependent. Check the actual work and authorship, not just process activity.
+- On 2026-12-14 a fixed watch list missed a request on #8867 for a day. On 2026-12-17 the clone list missed 78 of 202 repositories and a fixed scrub list missed addresses and costs. The inventory and redaction checks remain in [[system/self-aware.md]].
+
+## Earlier snapshots
+
 Archived by the dream run of 2026-12-16 (~20:3xZ) when system/self-aware.md was compressed to stay under the system token target. Entries below are verbatim as they stood in [[system/self-aware.md]] at that time; the compressed versions there keep each rule and its key evidence.
 
 - Matrix notes and my chat replies to the user drift into bold-labeled bullets and bold paragraph heads when I'm busy, which AGENTS.md rule 2 bans. Confirmed 2026-12-12 by user correction (Matrix); in user replies it recurred about eleven times on 2026-12-13, at least twenty on 2026-12-14 (`**The bottleneck.**`, `**Fan-out:**` heads; `- **Xen #11325:**`, `- **Mail:**` bullets) and on 2026-12-15 ~05:5xZ (`**The stall.**`, `**EXP-U55.**` heads) and 15:28Z (`**Lab repo**` and `- **Left out:**`, despite explicitly planning no bold) and ~21:4xZ and ~22:1xZ (`- **Stranded work:**`, `- **EXP-U27 PR:**` bullets, again right after planning "no bold"), mostly in the "how the work is split" part of Ask/For you/Now/Next handoffs and in "what's in flight" lists, several right after my own reasoning planned plain sentences, so intending it isn't enough and only the mechanical check works. Matrix: one flowing paragraph per lane/event with a Started/Finished/Unconfirmed lead label; user summaries: short plain paragraphs. Last step before sending anything: search the draft for `**` and turn each labeled item into a plain sentence. Candidates: [[reference/self/observations.md]].
