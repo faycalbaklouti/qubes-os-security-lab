@@ -1,6 +1,6 @@
 # QubesOS/qubes-core-admin: net.fake-* address override validation never runs
 
-Setting a qube's override IP address, gateway, or netmask through the Admin API stores the value without validation, because the handlers that check it listen for events qubesd never emits. On unmodified Qubes OS 4.3.2 (qubes-core-dom0 4.3.51-1.fc41), `qvm-features test-vm net.fake-ip '10.137.0.22}accept;#'` exits 0 and becomes the qube's `visible_ip`. The validation was added in 2021 (commit `d95b42df`, QSB-066) and has not run since. The pull request is [QubesOS/qubes-core-admin#PR_NUM](https://github.com/QubesOS/qubes-core-admin/pull/PR_NUM) for [QubesOS/qubes-issues#ISSUE_NUM](https://github.com/QubesOS/qubes-issues/issues/ISSUE_NUM).
+Setting a qube's override IP address, gateway, or netmask through the Admin API stores the value without validation, because the handlers that check it listen for events qubesd never emits. On unmodified Qubes OS 4.3.2 (qubes-core-dom0 4.3.51-1.fc41), `qvm-features test-vm net.fake-ip '10.137.0.22}accept;#'` exits 0 and becomes the qube's `visible_ip`. The validation was added in 2021 (commit `d95b42df`, QSB-066) and has not run since. The pull request is [QubesOS/qubes-core-admin#1070](https://github.com/QubesOS/qubes-core-admin/pull/1070) for [QubesOS/qubes-issues#11492](https://github.com/QubesOS/qubes-issues/issues/11492).
 
 ## Result
 
