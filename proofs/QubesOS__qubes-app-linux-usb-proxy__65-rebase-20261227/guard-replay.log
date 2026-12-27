@@ -1,0 +1,65 @@
+
+[held-port-smoke] 2026-12-27T03:18:40Z boot_id=e8ad5338-df7d-4ce8-b79d-67546ebeb636
+cwd=/tmp/rev-usb-proxy-65-20261226/repo
+HEAD=7c09f19ec50519fafa578d7edace23e6f8be8760
+tree=512bfde5f46130ca17f2dddcba10c9f819d98fab
+PYTHONPATH=/tmp/rev-usb-proxy-65-20261226/repo:/tmp/rev-core-admin-1011-20261226/repo:/tmp/rev-core-admin-1011-20261226/repo/test-packages:/tmp/rev-core-admin-1011-20261226/qubes-core-qrexec
+QUBES_TEST=1
+PYTHONDONTWRITEBYTECODE=1
+PYTEST_ADDOPTS=-o cache_dir=/tmp/rev-usb-proxy-65-20261226/cache/pytest
+Staged implementation and original fixtures; not live USB.
+100644 e69de29bb2d1d6434b8b29ae775ad8c2e48c5391 0	qubesusbproxy/__init__.py
+100644 21322b5f46b5cf465594f519dd2c13e53fc8f0aa 0	qubesusbproxy/core3ext.py
+100644 d5c8811b9997bce5cffcf0d37e57d83fb7966ca7 0	qubesusbproxy/tests.py
+100644 03a701c84c3f3d1dc88964037098a7c80489dc49 0	qubesusbproxy/utils.py
+/tmp/rev-usb-proxy-65-20261226/repo/qubesusbproxy/core3ext.py
+/tmp/rev-usb-proxy-65-20261226/repo/qubesusbproxy/tests.py
+/tmp/rev-core-admin-1011-20261226/repo/qubes/ext/utils.py
+$ /tmp/rev-core-admin-1011-20261226/venv/bin/python -c ...
+from unittest.mock import Mock, patch
+from qubesusbproxy.tests import TC_30_USBProxy_core3, TestQubesDB, get_qdb
+from qubesusbproxy.core3ext import USBDeviceExtension
+ext = USBDeviceExtension()
+back, front = TC_30_USBProxy_core3.added_assign_setup()
+back.watch_qdb_path = Mock()
+back.untrusted_qdb = None
+port = "1-1"
+with patch("qubes.ext.utils.resolve_conflicts_and_attach", new_callable=Mock), patch("asyncio.ensure_future"):
+    ext.on_domain_init_load(back, "domain-load")
+    ext.on_qdb_change(back, None, "/qubes-usb-devices")
+    assert list(ext.on_device_list_usb(back, None)) == []
+    assert list(ext.on_device_get_usb(back, None, port)) == []
+    assert list(ext.on_device_list_attached(front, None)) == []
+    assert ext.devices_cache[back.name] == {}
+    print("PASS not-ready backend: load, watch, list, get and attached list empty")
+    back.untrusted_qdb = TestQubesDB(get_qdb(front.name))
+    ext.on_qdb_change(back, None, "/qubes-usb-devices")
+    assert [dev.port_id for dev, _ in ext.on_device_list_attached(front, None)] == [port]
+    front.fire_event_async.reset_mock()
+    ext._hold_port(back, port)
+    try:
+        back.untrusted_qdb = None
+        ext.on_qdb_change(back, None, "/qubes-usb-devices")
+        assert list(ext.on_device_list_usb(back, None)) == []
+        assert list(ext.on_device_get_usb(back, None, port)) == []
+        [(dev, options)] = ext.on_device_list_attached(front, None)
+        assert dev.port_id == port and dev.backend_domain is back and options == {}
+        front.fire_event_async.assert_not_called()
+        print("PASS held port: cache keeps the correct backend during a missing QubesDB; no premature detach")
+    finally:
+        ext._release_port(back, port)
+    assert ext.devices_cache[back.name] == {}
+    assert list(ext.on_device_list_attached(front, None)) == []
+    front.fire_event_async.assert_called_once_with("device-detach:usb", port=dev.port)
+    assert not ext.ports_in_progress
+    print("PASS release: replay under missing QubesDB removed the cached attachment and sent one detach")
+    back.untrusted_qdb = TestQubesDB(get_qdb(front.name))
+    ext.on_qdb_change(back, None, "/qubes-usb-devices")
+    [(restored, _)] = ext.on_device_list_attached(front, None)
+    assert restored.port == dev.port
+    print("PASS ready again: the same backend port reappeared")
+PASS not-ready backend: load, watch, list, get and attached list empty
+PASS held port: cache keeps the correct backend during a missing QubesDB; no premature detach
+PASS release: replay under missing QubesDB removed the cached attachment and sent one detach
+PASS ready again: the same backend port reappeared
+RESULT smoke exit=0
