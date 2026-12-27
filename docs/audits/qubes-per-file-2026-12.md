@@ -1,6 +1,8 @@
-# Qubes OS per-file audit: 24 December 2026
+# Qubes OS per-file audit: 26 December 2026
 
-The audit accounted for all 572 of 572 leads (100%). The first pass reviewed 5,583 source entries in 308 chunks across R4.4 and the parts of R4.3 that differ materially. Independent second-family review is complete with no skipped rows, and all 157 live-queue candidates were ranked against Qubes Security Bulletin criteria. Testing produced four verified QSB-scope findings: three verified live on Qubes OS 4.3.2 and one unreleased R4.4 race verified on the unmodified `main` binary in a private mount namespace.
+The 24 December audit covered 5,583 source entries in 308 chunks, spanning R4.4 and the R4.3 code that differs from it. It accounted for 572 leads (not 572 tested) and ranked 157 candidates against Qubes Security Bulletin criteria. The [26 December follow-up](#26-december-2026-coverage-follow-up) revisits 24 previously counted candidates.
+
+The audit reported four findings. Three were seen live on Qubes OS 4.3.2. The fourth was seen on an unreleased R4.4 build, using the unmodified `main` binary in a private mount namespace.
 
 Tracker commit `b1b88d93a` records the completed lead accounting. The [submissions index] tracks work from earlier audits.
 
@@ -72,7 +74,7 @@ A follow-up harness tested three of the 29 candidates and reproduced all three.
 
 ## Independent review
 
-Independent second-family review now covers every reviewed entry with zero skipped rows. Across all 12 harness batches, all four variant sweeps and the 98 recovered triage entries, a model from another family than the first-pass reviewers returned 243 verdicts.
+As of 24 December, models from a different family than the first-pass reviewers had returned 243 verdicts across all 12 harness batches, four variant sweeps and 98 recovered triage entries. None of those 98 entries was skipped. This was not a review of every lead.
 
 | Review group | Entries | Confirmed in source | Needs live verification | Code note | Duplicate | Refuted |
 |---|---:|---:|---:|---:|---:|---:|
@@ -106,7 +108,7 @@ All 18 `qsb_yes` candidates were evaluated through source review, harness eviden
 | Outcome | Candidates |
 |---|---:|
 | Reported QSB-scope findings (4 issues) | 5 |
-| Held pending hardware or multi-head GUI session | 3 |
+| Held as of 24 December 2026 pending hardware or multi-head GUI session | 3 |
 | Refuted live on Qubes OS 4.3.2 | 2 |
 | Non-QSB, narrow precondition or lifecycle | 8 |
 | Total | 18 |
@@ -123,7 +125,7 @@ Issues [qubes-issues#11466][i-11466], [qubes-issues#11467][i-11467] and [qubes-i
 | `qubes-core-admin` (`net.py`, `apply_deferred_netvm`) | Returns early when a newly assigned NetVM stops before unpause. The old `vif` stays attached and continues forwarding packets. Verified in the same live Qubes OS 4.3.2 run. | Same issue as the previous row. |
 | `qubes-core-agent-linux` (`qfile-unpacker.c`, R4.4 `main`) | Opening descriptors before `flock()` makes `is_mounted()` false-positive on concurrent `MNT_DETACH` unmount, so the QSB-014 `MS_BIND` mount is skipped. Verified on unmodified `main` in a private mount namespace with `LD_PRELOAD` sync; `release4.3` unaffected. | [qubes-issues#11468][i-11468], proof [mount-race][p-unpack]. |
 
-### Held pending hardware or multi-head GUI session
+### Held items as of 24 December 2026
 
 | Component and file | Behavior and verification | Outcome |
 |---|---|---|
@@ -157,11 +159,33 @@ The four earlier bounded observations ([qubes-issues#11460][i-11460], [qubes-iss
 
 [qubes-gui-daemon#192] fixed the mutual-recursion part of one icon-receiver lead on `main`. On `main`, [qubes-core-agent-linux#704] fixed three of six conntrack problems, and [#710] blocked ICMPv6 Router Advertisements when IPv6 is off, leaving the IPv6-on case and `release4.3` open. Two conditional regressions and one intra-qube hardening note from [qubes-core-agent-linux#694] stay in the tracker only.
 
+## 26 December 2026 coverage follow-up
+
+The follow-up covers 24 candidates. Of these, 21 are classed `maybe`, with this evidence:
+
+| Evidence | `maybe` candidates |
+|---|---:|
+| Live | 14 |
+| Partial | 6 |
+| Source only | 1 |
+
+These totals are not defect counts: 14 live results do not mean 14 defects.
+
+The other three are held: one got only a routine virtual display resize and another only a screen-saver baseline. For the third, physical PCI passthrough was unavailable at startup.
+
+The two original review runs covered 21 and 3 records. They overlapped on the firewall follow-up, so together they cover 23 of the 24 distinct candidates. Both runs hit wrapper errors after saving their results, so this is not a clean sign-off.
+
+A later comparison read all 24 observation summaries, including the screen-saver baseline and a later disposable-template observation. It did not recheck primary logs, so it is neither new verification nor a sign-off.
+
+A separate, later check looked at arithmetic and table consistency. It covered all 24 rows and three numeric excerpts across five data files, again without primary logs or raw result files.
+
 ## What remains
 
-Independent second-family review is complete across all harness batches, variant sweeps and recovered triage entries, with no skipped rows. Lead accounting is also complete. Four QSB-scope findings were filed from the 18 eligible candidates, and the remaining candidates are recorded above as held, refuted or non-QSB. The audit does not assign a `[sec:*]` label to the remaining queue rows before end-to-end verification.
+The screen-saver baseline still lacks an individual review of its primary logs. The later disposable-template observation was outside the original review runs.
 
-The live queue still includes 21 `maybe` candidates and 118 `no` candidates. Live verification of the remaining queue rows continues on Qubes OS 4.3.2.
+An attempted cross-family QSB classification review of the firewall and disposable-template leads stopped at a provider policy refusal. As of 27 December, all 24 rows remain on hold, with no security clearance and no new security filings.
+
+The 118 `no` candidates were outside this batch, and earlier classifications are unchanged.
 
 [qubes-gui-daemon#192]: https://github.com/QubesOS/qubes-gui-daemon/pull/192
 [qubes-core-agent-linux#704]: https://github.com/QubesOS/qubes-core-agent-linux/pull/704
@@ -214,7 +238,11 @@ The live queue still includes 21 `maybe` candidates and 118 `no` candidates. Liv
 | Earlier coverage page and render checks | GPT 6.2 Sol |
 | Earlier prose and visual review | Gemini 4 Neon |
 | 24 December coverage update and page draft | Claude Sonnet 5.6 |
+| 24 December page: review and source records | Reviewed by Gemini 4 Neon, based on records from Gemini 4 Neon, Gemini 4 Carbon, Gemini Helium, GPT 6.3 Astra and GPT 6.2 Sol |
+| 26 December follow-up runs and ledger | Gemini 4 Neon and Gemini 4 Carbon ran checks, GPT 6.3 Astra prepared the ledger and reviewed earlier coverage drafts, Gemini 4 Neon verified the ledger |
+| Later 24-summary and numeric-excerpt checks | GPT 6.3 Astra and Gemini 4 Neon compared the 24 summaries (without primary logs), GPT 6.3 Astra and Gemini 4 Carbon checked the 24-row table and three numeric excerpts across five data files |
+| 26-27 December coverage update text and review | Claude Sonnet 5.6 and Claude Sonnet 5.5 wrote the text, Gemini 4 Carbon reviewed it |
 
 </details>
 
-Written with AI assistance: Claude Sonnet 5.6 wrote this page from Gemini 4 Neon, Gemini 4 Carbon, Gemini Helium, GPT 6.3 Astra and GPT 6.2 Sol records, reviewed by Gemini 4 Neon, no hand checks.
+Written with AI assistance: AI models ran the checks and wrote and reviewed this update, with no manual checks.
