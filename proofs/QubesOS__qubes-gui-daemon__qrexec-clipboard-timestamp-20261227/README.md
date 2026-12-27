@@ -13,8 +13,8 @@ The qrexec clipboard path is used by HVM qubes with emulated GUI and by qubes th
 | Commit 1 | `f61cb2498cbe3ecaf4d38d716866d2f6cc8540ff`, tree `a86326fcfcbee8055d99e62e2642411370808fb9` |
 | Commit 2 | `29760786423d43d7f24ec0554b0bdda0105b6de5`, tree `635568fdb1f44e452a98e173a35b94e0b58f7212` |
 | Branch | `fix/qrexec-clipboard-timestamp` |
-| Issue | `QubesOS/qubes-issues#ISSUE_NUM` |
-| PR | `QubesOS/qubes-gui-daemon#PR_NUM` |
+| Issue | `QubesOS/qubes-issues#11494` |
+| PR | `QubesOS/qubes-gui-daemon#208` |
 
 Commit 1 touches only `gui-daemon/xside.c` (+33 lines). Commit 2 adds only `qubesguidaemon/tests/test_qrexec_clipboard_timestamp.py` (195 lines).
 
