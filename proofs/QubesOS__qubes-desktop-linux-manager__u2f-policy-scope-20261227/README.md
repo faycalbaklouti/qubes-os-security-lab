@@ -1,6 +1,6 @@
 # U2F policy scope and revocation
 
-This record covers the fix for QubesOS/qubes-issues#ISSUE_NUM and the draft PR QubesOS/qubes-desktop-linux-manager#PR_NUM. An untrusted or revoked qube can run code, register a U2F key and authenticate with the hardware token when the user enabled U2F proxy in Qubes Global Config. This crosses the qube boundary into the user's U2F credentials, and the bug was shown in tests against the saved policy files. The change stops Qubes Global Config from writing U2F registration and authentication allow rules for qubes that are not enabled, and revokes the registered-key rules of removed, recreated and disposable qubes.
+This record covers the fix for QubesOS/qubes-issues#11495 and the draft PR QubesOS/qubes-desktop-linux-manager#374. An untrusted or revoked qube can run code, register a U2F key and authenticate with the hardware token when the user enabled U2F proxy in Qubes Global Config. This crosses the qube boundary into the user's U2F credentials, and the bug was shown in tests against the saved policy files. The change stops Qubes Global Config from writing U2F registration and authentication allow rules for qubes that are not enabled, and revokes the registered-key rules of removed, recreated and disposable qubes.
 
 The handler was tested in a Fedora 41 container with `xvfb-run`. The tests used the real handler, the real Glade file and the real qrexec policy parser. A live Qubes OS Global Config GUI check and screenshot are still pending, so the PR is a draft.
 
