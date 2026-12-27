@@ -1,5 +1,5 @@
 ---
-description: How to run qubes-core-admin real-ZFS tests and qubes-core-admin-client tests outside CI, including backup restore compatibility checks.
+description: Read when testing qubes-core-admin policy files in a checkout or installed package, running real-ZFS tests or checking qubes-core-admin-client backup restore compatibility outside CI.
 provenance: "agent suggestion, not a user decision"
 ---
 - qubes-core-admin CI (`checks:tests`) installs OpenZFS and runs `qubes/tests/storage_zfs.py` including `TC_10_ZFSPool` on a real pool (GitLab job 18897607741 on main, 2026-12-11). A ZFS-driver PR whose TC_10 tests were never run can turn CI red; IF7's #9855 fix was held on 2026-12-13 because its new test_031 failed in setup.
@@ -7,11 +7,19 @@ provenance: "agent suggestion, not a user decision"
 - Recipe on aws3/aws4 (Ubuntu 24.04, zfs kmod 2.4.1; `sudo apt-get install zfsutils-linux`): in a core-admin clone with a sibling `qubes-core-qrexec` clone, run `python3 setup.py -q egg_info --egg-base test-packages`, then `PYTHONPATH=test-packages:../qubes-core-qrexec QUBES_TEST=1 python3 -m pytest -v qubes/tests/storage_zfs.py -k TC_10_ZFSPool` (about 13 s).
 - qubes-core-admin-client unit tests need the package installed, because `QubesArgumentParser` reads package metadata: use a `--system-site-packages` venv with `pip install --no-deps -e .`.
 
+## qubes-core-admin policy tests
+
+`qubes/tests/ext_admin.py` review (2026-12-27): Policy tests also run from installed packages. Resolve the checkout's `qubes-rpc-policy/<file>` first and fall back to `/etc/qubes/policy.d/<file>` only when the checkout file is absent. A checkout-only pass doesn't verify the installed layout.
+
+Check both paths without changing host policy. The reviewer copied `qubes/` into a scratch `site-packages/` without the checkout policy directory and used a private mount namespace with an overlay for `/etc`. With no installed file, the error named the expected installed path. With the base file the regression test failed, and with the patched file it passed. The patched checkout also passed with the base file installed, confirming checkout precedence. For restore tests, include a normally allowed feature such as `gui` as a positive control.
+
 ## qubes-core-admin-client backup restore compatibility
 
 Reviews on 2026-12-27 caught regressions in two proposed patches, not in a released version. Keep these positive controls for restore changes:
 
 - Run the restore tests as an unprivileged user, like GitLab's `gitlab-runner`. Keep even placeholder archive paths inside the test's `TemporaryDirectory`. In a proposed test, the helper passed the parent of `/backup/location` as `tmpdir` to `BackupRestore`. Setup tried to create `/backup`, which worked as root but failed before the assertion as a regular user.
+- For synthetic `tarfile.TarInfo` directories, set a traversable mode such as `0o755` explicitly. Root can mask missing directory search permission. If a restore assertion fails or an output file is missing, check the worker log for an earlier permission error and rerun as a regular user before blaming production code.
+- Report CI totals from the runner summary. On 2026-12-27, qubes-core-admin-client#573 ran 942 tests with 2 failures, 1 error, 5 skips and 2 expected failures, not 939 clean passes. A run on the combined PR head does not establish a separate pass for the production commit.
 - In addition to the restore unit tests, run `qubesadmin/tests/backup/backupcompatibility.py` with `ENABLE_SLOW_TESTS=1` to include the slow integration cases.
 - Restore valid compressed single-file and directory archives with real GNU `tar` and `gzip`. Check the final argument order: `--use-compress-program` must precede `--` or GNU `tar` treats it as a member name.
 - Restore valid multi-file v2 and v3 backups and check the contents beyond the first file. A single-file test misses errors when advancing to the next entry.

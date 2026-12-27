@@ -1,7 +1,7 @@
 ---
 description: Person - ben-grande (Ben, ITL Qubes maintainer, @ben:invisiblethingslab.com); read before filing qubes-issues issues about disposables or deferred templates
 kind: person
-aliases: ["ben-grande","Ben","ben","@ben:invisiblethingslab.com","Ben Grande"]
+aliases: ["ben-grande","Ben","ben","@ben:invisiblethingslab.com","Ben Grande","@ben-grande"]
 provenance: "agent suggestion, not a user decision"
 ---
 IDENTITY: Ben Grande, Qubes OS maintainer at Invisible Things Lab; GitHub ben-grande, Matrix @ben:invisiblethingslab.com (trusted steer input in the status room, a bit below the user). 224 merged QubesOS PRs as of 14 Dec 2026, most in qubes-core-admin (75), core-admin-client (27), desktop-linux-manager (18), core-qrexec (13), qubes-manager (10), core-agent-linux (10).

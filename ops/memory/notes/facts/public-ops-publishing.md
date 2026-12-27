@@ -19,6 +19,10 @@ provenance: "agent suggestion, not a user decision"
 
 ## Checking tracker pages before publication
 
+- [2026-12-27] For a fix followed by a regression-test commit, label three runs separately in the PR and proof README: base with the new test, clean fix commit alone, and full PR head. Copy the new test only into the base checkout. In the core-admin#1069 draft, the writer also copied it into the fix checkout. That repeated the head run instead of testing the intermediate commit on its own. Check the worktree before each run and match the quoted results to the code review. If they disagree, verify what ran rather than just changing the counts.
+
+- [2026-12-27] Check which inputs the test actually reached, not just which ones the command listed. In the backup restore review, validation stopped at the first of two settings. The log supported a result for the first only. Mark the second as not reached unless a separate trace shows its result. Expand every `<details>` block during review: internal test qube names survived in folded output despite clean style and privacy checks.
+
 - [2026-12-27] Wait for the reviewer to finish before treating a missing report as lost. A failed remote write left a draft verdict in the child’s tool arguments while the task was still running. The reviewer recovered and saved the report. Read the final file, match each verdict to its input hash and count the blockers there, not in the progress summary. A changed file needs fresh review even if its previous version passed.
 
 - [2026-12-27] On `aws2`, `render_md.py --check` passed but wrote no images, even with `--out`. For visual review run `python3 /srv/lanes/tools/render_md.py --out <fresh-directory> --tiles all <page.md>` separately on the same candidate. Verify the desktop and phone PNGs in light and dark mode plus the desktop light view with details expanded. Generating them isn't visual approval.
@@ -26,6 +30,10 @@ provenance: "agent suggestion, not a user decision"
 - [2026-12-27] Check the complete proof directory in its intended layout. A builderv2 draft passed `style-check`, but rendering found missing relative patch targets and tables that hid the last column on desktop and phone. Keep short IDs in tables and put full hashes, fingerprints and long paths below. Check linked review files separately for privacy, style and rendering. Copied reviews still named internal hosts and run IDs. In another review, a clean README linked to a table where a literal `|` inside inline code split a cell and silently dropped the last column. Escape it as `\|` in the Markdown source or use words instead. Check the last cell’s content in the rendered table, not just the column count.
 
 - [2026-12-27] Keep raw internal prose reviews (`review-prose-*.md`) out of both the proof directory and the README’s file list. Renaming a review to clear a style warning left its private paths and hostnames intact. After each revision, compare the staged files and README links with the approved public files. For public code reviews, use a separately reviewed summary. Bulk replacements in a copied review corrupted quoted commands.
+
+- [2026-12-27] A published proof README linked to omitted style and render logs, blocking an unrelated `ops_sync.py` push. Run `verification/maintainer-triage/check_index.py` on the full tracker with the approved proof files staged, not just the source folder. If the proof was already published, adding the missing files on `main` leaves the old permalink broken. Verify the corrected commit, update both the issue and PR links in place and check each blocked job separately.
+
+- [2026-12-27] For two PRs sharing one issue and proof page, check links in both directions. The tracker push succeeded before a missing helper stopped the GitHub updates. Check the live proof README for the issue and both repository-qualified PR numbers. Read back both PRs for the same `Fixes` target and the correct companion link. Check every proof link in all three bodies against the full published commit SHA. One issue cited the proof twice. Reconcile with `ACTIONS.md` and resume only missing approved updates, not the push or creation calls.
 
 - For interrupted drafts and conflicting writer credits, see “Paired PR drafts” in [[reference/omo-orchestration-facts.md]].
 

@@ -1,12 +1,12 @@
 ---
-description: Active project - Qubes OS security audit orchestration plus GitHub/mail comment handling (continues two OpenCode sessions); where state lives
+description: Qubes OS audit and replies. Active workspace, recovery and scope.
 provenance: "inferred, not a user decision"
 ---
-- Since 2026-12-12 22:07Z, ~/sec continues OpenCode's stopped audit (AUD) and GitHub/mail monitor (COM). IDs and user logs: [[reference/past-user-instructions.md]]. Read history only, never copy to /tmp. WAL: [[reference/omo-orchestration-facts.md]].
-- Since 2026-12-19 the session runs in the persistent AppVM qubes-os-audit. Never copy to or from retired disp7655 or call `qrexec-client-vm qubes-os-audit` from this same qube. Persistence and migration: [[reference/runs/2026-12-12-handoff.md]].
-- Local root `/tmp/opencode/completion-20261212/`: ACTIONS.md (public actions), ORCH-NOTES.md, lane rules and ops/RESUME.md §8. Local inventory: ops/omo-always-on.json. Re-arm missing authorized Matrix, forum, GitHub and mail waiters after each wake, not all saved jobs. See [[skills/orchestrator-takeover/SKILL.md]] and [[reference/omo-orchestration-facts.md]] for paths, checks and backup restore.
-- RESUME hosts were stale on 2026-12-27. Verify `TRACKER_HOST`, `~/sec/ledger/lane_hosts.map`, mirrors and backup coverage separately. Uploads can omit runners. See [[notes/facts/public-ops-publishing.md]].
-- Qubes per-file coverage (2026-12-24): use remote RPC, not print mode. Drivers can idle after truncation. Check terminal STATUS, item decisions and writer/reviewer families in transcripts. Wait for driver and child exit before attribution. Checks: [[reference/omo-orchestration-facts.md]].
-- Only the user can approve provider changes. See [[system/human.md]] for eligibility, [[system/self-aware.md]] for stops and [[reference/runs/2026-12-12-run-history.md]] for historical labels. Prose rewrite: [[reference/past-user-instructions.md]].
-- Tool permissions: "default all allow" (user 2026-12-14). No external-directory prompt blocking sessions or lanes. Modes: [[reference/omo-orchestration-facts.md]].
+- `~/sec` continues OpenCode AUD and COM. History is read-only. Never copy it to /tmp. Logs and prose rewrites: [[reference/past-user-instructions.md]].
+- AppVM qubes-os-audit: no self-qrexec or transfers with retired disp7655. Migration: [[reference/runs/2026-12-12-handoff.md]].
+- `/tmp/opencode/completion-20261212/`: ACTIONS.md, ORCH-NOTES.md, rules and ops/RESUME.md §8. On wake re-arm only missing authorized Matrix, forum, GitHub and mail waiters per ops/omo-always-on.json. See [[skills/orchestrator-takeover/SKILL.md]].
+- RESUME hosts stale 2026-12-27. Check `TRACKER_HOST`, `~/sec/ledger/lane_hosts.map`, mirrors and runner backup coverage separately: [[notes/facts/public-ops-publishing.md]].
+- Per-file coverage: remote RPC, not print mode. Drivers may idle after truncation. Verify terminal STATUS and item decisions. Attribute writer and reviewer families from transcripts after driver and child exit. Checks, WAL, restore and modes: [[reference/omo-orchestration-facts.md]].
+- Provider changes require user approval. Eligibility: [[system/human.md]]. Stops: [[system/self-aware.md]]. Historical labels: [[reference/runs/2026-12-12-run-history.md]].
+- Tool permissions: "default all allow" (user 2026-12-14). No external-directory prompts.
 - PERF2 handles performance and mails security items here. GV is separate. Never touch its processes, including fuzzers on aws3/aws4. For excluded repos see [[reference/runs/2026-12-12-handoff.md]].

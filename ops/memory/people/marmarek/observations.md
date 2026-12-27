@@ -4,6 +4,8 @@ provenance: "inferred, not a user decision"
 ---
 ## Explicit
 
+- [2026-12-25] On QubesOS/qubes-core-qubesdb#80, Marek said he was taking only the first commit and the rest was too complex. His 2026-10-20 review had called the first two commits acceptable and questioned the third. He suggested a simple buffer limit high enough for normal qubes, with logging when exceeded. Reconnection was a possibility, not a requirement. Distinguish the earlier review from what he ultimately chose to take.
+
 - [2026-12-24] On QubesOS/qubes-issues#11459 (comment 8031785037), Marek asked that an unrelated question about memory ballooning stay out of the thread. We dropped that reply and addressed only his point about XSA-220. He said Qubes had marked that advisory as not affecting Qubes because it mainly concerned isolation within a VM. We closed the Qubes ticket as `not_planned` without withdrawing the separate Xen report. See [[notes/facts/security-impact-evidence-gate.md]].
 - [2026-12-17] In the status room, Marek asked for an openQA job that visibly fails on relevant package version mismatches between dom0 and templates. He suggested parsing `sut_packages.txt`. In his 2026-12-21 review of QubesOS/openqa-tests-qubesos#71 (inline comment 5009616924), he distinguished a mismatch from missing or unrecognized version data. For the latter, call `record_info` and exit successfully: Arch-only runs use another format and Windows-only runs may report no versions.
 - [2026-12-16] Approved with no comments, then merged, two reworked [bug:low] PRs: qubes-app-linux-pdf-converter#67 (approved 20:43Z; our issues #11393 and #11397 closed, #11397 by him as completed) and qubes-app-linux-img-converter#27 (approved 20:53Z). (source: GitHub watcher and API)
