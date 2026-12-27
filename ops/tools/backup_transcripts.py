@@ -25,7 +25,8 @@ HOME = '/home/user'
 ORCH = '/tmp/opencode/completion-20261212'
 PASSFILE = os.path.join(ORCH, 'RESUME-PASSPHRASE.txt')
 SNAPDIR = os.path.join(HOME, '.cache', 'oc-backup')
-AWS = ['ssh', '-o', 'BatchMode=yes', '-o', 'ControlMaster=no', '-o', 'ControlPath=none', 'aws']
+AWS = ['ssh', '-o', 'BatchMode=yes', '-o', 'ControlMaster=no', '-o', 'ControlPath=none',
+       os.environ.get('TRACKER_HOST', 'ovhvm1')]
 REMOTE_RUNNERS = ['aws2', 'lanes4']
 SSH_BASE = ['ssh', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=20', '-o', 'ControlMaster=no', '-o', 'ControlPath=none']
 # Built completely on each remote runner host before it is sent, so a dropped connection can't append a cut-off part.
