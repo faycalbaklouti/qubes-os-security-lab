@@ -4,7 +4,7 @@ Finding: a compromised qube can make xfwm4, the window manager in dom0, read fre
 
 Security grounds: the attacker is a compromised qube. It controls when its own windows are withdrawn or destroyed. When the qube sends `MSG_UNMAP`, qubes-guid withdraws the window on the dom0 display, and it destroys the window on `MSG_DESTROY`. The boundary is the memory of xfwm4, the window manager in dom0. The precondition is that the user presses Alt+Tab while a window of that qube is in the list, with the default xfwm4 settings. One of the four bugs gives the qube no time limit. After Alt is released with the pointer over the bare desktop, xfwm4 waits until the pointer enters a window, and the qube can destroy the selected window at any moment in between. Shown: the use-after-free read and the crashes, on real xfwm4 4.18.0 with local test windows standing in for qube windows. Not shown: the qube side, which is read from the source and was not run, and what happens when something reuses the freed memory.
 
-Fix: [QubesOS/qubes-desktop-linux-xfce4-xfwm4#PR_NUM](https://github.com/QubesOS/qubes-desktop-linux-xfce4-xfwm4/pull/PR_NUM), for [QubesOS/qubes-issues#ISSUE_NUM](https://github.com/QubesOS/qubes-issues/issues/ISSUE_NUM). The patched binary also ran on a live Qubes OS 4.3.2 dom0. There was no unpatched run on it.
+Fix: [QubesOS/qubes-desktop-linux-xfce4-xfwm4#28](https://github.com/QubesOS/qubes-desktop-linux-xfce4-xfwm4/pull/28), for [QubesOS/qubes-issues#11506](https://github.com/QubesOS/qubes-issues/issues/11506). The patched binary also ran on a live Qubes OS 4.3.2 dom0. There was no unpatched run on it.
 
 | Item | Value |
 | --- | --- |
