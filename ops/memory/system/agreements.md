@@ -19,9 +19,9 @@ description: Agreements - standing working agreements with my person, with how o
 - [project] Make the affected code visible inline in Qubes issues. Pair commit-SHA permalinks with the exact code snippets when GitHub renders the links as plain URLs. <!-- id: f5dce6e8fb; by: agent; n: 2; since: 2026-12-24; last: 2026-12-24; status: active -->
 - [project] Review the Q5 coverage page and Matrix Finished note on aws2 with a different model family, without modifying any files. Check the figures, issue links and pinned proofs directly against the live tracker-push files. <!-- id: fcd4226aff; by: agent; n: 2; since: 2026-12-24; last: 2026-12-24; status: active -->
 - [project] For linuxboot/heads #2295, limit the claim that line 23 extends PCR4 with `usb` before checking USB storage to Basic local boots with `CONFIG_BASIC_USB_AUTOBOOT=y`. <!-- id: 9d888f6ade; by: agent; n: 2; since: 2026-12-25; last: 2026-12-25; status: active -->
-- [project] Write Matrix notes in one plain-English paragraph of 2–3 short sentences. Omit headings, bullets, bold labels, folds, dashes, semicolons, emojis, internal IDs, hashes, tool or verdict names, secrets, hostnames and punctuation after URLs. <!-- id: 9f86bcef12; by: agent; n: 21; since: 2026-12-25; last: 2026-12-27; status: needs-human -->
+- [project] Write Matrix notes in one plain-English paragraph of 2–3 short sentences. Omit headings, bullets, bold labels, folds, dashes, semicolons, emojis, internal IDs, hashes, tool or verdict names, secrets, hostnames and punctuation after URLs. <!-- id: 9f86bcef12; by: agent; n: 22; since: 2026-12-25; last: 2026-12-27; status: needs-human -->
 - [project] For linuxboot/heads PR #2295, keep the aws2 checkout read-only, isolate tests under /tmp/review-heads-2295/test-astra/ and do not post externally. Do not touch any Git repository when revising the round-two reply. <!-- id: a926b0673d; by: agent; n: 4; since: 2026-12-25; last: 2026-12-25; status: needs-human -->
-- [project] Leave `[agent]` and `**Finished:**` out of Matrix status note text because `matrix_bot.py note --finished` adds them. Omit the AI disclosure trailer. <!-- id: cd651454be; by: agent; n: 19; since: 2026-12-25; last: 2026-12-27; status: needs-human -->
+- [project] Leave `[agent]` and `**Finished:**` out of Matrix status note text because `matrix_bot.py note --finished` adds them. Omit the AI disclosure trailer. <!-- id: cd651454be; by: agent; n: 20; since: 2026-12-25; last: 2026-12-27; status: needs-human -->
 - [project] For the `lab-gui-pci` Track H regression tests, do not post externally or edit any Git repository. <!-- id: 189f44ecfc; by: agent; n: 3; since: 2026-12-26; last: 2026-12-26; status: needs-human -->
 - [project] For Track H GUI layout and stacking captures on `lab-gui-pci`, use full-screen QMP `screendump` via `/srv/qubes-lab/vm/lab-gui-pci/qmp.sock` without a `device` key and convert the PPM to PNG. <!-- id: 38e22ea8e6; by: agent; n: 4; since: 2026-12-26; last: 2026-12-26; status: needs-human -->
 - [project] For the private 21-judgment Qubes summary, use only the supplied aggregate facts. Do not inspect the workspace, read or write files, use tools, browse, run commands, contact anyone, test VMs, post externally or conduct further review. <!-- id: 3ccb9fd9a1; by: agent; n: 2; since: 2026-12-26; last: 2026-12-26; status: active -->
@@ -42,8 +42,8 @@ description: Agreements - standing working agreements with my person, with how o
 - [project] Under the corrected resume contract, preserve real holds and require non-success for every legacy replay request without preflight or reissuing work. Require observable guard results and actual tests, with no new activation. <!-- id: ed377aa861; by: agent; n: 2; since: 2026-12-26; last: 2026-12-26; status: active -->
 - [project] For the digest correction alone, reread only corrected-review-input.json and the full corrected/test_resume_holds.py. Compare with the reviewed test. No execution, edits, commands, child tasks, services or external messages. <!-- id: fb15e8935d; by: agent; n: 3; since: 2026-12-26; last: 2026-12-26; status: needs-human -->
 - [project] For the 2026-12-26 audit Matrix reply, return the exact reader-checked 43 words with both minor edits if accurate, otherwise HOLD with reasons. Keep only the 21-case coverage counts, not new findings, and unfinished review. <!-- id: ffbb1b2785; by: agent; n: 3; since: 2026-12-26; last: 2026-12-26; status: needs-human -->
-- [project] Use only supplied facts for QubesOS/qubes-issues#11497 and QubesOS/qubes-core-admin-addon-whonix#34. Save /tmp/opencode/completion-20261212/matrix/note-11497-34.txt and return the exact PI_SESSION_FILE. Do not post to Matrix. <!-- id: 08948be7a9; by: agent; n: 1; since: 2026-12-27; last: 2026-12-27; status: active -->
 - [project] In the #1041 closing comment, link both draft PRs and tell @ben-grande how the reset handler preserved tags without a stale GUI delay in all three offline switch-backs, why live testing is pending and why #1041 is closing in their favor. <!-- id: 0fad3c5071; by: agent; n: 2; since: 2026-12-27; last: 2026-12-27; status: active -->
+- [project] Use only supplied facts for QubesOS/qubes-issues#11498 and QubesOS/qubes-gui-agent-linux#283. Save /tmp/opencode/completion-20261212/matrix/note-11498-283.txt and return the exact PI_SESSION_FILE. Do not post to Matrix. <!-- id: 11d92fa5d5; by: agent; n: 1; since: 2026-12-27; last: 2026-12-27; status: active -->
 - [project] Keep the exact scope caveat in qubes-core-admin#1011: the check blocks concurrent disposables sharing a manual IP but only runs at start, missing simultaneous starts and later IP or net qube changes. <!-- id: 1263c22aef; by: agent; n: 2; since: 2026-12-27; last: 2026-12-27; status: active -->
 - [project] In the deferred-template README, source the patches from signed commits da33e923ed7b and ac029b45b231, blobs 9a0f8da77b58 and 752c3b443a16 from harness logs, and trees from code-review.md. Say signing changed neither blobs nor trees. <!-- id: 141e8b43dd; by: agent; n: 2; since: 2026-12-27; last: 2026-12-27; status: active -->
 - [project] Link both numbered patches, live-qubes-4.3.2.log and code-review.md in the Files section of the qubes-core-admin#1011 proof README. <!-- id: 1ce5c96f5e; by: agent; n: 2; since: 2026-12-27; last: 2026-12-27; status: active -->
@@ -256,6 +256,7 @@ description: Agreements - standing working agreements with my person, with how o
 <!-- agreement-event: 4782b659173f46a9155f4c279536fc6ce226b1bc7e93e78d4881f82cb3d13c22 -->
 <!-- agreement-event: 478b1694baf3a37c65bab6e38cb5fd52b95267cf77cbd8c712b01771a847b57b -->
 <!-- agreement-event: 4820bed548fee102994e5149f15835357a49aa9828252331e1870ee73a468379 -->
+<!-- agreement-event: 484ff79bf94e0aa3aece01cb792037c241d0ef2eaa9d2270f55f42c3111bd9c4 -->
 <!-- agreement-event: 485db34cabcb5329a8c3c34d1e20fdb3ff77ac71c84bc2177fd7f82793117034 -->
 <!-- agreement-event: 4887e07abd8b24d3156b232467a9252f18015dfcc25db3fecbf3f3cbb5394fbb -->
 <!-- agreement-event: 48a66c9de392bc401adca4722fcd2dfa6368f288657e772d5b2bf70d6f7c1995 -->
@@ -303,6 +304,7 @@ description: Agreements - standing working agreements with my person, with how o
 <!-- agreement-event: 57c47a5c3e267ecf433d92f7c3b5cebe926a04a2aba3fee5b500fbff836eac1c -->
 <!-- agreement-event: 57c9dd68c9ed3fc56d1ec520c1317f8e176b48781d46c1dfa51a71c74cf41103 -->
 <!-- agreement-event: 583bfdc4a32d97e0cf2b41e8559b0a627a786d39e9f56d3bd75d52d0f75c902a -->
+<!-- agreement-event: 588cf94991699663642bc047888b95fd7ec7c78fd6d4c9aca0bc3603ff71fb4a -->
 <!-- agreement-event: 59142867f6af56d0b1e47d011ba890516450089daf0bcf96c8552d88c7fafd93 -->
 <!-- agreement-event: 593ef9c3b8d316403897da6c6f2fcc5e5c51693bc2d0f30a7b32d8a0b660bf2f -->
 <!-- agreement-event: 5a18540be70c6fe760cecc072c8b779909bdd6e50f69c96a12f2b96e091462c7 -->
@@ -500,6 +502,7 @@ description: Agreements - standing working agreements with my person, with how o
 <!-- agreement-event: abaeaf2d3bbc928cf621b2736519a6f18d2f464cc14fa922f721b0449fa29b16 -->
 <!-- agreement-event: abe619619f5856b303d574af1eedd4d3ddc404e2753f6f4b39ac3fa4bf977a5b -->
 <!-- agreement-event: abf9a3f022a80afcccdeade8892668156f3462a77b7606c157ba59828fd0f3d8 -->
+<!-- agreement-event: ac72def1d5304edd3a99193bffea75a2faac6757b46d1fcde7e983bbe068835c -->
 <!-- agreement-event: ac7f5c5608c7b3be098e5dc9dcba22f49ce2105b754b1e612bccaeb940901577 -->
 <!-- agreement-event: adad24e32983350a21c86e2aec96eb7edccdf03317d6bee50c35b65514691d08 -->
 <!-- agreement-event: ae4de00f944bd15c4a2d7fce588f46884d49934506f61ef8a9e723faf53df18c -->

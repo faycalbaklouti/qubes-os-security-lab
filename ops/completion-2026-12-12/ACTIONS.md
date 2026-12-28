@@ -1282,3 +1282,7 @@
 - 2026-12-27T23:39:24Z | pr | QubesOS/qubes-gui-agent-linux#283 | vmside: validate clipboard data for all text targets [sec:low] | draft, signed C1=6ca039dd2575 C2=c15c0adf6f32 tree=43a62257c5d5, Fixes QubesOS/qubes-issues#11498, proof 02a597029da2
 - 2026-12-27 23:40 UTC (posted manually by the user, own GitHub client) opened https://github.com/QubesOS/qubes-issues/issues/11498
 - 2026-12-27 23:40 UTC (posted manually by the user, own GitHub client) opened https://github.com/QubesOS/qubes-gui-agent-linux/pull/283
+- 2026-12-28T00:16:09Z | issue | QubesOS/qubes-issues#11500 | A qrexec rule denying a disposable template by UUID is ignored when a call targets @dispvm [sec:low] | proof ca1acd737e07
+- 2026-12-28T00:16:09Z | pr | QubesOS/qubes-core-qrexec#275 | policy: match @dispvm:uuid rules against @dispvm targets [sec:low] | draft, signed C1=e8875ecb83a1 C2=ffd9d7589a7b tree=16cfb843f3b1, Fixes QubesOS/qubes-issues#11500, proof ca1acd737e07
+- 2026-12-28 00:20 UTC (posted manually by the user, own GitHub client) opened https://github.com/QubesOS/qubes-issues/issues/11500
+- 2026-12-28 00:20 UTC (posted manually by the user, own GitHub client) opened https://github.com/QubesOS/qubes-core-qrexec/pull/275
