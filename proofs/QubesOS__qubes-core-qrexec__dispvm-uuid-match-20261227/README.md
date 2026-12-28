@@ -11,9 +11,9 @@ A compromised source qube controls the target of a qrexec call. When the target 
 | Commit 2 (regression tests) | `80a8e59df397b0636939b6ec7e214818475224e7`, tree `16cfb843f3b1696a9c6ea7413064d81637ae468a` |
 | Affected release branch | `origin/release4.3` at `205db68abd6d89dff1bc03bce8ce0c88749b7248` (Qubes OS 4.3.2) |
 
-Issue: [QubesOS/qubes-issues#ISSUE_NUM](https://github.com/QubesOS/qubes-issues/issues/ISSUE_NUM)
+Issue: [QubesOS/qubes-issues#11500](https://github.com/QubesOS/qubes-issues/issues/11500)
 
-PR: [QubesOS/qubes-core-qrexec#PR_NUM](https://github.com/QubesOS/qubes-core-qrexec/pull/PR_NUM)
+PR: [QubesOS/qubes-core-qrexec#275](https://github.com/QubesOS/qubes-core-qrexec/pull/275)
 
 ## What breaks
 
