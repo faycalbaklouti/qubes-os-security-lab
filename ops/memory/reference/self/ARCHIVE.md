@@ -6,7 +6,7 @@ description: Read for operational checks and the evidence behind recurring or re
 Operational checks from [[system/self-aware.md]]:
 
 - Keep logs to decisions and failed checks. Give writers and mail judges verified records up front. Before briefing, check both remote templates and apply the duplicate search in [[system/agreements.md]] (789edded14).
-- After a title, body or proof edit, repeat style, council and review checks. Orchestrators, monitors and judges queue fixes rather than writing them.
+- Recheck each edited file before publishing. After a title, body or proof edit, repeat style, council and review checks. Orchestrators, monitors and judges queue fixes rather than writing them.
 - Reserve writer markers for fix code and outgoing text, not analysis. Check actual session state in the first hour. Test switches, fallbacks and live Matrix author checks. Verify the authorized remote mail judge's model at start and verdict before sending. See [[skills/judged-mail-send/SKILL.md]].
 - Shell and job checks (consolidated 2026-12-28): protect the invoking shell and frozen units. Read before editing. Monitor detached jobs separately so monitor deadlines cannot kill them. See the incidents below.
 - Deployment: pause watchers, restore state and confirm terminal `STATUS` from their side. Check owners, permissions, callers, failures and loaded versions after restart. See [[reference/omo-orchestration-facts.md]].
