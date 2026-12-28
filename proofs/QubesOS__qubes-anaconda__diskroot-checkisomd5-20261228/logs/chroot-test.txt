@@ -1,0 +1,112 @@
+### identity
+HEAD^{tree} 7687b457112df14e1465025fcea74e25ceaadca1
+tests/test-anaconda-diskroot.sh blob 3f6bcffca4ff30d2f7275c9ff05a429186054fe8
+### 1. tests/test-anaconda-diskroot.sh -v on the branch (before and after arms)
+btrfs partition with the ISO label probed first, rd.live.check
+        info anaconda using disk root at /dev/partition
+        mount partition
+        info anaconda: found /run/install/repo//images/install.img
+        stage2 STRAY
+        rc partition 0
+        rc medium 1
+  ok    before: its stage2 and updates are used
+  ok    before: no media check
+  ok    before: updates unpacked
+  ok    before: the install medium is turned away
+        info anaconda using disk root at /dev/partition
+        warn Ignoring /dev/partition: the media check (rd.live.check) only works on ISO9660 and UDF media
+        rc partition 1
+        info anaconda using disk root at /dev/medium
+        checkisomd5 medium
+        mount medium
+        info anaconda: found /run/install/repo//images/install.img
+        stage2 REAL
+        rc medium 0
+  ok    after:  the partition is not mounted
+  ok    after:  nothing is unpacked from it
+  ok    after:  the boot error report says why
+  ok    after:  the install medium is used
+  ok    after:  after its media check
+medium that fails the media check, rd.live.check
+        info anaconda using disk root at /dev/corrupt
+        checkisomd5 corrupt
+        warn Media check failed! We do not recommend using this medium. System will halt in 12 hours
+        sleep 43200
+        die Media check failed!
+        rc corrupt 1
+  ok    after:  the check starts
+  ok    after:  and fails
+  ok    after:  before anything is mounted
+same partition probed first, no rd.live.check
+        info anaconda using disk root at /dev/partition
+        mount partition
+        info anaconda: found /run/install/repo//images/install.img
+        stage2 STRAY
+        rc partition 0
+        rc medium 1
+  ok    before: updates unpacked
+        info anaconda using disk root at /dev/partition
+        mount partition
+        info anaconda: found /run/install/repo//images/install.img
+        stage2 STRAY
+        rc partition 0
+        rc medium 1
+  ok    after:  the partition is still used
+  ok    after:  but nothing is unpacked from it
+explicit disk fetch (fetch-updates-disk) is unchanged
+        info anaconda: fetching updates from /dev/partition:/images/updates.img
+        mount partition
+  ok    before: the named updates.img is unpacked
+        info anaconda: fetching updates from /dev/partition:/images/updates.img
+        mount partition
+  ok    after: the named updates.img is unpacked
+all passed
+EXIT=0
+OK    rc=0, 17 assertions ok, 0 failed
+OK    output identical to the round-1 run (production behavior unchanged by the renumbering)
+### 2. ten runs, same output each time
+run  1: rc=0 sha=1994683d9d80 1.65s
+run  2: rc=0 sha=1994683d9d80 1.61s
+run  3: rc=0 sha=1994683d9d80 1.67s
+run  4: rc=0 sha=1994683d9d80 1.62s
+run  5: rc=0 sha=1994683d9d80 1.59s
+run  6: rc=0 sha=1994683d9d80 1.61s
+run  7: rc=0 sha=1994683d9d80 1.65s
+run  8: rc=0 sha=1994683d9d80 1.59s
+run  9: rc=0 sha=1994683d9d80 1.54s
+run 10: rc=0 sha=1994683d9d80 1.48s
+OK    ten identical outputs
+### 3. origin/main plus this test, without the fix patch in the queue
+queue patches in the tree: 47, fix patch present: 0
+btrfs partition with the ISO label probed first, rd.live.check
+  ok    before: its stage2 and updates are used
+  ok    before: no media check
+  ok    before: updates unpacked
+  ok    before: the install medium is turned away
+  FAIL  after:  the partition is not mounted
+  FAIL  after:  nothing is unpacked from it
+  FAIL  after:  the boot error report says why
+  FAIL  after:  the install medium is used
+  FAIL  after:  after its media check
+medium that fails the media check, rd.live.check
+  ok    after:  the check starts
+  ok    after:  and fails
+  FAIL  after:  before anything is mounted
+same partition probed first, no rd.live.check
+  ok    before: updates unpacked
+  ok    after:  the partition is still used
+  FAIL  after:  but nothing is unpacked from it
+explicit disk fetch (fetch-updates-disk) is unchanged
+  ok    before: the named updates.img is unpacked
+  ok    after: the named updates.img is unpacked
+EXIT=1
+OK    fails cleanly: rc=1, 7 failed assertions, no setup error
+OK    every failed assertion is an after: assertion
+### 4. the same tree with the round-1 version of the test (the defect the review found)
+btrfs partition with the ISO label probed first, rd.live.check
+cp: cannot stat '$TMPDIR/tmp.XXXXXXXXXX/before/anaconda-diskroot': No such file or directory
+cp: cannot stat '$TMPDIR/tmp.XXXXXXXXXX/before/fetch-updates-disk': No such file or directory
+EXIT=1
+OK    round 1 aborted in its setup, as the review reported
+
+ALL CHECKS OK
