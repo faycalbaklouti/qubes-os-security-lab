@@ -1,6 +1,6 @@
 # A Debian build can run commands on the qubes-builderv2 signing machine
 
-A compromised Debian build can run commands on the builder controller, because the signing stage passes the build's changes file to debsign unchecked. This page has the evidence for the issue QubesOS/qubes-issues#ISSUE_NUM and the fix QubesOS/qubes-builderv2#PR_NUM. The fix refuses the file before debsign starts. With it, no harness case runs a command or clearsigns a file outside the build directory, and valid builds still sign and verify.
+A compromised Debian build can run commands on the builder controller, because the signing stage passes the build's changes file to debsign unchecked. This page has the evidence for the issue QubesOS/qubes-issues#11511 and the fix QubesOS/qubes-builderv2#284. The fix refuses the file before debsign starts. With it, no harness case runs a command or clearsigns a file outside the build directory, and valid builds still sign and verify.
 
 ## At a glance
 
