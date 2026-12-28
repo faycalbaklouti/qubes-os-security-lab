@@ -19,9 +19,9 @@ description: Agreements - standing working agreements with my person, with how o
 - [project] Make the affected code visible inline in Qubes issues. Pair commit-SHA permalinks with the exact code snippets when GitHub renders the links as plain URLs. <!-- id: f5dce6e8fb; by: agent; n: 2; since: 2026-12-24; last: 2026-12-24; status: active -->
 - [project] Review the Q5 coverage page and Matrix Finished note on aws2 with a different model family, without modifying any files. Check the figures, issue links and pinned proofs directly against the live tracker-push files. <!-- id: fcd4226aff; by: agent; n: 2; since: 2026-12-24; last: 2026-12-24; status: active -->
 - [project] For linuxboot/heads #2295, limit the claim that line 23 extends PCR4 with `usb` before checking USB storage to Basic local boots with `CONFIG_BASIC_USB_AUTOBOOT=y`. <!-- id: 9d888f6ade; by: agent; n: 2; since: 2026-12-25; last: 2026-12-25; status: active -->
-- [project] Matrix notes: one plain English paragraph, 2–3 sentences under 30 words each. Omit headings, bullets, bold labels, folds, dashes, semicolons, emojis, internal IDs, hashes, tool/verdict names, secrets, hostnames and punctuation after URLs. <!-- id: 9f86bcef12; by: agent; n: 44; since: 2026-12-25; last: 2026-12-28; status: needs-human -->
+- [project] Matrix notes: one plain English paragraph, 2–3 sentences under 30 words each. Omit headings, bullets, bold labels, folds, dashes, semicolons, emojis, internal IDs, hashes, tool/verdict names, secrets, hostnames and punctuation after URLs. <!-- id: 9f86bcef12; by: agent; n: 45; since: 2026-12-25; last: 2026-12-28; status: needs-human -->
 - [project] For linuxboot/heads PR #2295, keep the aws2 checkout read-only, isolate tests under /tmp/review-heads-2295/test-astra/ and never post externally. Do not touch Git repositories during round-two revisions or modify anything during re-review. <!-- id: a926b0673d; by: agent; n: 5; since: 2026-12-25; last: 2026-12-25; status: needs-human -->
-- [project] Leave `[agent]` and `**Finished:**` out of Matrix status note text because `matrix_bot.py note --finished` adds them. Omit the AI disclosure trailer. <!-- id: cd651454be; by: agent; n: 42; since: 2026-12-25; last: 2026-12-28; status: needs-human -->
+- [project] Leave `[agent]` and `**Finished:**` out of Matrix status note text because `matrix_bot.py note --finished` adds them. Omit the AI disclosure trailer. <!-- id: cd651454be; by: agent; n: 43; since: 2026-12-25; last: 2026-12-28; status: needs-human -->
 - [project] For the `lab-gui-pci` Track H regression tests, do not post externally or edit any Git repository. <!-- id: 189f44ecfc; by: agent; n: 3; since: 2026-12-26; last: 2026-12-26; status: needs-human -->
 - [project] For Track H GUI layout and stacking captures on `lab-gui-pci`, use full-screen QMP `screendump` via `/srv/qubes-lab/vm/lab-gui-pci/qmp.sock` without a `device` key and convert the PPM to PNG. <!-- id: 38e22ea8e6; by: agent; n: 4; since: 2026-12-26; last: 2026-12-26; status: needs-human -->
 - [project] For the private 21-judgment Qubes summary, use only the supplied aggregate facts. Do not inspect the workspace, read or write files, use tools, browse, run commands, contact anyone, test VMs, post externally or conduct further review. <!-- id: 3ccb9fd9a1; by: agent; n: 2; since: 2026-12-26; last: 2026-12-26; status: active -->
@@ -63,8 +63,8 @@ description: Agreements - standing working agreements with my person, with how o
 - [project] In the #1011 proof, document the 4.3.2 packages and test qubes. State the v4.3.51 hunk was applied in dom0 without rebuilding the RPM or running main live. Show shared IPv4 with a halted peer as starts, rc=0 in both columns. <!-- id: f585a7525d; by: agent; n: 2; since: 2026-12-27; last: 2026-12-27; status: active -->
 - [project] For the Kicksecure PR and proof README, lead without code identifiers. Leave core-admin unquoted in paragraph two. Avoid semicolons, em dashes, bold-headed bullets, emojis, internal hostnames, KSM and “shape review”. <!-- id: f5f2e8c0ea; by: agent; n: 6; since: 2026-12-27; last: 2026-12-27; status: needs-human -->
 - [project] In #1011 keep the bold Testing and verification fold and proof link, then four verbatim trace folds without synthesized shell comments. Place `Fixes QubesOS/qubes-issues#11365` below all folds directly above the disclosure. <!-- id: f9e4084a9c; by: agent; n: 2; since: 2026-12-27; last: 2026-12-27; status: active -->
-- [project] In the Matrix Finished note, write QubesOS/qubes-issues#11512 and QubesOS/qubes-issues#11513 in full and state that both were verified with AddressSanitizer against real libxl in a Linux harness, not on a booted Xen or Qubes OS host. <!-- id: 72a91f24b8; by: agent; n: 1; since: 2026-12-28; last: 2026-12-28; status: active -->
-- [project] Save Matrix drafts and return the exact text and PI_SESSION_FILE for MATRIX_WRITER_SESSION. Never post to Matrix yourself. Keep thread replies to two short sentences, each under 28 words for the #11503 KWin reply. <!-- id: b40e5f9446; by: agent; n: 18; since: 2026-12-28; last: 2026-12-28; status: needs-human -->
+- [project] In the Matrix Finished note, write QubesOS/qubes-issues#11514 and QubesOS/qubes-anaconda#44 in full and identify the pull request as ready for review. <!-- id: 4a528206bb; by: agent; n: 1; since: 2026-12-28; last: 2026-12-28; status: active -->
+- [project] Save Matrix drafts and return the exact text and PI_SESSION_FILE for MATRIX_WRITER_SESSION. Never post to Matrix yourself. Keep thread replies to two short sentences, each under 28 words for the #11503 KWin reply. <!-- id: b40e5f9446; by: agent; n: 19; since: 2026-12-28; last: 2026-12-28; status: needs-human -->
 <!-- agreement-event: 004df728b5c99b7e5eadacd9da5a4011c2466d05ff0f043433015fdcdcd8c5d8 -->
 <!-- agreement-event: 0078c794f5844eebc864d279103e5828f7cb2f90d65d92ad172bc69531d53b60 -->
 <!-- agreement-event: 00f009ee750649c0d5f980b137aceefc29369a6aa46df91798eaf6e79cae163d -->
@@ -75,6 +75,7 @@ description: Agreements - standing working agreements with my person, with how o
 <!-- agreement-event: 014e3b4f383fbf2b9133575be1e8005045751b11e71b51d0c815eefa3719529e -->
 <!-- agreement-event: 01908325b2871d51d18f664bcbbcffe5cd49493c968f9545f3677c62a88cbaf4 -->
 <!-- agreement-event: 0237a4a56a9eac88d7ae3c6648db3df564e7d79cb701390576d38cc4934b34fc -->
+<!-- agreement-event: 026b3074cd6cac4b5b83a292cab76c056ab5a0204fb80941f972bdd4e6226cd2 -->
 <!-- agreement-event: 028291cc22a5dc91b030e1df44f1d2d1e1feda3e8fae3331ec76ecb9b53a7d3c -->
 <!-- agreement-event: 02d645f8057c4bb9ccebe828fa638e7f768d384baca873f54e7496bd1d677216 -->
 <!-- agreement-event: 0311687ba357828d2f6deeabda7dee99d5de8514b9aa9d22cb5f3644e7eaa967 -->
@@ -305,6 +306,7 @@ description: Agreements - standing working agreements with my person, with how o
 <!-- agreement-event: 4d98dea917cc586aa8b58d8fe6e534fd9194ae16984d80f74366e39a626e410e -->
 <!-- agreement-event: 4dcf9658c096d88f535801684670032e1a11730d0324d90e9a0bc075d99b2d14 -->
 <!-- agreement-event: 4dd230f275225c61afbc302a60233f0adcf95ad7e57b1945d5c0452488598753 -->
+<!-- agreement-event: 4deee75e823be008f20ade5467f9273adea53150f9bd761c029c541356bdf1cc -->
 <!-- agreement-event: 4e0b37fa9e4d7a64beabb0e465b6e70c51db5893708d1d9330b11aef321b5eeb -->
 <!-- agreement-event: 4e312d982d6452b115cd567cacc0f5aeb58b216bcbbed8103a7227d331251cd7 -->
 <!-- agreement-event: 4f44f11278eb3961a53e79cfeca0f16d7770b4bb4bdeb036dceb3fb223f1d856 -->
@@ -356,6 +358,7 @@ description: Agreements - standing working agreements with my person, with how o
 <!-- agreement-event: 5d268e5d06da2694e9dc17e9f5ed9167f63b6b2e4efe7574bb358b3ab7ba7fa0 -->
 <!-- agreement-event: 5d508bdd58322f68ce2a6d30030e9b15bd9511ce6dc6695b76a0a69ab8063339 -->
 <!-- agreement-event: 5dc184f220b9dd3f47c6822d00fa0da0df20dc1838cd135f61ded8bb9d3e4a1f -->
+<!-- agreement-event: 5ddb1a58e7e31d172cda7148d62cdbcf00e3b9af08d384737c536bd69de7c8fa -->
 <!-- agreement-event: 5ed2030f9bffb32ce4e2ca27501dfcf675e6fce649e11e1b1488219897101c34 -->
 <!-- agreement-event: 5f3710d4789e32b3687e0a385636e42cd0c4d9bf0114922b1ac174562f7d8f57 -->
 <!-- agreement-event: 5f4b7352e5dd9869c9388ff1c66982b71fec7224d16ced2155fc170f5d880ff1 -->
@@ -800,6 +803,7 @@ description: Agreements - standing working agreements with my person, with how o
 <!-- agreement-event: f610053b2b4bd4c4002a23419f55152c075986487b13a8845516531d067be7ae -->
 <!-- agreement-event: f62919fd2ff3705b7194a28265f8ef3b7aaa5bcd5a2b575c59bda7e0c4229248 -->
 <!-- agreement-event: f72d43d8758ca4013bbebd4c56ee3a73998416c71a20a7265f7359557bab6803 -->
+<!-- agreement-event: f7557ec98b2ae86020a5b415c6c63d4838cb627f2f7abcaeca417eab3b375fb4 -->
 <!-- agreement-event: f7a23513dc94331bfeb40a0dce9a116f695bce303796ebd118fb665bcd368420 -->
 <!-- agreement-event: f889b3c70802c2de1bf76eec0946c36bed086771bff910f16d6757b097097982 -->
 <!-- agreement-event: f8bf6080911bc9588ad9d765097b60bf84fb6d47fdb556f6a4b0eb8d645494bb -->

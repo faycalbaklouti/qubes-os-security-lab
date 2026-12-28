@@ -15,7 +15,11 @@ On Qubes OS 4.3.2 (`qubes-usb-proxy-dom0` 4.3.6-1), a single USB interface code 
 
 Check the target release’s builder configuration before choosing a Lorax test baseline. In QubesOS/qubes-issues#10255 on 2026-06-22, marmarek clarified that R4.2 used the `QubesOS/qubes-lorax` fork, while R4.3 and later used Fedora’s package directly.
 
+For `qubes-anaconda`, check `anaconda.spec.in` on the base and in open PRs. Use a free number for both the patch filename and spec tag. Parse the spec alone and with pending additions. On 2026-12-28 two patches each worked alone but both claimed `Patch0048:`. `rpmspec -P` rejected the combined spec.
+
 ## Checking a split patch series
+
+A matching final tree doesn't verify the split. Compare `git log --stat <base>..HEAD` with “Commit layout” in [[reference/human-explicit-full.md]] and the writer’s file list, including binaries. On 2026-12-27 one fix included test changes despite a separate test commit. A test commit contained two unreported `__pycache__/*.pyc` files despite a clean working tree and passing tests. For exported series see “Patch exports” in [[notes/facts/public-ops-publishing.md]].
 
 Run imports, lint and the existing suite on the fix commit alone. Include any stubs required by new imports and update existing assertions that must change with the fix. Keep new regression tests separate. In a 2026-12-27 Whonix add-on review, the stubs arrived one commit too late, so the combined tree hid an import and lint failure in the fix commit.
 

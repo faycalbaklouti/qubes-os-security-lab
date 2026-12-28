@@ -1381,3 +1381,7 @@
 - 2026-12-28 21:37 UTC (posted manually by the user, own GitHub client) opened https://github.com/QubesOS/qubes-issues/issues/11513
 - 2026-12-28 22:37 UTC (posted manually by the user, own GitHub client) opened https://github.com/QubesOS/qubes-anaconda/pull/44
 - 2026-12-28 22:37 UTC (posted manually by the user, own GitHub client) opened https://github.com/QubesOS/qubes-issues/issues/11514
+- 2026-12-28 22:58 UTC mailed security@xenproject.org (no Cc): "xeniface: GnttabStopSharing frees memory after a failed revoke" (Message-ID <email>, Xen Windows PV xeniface no-embargo security report + RFC patch, verdict JUDGE-MAIL-W12-3-20261228)
+- 2026-12-28 22:59 UTC mailed security@xenproject.org (no Cc): "xenvif: pages are reused after a failed RevokeForeignAccess" (Message-ID <email>, Xen Windows PV xenvif no-embargo security report + RFC patch, verdict JUDGE-MAIL-W12-3-20261228)
+- 2026-12-28 23:02 UTC (posted manually by the user, own GitHub client) opened https://github.com/QubesOS/qubes-issues/issues/11515
+- 2026-12-28 23:02 UTC (posted manually by the user, own GitHub client) opened https://github.com/QubesOS/qubes-issues/issues/11516
