@@ -4,7 +4,7 @@ Finding: a compromised qube can make xfwm4, the window manager in dom0, use free
 
 Security grounds: the attacker is a compromised qube that controls the GUI messages qubes-guid reads from it. Withholding part of one keeps qubes-guid from answering `_NET_WM_PING`, so xfwm4 opens the dialog for the window the user closed, and the qube then destroys the window. The boundary is the memory of the dom0 window manager. The precondition is one normal close of an unresponsive window on a default Qubes OS 4.3 dom0, with no click on the dialog. Shown: the use-after-free, on the real xfwm4 4.18.0 and its real `helper-dialog` under AddressSanitizer, with a local window that ignores pings. Not shown: the qube side, which is read in the source and was not run, and what happens when the freed block is reused.
 
-Fix: [QubesOS/qubes-desktop-linux-xfce4-xfwm4#PR_NUM](https://github.com/QubesOS/qubes-desktop-linux-xfce4-xfwm4/pull/PR_NUM), for [QubesOS/qubes-issues#ISSUE_NUM](https://github.com/QubesOS/qubes-issues/issues/ISSUE_NUM). The patched binary also ran on a live Qubes OS 4.3.2 dom0. There was no unpatched run on it.
+Fix: [QubesOS/qubes-desktop-linux-xfce4-xfwm4#27](https://github.com/QubesOS/qubes-desktop-linux-xfce4-xfwm4/pull/27), for [QubesOS/qubes-issues#11505](https://github.com/QubesOS/qubes-issues/issues/11505). The patched binary also ran on a live Qubes OS 4.3.2 dom0. There was no unpatched run on it.
 
 | Item | Value |
 | --- | --- |
