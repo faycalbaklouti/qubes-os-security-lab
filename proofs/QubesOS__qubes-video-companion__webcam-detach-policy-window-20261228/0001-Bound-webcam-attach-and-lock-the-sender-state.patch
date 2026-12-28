@@ -1,0 +1,322 @@
+From 7c59738700514a3ed0301ddc081c1d761c91e6a0 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Mon, 28 Dec 2026 12:38:42 +0000
+Subject: [PATCH 1/2] Bound webcam attach and lock the sender state
+
+A second qvc.Webcam call for a camera that is already streaming
+overwrote the pidfile and QubesDB state of the first one. When it
+exited, qvm-device could no longer detach the camera while the
+first stream kept running. Lock the pidfile and fail the second
+call before it touches any state. Handle SIGTERM from the start,
+because that state now exists before the tray icon sets up its
+handler.
+
+The dom0 extension waited without limit for qvc.WebcamAttach, with
+a policy rule allowing qvc.Webcam for that whole time. Stop waiting
+after 30 seconds, including the time the call needs to start, kill
+the call and undo the attach. A pending attach also ends, and its
+rule goes away at once, when the camera is detached or either qube
+shuts down. Refuse a second attach of the same camera while one is
+pending. Name the rule with a random token instead of hash(), as
+qubes-app-linux-usb-proxy does.
+---
+ core3ext/qvc/__init__.py | 138 +++++++++++++++++++++++++++++++++------
+ sender/service.py        |   4 +-
+ sender/webcam.py         |  37 +++++++++--
+ 3 files changed, 152 insertions(+), 27 deletions(-)
+
+diff --git a/core3ext/qvc/__init__.py b/core3ext/qvc/__init__.py
+index 86e7908..dee83f4 100644
+--- a/core3ext/qvc/__init__.py
++++ b/core3ext/qvc/__init__.py
+@@ -7,6 +7,7 @@ import os
+ import re
+ import string
+ import subprocess
++import uuid
+ from typing import Optional, List
+ 
+ import qubes.device_protocol
+@@ -21,6 +22,11 @@ device_re = re.compile(r"\A[a-z0-9/-]{1,64}\Z")
+ connected_to_re = re.compile(rb"^[a-zA-Z][a-zA-Z0-9_.-]*$")
+ format_re = re.compile(r"\A^[1-9][0-9]{0,3}x[1-9][0-9]{0,3}x[1-9][0-9]{0,2}\Z")
+ 
++RUNTIME_POLICY_DIR = "/run/qubes/policy.d"
++
++# seconds; the policy allowing the stream exists only this long
++ATTACH_TIMEOUT = 30
++
+ class WebcamDevice(qubes.device_protocol.DeviceInfo):
+     def __init__(self, port: qubes.device_protocol.Port):
+         if port.devclass != "webcam":
+@@ -197,16 +203,78 @@ class QVCNotInstalled(QubesException):
+ 
+ @contextlib.contextmanager
+ def allow_qrexec_call(service, arg, source, dest):
+-    fname = f"/run/qubes/policy.d/10-qvc-{hash((service, arg, source, dest))}.policy"
+-    with open(fname, "x") as policy:
++    """Allow the call while the context is active, or until it is revoked"""
++    fname = f"{RUNTIME_POLICY_DIR}/10-qvc-{uuid.uuid4().hex}.policy"
++    with open(fname, "x", encoding="ascii") as policy:
+         policy.write(f"{service} {arg} {source} {dest} allow\n")
++
++    def revoke():
++        with contextlib.suppress(FileNotFoundError):
++            os.unlink(fname)
++
+     try:
+-        yield
++        yield revoke
+     finally:
+-        os.unlink(fname)
++        revoke()
++
++
++class PendingAttach:
++    """A call of qvc.WebcamAttach that has not ended yet"""
++
++    def __init__(self, frontend):
++        self.frontend = frontend  # name of the qube the camera goes to
++        self.revoke = None  # removes the policy allowing the call
++        self.process = None
++        self.aborted = False
++
++    async def run(self, vm, stdin):
++        """Call qvc.WebcamAttach in vm, kill the call if this is cancelled"""
++        # not run_service_for_stdio(), which leaves the process running when
++        # cancelled
++        self.process = await vm.run_service(
++            "qvc.WebcamAttach",
++            user="root",
++            stdin=subprocess.PIPE,
++            stdout=subprocess.PIPE,
++            stderr=subprocess.PIPE,
++        )
++        if self.aborted:
++            # the abort came while the call was starting
++            self.kill()
++        try:
++            stdout, stderr = await self.process.communicate(stdin)
++        except asyncio.CancelledError:
++            self.kill()
++            await self.process.communicate()
++            raise
++        if self.process.returncode == 127:
++            raise QVCNotInstalled(
++                "qubes-video-companion not installed in the VM"
++            )
++        if self.process.returncode:
++            raise QubesException(
++                f"Device attach failed: {sanitize_stderr_for_log(stdout)}"
++                f" {sanitize_stderr_for_log(stderr)}"
++            )
++
++    def kill(self):
++        if self.process is not None:
++            with contextlib.suppress(ProcessLookupError):
++                self.process.kill()
++
++    def abort(self):
++        """End the call and its policy now, wherever the call is"""
++        self.aborted = True
++        self.revoke()
++        self.kill()
+ 
+ 
+ class WebcamDeviceExtension(qubes.ext.Extension):
++    def __init__(self):
++        super().__init__()
++        # (backend name, port id): the attach in progress for this device
++        self.pending_attaches = {}
++
+     @qubes.ext.handler("domain-init", "domain-load")
+     def on_domain_init_load(self, vm, event):
+         """Initialize watching for changes"""
+@@ -356,28 +424,47 @@ class WebcamDeviceExtension(qubes.ext.Extension):
+         if not vm.features.check_with_template("supported-rpc.qvc.WebcamAttach", False):
+             raise QVCNotInstalled("qubes-video-companion not installed in the VM")
+ 
++        key = (device.backend_domain.name, device.port_id)
++        if key in self.pending_attaches:
++            raise qubes.exc.DeviceAlreadyAttached(
++                f"Device {device} is already being attached to "
++                f"{self.pending_attaches[key].frontend}"
++            )
++
+         # update the cache before the call, to avoid sending duplicated events
+         # (one on qubesdb watch and the other by the caller of this method)
+         self.devices_cache[device.backend_domain.name][device.port_id] = vm
+ 
+-        # set qrexec policy to allow this device
+-        with allow_qrexec_call("qvc.Webcam", "+" + arg, f"uuid:{vm.uuid}", f"uuid:{device.backend_domain.uuid}"):
+-            # and actual attach
+-            try:
+-                await vm.run_service_for_stdio(
+-                    "qvc.WebcamAttach",
+-                    user="root",
+-                    input=f"{device.backend_domain.name} "
+-                    f"{arg}\n".encode(),
+-                )
+-            except subprocess.CalledProcessError as e:
+-                # pylint: disable=raise-missing-from
+-                if e.returncode == 127:
+-                    raise QVCNotInstalled("qubes-video-companion not installed in the VM")
+-                raise QubesException(
+-                    f"Device attach failed: {sanitize_stderr_for_log(e.output)}"
+-                    f" {sanitize_stderr_for_log(e.stderr)}"
++        pending = self.pending_attaches[key] = PendingAttach(vm.name)
++        attached = False
++        try:
++            # set qrexec policy to allow this device
++            with allow_qrexec_call(
++                "qvc.Webcam",
++                "+" + arg,
++                f"uuid:{vm.uuid}",
++                f"uuid:{device.backend_domain.uuid}",
++            ) as pending.revoke:
++                # and actual attach
++                await asyncio.wait_for(
++                    pending.run(
++                        vm, f"{device.backend_domain.name} {arg}\n".encode()
++                    ),
++                    ATTACH_TIMEOUT,
+                 )
++            attached = True
++        except asyncio.TimeoutError:
++            raise QubesException("Device attach timed out")
++        finally:
++            del self.pending_attaches[key]
++            if not attached:
++                cache = self.devices_cache[device.backend_domain.name]
++                if cache.get(device.port_id) == vm:
++                    cache[device.port_id] = None
++                if not pending.aborted and device.attachment == vm:
++                    # the stream started anyway, stop it; after an abort,
++                    # whoever aborted does that
++                    await self.on_device_detach_webcam(vm, event, device.port)
+ 
+     @qubes.ext.handler("device-pre-detach:webcam")
+     async def on_device_detach_webcam(self, vm, event, port):
+@@ -385,6 +472,12 @@ class WebcamDeviceExtension(qubes.ext.Extension):
+         if not vm.is_running() or vm.qid == 0:
+             return
+ 
++        pending = self.pending_attaches.get(
++            (port.backend_domain.name, port.port_id)
++        )
++        if pending and pending.frontend == vm.name:
++            pending.abort()
++
+         for attached, _options in self.on_device_list_attached(vm, event):
+             if attached.port == port:
+                 break
+@@ -455,6 +548,9 @@ class WebcamDeviceExtension(qubes.ext.Extension):
+     @qubes.ext.handler("domain-shutdown")
+     async def on_domain_shutdown(self, vm, _event, **_kwargs):
+         # pylint: disable=unused-argument
++        for (backend, _port_id), pending in self.pending_attaches.items():
++            if vm.name in (backend, pending.frontend):
++                pending.abort()
+         vm.fire_event("device-list-change:webcam")
+         utils.device_list_change(self, {}, vm, None, WebcamDevice)
+ 
+diff --git a/sender/service.py b/sender/service.py
+index 6c1463b..f37d4c2 100644
+--- a/sender/service.py
++++ b/sender/service.py
+@@ -36,6 +36,8 @@ class Service:
+ 
+         self._quitting = False
+         self._element = None
++        # exits if the device is busy, so do it before showing anything
++        self.record_connect_state(remote_domain)
+         icon = self.icon()
+         # use a Unicode arrow for better UX
+         msg = (
+@@ -55,8 +57,6 @@ class Service:
+ 
+         self._tray_icon = tray_icon.TrayIcon(app, icon, msg)
+ 
+-        self.record_connect_state(remote_domain)
+-
+     def video_source(self) -> str:
+         """
+         Return the video source
+diff --git a/sender/webcam.py b/sender/webcam.py
+index 828512a..5a91e86 100644
+--- a/sender/webcam.py
++++ b/sender/webcam.py
+@@ -7,13 +7,17 @@
+ """Webcam video source module"""
+ 
+ import atexit
++import fcntl
+ import os
+ import sys
+ import re
++import signal
+ import subprocess
+ from service import Service
+ import qubesdb
+ 
++PIDFILE_DIR = "/run/qubes"
++
+ 
+ class Webcam(Service):
+     """Webcam video source class"""
+@@ -73,6 +77,7 @@ class Webcam(Service):
+             self.untrusted_requested_fps = 0
+ 
+         self.pidfile = None
++        self.pidfile_fd = None
+ 
+         Service.main(self)
+ 
+@@ -182,16 +187,40 @@ class Webcam(Service):
+         qdb.write("/webcam-devices", "")
+         if self.pidfile:
+             os.unlink(self.pidfile)
++            # closing drops the lock, so only after the file is gone
++            os.close(self.pidfile_fd)
+ 
+     def record_connect_state(self, remote_domain) -> None:
+-        self.pidfile = f"/run/qubes/qvc-webcam-{self.port_id}"
+-        with open(self.pidfile, "w", encoding="ascii") as f_pid:
+-            f_pid.write(f"{os.getpid()}\n")
++        # qvc.WebcamDetach stops the stream with SIGTERM, which must run the
++        # cleanup even while the notification and the tray icon are starting
++        signal.signal(signal.SIGTERM, lambda *_args: sys.exit(0))
++        self.pidfile = f"{PIDFILE_DIR}/qvc-webcam-{self.port_id}"
++        while True:
++            # no O_TRUNC: the file belongs to whoever holds the lock
++            fd = os.open(self.pidfile, os.O_CREAT | os.O_RDWR, 0o644)
++            try:
++                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
++            except BlockingIOError:
++                print(f"Webcam {self.port_id} is already in use",
++                      file=sys.stderr)
++                os.close(fd)
++                sys.exit(1)
++            # the previous owner may have removed the file before we locked it
++            try:
++                if os.path.samestat(os.fstat(fd), os.stat(self.pidfile)):
++                    break
++            except FileNotFoundError:
++                pass
++            os.close(fd)
++        # keep the lock until the cleanup has removed the file
++        self.pidfile_fd = fd
++        atexit.register(self._cleanup_connect_state)
++        os.ftruncate(fd, 0)
++        os.write(fd, f"{os.getpid()}\n".encode("ascii"))
+ 
+         qdb = qubesdb.QubesDB()
+         qdb.write(f"/webcam-devices/{self.port_id}/connected-to", remote_domain)
+         qdb.write("/webcam-devices", "")
+-        atexit.register(self._cleanup_connect_state)
+ 
+ 
+ if __name__ == "__main__":
+-- 
+2.43.0
+
