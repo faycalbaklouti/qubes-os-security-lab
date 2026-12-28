@@ -1,0 +1,138 @@
+From ed29a82d35d6ff9ca0d1d1610cb4e9f9515d74aa Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Mon, 28 Dec 2026 17:06:12 +0000
+Subject: [PATCH] libxl: revoke stubdomain access when a PCI add fails
+
+libxl__device_pci_add() adds the device to the device model stubdomain
+first, then to the guest. For the stubdomain, do_pci_add() grants access
+to the I/O memory, the I/O ports and the IRQ of the device, and adds the
+device to the PCI backend of the stubdomain.
+
+If a later step fails, device_pci_add_done() only removes the xenstore
+entry which marks the device as assigned. The stubdomain keeps its
+access to the device, and the device may stay in its PCI backend,
+although libxl reports that it wasn't added and the device can be
+assigned again. That lasts until the stubdomain is destroyed.
+
+Remove the device from the stubdomain in this case, with the code that
+libxl_device_pci_destroy() uses. Like on a detach, it revokes the
+permissions, then removes the device from the PCI backend of the
+stubdomain. That removal waits for the backend to be connected, up to
+10 seconds per wait. The original error is reported once the removal is
+done.
+
+pci_add_state remembers the stubdomain and the device as it was added
+to it, as a single function, because device_pci_add_stubdom_done()
+changes pas->pci for the guest. An error before the device is added to
+the stubdomain leaves the stubdomain alone.
+
+The permissions given to the guest itself are not changed here.
+---
+ tools/libs/light/libxl_pci.c | 49 +++++++++++++++++++++++++++++++++---
+ 1 file changed, 46 insertions(+), 3 deletions(-)
+
+diff --git a/tools/libs/light/libxl_pci.c b/tools/libs/light/libxl_pci.c
+index 49d272d0de65..d6413191be00 100644
+--- a/tools/libs/light/libxl_pci.c
++++ b/tools/libs/light/libxl_pci.c
+@@ -1033,6 +1033,13 @@ typedef struct pci_add_state {
+     /* private to device_pci_add_stubdom_wait */
+     libxl__ev_devstate pciback_ds;
+ 
++    /* set by device_pci_add_stubdom_wait */
++    libxl_domid stubdomid;
++    libxl_device_pci stubdom_pci;
++
++    /* private to device_pci_add_done */
++    libxl__ao_device stubdom_aodev;
++
+     /* private to do_pci_add */
+     libxl__xswait_state xswait;
+     libxl__ev_qmp qmp;
+@@ -1530,6 +1537,9 @@ static void device_pci_add_stubdom_done(libxl__egc *egc,
+     pci_add_state *, int rc);
+ static void device_pci_add_done(libxl__egc *egc,
+     pci_add_state *, int rc);
++static void libxl__device_pci_remove_common(libxl__egc *egc,
++    uint32_t domid, libxl_device_pci *pci, bool force,
++    libxl__ao_device *aodev);
+ 
+ void libxl__device_pci_add(libxl__egc *egc, uint32_t domid,
+                            libxl_device_pci *pci, bool starting,
+@@ -1614,6 +1624,15 @@ static void device_pci_add_stubdom_wait(libxl__egc *egc,
+     int stubdomid = libxl_get_stubdom_id(CTX, pas->domid);
+     char *state_path;
+ 
++    /*
++     * The device was added to the stubdomain, even if only partially.
++     * Remember it as a single function: pas->pci is changed for the guest
++     * by device_pci_add_stubdom_done().
++     */
++    pas->stubdomid = stubdomid;
++    libxl_device_pci_copy(CTX, &pas->stubdom_pci, &pas->pci);
++    pas->stubdom_pci.vfunc_mask = 0;
++
+     if (rc) goto out;
+ 
+     /* Wait for the device actually being connected, otherwise device model
+@@ -1694,6 +1713,14 @@ out:
+     device_pci_add_done(egc, pas, rc);
+ }
+ 
++static void device_pci_add_stubdom_removed(libxl__egc *egc,
++                                           libxl__ao_device *aodev)
++{
++    pci_add_state *pas = CONTAINER_OF(aodev, *pas, stubdom_aodev);
++
++    device_pci_add_done(egc, pas, pas->aodev->rc);
++}
++
+ static void device_pci_add_done(libxl__egc *egc,
+                                 pci_add_state *pas,
+                                 int rc)
+@@ -1703,6 +1730,24 @@ static void device_pci_add_done(libxl__egc *egc,
+     libxl_domid domid = pas->domid;
+     libxl_device_pci *pci = &pas->pci;
+ 
++    if (rc && pas->stubdomid) {
++        libxl_domid stubdomid = pas->stubdomid;
++        libxl__ao_device *const stubdom_aodev = &pas->stubdom_aodev;
++
++        /*
++         * Take back what the stubdomain was given, as when detaching the
++         * device. Then come back here to report the error.
++         */
++        pas->stubdomid = 0;
++        aodev->rc = rc;
++        libxl__prepare_ao_device(aodev->ao, stubdom_aodev);
++        stubdom_aodev->action = LIBXL__DEVICE_ACTION_REMOVE;
++        stubdom_aodev->callback = device_pci_add_stubdom_removed;
++        libxl__device_pci_remove_common(egc, stubdomid, &pas->stubdom_pci,
++                                        true, stubdom_aodev);
++        return;
++    }
++
+     if (rc) {
+         if (pci->name) {
+             LOGD(ERROR, domid,
+@@ -1719,6 +1764,7 @@ static void device_pci_add_done(libxl__egc *egc,
+         }
+         pci_info_xs_remove(gc, pci, "domid");
+     }
++    libxl_device_pci_dispose(&pas->stubdom_pci);
+     libxl_device_pci_dispose(pci);
+     aodev->rc = rc;
+     aodev->callback(egc, aodev);
+@@ -1787,9 +1833,6 @@ typedef struct pci_remove_state {
+     libxl__ev_time retry_timer;
+ } pci_remove_state;
+ 
+-static void libxl__device_pci_remove_common(libxl__egc *egc,
+-    uint32_t domid, libxl_device_pci *pci, bool force,
+-    libxl__ao_device *aodev);
+ static void device_pci_remove_common_next(libxl__egc *egc,
+     pci_remove_state *prs, int rc);
+ 
+-- 
+2.43.0
+

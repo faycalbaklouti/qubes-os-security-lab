@@ -1,0 +1,76 @@
+From 02d47d1aee3631349f1bed8ae0e7df4a80c0fda8 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Mon, 28 Dec 2026 17:03:48 +0000
+Subject: [PATCH] libxl: don't call the libxl__ev_qmp callback twice
+
+The comment in libxl_internal.h says that the callback of a
+libxl__ev_qmp is only called once. That doesn't hold when the QMP
+connection fails after the reply to the last command was delivered.
+The ev is then Connected, no command is pending, but its fd is still
+watched. On EOF, POLLHUP or a message that can't be parsed,
+qmp_ev_fd_callback() calls the callback again, with an error, for a
+command that was already answered.
+
+Since commit 0f4fd6b6d805 ("libxl: retry QMP PCI device_add"),
+pci_add_qmp_device_add_cb() keeps the ev Connected while it waits for
+its retry timer. When it gets called a second time it registers
+&pas->timeout_retries again. That is only allowed for a libxl__ev_time
+which isn't registered, and the list of timers of the libxl_ctx ends up
+corrupted.
+
+Only call the callback when the ev isn't Connected, that is when a
+command is pending. In the Connected case the connection is disposed of
+as before, and the next libxl__ev_qmp_send() connects again. Say so in
+the description of the Connected state.
+
+Fixes: a40e753fa1fe ("libxl_qmp: Implementation of libxl__ev_qmp_*")
+---
+ tools/libs/light/libxl_internal.h | 2 ++
+ tools/libs/light/libxl_qmp.c      | 7 ++++++-
+ 2 files changed, 8 insertions(+), 1 deletion(-)
+
+diff --git a/tools/libs/light/libxl_internal.h b/tools/libs/light/libxl_internal.h
+index f4fde8009eaa..9f130d75044c 100644
+--- a/tools/libs/light/libxl_internal.h
++++ b/tools/libs/light/libxl_internal.h
+@@ -461,6 +461,8 @@ _hidden void libxl__ev_slowlock_dispose(libxl__gc *, libxl__ev_slowlock *);
+  *    Struct contain allocated ressources.
+  *    Calling _send() with this same ev will use the same QMP connection.
+  *    _dispose() must be called to reclaim resources.
++ *    If the connection fails, there is no command pending so the callback
++ *    isn't called again: ev becomes Idle and _send() connects again.
+  *
+  * libxl__ev_qmp_init: Undefined/Idle -> Idle
+  *
+diff --git a/tools/libs/light/libxl_qmp.c b/tools/libs/light/libxl_qmp.c
+index 94b6fdb559e5..6e100fcaa8c9 100644
+--- a/tools/libs/light/libxl_qmp.c
++++ b/tools/libs/light/libxl_qmp.c
+@@ -1438,6 +1438,7 @@ static void qmp_ev_fd_callback(libxl__egc *egc, libxl__ev_fd *ev_fd,
+     libxl__ev_qmp *ev = CONTAINER_OF(ev_fd, *ev, efd);
+     STATE_AO_GC(ev->ao);
+     int rc;
++    bool connected;
+ 
+     if (revents & (POLLHUP|POLLERR)) {
+         int r;
+@@ -1491,11 +1492,15 @@ error:
+     LOGD(ERROR, ev->domid,
+          "Error happened with the QMP connection to QEMU");
+ 
++    /* No command is pending when connected, its callback already ran */
++    connected = ev->state == qmp_state_connected;
++
+     /* On error, deallocate all private ressources */
+     libxl__ev_qmp_dispose(gc, ev);
+ 
+     /* And tell libxl__ev_qmp user about the error */
+-    ev->callback(egc, ev, NULL, rc); /* must be last */
++    if (!connected)
++        ev->callback(egc, ev, NULL, rc); /* must be last */
+ }
+ 
+ static int qmp_ev_callback_writable(libxl__gc *gc,
+-- 
+2.43.0
+
