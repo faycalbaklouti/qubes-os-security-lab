@@ -1292,3 +1292,10 @@
 - 2026-12-28 01:31 UTC (posted manually by the user, own GitHub client) opened https://github.com/QubesOS/qubes-issues/issues/11501
 - 2026-12-28 01:31 UTC (posted manually by the user, own GitHub client) opened https://github.com/QubesOS/qubes-core-admin/pull/1071
 - 2026-12-28 01:31 UTC (posted manually by the user, own GitHub client) opened https://github.com/QubesOS/qubes-core-admin-client/pull/578
+- 2026-12-28T02:56:15Z | pr-ready | QubesOS/qubes-core-qrexec#273 | marked ready for review after live Qubes OS 4.3.2 dom0 proof | proof 56cfdeb181f5
+- 2026-12-28T02:56:15Z | pr-ready | QubesOS/qubes-core-qrexec#274 | marked ready for review after live Qubes OS 4.3.2 dom0 proof | proof 56cfdeb181f5
+- 2026-12-28T02:56:15Z | pr-ready | QubesOS/qubes-core-qrexec#275 | marked ready for review after live Qubes OS 4.3.2 dom0 proof | proof 56cfdeb181f5
+- 2026-12-28T03:10:23Z | pr-ready | QubesOS/qubes-core-admin#1071 | marked ready for review after live Qubes OS 4.3.2 dom0 proof | proof d60f1fd89997
+- 2026-12-28T03:10:23Z | pr-ready | QubesOS/qubes-core-admin-client#578 | marked ready for review after live Qubes OS 4.3.2 dom0 proof | proof d60f1fd89997
+- 2026-12-28T03:40:36Z | pr-ready | QubesOS/qubes-core-admin#1070 | marked ready for review after live Qubes OS 4.3.2 dom0 proof | proof 152071c9a887
+- 2026-12-28T03:50:43Z | pr-body-edit | QubesOS/qubes-core-admin-addon-whonix#34 | added live Qubes OS 4.3.2 admin-permission dom0 proof (stays draft pending R4.4/features-request live test) | proof c436435e6d0b

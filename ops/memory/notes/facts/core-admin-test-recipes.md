@@ -19,6 +19,8 @@ If the base already has type errors, compare the full diagnostics from the same 
 
 Check both paths without changing host policy. The reviewer copied `qubes/` into a scratch `site-packages/` without the checkout policy directory and used a private mount namespace with an overlay for `/etc`. With no installed file, the error named the expected installed path. With the base file the regression test failed, and with the patched file it passed. The patched checkout also passed with the base file installed, confirming checkout precedence. For restore tests, include a normally allowed feature such as `gui` as a positive control.
 
+For direct `qubesd` tests, an empty reply alone doesn't prove a denial. On 2026-12-28 a Whonix add-on test returned empty replies even for allowed controls and exited zero. After the harness was corrected, allowed calls succeeded and each empty reply matched a `permission denied` entry in the service journal. Match the operation, source, destination and test interval. Report this as daemon behavior, not an end-to-end test of the guest's qrexec policy path.
+
 ## qubes-core-admin feature events
 
 In fixtures and reproduction steps, name the qube class that owns each feature. A `TemplateVM` has no `template` property. Distinguish the installed `TemplateVM` from the `AppVM` based on it that serves as a disposable template. A 2026-12-27 Whonix review caught this mix-up after both style and rendering checks passed.
