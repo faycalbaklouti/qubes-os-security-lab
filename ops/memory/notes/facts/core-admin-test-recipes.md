@@ -56,6 +56,12 @@ When a rule match and fallthrough can yield the same final decision, also assert
 
 For table-driven regressions, give each row a named `self.subTest(...)` or a separate parametrized test. Run the new tests on the unmodified base and the fixed tree. Check that each claimed regression fails for the expected reason on base and passes after the fix. Report controls separately. In a 2026-12-27 qrexec review, a failing loop hid a row that already passed on base because its fixture excluded the target before the rule under test ran.
 
+## qubes-gui-daemon Fedora 41 builds
+
+The Qubes R4.3 builder on 2026-12-28 had `qubes-gui-common-devel` but lacked `<qubes/pure.h>` for `xside.c`. The header source is `qubes-linux-utils/qrexec-lib/pure.h`. Check the package provider in the target repositories. The successful `qubes-guid` build linked with `-lqubes-pure` and resolved `libqubes-pure.so.0`, so copying the header alone is not enough.
+
+Check the package installation log before trusting a build for dom0. DNF reported skipped OpenPGP checks for eight packages from `qubes-dom0-r4.3`. A successful link, matching transfer hashes and resolved libraries do not authenticate the inputs. Rebuild with verified packages before using such artifacts in dom0.
+
 ## qubes-gui-daemon clipboard test isolation
 
 A 2026-12-27 review caught a proposed test writing to the live dom0 or GuiVM clipboard paths under `/run/qubes` and `/var/run/qubes`. Run as an unprivileged user and redirect the test and its child processes to a private temporary directory for the clipboard and all companion files. Clean up even on failure. Assert the test driver's exact expected exit status (`check=True` when zero is required), even when the operation under test should fail. Verify lock release before process exit, since exit itself can release the lock.
