@@ -1,5 +1,4 @@
 ---
-description: Qubes.
-provenance: "inferred, not a user decision"
+description: Qubes
 ---
 Wake: [[reference/omo-orchestration-facts.md]]

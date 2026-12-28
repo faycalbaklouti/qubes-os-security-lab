@@ -1365,3 +1365,5 @@
 - 2026-12-28 15:05 UTC (posted manually by the user, own GitHub client) opened https://github.com/QubesOS/qubes-desktop-linux-xfce4-xfwm4/pull/28
 - 2026-12-28 15:10 UTC (posted manually by the user, own GitHub client) opened https://github.com/QubesOS/qubes-issues/issues/11507
 - 2026-12-28 15:10 UTC (posted manually by the user, own GitHub client) opened https://github.com/QubesOS/qubes-video-companion/pull/53
+- 2026-12-28 16:25 UTC (posted manually by the user, own GitHub client) opened https://github.com/QubesOS/qubes-issues/issues/11508
+- 2026-12-28 16:25 UTC (posted manually by the user, own GitHub client) opened https://github.com/QubesOS/qubes-gui-daemon/pull/209

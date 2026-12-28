@@ -1,11 +1,15 @@
 ---
-description: Read when testing Qubes core changes outside CI, including core-admin policy, feature events and ZFS, backup restore, clipboard isolation, qrexec fixtures and daemon builds.
+description: Read when testing Qubes core changes outside CI, including USB fixtures, core-admin policy, feature events and ZFS, backup restore, clipboard isolation, qrexec fixtures and daemon builds.
 provenance: "agent suggestion, not a user decision"
 ---
 - qubes-core-admin CI (`checks:tests`) installs OpenZFS and runs `qubes/tests/storage_zfs.py` including `TC_10_ZFSPool` on a real pool (GitLab job 18897607741 on main, 2026-12-11). A ZFS-driver PR whose TC_10 tests were never run can turn CI red; IF7's #9855 fix was held on 2026-12-13 because its new test_031 failed in setup.
 - TC_10 does not need 32 GiB free: `setup_test_zfs_pool()` writes a sparse file and its free-space check (`f_blocks * f_bfree`) passes on small disks.
 - Recipe on aws3/aws4 (Ubuntu 24.04, zfs kmod 2.4.1; `sudo apt-get install zfsutils-linux`): in a core-admin clone with a sibling `qubes-core-qrexec` clone, run `python3 setup.py -q egg_info --egg-base test-packages`, then `PYTHONPATH=test-packages:../qubes-core-qrexec QUBES_TEST=1 python3 -m pytest -v qubes/tests/storage_zfs.py -k TC_10_ZFSPool` (about 13 s).
 - qubes-core-admin-client unit tests need the package installed, because `QubesArgumentParser` reads package metadata: use a `--system-site-packages` venv with `pip install --no-deps -e .`.
+
+## USB device listing fixtures
+
+On Qubes OS 4.3.2 (`qubes-usb-proxy-dom0` 4.3.6-1), a single USB interface code in QubesDB is six hexadecimal digits, without the `u` prefix. In the 2026-12-28 test, the `qubesd` journal traced the fixture error to `u030101`. The listing check ran successfully with `030101`.
 
 ## Checking a split patch series
 
