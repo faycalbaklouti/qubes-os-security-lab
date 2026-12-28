@@ -1371,3 +1371,7 @@
 - 2026-12-28 17:26 UTC (posted manually by the user, own GitHub client) opened https://github.com/QubesOS/qubes-issues/issues/11509
 - 2026-12-28 17:26 UTC (posted manually by the user, own GitHub client) opened https://github.com/QubesOS/qubes-core-admin-client/pull/579
 - 2026-12-28 17:26 UTC (posted manually by the user, own GitHub client) opened https://github.com/QubesOS/qubes-core-admin/pull/1072
+- 2026-12-28 19:56 UTC (posted manually by the user, own GitHub client) opened https://github.com/QubesOS/qubes-builderv2-github/pull/36
+- 2026-12-28 19:56 UTC (posted manually by the user, own GitHub client) opened https://github.com/QubesOS/qubes-issues/issues/11510
+- 2026-12-28 20:06 UTC (posted manually by the user, own GitHub client) opened https://github.com/QubesOS/qubes-builderv2/pull/284
+- 2026-12-28 20:06 UTC (posted manually by the user, own GitHub client) opened https://github.com/QubesOS/qubes-issues/issues/11511
