@@ -4,7 +4,7 @@ Finding: a compromised qube with a webcam attached can stop the user from detach
 
 Security grounds: the attacker is a compromised qube that the user attached a webcam to. It controls the `qvc.WebcamAttach` handler and the `qvc.Webcam` streams it asks the sender qube for. The boundary is dom0's control, through `qvm-device` and the qrexec policy, over which qube may use the camera of the sender qube. The precondition is the optional `qubes-video-companion` package and one normal attach. Shown: on a live Qubes OS 4.3.2 dom0 with a virtual camera, the detach failed while the sender kept running, and the rule and the attach call stayed after a detach. Not shown: a stream started through the lingering rule after the detach, a physical camera, and the script that played the receiver.
 
-Fix: [QubesOS/qubes-video-companion#PR_NUM](https://github.com/QubesOS/qubes-video-companion/pull/PR_NUM), for [QubesOS/qubes-issues#ISSUE_NUM](https://github.com/QubesOS/qubes-issues/issues/ISSUE_NUM). Qubes OS 4.3 (`release4.3`, package 4.3.2-1) and `main` have the affected code, and the patch applies to both.
+Fix: [QubesOS/qubes-video-companion#53](https://github.com/QubesOS/qubes-video-companion/pull/53), for [QubesOS/qubes-issues#11507](https://github.com/QubesOS/qubes-issues/issues/11507). Qubes OS 4.3 (`release4.3`, package 4.3.2-1) and `main` have the affected code, and the patch applies to both.
 
 | Item | Value |
 | --- | --- |
