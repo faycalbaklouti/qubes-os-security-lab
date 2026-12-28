@@ -1,0 +1,111 @@
+From c8c97de3b2f5adbf896f9200bf890a3e3052aaf3 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Mon, 28 Dec 2026 11:07:19 +0000
+Subject: [PATCH 2/2] tests: cover policy calls from stubdomains
+
+---
+ qrexec/tests/policy/parser.py            | 18 ++++++++++++++
+ qrexec/tests/tools/qrexec_policy_exec.py | 30 ++++++++++++++++++++++--
+ 2 files changed, 46 insertions(+), 2 deletions(-)
+
+diff --git a/qrexec/tests/policy/parser.py b/qrexec/tests/policy/parser.py
+index 595ef84..3ba1edd 100644
+--- a/qrexec/tests/policy/parser.py
++++ b/qrexec/tests/policy/parser.py
+@@ -600,6 +600,8 @@ class TC_00_VMToken(ParserTestCase):
+             ("*", "test-vm1", True),
+             ("*", "@dispvm", True),
+             ("*", "@adminvm", True),
++            ("*", "@default", True),
++            ("*", "@dispvm:default-dvm", True),
+             ("@default", "no-such-vm", True),
+             ("@default", "test-vm1\n", True),
+             ("@default", "test-vm1  ", True),
+@@ -1647,6 +1649,22 @@ class TC_40_evaluate(ParserTestCase):
+             policy.evaluate(self.gen_req("test-vm1", "test-vm2"))
+         self.assertFalse(e.exception.notify)
+ 
++    def test_002_stubdomain_source(self):
++        policy = parser.StringPolicy(policy="""\
++            * * test-vm1-dm test-vm2 allow
++            * * @tag:tag1 @anyvm deny
++            * * @anyvm @anyvm allow
++            * * * * allow""")
++
++        # a rule naming the stubdomain applies to it
++        resolution = policy.evaluate(self.gen_req("test-vm1-dm", "test-vm2"))
++        self.assertIs(resolution.rule, policy.rules[0])
++
++        # @anyvm and * don't, also not to get around its qube's deny
++        for target in ("test-vm3", "dom0"):
++            with self.assertRaises(exc.AccessDenied):
++                policy.evaluate(self.gen_req("test-vm1-dm", target))
++
+     def test_030_eval_simple(self):
+         policy = parser.StringPolicy(policy="""\
+             * * test-vm1 test-vm2 allow""")
+diff --git a/qrexec/tests/tools/qrexec_policy_exec.py b/qrexec/tests/tools/qrexec_policy_exec.py
+index 78288d7..daefd75 100644
+--- a/qrexec/tests/tools/qrexec_policy_exec.py
++++ b/qrexec/tests/tools/qrexec_policy_exec.py
+@@ -180,7 +180,7 @@ def agent_service():
+         yield mock_call_socket_service
+ 
+ 
+-def notify_call(resolution, *, argument="+arg"):
++def notify_call(resolution, *, argument="+arg", source="source"):
+     """
+     Mock call() object for policy.Notify.
+     """
+@@ -192,7 +192,7 @@ def notify_call(resolution, *, argument="+arg"):
+         {
+             "resolution": resolution,
+             "service": "service",
+-            "source": "source",
++            "source": source,
+             "argument": argument,
+             "target": "test-vm1",
+         },
+@@ -283,6 +283,17 @@ requested_target=test-vm1"""
+     assert agent_service.mock_calls == []
+ 
+ 
++def test_005_allow_notify_stubdomain(policy, agent_service):
++    policy.set_allow("test-vm1", notify=True)
++    retval = qrexec_policy_exec.get_result(
++        ["source-dm", "test-vm1", "service+arg"]
++    )
++    assert "result=allow\n" in retval
++    assert agent_service.mock_calls == [
++        notify_call("allow", source="source-dm"),
++    ]
++
++
+ def test_010_ask_allow(policy, agent_service):
+     policy.set_ask(["test-vm1", "test-vm2"])
+     agent_service.return_value = "allow:test-vm1"
+@@ -427,6 +438,21 @@ def test_022_deny_no_guivm(policy, system_info, agent_service):
+     assert agent_service.mock_calls == []
+ 
+ 
++# only the stubdomain of an existing qube has a GuiVM to notify
++@pytest.mark.parametrize(
++    "source,calls",
++    [
++        ("source-dm", [notify_call("deny", source="source-dm")]),
++        ("gone-dm", []),
++    ],
++)
++def test_023_deny_stubdomain(policy, agent_service, source, calls):
++    policy.set_deny()
++    retval = qrexec_policy_exec.get_result([source, "test-vm1", "service+arg"])
++    assert retval == "result=deny"
++    assert agent_service.mock_calls == calls
++
++
+ def test_030_just_evaluate_allow(policy, agent_service):
+     policy.set_allow("test-vm1")
+     retval = qrexec_policy_exec.get_result(
+-- 
+2.43.0
+
