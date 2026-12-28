@@ -19,6 +19,8 @@ provenance: "agent suggestion, not a user decision"
 
 ## Checking tracker pages before publication
 
+- [2026-12-28] `QubesOS/qubes-issues#11501` appeared in `docs/submissions.md` even though the top-level README search found no match. Check the submission index, README, advisories and proof links separately by repository and number. Report which page lacks the entry. `tools/refresh_submissions.py` generates `docs/submissions.md`; fix generation there rather than editing the table. Before comparing PR totals, match the account, organization, state and snapshot date, and confirm the GitHub query covered every page. A result of exactly 100 rows alone doesn't establish the total.
+
 - [2026-12-27] Before copying proof files, confirm `git -C <destination> rev-parse --show-toplevel` on `TRACKER_HOST` returns the intended checkout root. On `ovhvm1` that was `/srv/qubes-lab/tracker`. Copying first created a stray `tracker-push` directory. Git failed there because it wasn't a checkout, not because authentication had failed. Use the locked tracker gate in [[reference/omo-orchestration-facts.md]].
 
 - [2026-12-27] Compare the runner’s actual numbered patch filenames with the README’s `git am` command and Files list before transfer. A guessed second patch name broke the copy. Check plain-text filenames as well as links against the assembled directory. If the README names a log without its internal `-clean` suffix, map the reviewed scrubbed file to that public name and verify its hash. Don’t substitute the raw log just because its name matches.
