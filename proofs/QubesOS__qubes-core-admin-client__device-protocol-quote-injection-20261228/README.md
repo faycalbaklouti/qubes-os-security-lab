@@ -6,7 +6,7 @@ Security grounds: the attacker is a malicious USB device on an uncompromised sys
 
 The Keyboard label is lost on both `main` and `release4.3`. On `main`, `qui-devices` also shows an input device warning only if every interface of the device is an input interface ([source](https://github.com/QubesOS/qubes-desktop-linux-manager/blob/29328b587ebcd80ad524d02ff3253600e35747ee/qui/devices/backend.py#L310-L316)). The injection drops that warning, which a test of the widget code showed. This folder doesn't include that test, and `release4.3` has no such warning.
 
-Fix: [QubesOS/qubes-core-admin-client#CLIENT_PR_NUM](https://github.com/QubesOS/qubes-core-admin-client/pull/CLIENT_PR_NUM) and [QubesOS/qubes-core-admin#ADMIN_PR_NUM](https://github.com/QubesOS/qubes-core-admin/pull/ADMIN_PR_NUM), for [QubesOS/qubes-issues#ISSUE_NUM](https://github.com/QubesOS/qubes-issues/issues/ISSUE_NUM).
+Fix: [QubesOS/qubes-core-admin-client#579](https://github.com/QubesOS/qubes-core-admin-client/pull/579) and [QubesOS/qubes-core-admin#1072](https://github.com/QubesOS/qubes-core-admin/pull/1072), for [QubesOS/qubes-issues#11509](https://github.com/QubesOS/qubes-issues/issues/11509).
 
 ## Repositories and commits
 
