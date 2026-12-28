@@ -1,0 +1,88 @@
+From daa7d352f40f06b14efeb0cba892b91dacc44ca4 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 23:25:35 +0000
+Subject: [PATCH 1/2] gui: restrict GUI daemon overrides to AdminVM and GuiVM
+
+A qube restored in paranoid mode, or managed by a delegated
+ManagementVM, could set gui-* features on itself and relax dom0's GUI
+daemon protections: fullscreen, override-redirect, clipboard shortcut
+and clipboard size. It could also change its guivm to itself and
+bypass the feature restriction.
+
+Reject admin.vm.feature.Set and Remove for these features, and
+admin.vm.property.Set and Reset for guivm, unless the caller is an
+AdminVM or, for features, the target's GuiVM. Keep gui and gui-emulated
+unchanged for headless and HVM restores.
+---
+ qubes/ext/gui.py | 48 ++++++++++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 48 insertions(+)
+
+diff --git a/qubes/ext/gui.py b/qubes/ext/gui.py
+index 0b124a76..85927b23 100644
+--- a/qubes/ext/gui.py
++++ b/qubes/ext/gui.py
+@@ -25,6 +25,23 @@ import asyncio
+ import qubes.config
+ import qubes.ext
+ import qubes.exc
++import qubes.vm.adminvm
++
++PROTECTED_FEATURES = (
++    "gui-allow-fullscreen",
++    "gui-override-redirect-protection",
++    "gui-override-redirect",
++    "gui-secure-copy-sequence",
++    "gui-secure-paste-sequence",
++    "gui-allow-utf8-titles",
++    "gui-max-clipboard-size",
++    "gui-max-clipboard-image-size",
++    "gui-events-max-delay",
++    "gui-windows-count-limit",
++    "gui-startup-timeout",
++    "gui-trayicon-mode",
++    "gui-window-background-color",
++)
+ 
+ 
+ class GUI(qubes.ext.Extension):
+@@ -233,6 +250,37 @@ class GUI(qubes.ext.Extension):
+                 "/usr/bin/qubes-input-trigger", "--all", "--dom0"
+             )
+ 
++    @qubes.ext.handler(
++        "admin-permission:admin.vm.property.Set",
++        "admin-permission:admin.vm.property.Reset",
++    )
++    def on_property_set_or_reset(self, vm, event, arg, **kwargs):
++        """Forbid changing guivm except by AdminVM"""
++        # pylint: disable=unused-argument
++        if arg == "guivm" and not isinstance(vm, qubes.vm.adminvm.AdminVM):
++            raise qubes.exc.PermissionDenied(
++                "changing this property is prohibited by {}.{}".format(
++                    __name__, type(self).__name__
++                )
++            )
++
++    @qubes.ext.handler(
++        "admin-permission:admin.vm.feature.Set",
++        "admin-permission:admin.vm.feature.Remove",
++    )
++    def on_feature_set_or_remove(self, vm, event, arg, dest=None, **kwargs):
++        """Forbid changing GUI daemon overrides except by AdminVM or GuiVM"""
++        # pylint: disable=unused-argument
++        if arg in PROTECTED_FEATURES and not (
++            isinstance(vm, qubes.vm.adminvm.AdminVM)
++            or getattr(dest, "guivm", None) is vm
++        ):
++            raise qubes.exc.PermissionDenied(
++                "changing this feature is prohibited by {}.{}".format(
++                    __name__, type(self).__name__
++                )
++            )
++
+     @qubes.ext.handler("domain-pre-shutdown")
+     def on_domain_pre_shutdown(self, vm, event, **kwargs):
+         attached_vms = [
+-- 
+2.43.0
+
