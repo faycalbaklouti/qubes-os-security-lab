@@ -1353,3 +1353,10 @@
 - 2026-12-28T09:51:39Z | EDITED (issue) | QubesOS/qubes-issues#11490 | Opus 5.5 factual corrections (retitled [sec:low], Neon R3 APPROVE)
 - 2026-12-28T09:51:39Z | EDITED (pr) | QubesOS/qubes-gui-daemon#207 | Opus 5.5 factual corrections (retitled [sec:low], Neon R3 APPROVE)
 - 2026-12-28T11:07:40Z | COMMENTED (issue) | QubesOS/qubes-issues#11503 | KWin follow-up check (kwin-x11-6.4.4-1.fc41, Neon R2 APPROVE)
+- 2026-12-28T12:30:12Z | REPLIED (issue) | QubesOS/qubes-issues#11500 | answered @marmarek on @dispvm:uuid:... framing (Neon R2 APPROVE)
+- 2026-12-28T13:06:34Z | OPENED (issue, minor) | QubesOS/qubes-issues#11504 | HVM stubdomain calls skip the qrexec deny rules that apply to their qube [sec:low] | proof 657498e96429988827d7de7d2240e65d32cdf5c9
+- 2026-12-28T13:06:34Z | OPENED (pr, ready) | QubesOS/qubes-core-qrexec#276 | policy: don't match stubdomains with @anyvm or * [sec:low] | signed 6c97c58b+59175a5a tree d57f5561f236 | proof 657498e96429988827d7de7d2240e65d32cdf5c9
+- 2026-12-28 13:09 UTC (posted manually by the user, own GitHub client) opened https://github.com/QubesOS/qubes-issues/issues/11504
+- 2026-12-28 13:09 UTC (posted manually by the user, own GitHub client) opened https://github.com/QubesOS/qubes-core-qrexec/pull/276
+- 2026-12-28 13:29 UTC (posted manually by the user, own GitHub client) opened https://github.com/QubesOS/qubes-desktop-linux-xfce4-xfwm4/pull/27
+- 2026-12-28 13:29 UTC (posted manually by the user, own GitHub client) opened https://github.com/QubesOS/qubes-issues/issues/11505

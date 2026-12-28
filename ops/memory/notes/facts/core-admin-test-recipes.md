@@ -29,6 +29,8 @@ Test setting a value, setting an empty string and removing a feature separately.
 
 For Whonix feature handlers, include a fresh template install as a positive control. In the installer reviewed on 2026-12-27, `qvm_template_postprocess.py` set `qrexec` before starting the template and running `qubes.PostInstall`. A fixture that starts with an empty feature map misses that ordering. Check that the installed template receives its expected Whonix features.
 
+Keep device discovery, attachment and automatic feature registration separate in test reports. On 2026-12-28 the Qubes 4.3.2 webcam test listed a `vivid` virtual camera, but listing it did not establish that attachment worked. The retry script was set to supply `supported-rpc.qvc.*` features manually after installing `qubes-video-companion` in running AppVMs. Even a successful attachment under those conditions would not show that a normal boot registered the features or that physical hardware was tested.
+
 ## Restoring test qube features
 
 On 2026-12-28, `qubes-core-admin-client` 4.3.35 raised `AttributeError` during cleanup because `vm.features` has no `pop`. Record each key’s presence and value before the first run. In `finally`, restore existing values (including empty strings) and use `del vm.features[key]` for keys the test added. Read the features back against the original snapshot before retrying. A retry can otherwise treat leftover test values as the baseline. The source file hash matched and SSH returned zero even when feature cleanup failed, so check the inner test exit status separately.
