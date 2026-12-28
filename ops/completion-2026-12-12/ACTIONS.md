@@ -1367,3 +1367,7 @@
 - 2026-12-28 15:10 UTC (posted manually by the user, own GitHub client) opened https://github.com/QubesOS/qubes-video-companion/pull/53
 - 2026-12-28 16:25 UTC (posted manually by the user, own GitHub client) opened https://github.com/QubesOS/qubes-issues/issues/11508
 - 2026-12-28 16:25 UTC (posted manually by the user, own GitHub client) opened https://github.com/QubesOS/qubes-gui-daemon/pull/209
+- 2026-12-28 16:40 UTC (posted manually by the user, own GitHub client) opened https://github.com/mirage/qubes-mirage-firewall/issues/247
+- 2026-12-28 17:26 UTC (posted manually by the user, own GitHub client) opened https://github.com/QubesOS/qubes-issues/issues/11509
+- 2026-12-28 17:26 UTC (posted manually by the user, own GitHub client) opened https://github.com/QubesOS/qubes-core-admin-client/pull/579
+- 2026-12-28 17:26 UTC (posted manually by the user, own GitHub client) opened https://github.com/QubesOS/qubes-core-admin/pull/1072

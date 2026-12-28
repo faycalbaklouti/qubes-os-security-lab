@@ -25,6 +25,14 @@ Check both paths without changing host policy. The reviewer copied `qubes/` into
 
 For direct `qubesd` tests, an empty reply alone doesn't prove a denial. On 2026-12-28 a Whonix add-on test returned empty replies even for allowed controls and exited zero. After the harness was corrected, allowed calls succeeded and each empty reply matched a `permission denied` entry in the service journal. Match the operation, source, destination and test interval. Report this as daemon behavior, not an end-to-end test of the guest's qrexec policy path.
 
+## Resetting inherited audio and GUI defaults
+
+Before making a test qube the default GUI and audio provider, explicitly set its own `guivm` and `audiovm` to `dom0`. Include that setup in the written steps as well as the fixture. Otherwise the provider can inherit itself. The 2026-12-28 review found that `v4.3.54` and the reviewed `main` reject the GUI loop.
+
+Distinguish the caller from the target when describing protected tags. In the reviewed `main`, `fire_event_for_permission()` sends the event to `self.src`, so `on_tag_set_or_remove` checks the caller. It does not prevent `qvm-tags` in dom0 from removing a service tag on another qube. The live-tested `v4.3.51` lacked the `guivm-` and `audiovm-` prefix protections added in `v4.3.54`.
+
+Check derived state, not just the global preference. In the 2026-12-28 test of `qubes-core-dom0` 4.3.51-1, `qubes-prefs --default` restored `default_audiovm` and `default_guivm` to dom0, but an inheriting qube retained the previous service tags and audio domain ID. Check its `audiovm-*` and `guivm-*` tags and QubesDB `/qubes-audio-domain-xid` immediately after reset. For dom0 the expected tags are `audiovm-dom0` and `guivm-dom0`, with audio ID `0`. Include a second qube with explicit overrides and verify its tags stay unchanged.
+
 ## qubes-core-admin feature events
 
 In fixtures and reproduction steps, name the qube class that owns each feature. A `TemplateVM` has no `template` property. Distinguish the installed `TemplateVM` from the `AppVM` based on it that serves as a disposable template. A 2026-12-27 Whonix review caught this mix-up after both style and rendering checks passed.
