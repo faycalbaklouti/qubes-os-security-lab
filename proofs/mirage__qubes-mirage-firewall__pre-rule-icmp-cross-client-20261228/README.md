@@ -1,6 +1,6 @@
 # Mirage firewall delivers ICMP errors from a drop-all qube to another qube
 
-In an isolated OCaml test, the Mirage firewall rewrote an ICMP error from a client qube with a drop-all policy so that it is addressed to another client qube. The test runs the NAT, rule and client-table code of the firewall with mirage-nat 3.1.0. The test doesn't run the dispatcher, Xen or a live Qubes OS system, so it is a unit-level result and not a live reproduction. This page backs mirage/qubes-mirage-firewall#ISSUE_NUM.
+In an isolated OCaml test, the Mirage firewall rewrote an ICMP error from a client qube with a drop-all policy so that it is addressed to another client qube. The test runs the NAT, rule and client-table code of the firewall with mirage-nat 3.1.0. The test doesn't run the dispatcher, Xen or a live Qubes OS system, so it is a unit-level result and not a live reproduction. This page backs mirage/qubes-mirage-firewall#247.
 
 ## Result
 
