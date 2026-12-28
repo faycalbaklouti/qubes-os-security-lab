@@ -1286,3 +1286,9 @@
 - 2026-12-28T00:16:09Z | pr | QubesOS/qubes-core-qrexec#275 | policy: match @dispvm:uuid rules against @dispvm targets [sec:low] | draft, signed C1=e8875ecb83a1 C2=ffd9d7589a7b tree=16cfb843f3b1, Fixes QubesOS/qubes-issues#11500, proof ca1acd737e07
 - 2026-12-28 00:20 UTC (posted manually by the user, own GitHub client) opened https://github.com/QubesOS/qubes-issues/issues/11500
 - 2026-12-28 00:20 UTC (posted manually by the user, own GitHub client) opened https://github.com/QubesOS/qubes-core-qrexec/pull/275
+- 2026-12-28T01:27:26Z | issue | QubesOS/qubes-issues#11501 | A qube restored from an untrusted backup can turn off dom0's GUI protections [sec:mid] | proof eec91ff6e542
+- 2026-12-28T01:27:26Z | pr | QubesOS/qubes-core-admin#1071 | gui: restrict GUI daemon overrides to AdminVM and GuiVM [sec:mid] | draft, signed C1=7c05fcd18f92 C2=4e8bd1d2eee3 tree=76818c3f0e8c, Related to QubesOS/qubes-issues#11501, proof eec91ff6e542
+- 2026-12-28T01:27:26Z | pr | QubesOS/qubes-core-admin-client#578 | qvm-start-daemon: require modifier for key sequences [sec:mid] | draft, signed C1=4845516edd35 C2=87a604f0fbc5 tree=c36a62dcb416, Related to QubesOS/qubes-issues#11501, proof eec91ff6e542
+- 2026-12-28 01:31 UTC (posted manually by the user, own GitHub client) opened https://github.com/QubesOS/qubes-issues/issues/11501
+- 2026-12-28 01:31 UTC (posted manually by the user, own GitHub client) opened https://github.com/QubesOS/qubes-core-admin/pull/1071
+- 2026-12-28 01:31 UTC (posted manually by the user, own GitHub client) opened https://github.com/QubesOS/qubes-core-admin-client/pull/578

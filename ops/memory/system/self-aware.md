@@ -2,10 +2,9 @@
 description: Recurring mistakes (max 12).
 provenance: "agent suggestion, not a user decision (claimed as the user's, but no matching user words)"
 ---
-Shell, jobs, review and mail: [[reference/self/ARCHIVE.md]]. Evidence: [[reference/self/observations.md]].
-- Chat: short sentences. No bold, em dashes, lane IDs, labeled bullets or headings. Check rendered text for leaks.
+Operational checks: [[reference/self/ARCHIVE.md]].
+- Chat: short plain sentences. No bold, em dashes, lane IDs, labels or headings. Check rendered output for leaks.
 - Check all four channels since last handled. Delegate blocked Matrix notes at once. Verify Started/Finished, not digests.
-- Reconcile IDs. Redact by category and scan published files.
 - Verify negatives, exits, totals and next start, not file growth. Date sources. Report skips, prior errors and pending checks.
-- Check authorship within an hour. Queue fixes. Recheck edits.
+- Recheck each edited file before publishing.
 - Safety stops aren't outages. Hold blocked work, check cleanup and report gaps. <!-- status: open. Hold 2026-12-25 to 2026-12-27 vs false-positive exception in [[system/human.md]] 2026-12-27. -->
