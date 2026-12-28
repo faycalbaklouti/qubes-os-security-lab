@@ -1,6 +1,6 @@
 # Policy ask prompt: qrexec-policy-exec runs the call under stale pre-prompt policy [sec:mid]
 
-A compromised non-dom0 GuiVM such as sys-gui can hold a policy ask prompt open. While it is open, the dom0 administrator can add a deny rule, remove a tag, or detach the source qube with `qvm-prefs <vm> guivm dom0`. When the GuiVM later replies `allow:<target>`, dom0 runs the call from the stale pre-prompt resolution. Dom0 also notifies the revoked GuiVM on a malformed or empty reply, and on an allow or deny reply when `notify=yes` is set. `sys-gui` is opt-in and not used on a default dom0-GUI install.
+A compromised non-dom0 GuiVM such as sys-gui controls the answer to a policy ask prompt and can hold it open. While it is open, the dom0 administrator can add a deny rule, remove a tag, or detach the source qube with `qvm-prefs <vm> guivm dom0`. When the GuiVM later replies `allow:<target>`, dom0 was observed to run the call from the stale pre-prompt resolution. Dom0 also notifies the revoked GuiVM on a malformed or empty reply, and on an allow or deny reply when `notify=yes` is set. `sys-gui` is opt-in and not used on a default dom0-GUI install.
 
 ## Setup
 
@@ -58,7 +58,39 @@ The fix is in Commit 2. When the answer arrives, `execute()` reads fresh system 
 - In-process probes cover a revoked `sys-gui` answering an allow, deny, garbage, or empty reply, using the real policy parser and real policy files. Each returns `result=deny` and makes only the ask call, with no `policy.Notify`. A direct caller that evaluates the ask resolution without `handle_request()` still allows an unchanged call, against a `StringPolicy`.
 - `black -l80 --check qrexec` leaves 43 files unchanged on `black` 26.5.1. `pylint qrexec` reports the same two pre-existing messages as the base and none new.
 
-Not run: a live Qubes OS 4.3.2 dom0 `sys-gui` end-to-end test. The PR is a draft until a live dom0/`sys-gui` or openQA run passes.
+## Live Qubes OS 4.3.2 verification
+
+A live Qubes OS 4.3.2 dom0 test ran on `qubes-core-qrexec-4.3.15-1.fc41.x86_64`. It used a real temporary policy file in `/etc/qubes/policy.d/` and read system info from live `qubesd`. The test also used `qvm-prefs` on the untrusted source qube. On the stock package, both calls whose prompt was disturbed returned `result=allow` for `target=vault`. The hunks from Commit 2 (`311bbc37`) were then applied directly to the installed package. The changed files were `/usr/lib/python3.13/site-packages/qrexec/policy/utils.py` and `/usr/lib/python3.13/site-packages/qrexec/tools/qrexec_policy_exec.py`. Rewriting the policy rule from ask to deny while the prompt was open returned `result=deny` and notified dom0. Detaching the source qube with `qvm-prefs untrusted guivm ""` during the prompt returned a deny result with no notification. An unchanged prompt approval still returned `result=allow`. The pristine files were restored and the temporary policy file removed afterwards.
+
+Two caveats apply. The hunks were applied to the installed package without rebuilding the RPM or booting `origin/main` live. Only `policy.Ask` and `notify` were intercepted. The interception sat inside `handle_request()` and made the policy and `qvm-prefs` changes while the prompt was open, rather than clicking a GUI prompt by hand.
+
+Upstream checks on the PR passed: `policy/qubesos/code-signing` on GitHub and `continuous-integration/pullrequest` on GitLab CI.
+
+```text
+RPM: qubes-core-qrexec-4.3.15-1.fc41.x86_64
+PRISTINE_UTILS_SHA: 034c7d0811a534ca7f34d7d796316686397a57c0cda92c56c18d9281a0a04b1c
+PRISTINE_EXEC_SHA: b3501a1415c1db97e9df73f57119a7fdbd5d43211c9a5717ad24d7c7e5a170e5
+=== BEFORE (stock qubes-core-qrexec-4.3.15-1.fc41) ===
+WARNING:root:warning: !compat-4.0 directive in file /etc/qubes/policy.d/35-compat.policy line 16 is transitional and will be deprecated
+  [policy_changed_to_deny_during_ask] user=DEFAULT | result=allow | target=vault | target_uuid=uuid:4e0234b6-3285-4a7d-b4ec-4f3699052a38 | autostart=True | requested_target=vault | notified=[]
+WARNING:root:warning: !compat-4.0 directive in file /etc/qubes/policy.d/35-compat.policy line 16 is transitional and will be deprecated
+  [guivm_revoked_during_ask] user=DEFAULT | result=allow | target=vault | target_uuid=uuid:4e0234b6-3285-4a7d-b4ec-4f3699052a38 | autostart=True | requested_target=vault | notified=[]
+WARNING:root:warning: !compat-4.0 directive in file /etc/qubes/policy.d/35-compat.policy line 16 is transitional and will be deprecated
+  [normal_unchanged_ask_approved] user=DEFAULT | result=allow | target=vault | target_uuid=uuid:4e0234b6-3285-4a7d-b4ec-4f3699052a38 | autostart=True | requested_target=vault | notified=[]
+=== AFTER (Commit 311bbc37 hunks applied to live dom0 utils.py and qrexec_policy_exec.py) ===
+WARNING:root:warning: !compat-4.0 directive in file /etc/qubes/policy.d/35-compat.policy line 16 is transitional and will be deprecated
+WARNING:root:warning: !compat-4.0 directive in file /etc/qubes/policy.d/35-compat.policy line 16 is transitional and will be deprecated
+  [policy_changed_to_deny_during_ask] result=deny | notified=[('dom0', 'deny')]
+WARNING:root:warning: !compat-4.0 directive in file /etc/qubes/policy.d/35-compat.policy line 16 is transitional and will be deprecated
+  [guivm_revoked_during_ask] result=deny | notified=[]
+WARNING:root:warning: !compat-4.0 directive in file /etc/qubes/policy.d/35-compat.policy line 16 is transitional and will be deprecated
+WARNING:root:warning: !compat-4.0 directive in file /etc/qubes/policy.d/35-compat.policy line 16 is transitional and will be deprecated
+  [normal_unchanged_ask_approved] user=DEFAULT | result=allow | target=vault | target_uuid=uuid:4e0234b6-3285-4a7d-b4ec-4f3699052a38 | autostart=True | requested_target=vault | notified=[]
+=== RESTORE ===
+RESTORED_UTILS_SHA: 034c7d0811a534ca7f34d7d796316686397a57c0cda92c56c18d9281a0a04b1c
+RESTORED_EXEC_SHA: b3501a1415c1db97e9df73f57119a7fdbd5d43211c9a5717ad24d7c7e5a170e5
+POLICY_REMOVED: True | UNTRUSTED_GUIVM: dom0
+```
 
 ## Observed output
 
@@ -124,6 +156,7 @@ qrexec/tools/qubes_policy_admin.py:38:18: W1508: os.environ.get default type is 
 - `0003-tests-cover-changes-made-while-an-ask-prompt-is-open.patch`: Commit 3, the regression tests.
 - `review-r2-gemini-neon.md`: Independent cross-family code review.
 - `probe-revoked-guivm.py`: In-process probe script for the revoked-GuiVM and direct-caller cases.
+- `live-qubes-4.3.2.log`: Live Qubes OS 4.3.2 dom0 before/after trace.
 
 </details>
 
@@ -136,9 +169,10 @@ qrexec/tools/qubes_policy_admin.py:38:18: W1508: os.environ.get default type is 
 | Fix and test code (rounds 1 and 2) | Claude Sonnet 5.6 and Claude Sonnet 5.5 |
 | Independent code review (rounds 1 and 2) | Gemini 4 Neon |
 | Issue, PR and proof prose (rounds 1 and 2) | Claude Sonnet 5.6 |
+| Live Qubes OS 4.3.2 evidence and prose update | Claude Sonnet 5.6 |
 | Prose review | Gemini 4 Neon |
 
 </details>
 
-Written with AI assistance: Gemini 4 Carbon found the issue, and Gemini 4 Neon triaged and verified it. Claude Sonnet 5.6 and Claude Sonnet 5.5 wrote the code and tests. Claude Sonnet 5.6 wrote this text, Gemini 4 Neon reviewed the code and this text, and no step was checked by hand.
+Written with AI assistance: Gemini 4 Carbon found the issue, Gemini 4 Neon reviewed, Claude Sonnet 5.6 and 5.5 wrote code, Sonnet 5.6 wrote the text and live-evidence update, with nothing checked by hand.
 
