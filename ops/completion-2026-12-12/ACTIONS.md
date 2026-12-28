@@ -1375,3 +1375,9 @@
 - 2026-12-28 19:56 UTC (posted manually by the user, own GitHub client) opened https://github.com/QubesOS/qubes-issues/issues/11510
 - 2026-12-28 20:06 UTC (posted manually by the user, own GitHub client) opened https://github.com/QubesOS/qubes-builderv2/pull/284
 - 2026-12-28 20:06 UTC (posted manually by the user, own GitHub client) opened https://github.com/QubesOS/qubes-issues/issues/11511
+- 2026-12-28 21:32 UTC mailed security@xenproject.org (no Cc): "libxl: A failed QMP connection during PCI hot-add can use freed memory" (Message-ID <email>, Xen libxl no-embargo security report + RFC patch, verdict JUDGE-MAIL-W10-3-20261228)
+- 2026-12-28 21:33 UTC mailed security@xenproject.org (no Cc): "libxl: A failed PCI hot-add leaves the stubdomain with access to the device" (Message-ID <email>, Xen libxl no-embargo security report + RFC patch, verdict JUDGE-MAIL-W10-3-20261228)
+- 2026-12-28 21:37 UTC (posted manually by the user, own GitHub client) opened https://github.com/QubesOS/qubes-issues/issues/11512
+- 2026-12-28 21:37 UTC (posted manually by the user, own GitHub client) opened https://github.com/QubesOS/qubes-issues/issues/11513
+- 2026-12-28 22:37 UTC (posted manually by the user, own GitHub client) opened https://github.com/QubesOS/qubes-anaconda/pull/44
+- 2026-12-28 22:37 UTC (posted manually by the user, own GitHub client) opened https://github.com/QubesOS/qubes-issues/issues/11514

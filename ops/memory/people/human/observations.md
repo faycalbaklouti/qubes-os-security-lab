@@ -3,6 +3,8 @@ description: Observations - the user (burazicu / faycalbaklouti); standing instr
 ---
 ## Explicit
 
+- [2026-12-28] In their manual reply on QubesOS/qubes-issues#11505 (comment 8154170015), the user rejected treating an older upstream fix as proof the Qubes team had failed. They distinguished the confirmed bug from its uncertain impact and preferred to “focus on the future and what we can do now”. A useful tone for similar replies: explain what can be fixed and acknowledge maintenance tradeoffs without assigning blame.
+
 - [2026-12-14] Historical: fold full PR traces and budget only visible text. For the original wording and the 2026-12-15 change see [[reference/human-explicit-full.md]].
 - [2026-12-14] Called the Co-authored-by: sisyphus-dev-ai commit trailer "useless" on 2026-12-14; the trailer requirement was dropped from upstream commits. (source: agent suggestion, not a user decision (claimed as the user's, but no matching user words))
 - [2026-12-14] Decided on 2026-12-14 that the [kind:priority] title tag stays on every issue and PR in every project ("Everywhere as now"). (source: agent suggestion, not a user decision (claimed as the user's, but no matching user words))

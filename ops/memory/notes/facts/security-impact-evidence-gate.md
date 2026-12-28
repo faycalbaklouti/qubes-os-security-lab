@@ -59,6 +59,8 @@ GitHub closure checks (2026-12-28): The SDK’s `issue.view` and `pr.view` retur
 
 Audit summaries (2026-12-24): Group results by release and test environment before totaling them, including in Matrix notes. Review caught a draft counting all four reports as live Qubes OS 4.3.2 tests. The lab report `docs/audits/qubes-per-file-2026-12.md` distinguishes three live 4.3.2 results (#11462, #11466, #11467) from a test of an unreleased R4.4 binary in a mount namespace (#11468).
 
+Test environment (2026-12-28): A completed “Verify live” task isn't a test record. The reproduction instructions for `QubesOS/qubes-issues` #11512 and #11513 describe a Linux harness that links real libxl but substitutes fakes for Xen, xenstore and QEMU. Count those runs as harness tests, not live Xen or Qubes verification. Count any separate live run only from its own evidence.
+
 Negative results (2026-12-24): Require a working positive control through the same interface. When both the ordinary `qvm-run` control and the test timed out without output, neither enforcement nor failure was established. Likewise, a directory listing shows which files were present at inspection time, not which paths a policy reader consults. Keep that question open until the reader's behavior is verified on the relevant build. Lab preflight: [[notes/facts/lab-speed-and-shared-lab-recipes.md]].
 
 Before and after evidence (2026-12-27): Use distinct, initially absent output paths for the two runs so a file left by the first cannot be mistaken for a result of the second. Label identical outcomes as unchanged behavior, not evidence of a fix. If a test temporarily replaced a file from an installed package, distinguish the replacement from the stock build in every account of the run.

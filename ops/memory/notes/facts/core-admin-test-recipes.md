@@ -1,5 +1,5 @@
 ---
-description: Read when testing Qubes core changes outside CI, including USB fixtures, core-admin policy, feature events and ZFS, backup restore, clipboard isolation, qrexec fixtures and daemon builds.
+description: Read when testing Qubes changes outside CI, including installer package sources, split patch series, RPM patch queues, USB fixtures, core-admin policy, feature events and ZFS, backup restore, clipboard isolation, qrexec fixtures and daemon builds.
 provenance: "agent suggestion, not a user decision"
 ---
 - qubes-core-admin CI (`checks:tests`) installs OpenZFS and runs `qubes/tests/storage_zfs.py` including `TC_10_ZFSPool` on a real pool (GitLab job 18897607741 on main, 2026-12-11). A ZFS-driver PR whose TC_10 tests were never run can turn CI red; IF7's #9855 fix was held on 2026-12-13 because its new test_031 failed in setup.
@@ -11,9 +11,15 @@ provenance: "agent suggestion, not a user decision"
 
 On Qubes OS 4.3.2 (`qubes-usb-proxy-dom0` 4.3.6-1), a single USB interface code in QubesDB is six hexadecimal digits, without the `u` prefix. In the 2026-12-28 test, the `qubesd` journal traced the fixture error to `u030101`. The listing check ran successfully with `030101`.
 
+## Installer package sources
+
+Check the target release’s builder configuration before choosing a Lorax test baseline. In QubesOS/qubes-issues#10255 on 2026-06-22, marmarek clarified that R4.2 used the `QubesOS/qubes-lorax` fork, while R4.3 and later used Fedora’s package directly.
+
 ## Checking a split patch series
 
 Run imports, lint and the existing suite on the fix commit alone. Include any stubs required by new imports and update existing assertions that must change with the fix. Keep new regression tests separate. In a 2026-12-27 Whonix add-on review, the stubs arrived one commit too late, so the combined tree hid an import and lint failure in the fix commit.
+
+Also run the regression test on the base with only the test commit applied. Check that it reaches the intended assertions. In `qubes-anaconda` (2026-12-28), the test saved its “before” tree only when it encountered the fix in the RPM patch queue. Without the fix, setup failed while copying the missing tree. Using the full unmodified queue for both snapshots in that case let the test fail on the expected “after” assertions instead.
 
 If the base already has type errors, compare the full diagnostics from the same command on the base, fix commit and final tree. Equal counts can hide a new error replacing an old one. In a 2026-12-27 qrexec review, the `mypy qrexec` diff showed only line numbers shifting after a deletion. Report “no new diagnostics”, not a clean pass.
 
