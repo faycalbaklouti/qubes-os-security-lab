@@ -1,0 +1,84 @@
+From f1a275bea99f087a31df65ea6f3d9c5f8ab72488 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Mon, 28 Dec 2026 20:47:41 +0000
+Subject: [PATCH] xeniface: Don't release granted memory if a revoke fails
+
+GnttabStopSharing() revokes the grants of a region and then unlocks or
+frees the memory behind them. A revoke fails when the remote domain
+still has a page mapped. The status was only checked by an ASSERT, so
+the driver released memory that the remote domain could still read and
+write.
+
+Leave the memory alone if any revoke fails. Pool memory is not freed
+and user memory stays locked, together with its MDL. This leaks the
+pages, which is better than reusing pages that another domain can still
+write to. Windows stops the system when a process exits while pages
+that it owns are still locked.
+
+The error path of GnttabPermitForeignAccess() still ignores a failed
+revoke. The caller has no grant reference at that point.
+
+Assisted-by: Claude:claude-sonnet-5-5
+---
+ src/xeniface/ioctl_gnttab.c | 16 ++++++++++++----
+ 1 file changed, 12 insertions(+), 4 deletions(-)
+
+diff --git a/src/xeniface/ioctl_gnttab.c b/src/xeniface/ioctl_gnttab.c
+index c6d82bc..894a3af 100644
+--- a/src/xeniface/ioctl_gnttab.c
++++ b/src/xeniface/ioctl_gnttab.c
+@@ -156,6 +156,7 @@ GnttabStopSharing(
+ )
+ {
+     NTSTATUS                            status;
++    BOOLEAN                             Revoked = TRUE;
+ 
+     if (Context->Grants != NULL) {
+         for (ULONG Page = 0; Page < NumberPages; Page++) {
+@@ -164,7 +165,8 @@ GnttabStopSharing(
+                                    Fdo->GnttabCache,
+                                    FALSE,
+                                    Context->Grants[Page]);
+-            ASSERT(NT_SUCCESS(status));
++            if (!NT_SUCCESS(status))
++                Revoked = FALSE;
+         }
+ 
+         RtlZeroMemory(Context->Grants, Context->NumberPages * sizeof(Context->Grants[0]));
+@@ -172,11 +174,14 @@ GnttabStopSharing(
+         Context->Grants = NULL;
+     }
+ 
++    // If a grant could not be revoked then the remote domain may still have
++    // the page mapped. Keep the memory allocated or locked so that it is not
++    // reused while that is the case.
+     if (Context->Mdl != NULL) {
+         if (Context->KernelVa != NULL) {
+             // driver-allocated memory
+             MmUnmapLockedPages(Context->UserVa, Context->Mdl);
+-        } else {
++        } else if (Revoked) {
+             // user-supplied memory
+             try {
+                 MmUnlockPages(Context->Mdl);
+@@ -186,12 +191,15 @@ GnttabStopSharing(
+             }
+         }
+ 
+-        IoFreeMdl(Context->Mdl);
++        // An MDL must not be freed while its pages are locked
++        if (Context->KernelVa != NULL || Revoked)
++            IoFreeMdl(Context->Mdl);
+         Context->Mdl = NULL;
+     }
+ 
+     if (Context->KernelVa != NULL) {
+-        __FreePoolWithTag(Context->KernelVa, XENIFACE_POOL_TAG);
++        if (Revoked)
++            __FreePoolWithTag(Context->KernelVa, XENIFACE_POOL_TAG);
+         Context->KernelVa = NULL;
+     }
+ }
+-- 
+2.43.0
+

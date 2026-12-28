@@ -1,0 +1,398 @@
+From 7cfdefe84e35e1a3e970f5276f114c2a69c4a699 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Mon, 28 Dec 2026 20:47:57 +0000
+Subject: [PATCH] xenvif: Don't reuse pages that the backend still maps
+
+RevokeForeignAccess fails if the backend still has a page mapped. The
+driver ignored the result and carried on as if the page were private
+again. It freed ring and request pages, put receive pages back in the
+packet cache, put transmit buffers back in their cache and completed
+transmit packets that it had granted in place. The backend could then
+read or write memory that Windows had already given to something else.
+
+Check the result where a response is processed, where a ring is torn
+down and where the controller frees a request page. If a revoke fails,
+leak the page. A receive packet that used it is dropped, a transmit
+buffer is not reused and a transmit packet that was granted in place is
+not completed. A fragment always goes back to its cache, so that its id
+goes back to the range set.
+
+A leaked grant entry, packet or buffer is not returned to its cache, so
+a checked build of xenbus asserts when it destroys the cache. A checked
+build also asserts when a ring is torn down with a transmit packet that
+was not completed. The error paths are unchanged where they run before
+the backend has the grant reference. The controller is the exception:
+one label also handles a request that was sent.
+
+Assisted-by: Claude:claude-sonnet-5-5
+---
+ src/xenvif/controller.c  | 68 +++++++++++++++++++++++----------------
+ src/xenvif/receiver.c    | 69 ++++++++++++++++++++++++++++------------
+ src/xenvif/transmitter.c | 50 +++++++++++++++++++----------
+ 3 files changed, 123 insertions(+), 64 deletions(-)
+
+diff --git a/src/xenvif/controller.c b/src/xenvif/controller.c
+index f5dc178..426c65a 100644
+--- a/src/xenvif/controller.c
++++ b/src/xenvif/controller.c
+@@ -716,6 +716,8 @@ ControllerDisconnect(
+     _Out_ PXENVIF_CONTROLLER    Controller
+     )
+ {
++    NTSTATUS                    status;
++
+     Trace("====>\n");
+ 
+     __ControllerAcquireLock(Controller);
+@@ -741,19 +743,21 @@ ControllerDisconnect(
+ 
+     Controller->Events = 0;
+ 
+-    (VOID) XENBUS_GNTTAB(RevokeForeignAccess,
+-                         &Controller->GnttabInterface,
+-                         Controller->GnttabCache,
+-                         TRUE,
+-                         Controller->Entry);
++    status = XENBUS_GNTTAB(RevokeForeignAccess,
++                           &Controller->GnttabInterface,
++                           Controller->GnttabCache,
++                           TRUE,
++                           Controller->Entry);
+     Controller->Entry = NULL;
+ 
+     RtlZeroMemory(&Controller->Front,
+                   sizeof (struct xen_netif_ctrl_front_ring));
+     RtlZeroMemory(Controller->Shared, PAGE_SIZE);
+ 
++    // The backend may still have the page mapped, so don't free it
+     Controller->Shared = NULL;
+-    __FreePage(Controller->Mdl);
++    if (NT_SUCCESS(status))
++        __FreePage(Controller->Mdl);
+     Controller->Mdl = NULL;
+ 
+     XENBUS_GNTTAB(DestroyCache,
+@@ -985,13 +989,15 @@ ControllerSetHashKey(
+     if (!NT_SUCCESS(status))
+         goto fail4;
+ 
+-    (VOID) XENBUS_GNTTAB(RevokeForeignAccess,
+-                         &Controller->GnttabInterface,
+-                         Controller->GnttabCache,
+-                         TRUE,
+-                         Entry);
++    status = XENBUS_GNTTAB(RevokeForeignAccess,
++                           &Controller->GnttabInterface,
++                           Controller->GnttabCache,
++                           TRUE,
++                           Entry);
+ 
+-    __FreePage(Mdl);
++    // The backend may still have the page mapped, so don't free it
++    if (NT_SUCCESS(status))
++        __FreePage(Mdl);
+ 
+     __ControllerReleaseLock(Controller);
+ 
+@@ -1003,11 +1009,13 @@ fail4:
+ fail3:
+     Error("fail3\n");
+ 
+-    (VOID) XENBUS_GNTTAB(RevokeForeignAccess,
+-                         &Controller->GnttabInterface,
+-                         Controller->GnttabCache,
+-                         TRUE,
+-                         Entry);
++    // The backend may still have the page mapped, so don't free it
++    if (!NT_SUCCESS(XENBUS_GNTTAB(RevokeForeignAccess,
++                                  &Controller->GnttabInterface,
++                                  Controller->GnttabCache,
++                                  TRUE,
++                                  Entry)))
++        goto fail1;
+ 
+ fail2:
+     Error("fail2\n");
+@@ -1167,13 +1175,15 @@ ControllerSetHashMapping(
+     if (!NT_SUCCESS(status))
+         goto fail5;
+ 
+-    (VOID) XENBUS_GNTTAB(RevokeForeignAccess,
+-                         &Controller->GnttabInterface,
+-                         Controller->GnttabCache,
+-                         TRUE,
+-                         Entry);
++    status = XENBUS_GNTTAB(RevokeForeignAccess,
++                           &Controller->GnttabInterface,
++                           Controller->GnttabCache,
++                           TRUE,
++                           Entry);
+ 
+-    __FreePage(Mdl);
++    // The backend may still have the page mapped, so don't free it
++    if (NT_SUCCESS(status))
++        __FreePage(Mdl);
+ 
+     __ControllerReleaseLock(Controller);
+ 
+@@ -1185,11 +1195,13 @@ fail5:
+ fail4:
+     Error("fail4\n");
+ 
+-    (VOID) XENBUS_GNTTAB(RevokeForeignAccess,
+-                         &Controller->GnttabInterface,
+-                         Controller->GnttabCache,
+-                         TRUE,
+-                         Entry);
++    // The backend may still have the page mapped, so don't free it
++    if (!NT_SUCCESS(XENBUS_GNTTAB(RevokeForeignAccess,
++                                  &Controller->GnttabInterface,
++                                  Controller->GnttabCache,
++                                  TRUE,
++                                  Entry)))
++        goto fail2;
+ 
+ fail3:
+     Error("fail3\n");
+diff --git a/src/xenvif/receiver.c b/src/xenvif/receiver.c
+index 1c7972c..22e3936 100644
+--- a/src/xenvif/receiver.c
++++ b/src/xenvif/receiver.c
+@@ -129,6 +129,7 @@ typedef struct _XENVIF_RECEIVER_PACKET {
+     MDL                             Mdl;
+     PFN_NUMBER                      __Pfn;
+     PMDL                            SystemMdl;
++    BOOLEAN                         Leaked;
+ } XENVIF_RECEIVER_PACKET, *PXENVIF_RECEIVER_PACKET;
+ 
+ struct _XENVIF_RECEIVER {
+@@ -293,6 +294,10 @@ __ReceiverRingPutPacket(
+     ASSERT3P(Packet->Ring, ==, Ring);
+     ASSERT(IsZeroMemory(&Packet->ListEntry, sizeof (LIST_ENTRY)));
+ 
++    // The backend may still have the page mapped, so don't reuse it
++    if (Packet->Leaked)
++        return;
++
+     Packet->Offset = 0;
+     Packet->Length = 0;
+     Packet->Flags.Value = 0;
+@@ -407,6 +412,36 @@ __ReceiverRingPutFragment(
+                  TRUE);
+ }
+ 
++static FORCEINLINE BOOLEAN
++__ReceiverRingRevokeFragment(
++    _In_ PXENVIF_RECEIVER_RING          Ring,
++    _Inout_ PXENVIF_RECEIVER_FRAGMENT   Fragment,
++    _In_ PMDL                           Mdl
++    )
++{
++    PXENVIF_RECEIVER                Receiver;
++    PXENVIF_RECEIVER_PACKET         Packet;
++    NTSTATUS                        status;
++
++    Receiver = Ring->Receiver;
++
++    status = XENBUS_GNTTAB(RevokeForeignAccess,
++                           &Receiver->GnttabInterface,
++                           Ring->GnttabCache,
++                           TRUE,
++                           Fragment->Entry);
++    Fragment->Entry = NULL;
++
++    if (NT_SUCCESS(status))
++        return TRUE;
++
++    // The backend may still have the page mapped, so don't reuse it
++    Packet = CONTAINING_RECORD(Mdl, XENVIF_RECEIVER_PACKET, Mdl);
++    Packet->Leaked = TRUE;
++
++    return FALSE;
++}
++
+ static DECLSPEC_NOINLINE VOID
+ ReceiverRingProcessTag(
+     _In_ PXENVIF_RECEIVER_RING      Ring,
+@@ -1931,12 +1966,7 @@ __ReceiverRingEmpty(
+ 
+         ASSERT3P(Fragment->Entry, !=, NULL);
+ 
+-        (VOID) XENBUS_GNTTAB(RevokeForeignAccess,
+-                             &Receiver->GnttabInterface,
+-                             Ring->GnttabCache,
+-                             TRUE,
+-                             Fragment->Entry);
+-        Fragment->Entry = NULL;
++        (VOID) __ReceiverRingRevokeFragment(Ring, Fragment, Mdl);
+ 
+         __ReceiverRingPutFragment(Ring, Fragment);
+ 
+@@ -2110,16 +2140,12 @@ ReceiverRingPoll(
+             Mdl = Fragment->Context;
+             Fragment->Context = NULL;
+ 
+-            (VOID) XENBUS_GNTTAB(RevokeForeignAccess,
+-                                 &Receiver->GnttabInterface,
+-                                 Ring->GnttabCache,
+-                                 TRUE,
+-                                 Fragment->Entry);
+-            Fragment->Entry = NULL;
++            ASSERT(Mdl != NULL);
+ 
+-            __ReceiverRingPutFragment(Ring, Fragment);
++            if (!__ReceiverRingRevokeFragment(Ring, Fragment, Mdl))
++                Error = TRUE;
+ 
+-            ASSERT(Mdl != NULL);
++            __ReceiverRingPutFragment(Ring, Fragment);
+ 
+             if (Extra) {
+                 struct netif_extra_info *extra;
+@@ -2928,6 +2954,7 @@ __ReceiverRingDisconnect(
+ {
+     PXENVIF_RECEIVER            Receiver;
+     PXENVIF_FRONTEND            Frontend;
++    NTSTATUS                    status;
+ 
+     Receiver = Ring->Receiver;
+     Frontend = Receiver->Frontend;
+@@ -2967,18 +2994,20 @@ __ReceiverRingDisconnect(
+                  Ring->DebugCallback);
+     Ring->DebugCallback = NULL;
+ 
+-    (VOID) XENBUS_GNTTAB(RevokeForeignAccess,
+-                         &Receiver->GnttabInterface,
+-                         Ring->GnttabCache,
+-                         TRUE,
+-                         Ring->Entry);
++    status = XENBUS_GNTTAB(RevokeForeignAccess,
++                           &Receiver->GnttabInterface,
++                           Ring->GnttabCache,
++                           TRUE,
++                           Ring->Entry);
+     Ring->Entry = NULL;
+ 
+     RtlZeroMemory(&Ring->Front, sizeof (netif_rx_front_ring_t));
+     RtlZeroMemory(Ring->Shared, PAGE_SIZE);
+ 
++    // The backend may still have the page mapped, so don't free it
+     Ring->Shared = NULL;
+-    __FreePage(Ring->Mdl);
++    if (NT_SUCCESS(status))
++        __FreePage(Ring->Mdl);
+     Ring->Mdl = NULL;
+ 
+     XENBUS_GNTTAB(DestroyCache,
+diff --git a/src/xenvif/transmitter.c b/src/xenvif/transmitter.c
+index d8fe885..dffe597 100644
+--- a/src/xenvif/transmitter.c
++++ b/src/xenvif/transmitter.c
+@@ -2508,6 +2508,8 @@ TransmitterRingPoll(
+             uint16_t                        id;
+             PXENVIF_TRANSMITTER_FRAGMENT    Fragment;
+             PXENVIF_TRANSMITTER_PACKET      Packet;
++            BOOLEAN                         Revoked;
++            NTSTATUS                        status;
+ 
+             rsp = RING_GET_RESPONSE(&Ring->Front, rsp_cons);
+             rsp_cons++;
+@@ -2535,6 +2537,19 @@ TransmitterRingPoll(
+ 
+             ASSERT3U(Fragment->Id, ==, id);
+ 
++            Revoked = TRUE;
++
++            if (Fragment->Entry != NULL) {
++                status = XENBUS_GNTTAB(RevokeForeignAccess,
++                                       &Transmitter->GnttabInterface,
++                                       Ring->GnttabCache,
++                                       TRUE,
++                                       Fragment->Entry);
++                Fragment->Entry = NULL;
++
++                Revoked = NT_SUCCESS(status) ? TRUE : FALSE;
++            }
++
+             switch (Fragment->Type) {
+             case XENVIF_TRANSMITTER_FRAGMENT_TYPE_BUFFER: {
+                 PXENVIF_TRANSMITTER_BUFFER  Buffer;
+@@ -2548,7 +2563,11 @@ TransmitterRingPoll(
+ 
+                 ASSERT(Buffer->Reference != 0);
+                 --Buffer->Reference;
+-                __TransmitterPutBuffer(Ring, Buffer);
++
++                // The backend may still have the page mapped, so don't
++                // reuse the buffer
++                if (Revoked)
++                    __TransmitterPutBuffer(Ring, Buffer);
+ 
+                 break;
+             }
+@@ -2557,6 +2576,11 @@ TransmitterRingPoll(
+                 Fragment->Context = NULL;
+                 Fragment->Type = XENVIF_TRANSMITTER_FRAGMENT_TYPE_INVALID;
+ 
++                // The backend may still have the pages mapped, so don't
++                // complete the packet
++                if (!Revoked)
++                    Packet = NULL;
++
+                 break;
+ 
+             case XENVIF_TRANSMITTER_FRAGMENT_TYPE_MULTICAST_CONTROL: {
+@@ -2591,15 +2615,6 @@ TransmitterRingPoll(
+             Fragment->Length = 0;
+             Fragment->Offset = 0;
+ 
+-            if (Fragment->Entry != NULL) {
+-                (VOID) XENBUS_GNTTAB(RevokeForeignAccess,
+-                                     &Transmitter->GnttabInterface,
+-                                     Ring->GnttabCache,
+-                                     TRUE,
+-                                     Fragment->Entry);
+-                Fragment->Entry = NULL;
+-            }
+-
+             Extra = Fragment->Extra;
+             Fragment->Extra = 0;
+             __TransmitterPutFragment(Ring, Fragment);
+@@ -4051,6 +4066,7 @@ __TransmitterRingDisconnect(
+ {
+     PXENVIF_TRANSMITTER             Transmitter;
+     PXENVIF_FRONTEND                Frontend;
++    NTSTATUS                        status;
+ 
+     ASSERT(Ring->Connected);
+     Ring->Connected = FALSE;
+@@ -4082,18 +4098,20 @@ __TransmitterRingDisconnect(
+                  Ring->DebugCallback);
+     Ring->DebugCallback = NULL;
+ 
+-    (VOID) XENBUS_GNTTAB(RevokeForeignAccess,
+-                         &Transmitter->GnttabInterface,
+-                         Ring->GnttabCache,
+-                         TRUE,
+-                         Ring->Entry);
++    status = XENBUS_GNTTAB(RevokeForeignAccess,
++                           &Transmitter->GnttabInterface,
++                           Ring->GnttabCache,
++                           TRUE,
++                           Ring->Entry);
+     Ring->Entry = NULL;
+ 
+     RtlZeroMemory(&Ring->Front, sizeof (netif_tx_front_ring_t));
+     RtlZeroMemory(Ring->Shared, PAGE_SIZE);
+ 
++    // The backend may still have the page mapped, so don't free it
+     Ring->Shared = NULL;
+-    __FreePage(Ring->Mdl);
++    if (NT_SUCCESS(status))
++        __FreePage(Ring->Mdl);
+     Ring->Mdl = NULL;
+ 
+     XENBUS_GNTTAB(DestroyCache,
+-- 
+2.43.0
+

@@ -1,0 +1,109 @@
+### tools
+gcc (Ubuntu 13.3.0-6ubuntu2~24.04.2) 13.3.0
+Ubuntu clang version 18.1.3 (1ubuntu1)
+GNU objdump (GNU Binutils for Ubuntu) 2.42
+Python 3.12.3
+
+### headers
+ring.h: 2 include line(s) removed, 0 line(s) added
+netif.h: 1 include line(s) removed, 0 line(s) added
+
+### cases/h1.py
+== h1_xeniface_stopsharing ==
+scenario             pinned-7b8732c                upstream-e2ae4b0              patched                       
+normal_kernel        ASAN:heap-use-after-free      OK                            OK                            
+normal_user          ASAN:heap-use-after-free      OK                            OK                            
+kernel_revoke_fails  ASAN:heap-use-after-free      ASAN:heap-use-after-free      OK                            
+user_revoke_fails    ASAN:heap-use-after-free      ASAN:heap-use-after-free      OK                            
+all outcomes as expected
+
+### cases/h4a.py
+== h4a_tx_controller_revoke ==
+scenario                       before-revoke                 after-revoke                  
+poll_buffer_revoke_ok          OK                            OK                            
+poll_buffer_revoke_fails       ASAN:heap-use-after-free      OK                            
+poll_packet_revoke_ok          OK                            OK                            
+poll_packet_revoke_fails       ASAN:heap-use-after-free      OK                            
+poll_multipkt_revoke_ok        OK                            OK                            
+poll_multipkt_revoke_fails     ASAN:heap-use-after-free      OK                            
+poll_batch_revoke_ok           OK                            OK                            
+poll_batch_revoke_fails        ASAN:heap-use-after-free      OK                            
+poll_extra_revoke_ok           OK                            OK                            
+poll_extra_revoke_fails        ASAN:heap-use-after-free      OK                            
+tx_disconnect_revoke_ok        OK                            OK                            
+tx_disconnect_revoke_fails     ASAN:heap-use-after-free      OK                            
+ctrl_disconnect_revoke_ok      OK                            OK                            
+ctrl_disconnect_revoke_fails   ASAN:heap-use-after-free      OK                            
+hashkey_revoke_ok              OK                            OK                            
+hashkey_revoke_fails           ASAN:heap-use-after-free      OK                            
+hashkey_respfail_revoke_ok     OK                            OK                            
+hashkey_respfail_revoke_fails  ASAN:heap-use-after-free      OK                            
+hashkey_putfail_revoke_ok      OK                            OK                            
+hashkey_putfail_revoke_fails   ASAN:heap-use-after-free      OK                            
+hashkey_permitfail             OK                            OK                            
+hashkey_allocfail              OK                            OK                            
+hashmap_revoke_ok              OK                            OK                            
+hashmap_revoke_fails           ASAN:heap-use-after-free      OK                            
+hashmap_respfail_revoke_ok     OK                            OK                            
+hashmap_respfail_revoke_fails  ASAN:heap-use-after-free      OK                            
+hashmap_putfail_revoke_ok      OK                            OK                            
+hashmap_putfail_revoke_fails   ASAN:heap-use-after-free      OK                            
+hashmap_permitfail             OK                            OK                            
+hashmap_allocfail              OK                            OK                            
+hashmap_sizefail               OK                            OK                            
+all outcomes as expected
+
+### cases/h4a2.py
+== h4a2_tx_extra_clang_unsigned ==
+scenario                 before-revoke                 after-revoke                  
+poll_extra_revoke_ok     OK                            OK                            
+poll_extra_revoke_fails  ASAN:heap-use-after-free      OK                            
+poll_batch_revoke_ok     OK                            OK                            
+poll_batch_revoke_fails  ASAN:heap-use-after-free      OK                            
+all outcomes as expected
+
+### cases/h4b.py
+== h4b_rx_revoke ==
+scenario                    before-revoke                 after-revoke                  
+empty_revoke_ok             OK                            OK                            
+empty_revoke_fails          ASAN:heap-use-after-free      OK                            
+disconnect_revoke_ok        OK                            OK                            
+disconnect_revoke_fails     ASAN:heap-use-after-free      OK                            
+poll_revoke_ok              OK                            OK                            
+poll_revoke_fails_err_rsp   ASAN:heap-use-after-free      OK                            
+poll_revoke_fails_single    ASAN:heap-use-after-free      OK                            
+poll_revoke_fails_first     ASAN:heap-use-after-free      OK                            
+poll_revoke_fails_last      ASAN:heap-use-after-free      OK                            
+poll_revoke_fails_last_eob  ASAN:heap-use-after-free      OK                            
+all outcomes as expected
+
+### Part A
+xeniface@7b8732c ioctl_gnttab.c, preprocessed (gcc -E -P)
+dbg0-wdk               ->GnttabRevokeForeignAccess( calls: 0   ->GnttabUnmapForeignPages( calls: 1
+dbg-undefined-wdk      ->GnttabRevokeForeignAccess( calls: 0   ->GnttabUnmapForeignPages( calls: 1
+dbg1                   ->GnttabRevokeForeignAccess( calls: 1   ->GnttabUnmapForeignPages( calls: 2
+
+--- GnttabStopSharing loop, DBG=0 (free build)
+        for (ULONG Page = 0; Page < NumberPages; Page++) {
+            do { ; } while (0);
+        }
+--- GnttabStopSharing loop, DBG=1 (checked build)
+        for (ULONG Page = 0; Page < NumberPages; Page++) {
+            do { ((!((((NTSTATUS)((&Fdo->GnttabInterface)->GnttabRevokeForeignAccess((PINTERFACE)(&Fdo->GnttabInterface), Fdo->GnttabCache, 0, Context->Grants[Page]))) >= 0))) ? (__Error("PROJECT" "|" __FUNCTION__ ": ", "ASSERTION FAILED: " "(((NTSTATUS)((&Fdo
+--- IoctlGnttabMapForeignPages fail10, DBG=0
+    MmUnmapIoSpace(Context->KernelVa, Context->NumberPages * PAGE_SIZE);
+fail10:
+    __Error("PROJECT" "|" __FUNCTION__ ": ", "Fail10\n");
+    do { ; } while (0);
+fail9:
+--- IoctlGnttabMapForeignPages fail10, DBG=1
+    MmUnmapIoSpace(Context->KernelVa, Context->NumberPages * PAGE_SIZE);
+fail10:
+    __Error("PROJECT" "|" __FUNCTION__ ": ", "Fail10\n");
+    do { ((!((((NTSTATUS)((&Fdo->GnttabInterface)->GnttabUnmapForeignPages((PINTERFACE)(&Fdo->GnttabInterface), Context->Address))) >= 0))) ? (__Error("PROJECT" "|" __FUNCTION__ ": ", "ASSERTION FAILE
+fail9:
+
+--- machine code of GnttabStopSharing (gcc -O2 -fno-inline): calls through the gnttab interface
+pinned-7b8732c     instructions=39  indirect calls=0
+upstream-e2ae4b0   instructions=64  indirect calls=1
+patched            instructions=92  indirect calls=1
