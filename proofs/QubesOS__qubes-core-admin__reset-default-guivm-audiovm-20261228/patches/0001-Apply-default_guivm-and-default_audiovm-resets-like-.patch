@@ -1,0 +1,59 @@
+From d0ecfaf196256034e751ceeb86293a57d85c2d92 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Mon, 28 Dec 2026 16:02:01 +0000
+Subject: [PATCH 1/2] Apply default_guivm and default_audiovm resets like a set
+
+Resetting default_guivm or default_audiovm (qubes-prefs --default)
+changed the value but skipped what setting it does, because the
+handlers listened only to the set events. Qubes that use the default
+kept their old guivm-* or audiovm-* tag, which qrexec policy can
+match, and running qubes kept the old AudioVM in QubesDB.
+
+Run the same handlers on reset. Unlike default_netvm, these default to
+dom0, not None, so the handler takes the new value from the property.
+---
+ qubes/ext/audio.py | 9 +++++++++
+ qubes/ext/gui.py   | 7 +++++++
+ 2 files changed, 16 insertions(+)
+
+diff --git a/qubes/ext/audio.py b/qubes/ext/audio.py
+index f181e86b..9e1cbbe2 100644
+--- a/qubes/ext/audio.py
++++ b/qubes/ext/audio.py
+@@ -157,6 +157,15 @@ class AUDIO(qubes.ext.Extension):
+                     oldvalue=oldvalue,
+                 )
+ 
++    @qubes.ext.handler("property-reset:default_audiovm", system=True)
++    def on_property_reset_default_audiovm(
++        self, app, event, name, oldvalue=None
++    ):
++        # on reset, newvalue is not given: qubes use the new default
++        self.on_property_set_default_audiovm(
++            app, event, name, app.default_audiovm, oldvalue
++        )
++
+     @qubes.ext.handler("domain-start")
+     def on_domain_start(self, vm, event, **kwargs):
+         # Skip qubes without QubesDB, domain-qdb-create sets their entry
+diff --git a/qubes/ext/gui.py b/qubes/ext/gui.py
+index 0b124a76..0804a1bf 100644
+--- a/qubes/ext/gui.py
++++ b/qubes/ext/gui.py
+@@ -142,6 +142,13 @@ class GUI(qubes.ext.Extension):
+                     oldvalue=oldvalue,
+                 )
+ 
++    @qubes.ext.handler("property-reset:default_guivm", system=True)
++    def on_property_reset_default_guivm(self, app, event, name, oldvalue=None):
++        # on reset, newvalue is not given: qubes use the new default
++        self.on_property_set_default_guivm(
++            app, event, name, app.default_guivm, oldvalue
++        )
++
+     @qubes.ext.handler("property-reset:keyboard_layout")
+     def on_keyboard_reset(self, vm, event, name, oldvalue=None):
+         if not vm.is_running():
+-- 
+2.43.0
+

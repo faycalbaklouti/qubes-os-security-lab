@@ -1,0 +1,64 @@
+From 9b2bad537f559117d4024f0fa57b96beb4562b4b Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Mon, 28 Dec 2026 16:02:01 +0000
+Subject: [PATCH 2/2] tests: cover default_guivm and default_audiovm resets
+
+Check the guivm-* and audiovm-* tags, the system info and the AudioVM
+in QubesDB of a qube that uses the default.
+---
+ qubes/tests/app.py | 32 ++++++++++++++++++++++++++++++++
+ 1 file changed, 32 insertions(+)
+
+diff --git a/qubes/tests/app.py b/qubes/tests/app.py
+index 7a256338..69d0e1bf 100644
+--- a/qubes/tests/app.py
++++ b/qubes/tests/app.py
+@@ -27,6 +27,7 @@ from unittest import mock
+ import lxml.etree
+ 
+ import qubes
++import qubes.api.internal
+ import qubes.events
+ 
+ import qubes.tests
+@@ -1529,6 +1530,37 @@ class TC_90_Qubes(qubes.tests.QubesTestCase):
+ 
+         self.app.default_netvm = None
+ 
++    def test_210_default_guivm_reset(self):
++        self.appvm_alt.guivm = "dom0"
++        self.app.default_guivm = self.appvm_alt
++        self.assertIn("guivm-test-alt-dvm", self.appvm.tags)
++        info = qubes.api.internal.SystemInfoCache.get_system_info(self.app)
++        self.assertEqual(info["domains"]["test-dvm"]["guivm"], "test-alt-dvm")
++
++        del self.app.default_guivm
++
++        self.assertIn("guivm-dom0", self.appvm.tags)
++        self.assertNotIn("guivm-test-alt-dvm", self.appvm.tags)
++        info = qubes.api.internal.SystemInfoCache.get_system_info(self.app)
++        self.assertEqual(info["domains"]["test-dvm"]["guivm"], "dom0")
++        self.assertIn("guivm-dom0", info["domains"]["test-dvm"]["tags"])
++
++    @mock.patch("qubes.vm.qubesvm.QubesVM.untrusted_qdb")
++    def test_211_default_audiovm_reset(self, mock_qdb):
++        self.appvm_alt.audiovm = "dom0"
++        self.app.default_audiovm = self.appvm_alt
++        self.assertIn("audiovm-test-alt-dvm", self.appvm.tags)
++
++        with mock.patch(
++            "qubes.vm.qubesvm.QubesVM.is_running",
++            lambda vm: vm is self.appvm,
++        ):
++            del self.app.default_audiovm
++
++        self.assertIn("audiovm-dom0", self.appvm.tags)
++        self.assertNotIn("audiovm-test-alt-dvm", self.appvm.tags)
++        mock_qdb.write.assert_any_call("/qubes-audio-domain-xid", "0")
++
+     def test_300_preload_default_dispvm(self):
+         """Fire event for new setting from no previous one."""
+         self.appvm.features["preload-dispvm-max"] = "1"
+-- 
+2.43.0
+
