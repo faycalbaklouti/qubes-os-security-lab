@@ -1,0 +1,143 @@
+From c435b1de821be13b4ec0bff69b2350dd38ee184b Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Mon, 28 Dec 2026 13:05:00 +0000
+Subject: [PATCH] Fix use-after-free in Alt+Tab window cycling
+
+When a window goes away while the Alt+Tab list is shown, xfwm4 keeps
+pointers to the freed window and its icon and can crash when it uses
+them. A VM can remove its windows at any time.
+
+Add a patch that clears those pointers or looks the window up again.
+Xfce fixed one of the four bugs in 4.20 (xfce/xfwm4 commit ce9f6e11).
+The other three are still there in 4.21. This package is on xfwm4
+4.18.0.
+
+QubesOS/qubes-issues#6152
+---
+ ...after-free-in-Alt-Tab-window-cycling.patch | 90 +++++++++++++++++++
+ series-debian.conf                            |  1 +
+ xfwm4.spec.in                                 |  1 +
+ 3 files changed, 92 insertions(+)
+ create mode 100644 0010-Fix-use-after-free-in-Alt-Tab-window-cycling.patch
+
+diff --git a/0010-Fix-use-after-free-in-Alt-Tab-window-cycling.patch b/0010-Fix-use-after-free-in-Alt-Tab-window-cycling.patch
+new file mode 100644
+index 0000000..777be32
+--- /dev/null
++++ b/0010-Fix-use-after-free-in-Alt-Tab-window-cycling.patch
+@@ -0,0 +1,90 @@
++From d28eada376c9bf6f9fba35994577a12de8ab8295 Mon Sep 17 00:00:00 2001
++From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
++Date: Mon, 28 Dec 2026 12:30:00 +0000
++Subject: [PATCH] Fix use-after-free in Alt+Tab window cycling
++
++A window can go away while xfwm4 shows the Alt+Tab list.
++clientCycleEventFilter() then calls tabwinRemoveClient(), which leaves
++dangling pointers behind:
++
++- The loop over the icons reads the list node it just freed (xfce/xfwm4
++  commit ce9f6e11, fixed in 4.20.0).
++- tabwin->selected still points to the freed node after the last client
++  goes away. tabwinGetSelected() reads it next (xfce/xfwm4#902).
++- The hovered icon of the list can be the removed button. The next
++  click on the list uses it.
++
++clientCycle() has one more. It keeps the selected client while
++clientCycleFlushEventFilter() runs. That loop passes window removals on
++to the main handler, so xfwm4 can free the client before
++clientCycleActivate() gets it. Remember the window and look the client
++up again.
++---
++ src/cycle.c  | 7 +++++++
++ src/tabwin.c | 9 +++++++++
++ 2 files changed, 16 insertions(+)
++
++diff --git a/src/cycle.c b/src/cycle.c
++index 69a4982..a808d2d 100644
++--- a/src/cycle.c
+++++ b/src/cycle.c
++@@ -465,6 +465,7 @@ clientCycle (Client * c, XfwmEventKey *event)
++     DisplayInfo *display_info;
++     ClientCycleData passdata;
++     GList *client_list, *selected;
+++    Window c_window;
++     int key, modifier;
++ 
++     g_return_if_fail (c != NULL);
++@@ -543,6 +544,7 @@ clientCycle (Client * c, XfwmEventKey *event)
++     updateXserverTime (display_info);
++ 
++     c = tabwinGetSelected (passdata.tabwin);
+++    c_window = (c ? c->window : None);
++     tabwinDestroy (passdata.tabwin);
++     g_free (passdata.tabwin);
++     g_list_free (client_list);
++@@ -558,6 +560,11 @@ clientCycle (Client * c, XfwmEventKey *event)
++ 
++     myScreenUngrabKeyboard (screen_info, myDisplayGetCurrentTime (display_info));
++ 
+++    /* The client may be gone by now, look it up again */
+++    if (c_window != None)
+++    {
+++        c = myScreenGetClientFromWindow (screen_info, c_window, SEARCH_WINDOW);
+++    }
++     if (c)
++     {
++         clientCycleActivate (c);
++diff --git a/src/tabwin.c b/src/tabwin.c
++index 34a117d..35833c4 100644
++--- a/src/tabwin.c
+++++ b/src/tabwin.c
++@@ -985,6 +985,10 @@ tabwinRemoveClient (Tabwin *tabwin, Client *c)
++                 tabwinSelectNext (tabwin);
++             }
++             *tabwin->client_list = g_list_delete_link (*tabwin->client_list, client_list);
+++            if (!*tabwin->client_list)
+++            {
+++                tabwin->selected = NULL;
+++            }
++             break;
++         }
++     }
++@@ -998,8 +1002,13 @@ tabwinRemoveClient (Tabwin *tabwin, Client *c)
++             icon = GTK_WIDGET (widgets->data);
++             if (((Client *) g_object_get_data (G_OBJECT(icon), "client-ptr-val")) == c)
++             {
+++                if (tabwin_widget->hovered == icon)
+++                {
+++                    tabwin_widget->hovered = NULL;
+++                }
++                 gtk_container_remove (GTK_CONTAINER (tabwin_widget->container), icon);
++                 tabwin_widget->widgets = g_list_delete_link (tabwin_widget->widgets, widgets);
+++                break;
++             }
++         }
++     }
++-- 
++2.43.0
++
+diff --git a/series-debian.conf b/series-debian.conf
+index d939154..5e67f55 100644
+--- a/series-debian.conf
++++ b/series-debian.conf
+@@ -7,4 +7,5 @@
+ 0007-Colors-overhaul.patch
+ 0008-Fail-safe-when-displaying-colors.patch
+ 0009-Keep-state-files-only-when-SaveOnExit-is-true.patch
++0010-Fix-use-after-free-in-Alt-Tab-window-cycling.patch
+ 0009-XXX-Reduce-error-trap-leak.patch
+diff --git a/xfwm4.spec.in b/xfwm4.spec.in
+index d71635b..73050ab 100644
+--- a/xfwm4.spec.in
++++ b/xfwm4.spec.in
+@@ -20,6 +20,7 @@ Patch5: 0006-Qubes-decoration-title-colors.patch
+ Patch6: 0007-Colors-overhaul.patch
+ Patch7: 0008-Fail-safe-when-displaying-colors.patch
+ Patch8: 0009-Keep-state-files-only-when-SaveOnExit-is-true.patch
++Patch9: 0010-Fix-use-after-free-in-Alt-Tab-window-cycling.patch
+ 
+ BuildRequires:  make
+ BuildRequires:  gcc-c++
+-- 
+2.43.0
+

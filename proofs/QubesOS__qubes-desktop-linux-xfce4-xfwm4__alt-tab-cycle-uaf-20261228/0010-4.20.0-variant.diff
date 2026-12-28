@@ -1,0 +1,58 @@
+diff --git a/src/cycle.c b/src/cycle.c
+index 69a4982..a808d2d 100644
+--- a/src/cycle.c
++++ b/src/cycle.c
+@@ -465,6 +465,7 @@ clientCycle (Client * c, XfwmEventKey *event)
+     DisplayInfo *display_info;
+     ClientCycleData passdata;
+     GList *client_list, *selected;
++    Window c_window;
+     int key, modifier;
+ 
+     g_return_if_fail (c != NULL);
+@@ -543,6 +544,7 @@ clientCycle (Client * c, XfwmEventKey *event)
+     updateXserverTime (display_info);
+ 
+     c = tabwinGetSelected (passdata.tabwin);
++    c_window = (c ? c->window : None);
+     tabwinDestroy (passdata.tabwin);
+     g_free (passdata.tabwin);
+     g_list_free (client_list);
+@@ -558,6 +560,11 @@ clientCycle (Client * c, XfwmEventKey *event)
+ 
+     myScreenUngrabKeyboard (screen_info, myDisplayGetCurrentTime (display_info));
+ 
++    /* The client may be gone by now, look it up again */
++    if (c_window != None)
++    {
++        c = myScreenGetClientFromWindow (screen_info, c_window, SEARCH_WINDOW);
++    }
+     if (c)
+     {
+         clientCycleActivate (c);
+diff --git a/src/tabwin.c b/src/tabwin.c
+index a5ab85d..35833c4 100644
+--- a/src/tabwin.c
++++ b/src/tabwin.c
+@@ -985,6 +985,10 @@ tabwinRemoveClient (Tabwin *tabwin, Client *c)
+                 tabwinSelectNext (tabwin);
+             }
+             *tabwin->client_list = g_list_delete_link (*tabwin->client_list, client_list);
++            if (!*tabwin->client_list)
++            {
++                tabwin->selected = NULL;
++            }
+             break;
+         }
+     }
+@@ -998,6 +1002,10 @@ tabwinRemoveClient (Tabwin *tabwin, Client *c)
+             icon = GTK_WIDGET (widgets->data);
+             if (((Client *) g_object_get_data (G_OBJECT(icon), "client-ptr-val")) == c)
+             {
++                if (tabwin_widget->hovered == icon)
++                {
++                    tabwin_widget->hovered = NULL;
++                }
+                 gtk_container_remove (GTK_CONTAINER (tabwin_widget->container), icon);
+                 tabwin_widget->widgets = g_list_delete_link (tabwin_widget->widgets, widgets);
+                 break;

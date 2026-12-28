@@ -1,0 +1,46 @@
+xfwm4 4.18.0 (also upstream master) does not always end on SIGTERM.
+
+handleSignal() in src/main.c calls gtk_main_quit() from the signal handler.
+gtk_main_quit() takes the lock of the GLib main context. When SIGTERM arrives
+while the main loop holds that lock, the handler waits for a lock its own
+thread holds. Seen 6 times in the rounds where the run script sent SIGTERM
+(each full round starts about 230 xfwm4 runs): once on the unpatched RPM
+(scenario hovered_destroy), three times in the second final round (patched RPM
+remove_other and remove_selected, patched sanitizer build click_icon), twice in
+the third (patched RPM remove_other, a sanitizer variant cancel). It always
+happened right after a scenario ended and SIGTERM went out. eu-stack of the two
+cases of the third round showed the main thread (the other 37 threads were idle
+llvmpipe workers and the GLib and D-Bus threads):
+
+patched RPM, after scenario remove_other:
+    #0  syscall
+    #1  g_mutex_lock_slowpath
+    #2  g_main_loop_quit
+    #3  handleSignal
+    #4  __restore_rt
+    #5  g_source_ref
+    #6  g_source_iter_next
+    #7  g_main_context_prepare_unlocked
+    #8  g_main_context_iterate_unlocked
+    #9  g_main_loop_run
+    #10 gtk_main
+    #11 main
+
+sanitizer variant, after scenario cancel:
+    #0  syscall
+    #1  g_mutex_lock_slowpath
+    #2  g_main_loop_quit
+    #3  handleSignal
+    #4  __restore_rt
+    #5  __sanitizer_internal_memcpy     (inside free(), called from g_source_remove())
+    ...
+    #16 clientUnframe
+    #17 xfwm4_event_filter
+    ...
+    #26 gtk_main
+    #27 main
+
+The test now ends xfwm4 the way "xfwm4 --replace" does (it takes over the
+WM_S0 manager selection, and xfwm4 leaves from its main loop). No hang was seen
+in the last round (about 230 xfwm4 runs). The stack files of the two cases were
+removed by the next round's cleanup; the text above is what they showed.
