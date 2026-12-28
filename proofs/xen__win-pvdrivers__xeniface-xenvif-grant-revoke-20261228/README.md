@@ -8,7 +8,7 @@ In xenvif, all 17 calls of `RevokeForeignAccess` cast the result to `VOID`. At 1
 
 ## Reports
 
-Each problem went to security@xenproject.org in its own mail on 2026-12-28, with no embargo. The xeniface problem is [QubesOS/qubes-issues#ISSUE_XENIFACE_NUM](https://github.com/QubesOS/qubes-issues/issues/ISSUE_XENIFACE_NUM) in the Qubes tracker. The xenvif problem is [QubesOS/qubes-issues#ISSUE_XENVIF_NUM](https://github.com/QubesOS/qubes-issues/issues/ISSUE_XENVIF_NUM).
+Each problem went to security@xenproject.org in its own mail on 2026-12-28, with no embargo. The xeniface problem is [QubesOS/qubes-issues#11515](https://github.com/QubesOS/qubes-issues/issues/11515) in the Qubes tracker. The xenvif problem is [QubesOS/qubes-issues#11516](https://github.com/QubesOS/qubes-issues/issues/11516).
 
 The patches are in [patches/](patches/) and have no Signed-off-by. They come from an anonymous AI-assisted report, so nobody has certified the Developer's Certificate of Origin. No downstream `qubes-vmm-xen-windows-pvdrivers` PR is open.
 
