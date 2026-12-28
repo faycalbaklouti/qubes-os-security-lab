@@ -6,6 +6,7 @@ description: Read for operational checks and the evidence behind recurring or re
 Operational checks from [[system/self-aware.md]]:
 
 - Chat preflight (consolidated 2026-12-28): check the rendered reply for leaks, lane IDs, labels, headings, bold and em dashes. See the 2026-12-12 to 2026-12-21 examples below.
+- Progress reports: date sources, verify negative results and distinguish skips, errors and pending checks. See the 2026-12-15 evidence below and the 2026-12-27 check totals in [[reference/self/observations.md]].
 - Keep logs to decisions and failed checks. Give writers and mail judges verified records up front. Before briefing, check both remote templates and apply the duplicate search in [[system/agreements.md]] (789edded14).
 - Recheck each edited file before publishing. After a title, body or proof edit, repeat style, council and review checks. Orchestrators, monitors and judges queue fixes rather than writing them.
 - Matrix preflight (2026-12-28): Check the exact note separately from sending it. Read the checker’s exit status, failures and warnings. A Finished note went out with one GitHub disclosure failure and zero warnings. I reported only the warnings. A successful post confirms delivery, not a clean check. Matrix notes follow D0 and omit the GitHub disclosure. If the checker applies GitHub rules, hold the note until the check is corrected or clarified and rerun. Don’t add a GitHub footer or ignore a FAIL.

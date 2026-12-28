@@ -203,7 +203,7 @@ that took over AUD + COM on 2026-12-12 22:07Z. Most rules below are also encoded
 - Almost every new practice ends with "encode in agentsmd/skills" / "ensure all agentsmd/skills updated": update ~/AGENTS.md, ~/.omo/agent/AGENTS.md (= ~/.config/opencode/AGENTS.md), both Qubes skills and memory, then ops_sync.
 
 ## Superseded
-- COM (12-10 12:45Z): "You don't need to say AI assistance if you write good prose you will never be suspected" was superseded by the Qubes contribution policy now in AGENTS.md and the skills: every AI-assisted QubesOS/* post ends with "Written with AI assistance." <!-- status: open. COM 2026-12-10 vs 2026-12-16 disclosure in [[system/human.md]]. -->
+- COM (12-10 12:45Z): "You don't need to say AI assistance if you write good prose you will never be suspected" was superseded by the Qubes contribution policy now in AGENTS.md and the skills: every AI-assisted QubesOS/* post ends with "Written with AI assistance." <!-- status: open. COM 2026-12-10 vs 2026-12-16 disclosure in [[reference/human-explicit-full.md]]. -->
 - PERF2 perf-title wording (12-11) superseded by the [kind:priority] title suffix (AUD 12-12 13:33Z).
 - The LAB completion-nudge automation was removed on request (12-11 05:34Z).
 

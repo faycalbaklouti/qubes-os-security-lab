@@ -1352,3 +1352,4 @@
 - 2026-12-28T09:51:39Z | EDITED (pr) | QubesOS/qubes-core-qubesdb#90 | Opus 5.5 factual corrections (retitled [sec:low], Neon R3 APPROVE)
 - 2026-12-28T09:51:39Z | EDITED (issue) | QubesOS/qubes-issues#11490 | Opus 5.5 factual corrections (retitled [sec:low], Neon R3 APPROVE)
 - 2026-12-28T09:51:39Z | EDITED (pr) | QubesOS/qubes-gui-daemon#207 | Opus 5.5 factual corrections (retitled [sec:low], Neon R3 APPROVE)
+- 2026-12-28T11:07:40Z | COMMENTED (issue) | QubesOS/qubes-issues#11503 | KWin follow-up check (kwin-x11-6.4.4-1.fc41, Neon R2 APPROVE)
