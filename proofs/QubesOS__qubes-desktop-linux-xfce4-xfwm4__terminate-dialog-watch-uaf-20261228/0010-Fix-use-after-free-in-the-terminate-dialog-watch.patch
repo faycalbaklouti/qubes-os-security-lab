@@ -1,0 +1,100 @@
+From df59dc2652938cb409b7b21f40256e31fbba6a47 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Mon, 28 Dec 2026 11:18:54 +0000
+Subject: [PATCH] Fix use-after-free in the terminate dialog watch
+
+When a window does not answer _NET_WM_PING, xfwm4 starts helper-dialog
+and watches the dialog's output pipe with a GLib IO watch that keeps the
+Client pointer. If the window goes away before anyone answers the
+dialog, clientFree() frees the Client and closes the pipe, but the
+watch stays. The next main loop iteration calls terminateProcessIO()
+with the freed Client: it reads dialog_pid and dialog_fd from freed
+memory, calls kill() and close() on those values and writes to the
+freed memory.
+
+Keep the id of the watch in the Client and let terminateCloseDialog()
+remove it together with the pipe and the process. clientFree() calls
+terminateCloseDialog() instead of repeating the kill() and close().
+
+Xfce fixed the same bug in xfwm4 4.21 (xfce/xfwm4 commit 9f2315e6df34,
+issue 822). 4.18.0 and 4.20.0 lack the fix.
+---
+ src/client.c    | 10 ++--------
+ src/client.h    |  1 +
+ src/terminate.c | 13 +++++++++----
+ 3 files changed, 12 insertions(+), 12 deletions(-)
+
+diff --git a/src/client.c b/src/client.c
+index e05e64c..294f81e 100644
+--- a/src/client.c
++++ b/src/client.c
+@@ -61,6 +61,7 @@
+ #include "settings.h"
+ #include "stacking.h"
+ #include "startup_notification.h"
++#include "terminate.h"
+ #include "transients.h"
+ #include "workspaces.h"
+ #include "xsync.h"
+@@ -1548,14 +1549,7 @@ clientFree (Client *c)
+     {
+         XFree (c->class.res_class);
+     }
+-    if (c->dialog_pid)
+-    {
+-        kill (c->dialog_pid, SIGKILL);
+-    }
+-    if (c->dialog_fd >= 0)
+-    {
+-        close (c->dialog_fd);
+-    }
++    terminateCloseDialog (c);
+ 
+     g_free (c);
+ }
+diff --git a/src/client.h b/src/client.h
+index 7f2195a..9293ba4 100644
+--- a/src/client.h
++++ b/src/client.h
+@@ -338,6 +338,7 @@ struct _Client
+     /* Termination dialog */
+     gint dialog_pid;
+     gint dialog_fd;
++    guint dialog_watch_id;
+     /* Timout for asynchronous icon update */
+     guint icon_timeout_id;
+     /* Timout for asynchronous frame update */
+diff --git a/src/terminate.c b/src/terminate.c
+index c1d8ff4..ffc7a5d 100644
+--- a/src/terminate.c
++++ b/src/terminate.c
+@@ -39,6 +39,11 @@ terminateCloseDialog (Client *c)
+ {
+     g_return_if_fail (c != NULL);
+ 
++    if (c->dialog_watch_id)
++    {
++        g_source_remove (c->dialog_watch_id);
++        c->dialog_watch_id = 0;
++    }
+     if (c->dialog_pid)
+     {
+         kill (c->dialog_pid, SIGKILL);
+@@ -143,10 +148,10 @@ terminateShowDialog (Client *c)
+     c->dialog_fd = outpipe;
+ 
+     channel = g_io_channel_unix_new (c->dialog_fd);
+-    g_io_add_watch_full (channel, G_PRIORITY_DEFAULT,
+-                         G_IO_IN | G_IO_HUP | G_IO_ERR | G_IO_NVAL,
+-                         terminateProcessIO,
+-                         (gpointer) c, NULL);
++    c->dialog_watch_id = g_io_add_watch_full (channel, G_PRIORITY_DEFAULT,
++                                              G_IO_IN | G_IO_HUP | G_IO_ERR | G_IO_NVAL,
++                                              terminateProcessIO,
++                                              (gpointer) c, NULL);
+     g_io_channel_unref (channel);
+ 
+     return TRUE;
+-- 
+2.43.0
+

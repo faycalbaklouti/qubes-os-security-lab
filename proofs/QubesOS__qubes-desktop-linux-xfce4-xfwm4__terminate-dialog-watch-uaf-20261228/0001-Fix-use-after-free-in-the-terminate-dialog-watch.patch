@@ -1,0 +1,152 @@
+From 32d0ce06200cfe6044f962913f93312001370b4b Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Mon, 28 Dec 2026 11:19:19 +0000
+Subject: [PATCH] Fix use-after-free in the terminate dialog watch
+
+xfwm4 watches the "window is not responding" dialog with a GLib IO
+watch that keeps a pointer to the Client. When the window goes away
+before the user answers the dialog, the watch outlives the Client and
+runs on freed memory.
+
+Add a patch that removes the watch together with the dialog process
+and pipe in terminateCloseDialog(), which clientFree() now calls.
+Xfce fixed the same bug in 4.21 (xfce/xfwm4 commit 9f2315e6df34).
+This package is on xfwm4 4.18.0.
+---
+ ...r-free-in-the-terminate-dialog-watch.patch | 100 ++++++++++++++++++
+ series-debian.conf                            |   1 +
+ xfwm4.spec.in                                 |   1 +
+ 3 files changed, 102 insertions(+)
+ create mode 100644 0010-Fix-use-after-free-in-the-terminate-dialog-watch.patch
+
+diff --git a/0010-Fix-use-after-free-in-the-terminate-dialog-watch.patch b/0010-Fix-use-after-free-in-the-terminate-dialog-watch.patch
+new file mode 100644
+index 0000000..2d72200
+--- /dev/null
++++ b/0010-Fix-use-after-free-in-the-terminate-dialog-watch.patch
+@@ -0,0 +1,100 @@
++From df59dc2652938cb409b7b21f40256e31fbba6a47 Mon Sep 17 00:00:00 2001
++From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
++Date: Mon, 28 Dec 2026 11:18:54 +0000
++Subject: [PATCH] Fix use-after-free in the terminate dialog watch
++
++When a window does not answer _NET_WM_PING, xfwm4 starts helper-dialog
++and watches the dialog's output pipe with a GLib IO watch that keeps the
++Client pointer. If the window goes away before anyone answers the
++dialog, clientFree() frees the Client and closes the pipe, but the
++watch stays. The next main loop iteration calls terminateProcessIO()
++with the freed Client: it reads dialog_pid and dialog_fd from freed
++memory, calls kill() and close() on those values and writes to the
++freed memory.
++
++Keep the id of the watch in the Client and let terminateCloseDialog()
++remove it together with the pipe and the process. clientFree() calls
++terminateCloseDialog() instead of repeating the kill() and close().
++
++Xfce fixed the same bug in xfwm4 4.21 (xfce/xfwm4 commit 9f2315e6df34,
++issue 822). 4.18.0 and 4.20.0 lack the fix.
++---
++ src/client.c    | 10 ++--------
++ src/client.h    |  1 +
++ src/terminate.c | 13 +++++++++----
++ 3 files changed, 12 insertions(+), 12 deletions(-)
++
++diff --git a/src/client.c b/src/client.c
++index e05e64c..294f81e 100644
++--- a/src/client.c
+++++ b/src/client.c
++@@ -61,6 +61,7 @@
++ #include "settings.h"
++ #include "stacking.h"
++ #include "startup_notification.h"
+++#include "terminate.h"
++ #include "transients.h"
++ #include "workspaces.h"
++ #include "xsync.h"
++@@ -1548,14 +1549,7 @@ clientFree (Client *c)
++     {
++         XFree (c->class.res_class);
++     }
++-    if (c->dialog_pid)
++-    {
++-        kill (c->dialog_pid, SIGKILL);
++-    }
++-    if (c->dialog_fd >= 0)
++-    {
++-        close (c->dialog_fd);
++-    }
+++    terminateCloseDialog (c);
++ 
++     g_free (c);
++ }
++diff --git a/src/client.h b/src/client.h
++index 7f2195a..9293ba4 100644
++--- a/src/client.h
+++++ b/src/client.h
++@@ -338,6 +338,7 @@ struct _Client
++     /* Termination dialog */
++     gint dialog_pid;
++     gint dialog_fd;
+++    guint dialog_watch_id;
++     /* Timout for asynchronous icon update */
++     guint icon_timeout_id;
++     /* Timout for asynchronous frame update */
++diff --git a/src/terminate.c b/src/terminate.c
++index c1d8ff4..ffc7a5d 100644
++--- a/src/terminate.c
+++++ b/src/terminate.c
++@@ -39,6 +39,11 @@ terminateCloseDialog (Client *c)
++ {
++     g_return_if_fail (c != NULL);
++ 
+++    if (c->dialog_watch_id)
+++    {
+++        g_source_remove (c->dialog_watch_id);
+++        c->dialog_watch_id = 0;
+++    }
++     if (c->dialog_pid)
++     {
++         kill (c->dialog_pid, SIGKILL);
++@@ -143,10 +148,10 @@ terminateShowDialog (Client *c)
++     c->dialog_fd = outpipe;
++ 
++     channel = g_io_channel_unix_new (c->dialog_fd);
++-    g_io_add_watch_full (channel, G_PRIORITY_DEFAULT,
++-                         G_IO_IN | G_IO_HUP | G_IO_ERR | G_IO_NVAL,
++-                         terminateProcessIO,
++-                         (gpointer) c, NULL);
+++    c->dialog_watch_id = g_io_add_watch_full (channel, G_PRIORITY_DEFAULT,
+++                                              G_IO_IN | G_IO_HUP | G_IO_ERR | G_IO_NVAL,
+++                                              terminateProcessIO,
+++                                              (gpointer) c, NULL);
++     g_io_channel_unref (channel);
++ 
++     return TRUE;
++-- 
++2.43.0
++
+diff --git a/series-debian.conf b/series-debian.conf
+index d939154..5bada89 100644
+--- a/series-debian.conf
++++ b/series-debian.conf
+@@ -7,4 +7,5 @@
+ 0007-Colors-overhaul.patch
+ 0008-Fail-safe-when-displaying-colors.patch
+ 0009-Keep-state-files-only-when-SaveOnExit-is-true.patch
++0010-Fix-use-after-free-in-the-terminate-dialog-watch.patch
+ 0009-XXX-Reduce-error-trap-leak.patch
+diff --git a/xfwm4.spec.in b/xfwm4.spec.in
+index d71635b..61b8daf 100644
+--- a/xfwm4.spec.in
++++ b/xfwm4.spec.in
+@@ -20,6 +20,7 @@ Patch5: 0006-Qubes-decoration-title-colors.patch
+ Patch6: 0007-Colors-overhaul.patch
+ Patch7: 0008-Fail-safe-when-displaying-colors.patch
+ Patch8: 0009-Keep-state-files-only-when-SaveOnExit-is-true.patch
++Patch9: 0010-Fix-use-after-free-in-the-terminate-dialog-watch.patch
+ 
+ BuildRequires:  make
+ BuildRequires:  gcc-c++
+-- 
+2.43.0
+
