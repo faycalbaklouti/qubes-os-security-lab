@@ -1,0 +1,264 @@
+From 5af77b969986bf3e03af52ba9c1546d624912494 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Mon, 28 Dec 2026 13:32:24 +0000
+Subject: [PATCH 2/2] xside: test which keys qubes-guid reports to a qube
+
+Run the event handlers of xside.c on Xvfb, with the keys pressed through
+XTest, and compare every message that qubes-guid sends to the qube.
+
+The tests check that qubes-guid reports no key typed in another window,
+also under a keyboard grab. A qube that gets the focus gets only the
+modifiers. When the focus leaves the qube, also when the qube destroys
+its window, the qube releases every key. A window manager grabs the
+keyboard during Alt+Tab. That grab releases nothing, even when
+qubes-guid reads its events only after the focus has moved. Docked
+windows follow the same rules through XEMBED.
+---
+ qubesguidaemon/tests/keymap_harness.c      | 120 +++++++++++++++++++++
+ qubesguidaemon/tests/test_keymap_notify.py | 107 ++++++++++++++++++
+ 2 files changed, 227 insertions(+)
+ create mode 100644 qubesguidaemon/tests/keymap_harness.c
+ create mode 100644 qubesguidaemon/tests/test_keymap_notify.py
+
+diff --git a/qubesguidaemon/tests/keymap_harness.c b/qubesguidaemon/tests/keymap_harness.c
+new file mode 100644
+index 0000000..0d0508a
+--- /dev/null
++++ b/qubesguidaemon/tests/keymap_harness.c
+@@ -0,0 +1,120 @@
++/*
++ * Runs the event handlers of gui-daemon/xside.c against a real X server.
++ * Each argument is a command. It prints what qubes-guid sends to the qube
++ * because of it, one line per message. A command that starts with + leaves
++ * its X events unread until the next command without +, like a qubes-guid
++ * that is busy.
++ *   down|up KEYSYM      press or release a key, like the keyboard (XTest)
++ *   focus vm|vm2|other  give the focus to the first or second qube window,
++ *                       or to another client
++ *   grab|ungrab         the other client grabs or releases the keyboard
++ *   xembed in|out       XEMBED_FOCUS_IN or XEMBED_FOCUS_OUT for the first window
++ *   move|destroy        move the first window under the pointer, or destroy it
++ */
++#define main guid_main
++#define real_write_message fake_write_message
++#include "../../gui-daemon/xside.c"
++#undef main
++#include <X11/XKBlib.h>
++#include <X11/extensions/XTest.h>
++
++static Display *dom0;
++static Window other;
++static struct windowdata vm[2];
++
++static const char *key_name(int keycode)
++{
++    const char *name = XKeysymToString(XkbKeycodeToKeysym(dom0, keycode, 0, 0));
++
++    return name ? name : "NoSymbol";
++}
++
++int fake_write_message(libvchan_t *UNUSED(vchan), char *hdr, int UNUSED(size),
++                       char *data, int UNUSED(datasize))
++{
++    struct msg_keypress *key = (struct msg_keypress *) data;
++    struct msg_crossing *crossing = (struct msg_crossing *) data;
++    struct msg_focus *focus = (struct msg_focus *) data;
++
++    switch (((struct msg_hdr *) hdr)->type) {
++    case MSG_KEYMAP_NOTIFY:
++        printf("keymap");
++        for (int kc = 0; kc < 256; kc++)
++            if (data[kc / 8] & (1 << (kc % 8)))
++                printf(" %s", key_name(kc));
++        puts("");
++        break;
++    case MSG_KEYPRESS:
++        printf("%s %s\n", key->type == KeyPress ? "press" : "release", key_name(key->keycode));
++        break;
++    case MSG_CROSSING:
++        printf("%s %d\n", crossing->type == EnterNotify ? "enter" : "leave", crossing->focus);
++        break;
++    case MSG_FOCUS:
++        puts(focus->type == FocusIn ? "focus in" : "focus out");
++    }
++    return 0;
++}
++
++static void run(const char *cmd)
++{
++    char verb[8] = "", arg[16] = "";
++    int unread = *cmd == '+';
++
++    sscanf(cmd + unread, "%7s %15s", verb, arg);
++    if (!strcmp(verb, "down") || !strcmp(verb, "up"))
++        XTestFakeKeyEvent(dom0, XKeysymToKeycode(dom0, XStringToKeysym(arg)), verb[0] == 'd', 0);
++    else if (!strcmp(verb, "focus"))
++        XSetInputFocus(dom0, !strcmp(arg, "other") ? other : vm[!strcmp(arg, "vm2")].local_winid,
++                       RevertToNone, CurrentTime);
++    else if (!strcmp(verb, "xembed")) {
++        XClientMessageEvent msg = {
++            .type = ClientMessage, .window = vm[0].local_winid, .format = 32,
++            .message_type = ghandles.xembed_message,
++            .data.l = {CurrentTime, !strcmp(arg, "in") ? XEMBED_FOCUS_IN : XEMBED_FOCUS_OUT},
++        };
++        XSendEvent(dom0, msg.window, False, NoEventMask, (XEvent *) &msg);
++    } else if (!strcmp(verb, "grab"))
++        XGrabKeyboard(dom0, other, False, GrabModeAsync, GrabModeAsync, CurrentTime);
++    else if (!strcmp(verb, "ungrab"))
++        XUngrabKeyboard(dom0, CurrentTime);
++    else if (!strcmp(verb, "destroy")) {
++        XDestroyWindow(ghandles.display, vm[0].local_winid);
++        list_remove(list_lookup(ghandles.wid2windowdata, vm[0].local_winid));
++    } else if (!strcmp(verb, "move"))
++        XMoveWindow(ghandles.display, vm[0].local_winid, 90, 90);
++    XSync(dom0, False);
++    XSync(ghandles.display, False);
++    while (!unread && XPending(ghandles.display))
++        process_xevent(&ghandles);
++}
++
++int main(int argc, char **argv)
++{
++    load_default_config_values(&ghandles);
++    ghandles.display = XOpenDisplay(NULL);
++    dom0 = XOpenDisplay(NULL);
++    ghandles.root_win = DefaultRootWindow(ghandles.display);
++    XStringListToTextProperty((char *[]){"test"}, 1, &ghandles.hostname);
++    intern_global_atoms(&ghandles);
++    get_frame_gc(&ghandles, "red");
++    ghandles.wid2windowdata = list_new();
++    other = XCreateSimpleWindow(ghandles.display, ghandles.root_win, 0, 0, 200, 200, 0, 0, 0);
++    XMapWindow(ghandles.display, other);
++    for (int i = 0; i < 2; i++) {
++        vm[i] = (struct windowdata) {
++            .x = 500 + 200 * i, .y = 500, .width = 40, .height = 40,
++            .is_mapped = 1, .override_redirect = 1,
++            .shmseg = QUBES_NO_SHM_SEGMENT, .remote_winid = i + 1,
++        };
++        vm[i].local_winid = mkwindow(&ghandles, &vm[i]);
++        list_insert(ghandles.wid2windowdata, vm[i].local_winid, &vm[i]);
++        XMapWindow(ghandles.display, vm[i].local_winid);
++    }
++    XSync(ghandles.display, False);
++    XSetInputFocus(dom0, other, RevertToNone, CurrentTime);
++    XTestFakeMotionEvent(dom0, -1, 100, 100, 0);
++    for (int i = 1; i < argc; i++)
++        run(argv[i]);
++    return 0;
++}
+diff --git a/qubesguidaemon/tests/test_keymap_notify.py b/qubesguidaemon/tests/test_keymap_notify.py
+new file mode 100644
+index 0000000..89f21a8
+--- /dev/null
++++ b/qubesguidaemon/tests/test_keymap_notify.py
+@@ -0,0 +1,107 @@
++# -*- encoding: utf-8 -*-
++#
++# The Qubes OS Project, http://www.qubes-os.org
++#
++# This program is free software; you can redistribute it and/or modify
++# it under the terms of the GNU General Public License as published by
++# the Free Software Foundation; either version 2 of the License, or
++# (at your option) any later version.
++#
++# This program is distributed in the hope that it will be useful,
++# but WITHOUT ANY WARRANTY; without even the implied warranty of
++# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++# GNU General Public License for more details.
++#
++# You should have received a copy of the GNU General Public License along
++# with this program; if not, see <http://www.gnu.org/licenses/>.
++
++"""Tests for the key state that qubes-guid sends to a qube"""
++
++import os
++import shutil
++import subprocess
++import tempfile
++import unittest
++
++ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..")
++PKGS = (
++    "x11 x11-xcb xcb xcb-shm xcb-aux glib-2.0 libpng libnotify libconfig xtst"
++).split()
++PKGS.append(os.environ.get("VCHAN_PKG", "vchan"))
++SOURCES = (
++    "qubesguidaemon/tests/keymap_harness.c gui-daemon/png.c "
++    "gui-daemon/trayicon.c gui-common/double-buffer.c "
++    "gui-common/txrx-vchan.c gui-common/error.c common/list.c"
++).split()
++
++
++@unittest.skipUnless(
++    all(map(shutil.which, ["xvfb-run", "gcc", "pkg-config"])),
++    "needs xvfb-run, gcc and pkg-config",
++)
++class TestKeymapNotify(unittest.TestCase):
++    @classmethod
++    def setUpClass(cls):
++        try:
++            libs = subprocess.check_output(
++                ["pkg-config", "--cflags", "--libs", *PKGS], text=True
++            )
++        except subprocess.CalledProcessError as err:
++            raise unittest.SkipTest(str(err))
++        cls.harness = os.path.join(tempfile.mkdtemp(), "keymap_harness")
++        cls.addClassCleanup(shutil.rmtree, os.path.dirname(cls.harness))
++        # CFLAGS="-fsanitize=address,undefined -fno-sanitize-recover=all" runs
++        # the handlers under the sanitizers
++        subprocess.check_call(
++            ["gcc", "-g", "-D_GNU_SOURCE", "-I" + ROOT + "/include"]
++            + os.environ.get("CFLAGS", "").split()
++            + ["-o", cls.harness]
++            + [os.path.join(ROOT, source) for source in SOURCES]
++            + libs.split()
++            + ["-lqubes-pure", "-lm"]
++        )
++
++    def assert_sent(self, commands, expected):
++        out = subprocess.check_output(
++            ["xvfb-run", "-a", self.harness, *commands.split(", ")],
++            text=True,
++            timeout=60,
++            env=dict(os.environ, ASAN_OPTIONS="detect_leaks=0"),
++        )
++        self.assertEqual(out.splitlines(), expected.split(", "))
++
++    def test_000_unfocused_enter_sends_no_keys(self):
++        self.assert_sent("down s, down e, down c, move", "enter 0")
++
++    def test_001_grabbed_keyboard_sends_no_keys(self):
++        self.assert_sent(
++            "focus vm, grab, down s, down e, down c, move, focus vm2, ungrab, "
++            "focus other",
++            "keymap, focus in, enter 1, focus out, focus in, focus out, keymap",
++        )
++
++    def test_002_modifiers_follow_the_focus_and_keys_are_released_on_loss(self):
++        self.assert_sent(
++            "down Shift_L, down s, focus vm, down x, focus vm2, focus other, "
++            "up x, down x, move",
++            "keymap Shift_L, focus in, press x, focus out, keymap Shift_L, "
++            "focus in, focus out, keymap, enter 0",
++        )
++
++    def test_003_destroyed_focus_window_releases_keys(self):
++        self.assert_sent(
++            "down Control_L, focus vm, destroy",
++            "keymap Control_L, focus in, keymap",
++        )
++
++    def test_004_xembed_focus_follows_the_same_rules(self):
++        self.assert_sent(
++            "down Shift_L, down s, xembed in, xembed out",
++            "keymap Shift_L, focus in, keymap",
++        )
++
++    def test_005_release_once_after_focus_out_when_events_are_read_late(self):
++        self.assert_sent(
++            "focus vm, down Alt_L, +grab, +up Alt_L, +ungrab, focus other",
++            "keymap, focus in, press Alt_L, focus out, keymap",
++        )
+-- 
+2.43.0
+
