@@ -1299,3 +1299,8 @@
 - 2026-12-28T03:10:23Z | pr-ready | QubesOS/qubes-core-admin-client#578 | marked ready for review after live Qubes OS 4.3.2 dom0 proof | proof d60f1fd89997
 - 2026-12-28T03:40:36Z | pr-ready | QubesOS/qubes-core-admin#1070 | marked ready for review after live Qubes OS 4.3.2 dom0 proof | proof 152071c9a887
 - 2026-12-28T03:50:43Z | pr-body-edit | QubesOS/qubes-core-admin-addon-whonix#34 | added live Qubes OS 4.3.2 admin-permission dom0 proof (stays draft pending R4.4/features-request live test) | proof c436435e6d0b
+- 2026-12-28T04:38:09Z | pr-ready | QubesOS/qubes-core-qrexec#272 | marked ready for review after live Qubes OS 4.3.2 dom0 proof | proof 4e71dcefe5df
+- 2026-12-28T05:43:09Z | issue | QubesOS/qubes-issues#11502 | Kicksecure tags and features can be set by untrusted qubes and templates [sec:mid] | proof 823cb7a716cf
+- 2026-12-28T05:43:09Z | pr | QubesOS/qubes-core-admin-addon-kicksecure#5 | Protect Kicksecure tags and features [sec:mid] | draft, signed c122f26b701e/4e96b843372f, proof 823cb7a716cf
+- 2026-12-28 05:47 UTC (posted manually by the user, own GitHub client) opened https://github.com/QubesOS/qubes-core-admin-addon-kicksecure/pull/5
+- 2026-12-28 05:47 UTC (posted manually by the user, own GitHub client) opened https://github.com/QubesOS/qubes-issues/issues/11502
