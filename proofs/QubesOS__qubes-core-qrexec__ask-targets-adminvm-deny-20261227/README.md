@@ -106,9 +106,9 @@ The other test covers the compat-4.0 implicit deny with a user ask rule. Each of
 - `pylint qrexec/policy/parser.py` rates 10.00/10.
 - `mypy` reports the same 13 pre-existing errors on base and HEAD.
 - Applying both patches onto a fresh clone at the base commit with `git am` reproduces both commit trees listed in Setup.
-- An independent cross-family review replayed both patches, re-ran the base-with-tests, HEAD, and reverted-fix test checks, and confirmed the verdict `SHIP`.
-
-Not run: a live Qubes OS ask prompt run in a real dom0 or GuiVM. The PR stays a draft until one passes.
+- An independent cross-family review replayed both patches with matching trees. It re-ran the base-with-tests, HEAD, and reverted-fix test checks, and confirmed the fix and tests pass.
+- A live run on Qubes OS 4.3.2 dom0 with `qubes-core-qrexec-4.3.15-1.fc41.x86_64` showed `dom0` in the ask target list on the stock package and stripped from it once Commit 1's hunk was applied. See [Live Qubes OS 4.3.2 verification](#live-qubes-os-432-verification) for the exact scope and trace.
+- Upstream GitLab CI passed.
 
 ## Observed output
 
@@ -146,10 +146,34 @@ $ cd /tmp/qubes-core-qrexec-head && mypy qrexec/policy/parser.py qrexec/tests/po
 Found 13 errors in 2 files (checked 2 source files)
 ```
 
+## Live Qubes OS 4.3.2 verification
+
+A live run on Qubes OS 4.3.2 dom0 with `qubes-core-qrexec-4.3.15-1.fc41.x86_64` used the installed package. It loaded the real policy files, including the compat-4.0 directive, through `FilePolicy()` and live `qubesd` system info. On the stock package `dom0` was present in the ask target list for each deny and ask combination. The hunk from Commit 1 was then applied directly to the installed parser and the ask target resolution was checked again. The dom0 entry was gone from the prompt list. The two cases where dom0 was the only target raised `AccessDenied`. The allowed dom0 control and the `qubes.NotifyUpdates` call still resolved to a dom0 target. The temporary policy was removed and the pristine parser was restored, SHA-256 `15d9cecb504900114af68238cafdd87b506dd9f16862da8a6944967efac35e3e`.
+
+This run applied the hunk directly to the installed file and checked the ask target resolution directly. It did not rebuild the RPM, boot `origin/main` live, or exercise a prompt in a running GuiVM.
+
+```text
+=== BEFORE (stock qubes-core-qrexec-4.3.15-1.fc41) ===
+  adminvm_deny_vs_star_ask: type=AskResolution dom0_in_targets=True n_targets=20
+  adminvm_deny_vs_target_dom0: type=AskResolution dom0_in_targets=True n_targets=1
+  dom0_deny_vs_adminvm_ask: type=AskResolution dom0_in_targets=True n_targets=1
+  allowed_dom0_ctrl: type=AskResolution dom0_in_targets=True n_targets=1
+  normal_notifyupdates: type=AllowResolution target=dom0
+WARNING:root:warning: !compat-4.0 directive in file /etc/qubes/policy.d/35-compat.policy line 16 is transitional and will be deprecated
+=== AFTER (Commit 1 hunk applied to live dom0 parser.py) ===
+  adminvm_deny_vs_star_ask: type=AskResolution dom0_in_targets=False n_targets=19
+  adminvm_deny_vs_target_dom0: AccessDenied (policy define 'ask' action at /etc/qubes/policy.d/09-live-ask-adminvm.policy:4 but no target is available to choose from)
+  dom0_deny_vs_adminvm_ask: AccessDenied (policy define 'ask' action at /etc/qubes/policy.d/09-live-ask-adminvm.policy:8 but no target is available to choose from)
+  allowed_dom0_ctrl: type=AskResolution dom0_in_targets=True n_targets=1
+  normal_notifyupdates: type=AllowResolution target=dom0
+RESTORED_PRISTINE_SHA: 15d9cecb504900114af68238cafdd87b506dd9f16862da8a6944967efac35e3e
+```
+
 <details><summary>Files</summary>
 
 - `0001-policy-normalize-dom0-targets-before-ask-rule-subtra.patch`: Commit 1, the production fix.
 - `0002-tests-cover-dom0-alias-deny-rules-in-ask-prompts.patch`: Commit 2, the regression tests.
+- `live-qubes-4.3.2.log`: live Qubes OS 4.3.2 dom0 before/after trace.
 - `review-r2-gemini-neon.md`: independent cross-family code review.
 
 </details>

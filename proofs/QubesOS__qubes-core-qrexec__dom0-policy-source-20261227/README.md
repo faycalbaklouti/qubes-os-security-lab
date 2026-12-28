@@ -61,9 +61,9 @@ The fix is in Commit 1. It adds the missing two lines to the dom0 branch so that
 - With Commit 1 alone, the policy and tools suites (without `qrexec_policy_daemon.py`) pass 174 tests and skip 6. The 6 skipped are async policy cache tests that need `pytest-asyncio`, which this host lacks.
 - At HEAD, the same suites give 175 passed and 6 skipped, and the new test passes.
 - `black -l80 --check qrexec` leaves 43 files unchanged on black 26.12.0. `pylint qrexec` reports the same two pre-existing messages as the base and none new.
-- An independent review replayed both patches with matching trees and ran the three arms. It also compiled the C response parser with ASan and UBSan, and checked every RemoteVM to dom0 target, redirect and ask variant.
-
-Not run: a live Qubes OS 4.3.2 RemoteVM end-to-end test. The PR stays a draft until one passes.
+- An independent review replayed both patches with matching trees and re-ran the base-with-tests, commit-1, and HEAD test checks. It also compiled the C response parser with ASan and UBSan, and checked every RemoteVM to dom0 target, redirect and ask variant.
+- A live run on Qubes OS 4.3.2 dom0 with `qubes-core-qrexec-4.3.15-1.fc41.x86_64` showed the missing `policy_source` line on the stock package and the correct line once Commit 1's hunk was applied. See [Live Qubes OS 4.3.2 verification](#live-qubes-os-432-verification) for the exact scope and trace.
+- Upstream GitLab CI passed.
 
 ## Observed output
 
@@ -129,10 +129,29 @@ qrexec/tools/qubes_policy_admin.py:38:18: W1508: os.environ.get default type is 
 Your code has been rated at 9.99/10 (previous run: 9.99/10, +0.00) -- below fail-under threshold (10)
 ```
 
+## Live Qubes OS 4.3.2 verification
+
+A live run on Qubes OS 4.3.2 dom0 with `qubes-core-qrexec-4.3.15-1.fc41.x86_64` created a temporary RemoteVM behind a relay qube. It queried the running `qubes-qrexec-policy-daemon` over `/var/run/qubes/policy.sock`. On the stock package the dom0 allow response carried no `policy_source` line. After Commit 1's hunk was applied directly to the installed `qrexec/policy/parser.py` and the daemon was restarted, the response carried `policy_source=live-rem273`. A control call to a regular qube already carried `policy_source=live-rem273` and a dom0 call without a requested source kept its response unchanged. The temporary VM and policy were removed and the pristine `parser.py` restored, SHA-256 `15d9cecb504900114af68238cafdd87b506dd9f16862da8a6944967efac35e3e`.
+
+This run applied the hunk directly to the installed file. It did not rebuild the RPM or boot `origin/main` live.
+
+```text
+=== BEFORE (stock qubes-core-qrexec-4.3.15-1.fc41) ===
+  remote_to_dom0: user=DEFAULT | result=allow | target=dom0 | autostart=True | requested_target=dom0
+  remote_to_vm_ctrl: user=DEFAULT | result=allow | target=personal | target_uuid=uuid:36f09d6c-e60b-4ea8-8839-927d40591196 | autostart=True | requested_target=personal | policy_source=live-rem273
+  normal_notifyupdates: user=DEFAULT | result=allow | target=dom0 | autostart=True | requested_target=dom0
+=== AFTER (Commit 1 hunk applied to live qubes-qrexec-policy-daemon) ===
+  remote_to_dom0: user=DEFAULT | result=allow | target=dom0 | autostart=True | requested_target=dom0 | policy_source=live-rem273
+  remote_to_vm_ctrl: user=DEFAULT | result=allow | target=personal | target_uuid=uuid:36f09d6c-e60b-4ea8-8839-927d40591196 | autostart=True | requested_target=personal | policy_source=live-rem273
+  normal_notifyupdates: user=DEFAULT | result=allow | target=dom0 | autostart=True | requested_target=dom0
+RESTORED_PRISTINE_SHA: 15d9cecb504900114af68238cafdd87b506dd9f16862da8a6944967efac35e3e
+```
+
 <details><summary>Files</summary>
 
 - `0001-policy-include-policy_source-in-dom0-allow-resolutio.patch`: Commit 1, the production fix.
 - `0002-tests-cover-policy_source-for-RemoteVM-to-dom0-calls.patch`: Commit 2, the regression tests.
+- `live-qubes-4.3.2.log`: live Qubes OS 4.3.2 dom0 before/after trace.
 - `review-gemini-neon.md`: independent cross-family code review.
 
 </details>
@@ -150,4 +169,4 @@ Your code has been rated at 9.99/10 (previous run: 9.99/10, +0.00) -- below fail
 
 </details>
 
-Written with AI assistance: Gemini 4 Carbon and Gemini 4 Neon found the issue, and Gemini 4 Neon triaged, verified and reviewed it. Claude Sonnet 5.6 wrote the code, tests and this text, and no step was checked by hand.
+Written with AI assistance: Gemini 4 Carbon and Gemini 4 Neon found, triaged, verified and reviewed the issue, Claude Sonnet 5.6 wrote the code, tests and this text, and no step was checked by hand.

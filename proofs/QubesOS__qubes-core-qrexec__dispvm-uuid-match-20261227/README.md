@@ -108,8 +108,8 @@ Each subtest checks `find_matching_rule` against the expected rule before `evalu
 - `git apply` of both patches onto a fresh clone at the base commit reproduces the final tree `16cfb843f3b1696a9c6ea7413064d81637ae468a`.
 - Replaying both patches on a fresh clone at the base commit produces trees `738a3033cbe7` and `16cfb843f3b1`.
 - An independent cross-family review replayed both patches with `git am` and matched both commit trees. It checked the 24-case comparison matrix and confirmed the fix and tests pass.
-
-Not run: a live Qubes OS dom0 policy check. The PR stays a draft until one passes.
+- A live run on Qubes OS 4.3.2 dom0 with `qubes-core-qrexec-4.3.15-1.fc41.x86_64` showed the deny rule skipped on the stock package and the call denied once Commit 1's hunk was applied. See [Live Qubes OS 4.3.2 verification](#live-qubes-os-432-verification) for the exact scope and trace.
+- Upstream GitLab CI passed.
 
 ## Observed output
 
@@ -170,10 +170,33 @@ $ cd /tmp/qrexec-dispvm-uuid-check-20261227/head && mypy qrexec 2>&1 | tail -1
 Found 42 errors in 9 files (checked 22 source files)
 ```
 
+## Live Qubes OS 4.3.2 verification
+
+A live run on Qubes OS 4.3.2 dom0 with `qubes-core-qrexec-4.3.15-1.fc41.x86_64` used the installed package. It queried the running policy daemon over the policy socket. The call came from sys-firewall to a bare disposable target. The temporary deny rule for the default disposable template's UUID sat above the shipped allow rule for any source and any disposable target. On the stock package the call resolved to `result=allow` with `target=@dispvm:default-dvm`. The hunk from Commit 1 was then applied directly to the installed parser and the daemon was restarted. The call resolved to `result=deny`. An ask match also returns `result=deny` because `policy.EvalSimple` treats ask as deny. A deny on a different UUID and the `qubes.NotifyUpdates` call stayed `result=allow`. The temporary policy was removed and the pristine parser was restored, SHA-256 `15d9cecb504900114af68238cafdd87b506dd9f16862da8a6944967efac35e3e`.
+
+This run applied the hunk directly to the installed file. It did not rebuild the RPM or boot `origin/main` live.
+
+```text
+=== BEFORE (stock qubes-core-qrexec-4.3.15-1.fc41) ===
+  deny_match_full: user=DEFAULT | result=allow | target=@dispvm:default-dvm | target_uuid=@dispvm:uuid:9b573ec1-2b09-4d00-b24a-3ec237306359 | autostart=True | requested_target=@dispvm
+  deny_match_eval: result=allow
+  ask_match_eval: result=allow
+  mismatch_ctrl_full: user=DEFAULT | result=allow | target=@dispvm:default-dvm | target_uuid=@dispvm:uuid:9b573ec1-2b09-4d00-b24a-3ec237306359 | autostart=True | requested_target=@dispvm
+  normal_notifyupdates: user=DEFAULT | result=allow | target=dom0 | autostart=True | requested_target=dom0
+=== AFTER (Commit 1 hunk applied to live qubes-qrexec-policy-daemon) ===
+  deny_match_full: result=deny
+  deny_match_eval: result=deny
+  ask_match_eval: result=deny
+  mismatch_ctrl_full: user=DEFAULT | result=allow | target=@dispvm:default-dvm | target_uuid=@dispvm:uuid:9b573ec1-2b09-4d00-b24a-3ec237306359 | autostart=True | requested_target=@dispvm
+  normal_notifyupdates: user=DEFAULT | result=allow | target=dom0 | autostart=True | requested_target=dom0
+RESTORED_PRISTINE_SHA: 15d9cecb504900114af68238cafdd87b506dd9f16862da8a6944967efac35e3e
+```
+
 <details><summary>Files</summary>
 
 - `0001-policy-match-dispvm-uuid-rules-against-dispvm-target.patch`: Commit 1, the production fix.
 - `0002-tests-cover-dispvm-uuid-rules-matching-dispvm-target.patch`: Commit 2, the regression tests.
+- `live-qubes-4.3.2.log`: live Qubes OS 4.3.2 dom0 before/after trace.
 - `review-r2-gemini-neon.md`: independent cross-family code review.
 
 </details>
