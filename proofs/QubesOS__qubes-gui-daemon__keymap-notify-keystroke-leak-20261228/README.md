@@ -4,7 +4,7 @@ Finding: a compromised qube can read which keys the user types in other qubes or
 
 Security grounds: the attacker is a compromised qube with a GUI agent, which can map and move windows like any qube. The boundary is the GUI isolation between qubes and dom0, where a qube should not see what the user types elsewhere. The precondition is a window of the qube under a stationary pointer while the user types, and nothing else. Shown: the keycodes of typed keys reaching an unfocused qube on a live system, and their absence with the patched `qubes-guid`. Not shown: typing in dom0 (the code reads the same X server and doesn't tell the two apart), a captured password, and a decoder from keycodes to letters. A keycode names a physical key. On the test system the keycodes are 39 for s, 26 for e, 54 for c, 27 for r, 28 for t and 50 for Shift.
 
-Fix: [QubesOS/qubes-gui-daemon#PR_NUM](https://github.com/QubesOS/qubes-gui-daemon/pull/PR_NUM), for [QubesOS/qubes-issues#ISSUE_NUM](https://github.com/QubesOS/qubes-issues/issues/ISSUE_NUM). A search of both repositories before filing found no earlier report of this.
+Fix: [QubesOS/qubes-gui-daemon#209](https://github.com/QubesOS/qubes-gui-daemon/pull/209), for [QubesOS/qubes-issues#11508](https://github.com/QubesOS/qubes-issues/issues/11508). A search of both repositories before filing found no earlier report of this.
 
 | Item | Value |
 | --- | --- |
