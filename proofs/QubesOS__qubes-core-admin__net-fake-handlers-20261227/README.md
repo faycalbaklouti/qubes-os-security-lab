@@ -1,31 +1,51 @@
 # QubesOS/qubes-core-admin: net.fake-* address override validation never runs
 
-Setting a qube's override IP address, gateway, or netmask through the Admin API stores the value without validation, because the handlers that check it listen for events qubesd never emits. On unmodified Qubes OS 4.3.2 (qubes-core-dom0 4.3.51-1.fc41), `qvm-features test-vm net.fake-ip '10.137.0.22}accept;#'` exits 0 and becomes the qube's `visible_ip`. The validation was added in 2021 (commit `d95b42df`, QSB-066) and has not run since. The pull request is [QubesOS/qubes-core-admin#1070](https://github.com/QubesOS/qubes-core-admin/pull/1070) for [QubesOS/qubes-issues#11492](https://github.com/QubesOS/qubes-issues/issues/11492).
+An attacker controlling a management qube or a delegated Admin API caller with feature-set access can store a malformed override address, gateway, or netmask for a qube. The handlers that check these values listen for events qubesd never emits, so the Admin API stores them without validation. I reproduced this on unmodified Qubes OS 4.3.2 (qubes-core-dom0 4.3.51-1.fc41), where `qvm-features test-vm net.fake-ip '10.137.0.22}accept;#'` exits 0 and becomes the qube's `visible_ip`. The validation that QSB-066 added in 2021 (commit `d95b42df`) has not run since. The pull request is [QubesOS/qubes-core-admin#1070](https://github.com/QubesOS/qubes-core-admin/pull/1070) for [QubesOS/qubes-issues#11492](https://github.com/QubesOS/qubes-issues/issues/11492).
 
 ## Result
 
-| Check on unmodified Qubes OS 4.3.2 dom0 | Result |
-|---|---|
-| set `net.fake-ip` to `10.137.0.22}accept;#` | exit 0, value stored |
-| read `visible_ip` back | `10.137.0.22}accept;#` |
-| set `net.fake-gateway` to `bad;gw` | exit 0, value stored |
-| set `net.fake-netmask` to `bad;nm` | exit 0, value stored |
+| Check on live Qubes OS 4.3.2 dom0 | Before | After |
+|---|---|---|
+| set `net.fake-ip` to `10.0.0.1; id` | exit 0, stored, `visible_ip` returned it | exit 1, `Invalid net.fake-ip value` |
+| set `net.fake-gateway` to `not-an-ip` | exit 0, stored | exit 1, `Invalid net.fake-gateway value` |
+| set `net.fake-netmask` to `99` and `25` | exit 0, stored | exit 1, `Invalid netmask value` |
+| set valid `10.137.0.250`, `10.137.0.1`, `24`, `255.255.255.0`, an empty value, and delete with `-D` | not run | exit 0, `visible_ip` updated |
 
-The patched side was not run live in dom0. The live run timed out (exit 124) while applying the patch. The fix is proven by the unit tests below, and the live BEFORE run above stands on its own.
+## Live Qubes OS 4.3.2 verification
 
-<details><summary>Unmodified Qubes OS 4.3.2 dom0 BEFORE trace</summary>
+On a live Qubes OS 4.3.2 dom0 (qubes-core-dom0 4.3.51-1.fc41), I tested the `untrusted` qube through the live qubesd. Before the fix, all four invalid values were accepted and `visible_ip` exposed the stored string. After applying the hunk from 009cfa76 to the installed network mixin and restarting qubesd, all four failed with exit code 1 and the stored value stayed unchanged. A valid address, gateway, CIDR netmask, and dotted netmask, an empty value, and `-D` deletion all succeeded and updated `visible_ip`.
 
-From `live-qubes-4.3.2-before.log`:
+The hunk was applied directly to the installed 4.3.51 code. The RPM was not rebuilt, and the branch was not booted live. The pristine file `9ab6c00948a2b180744fc4ab1ffae5fad526e03e3db43537d11aaec3168374e5` was restored afterwards, and qubesd was active with the qube clean.
+
+<details><summary>Live Qubes OS 4.3.2 dom0 before/after trace (decisive lines)</summary>
+
+From `live-qubes-4.3.2.log`:
 
 ```text
-Qubes release 4.3.2 (R4.3)
-qubes-core-dom0-4.3.51-1.fc41.noarch
-DOM0_KSM=0
-=== STEP 1: BEFORE (unmodified Qubes OS 4.3.2 qubesd) ===
-BEFORE_IP_RC=0
-BEFORE_VISIBLE_IP=10.137.0.22}accept;#
-BEFORE_GW_RC=0
-BEFORE_NM_RC=0
+RPM: qubes-core-dom0-4.3.51-1.fc41.noarch
+PRISTINE_SHA: 9ab6c00948a2b180744fc4ab1ffae5fad526e03e3db43537d11aaec3168374e5
+=== BEFORE (stock qubes-core-dom0-4.3.51-1.fc41) ===
+  [bad_fake_ip] rc=0 | <accepted>
+  [bad_fake_gw] rc=0 | <accepted>
+  [bad_fake_nm_99] rc=0 | <accepted>
+  [bad_fake_nm_25] rc=0 | <accepted>
+  stored net.fake-ip='10.0.0.1; id' | visible_ip='10.0.0.1; id'
+=== AFTER (Commit 1 hunk applied to live qubesd qubes/vm/mix/net.py) ===
+  [bad_fake_ip] rc=1 | qvm-features: error: Invalid net.fake-ip value: '10.0.0.1; id'
+  [bad_fake_gw] rc=1 | qvm-features: error: Invalid net.fake-gateway value: 'not-an-ip'
+  [bad_fake_nm_99] rc=1 | qvm-features: error: Invalid netmask value
+  [bad_fake_nm_25] rc=1 | qvm-features: error: Invalid netmask value
+  [ok_fake_ip] rc=0 | <accepted>
+  [ok_fake_gw] rc=0 | <accepted>
+  [ok_fake_nm_cidr] rc=0 | <accepted>
+  [ok_fake_nm_dotted] rc=0 | <accepted>
+  visible_ip_after_valid_set='10.137.0.250'
+  [ok_clear_empty] rc=0 | <accepted>
+  [ok_del_fake_ip] rc=0 | <accepted> | visible_ip_after_del=''
+=== RESTORE ===
+RESTORED_PRISTINE_SHA: 9ab6c00948a2b180744fc4ab1ffae5fad526e03e3db43537d11aaec3168374e5
+QUBESD_STATUS: active
+UNTRUSTED_FAKE_FEATURES: CLEAN
 ```
 
 </details>
@@ -80,7 +100,7 @@ applied cleanly on 8e45f31d198d5e70a991e77ab38395ea60424ada, trees 6e8ad5dc and 
 
 ## Not covered
 
-- A live patched dom0 run, which timed out while applying the patch (exit 124). The BEFORE run above completed on the unmodified package.
+- Rebuilding and installing the RPM from the branch, and booting `origin/main` with the fix. The live run applied the hunk to the installed 4.3.51 package.
 - A release4.3 backport. The same dead handlers exist there (version 4.3.56).
 
 ## Files
@@ -90,7 +110,7 @@ applied cleanly on 8e45f31d198d5e70a991e77ab38395ea60424ada, trees 6e8ad5dc and 
 ```text
 0001-Fix-validation-of-net.fake-features.patch  the production fix commit
 0002-tests-validate-net.fake-feature-handlers.patch  the test commit
-live-qubes-4.3.2-before.log  the unmodified Qubes OS 4.3.2 dom0 BEFORE run, which timed out while applying the patch
+live-qubes-4.3.2.log  the live Qubes OS 4.3.2 dom0 before/after run
 review-r3-gemini-neon.md  the cross-family review record for the final commits
 ```
 
@@ -112,4 +132,4 @@ Review record: `review-r3-gemini-neon.md`.
 
 </details>
 
-Written with AI assistance: patch and page by Claude Sonnet 5.6, review by Gemini 4 Neon, not checked by hand.
+Written with AI assistance: patch, page, and live dom0 run by Claude Sonnet 5.6, review by Gemini 4 Neon, not checked by hand.
