@@ -1,0 +1,51 @@
+From 8dcc0ebeb0e96b083ab7c0a0fa8f6bf0b53e7ee2 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 23:16:14 +0000
+Subject: [PATCH 1/2] policy: match @dispvm:uuid rules against @dispvm targets
+
+DispVMTemplate.match() compared the full @dispvm:uuid:<uuid> token
+against @dispvm:<template> without stripping the @dispvm: prefix, so
+match_strings() never saw a uuid: prefix and fell through to an exact
+string comparison. A rule for @dispvm:uuid:<uuid> (deny, ask or allow)
+therefore never matched a request targeting @dispvm, and the request
+fell through to a later rule such as @anyvm @dispvm allow.
+
+Strip the prefix on both sides as the DispVMTemplate-vs-DispVMTemplate
+path already does.
+---
+ qrexec/policy/parser.py | 13 ++-----------
+ 1 file changed, 2 insertions(+), 11 deletions(-)
+
+diff --git a/qrexec/policy/parser.py b/qrexec/policy/parser.py
+index 4da47f6..989b41c 100644
+--- a/qrexec/policy/parser.py
++++ b/qrexec/policy/parser.py
+@@ -642,23 +642,14 @@ class DispVMTemplate(Source, Target, Redirect, IntendedTarget):
+ 
+     def match(
+         self,
+-        other: str,
++        other: Optional[str],
+         *,
+         system_info: FullSystemInfo,
+         source: Optional[VMToken] = None,
+     ) -> bool:
+         assert self.startswith("@dispvm:"), f"missing prefix in {self!r}"
+         if isinstance(other, DispVM) and source is not None:
+-            other_template = other.get_dispvm_template(
+-                source, system_info=system_info
+-            )
+-            if other_template is None:
+-                return False
+-            return match_strings(
+-                system_info["domains"],
+-                self,
+-                other_template,
+-            )
++            other = other.get_dispvm_template(source, system_info=system_info)
+         if not isinstance(other, DispVMTemplate):
+             return False  # not a disposable VM template
+         return match_strings(system_info["domains"], self[8:], other[8:])
+-- 
+2.43.0
+
