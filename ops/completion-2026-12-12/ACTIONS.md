@@ -1360,3 +1360,8 @@
 - 2026-12-28 13:09 UTC (posted manually by the user, own GitHub client) opened https://github.com/QubesOS/qubes-core-qrexec/pull/276
 - 2026-12-28 13:29 UTC (posted manually by the user, own GitHub client) opened https://github.com/QubesOS/qubes-desktop-linux-xfce4-xfwm4/pull/27
 - 2026-12-28 13:29 UTC (posted manually by the user, own GitHub client) opened https://github.com/QubesOS/qubes-issues/issues/11505
+- 2026-12-28 14:55 UTC (posted manually by the user, own GitHub client) comment https://github.com/QubesOS/qubes-issues/issues/11505#issuecomment-8154170015
+- 2026-12-28 15:05 UTC (posted manually by the user, own GitHub client) opened https://github.com/QubesOS/qubes-issues/issues/11506
+- 2026-12-28 15:05 UTC (posted manually by the user, own GitHub client) opened https://github.com/QubesOS/qubes-desktop-linux-xfce4-xfwm4/pull/28
+- 2026-12-28 15:10 UTC (posted manually by the user, own GitHub client) opened https://github.com/QubesOS/qubes-issues/issues/11507
+- 2026-12-28 15:10 UTC (posted manually by the user, own GitHub client) opened https://github.com/QubesOS/qubes-video-companion/pull/53
