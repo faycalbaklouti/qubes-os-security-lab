@@ -1,9 +1,10 @@
 ---
-description: Recurring mistakes (max 12).
+description: Recurring mistakes.
 provenance: "agent suggestion, not a user decision (claimed as the user's, but no matching user words)"
 ---
-- Chat: short plain sentences, no bold or labels. Check render: [[reference/self/ARCHIVE.md]].
-- Check all 4 channels since last handled. Delegate blocked Matrix notes now.
-- Verify negatives, exits, totals and milestones, not activity. Date sources. Flag skips, prior errors and pending checks.
-- Safety stops aren't outages. Hold blocked work, check cleanup and report gaps. <!-- status: open vs [[system/human.md]] 2026-12-27 -->
+- Chat: short, plain, no bold/labels. Check render: [[reference/self/ARCHIVE.md]].
+- Check 4 channels since last handled. Delegate blocked Matrix notes now.
+- Verify negatives, exits, totals, milestones, not activity. Date sources. Flag skips, errors, pending checks.
+- No todo loops. Check state before retry.
+- Safety stops aren't outages. Hold that work, check cleanup, report gaps. <!-- status: open vs [[system/human.md]] -->
 - Credential logs: yes/no only.

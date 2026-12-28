@@ -43,3 +43,4 @@ provenance: "inferred, not a user decision"
 - [2026-12-24] Agent attribution: Ben authored core-admin’s `on_domain_unpaused_net()` and `apply_deferred_netvm()` in `qubes/vm/mix/net.py` (unpause 65f96d5a, paused clients on shutdown 274bb390).
 - [2026-12-24] The December review identified Ben as the reviewer to mention on the deferred NetVM issue (agent summary, not a user instruction).
 - [2026-12-26] Qubes Security Bulletin 099, published January 19, 2024, credits Ben Grande with discovering the policy.RegisterArgument qrexec policy disclosure. (source: inferred, not a user decision)
+- [2026-12-21] In qubes-core-admin#1011, review thread 5008021134, Ben asked that the duplicate-IP error distinguish a connected client from the NetVM without revealing the client's name. He suggested an interface-qube lookup hint using qvm-ls --prefs with ip for IPv4 or ip6 for IPv6. (source: inferred, not a user decision)

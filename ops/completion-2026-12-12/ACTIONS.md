@@ -1304,3 +1304,51 @@
 - 2026-12-28T05:43:09Z | pr | QubesOS/qubes-core-admin-addon-kicksecure#5 | Protect Kicksecure tags and features [sec:mid] | draft, signed c122f26b701e/4e96b843372f, proof 823cb7a716cf
 - 2026-12-28 05:47 UTC (posted manually by the user, own GitHub client) opened https://github.com/QubesOS/qubes-core-admin-addon-kicksecure/pull/5
 - 2026-12-28 05:47 UTC (posted manually by the user, own GitHub client) opened https://github.com/QubesOS/qubes-issues/issues/11502
+- 2026-12-28 | CLOSED (pr) | QubesOS/qubes-core-admin#1071 | Opus 5.5 verification (not verified QSB impact); Neon R2 APPROVE
+- 2026-12-28 | CLOSED (pr) | QubesOS/qubes-core-admin-client#578 | Opus 5.5 verification (not verified QSB impact); Neon R2 APPROVE
+- 2026-12-28 | CLOSED (not_planned) | QubesOS/qubes-issues#11501 | Opus 5.5 verification (not verified QSB impact); Neon R2 APPROVE
+- 2026-12-28 | CLOSED (pr) | QubesOS/qubes-core-admin-addon-kicksecure#5 | Opus 5.5 verification (duplicate of #11497); Neon R2 APPROVE
+- 2026-12-28 | CLOSED (not_planned) | QubesOS/qubes-issues#11502 | Opus 5.5 verification (duplicate of #11497); Neon R2 APPROVE
+- 2026-12-28T09:30:37Z | CLOSED (pr) | QubesOS/qubes-core-admin-client#573 | Opus 5.5 verification (not verified QSB impact); Neon APPROVE
+- 2026-12-28T09:30:37Z | CLOSED (not_planned) | QubesOS/qubes-issues#11480 | Opus 5.5 verification (not verified QSB impact); Neon APPROVE
+- 2026-12-28T09:30:37Z | CLOSED (pr) | QubesOS/qubes-builderv2#281 | Opus 5.5 verification (not verified QSB impact); Neon APPROVE
+- 2026-12-28T09:30:37Z | CLOSED (not_planned) | QubesOS/qubes-issues#11481 | Opus 5.5 verification (not verified QSB impact); Neon APPROVE
+- 2026-12-28T09:30:37Z | CLOSED (pr) | QubesOS/qubes-core-admin-client#574 | Opus 5.5 verification (not verified QSB impact); Neon APPROVE
+- 2026-12-28T09:30:37Z | CLOSED (not_planned) | QubesOS/qubes-issues#11482 | Opus 5.5 verification (not verified QSB impact); Neon APPROVE
+- 2026-12-28T09:30:37Z | CLOSED (pr) | QubesOS/qubes-core-admin#1068 | Opus 5.5 verification (not verified QSB impact); Neon APPROVE
+- 2026-12-28T09:30:37Z | CLOSED (pr) | QubesOS/qubes-core-admin-client#577 | Opus 5.5 verification (not verified QSB impact); Neon APPROVE
+- 2026-12-28T09:30:37Z | CLOSED (not_planned) | QubesOS/qubes-issues#11485 | Opus 5.5 verification (not verified QSB impact); Neon APPROVE
+- 2026-12-28T09:30:37Z | CLOSED (pr) | QubesOS/qubes-core-admin#1069 | Opus 5.5 verification (not verified QSB impact); Neon APPROVE
+- 2026-12-28T09:30:37Z | CLOSED (not_planned) | QubesOS/qubes-issues#11486 | Opus 5.5 verification (not verified QSB impact); Neon APPROVE
+- 2026-12-28T09:30:37Z | CLOSED (pr) | QubesOS/qubes-core-qrexec#272 | Opus 5.5 verification (not verified QSB impact); Neon APPROVE
+- 2026-12-28T09:30:37Z | CLOSED (not_planned) | QubesOS/qubes-issues#11489 | Opus 5.5 verification (not verified QSB impact); Neon APPROVE
+- 2026-12-28T09:30:37Z | CLOSED (pr) | QubesOS/qubes-desktop-linux-manager#374 | Opus 5.5 verification (not verified QSB impact); Neon APPROVE
+- 2026-12-28T09:30:37Z | CLOSED (not_planned) | QubesOS/qubes-issues#11495 | Opus 5.5 verification (not verified QSB impact); Neon APPROVE
+- 2026-12-28T09:30:37Z | CLOSED (pr) | QubesOS/qubes-core-qrexec#274 | Opus 5.5 verification (not verified QSB impact); Neon APPROVE
+- 2026-12-28T09:30:37Z | CLOSED (not_planned) | QubesOS/qubes-issues#11496 | Opus 5.5 verification (not verified QSB impact); Neon APPROVE
+- 2026-12-28T09:30:37Z | CLOSED (pr) | QubesOS/qubes-core-admin-addon-whonix#34 | Opus 5.5 verification (not verified QSB impact); Neon APPROVE
+- 2026-12-28T09:30:37Z | CLOSED (not_planned) | QubesOS/qubes-issues#11497 | Opus 5.5 verification (not verified QSB impact); Neon APPROVE
+- 2026-12-28T09:30:37Z | CLOSED (pr) | QubesOS/qubes-gui-agent-linux#283 | Opus 5.5 verification (not verified QSB impact); Neon APPROVE
+- 2026-12-28T09:30:37Z | CLOSED (not_planned) | QubesOS/qubes-issues#11498 | Opus 5.5 verification (not verified QSB impact); Neon APPROVE
+- 2026-12-28T09:37:43Z | OPENED (issue) | QubesOS/qubes-issues#11503 | A qube window can fill the workarea with no title bar or colored frame [sec:high] | proof 68f70b190d16cbca801e9659037fa84efce5d73a
+- 2026-12-28T09:37:43Z | OPENED (pr, ready) | QubesOS/qubes-desktop-linux-xfce4-xfwm4#26 | Keep VM window frames on screen [sec:high] | signed 5b83a37c4dee tree 7c638e32ee61 | proof 68f70b190d16cbca801e9659037fa84efce5d73a
+- 2026-12-28 09:38 UTC (posted manually by the user, own GitHub client) opened https://github.com/QubesOS/qubes-issues/issues/11503
+- 2026-12-28 09:38 UTC (posted manually by the user, own GitHub client) opened https://github.com/QubesOS/qubes-desktop-linux-xfce4-xfwm4/pull/26
+- 2026-12-28T09:38:31Z | EDITED (issue) | QubesOS/qubes-issues#11491 | Opus 5.5 factual corrections (retitled [sec:low], Neon APPROVE)
+- 2026-12-28T09:38:31Z | EDITED (pr) | QubesOS/qubes-core-agent-linux#724 | Opus 5.5 factual corrections (retitled [sec:low], Neon APPROVE)
+- 2026-12-28T09:38:31Z | EDITED (issue) | QubesOS/qubes-issues#11492 | Opus 5.5 factual corrections (Neon APPROVE)
+- 2026-12-28T09:38:31Z | EDITED (pr) | QubesOS/qubes-core-admin#1070 | Opus 5.5 factual corrections (Neon APPROVE)
+- 2026-12-28T09:38:31Z | EDITED (issue) | QubesOS/qubes-issues#11493 | Opus 5.5 factual corrections (retitled [sec:low], Neon APPROVE)
+- 2026-12-28T09:38:31Z | EDITED (pr) | QubesOS/qubes-core-qrexec#273 | Opus 5.5 factual corrections (retitled [sec:low], Neon APPROVE)
+- 2026-12-28T09:38:31Z | EDITED (issue) | QubesOS/qubes-issues#11500 | Opus 5.5 factual corrections (Neon APPROVE)
+- 2026-12-28T09:38:31Z | EDITED (pr) | QubesOS/qubes-core-qrexec#275 | Opus 5.5 factual corrections (Neon APPROVE)
+- 2026-12-28T09:51:39Z | EDITED (issue) | QubesOS/qubes-issues#11483 | Opus 5.5 factual corrections (Neon R3 APPROVE)
+- 2026-12-28T09:51:39Z | EDITED (pr) | QubesOS/qubes-core-admin-client#575 | Opus 5.5 factual corrections (Neon R3 APPROVE)
+- 2026-12-28T09:51:39Z | EDITED (issue) | QubesOS/qubes-issues#11484 | Opus 5.5 factual corrections (Neon R3 APPROVE)
+- 2026-12-28T09:51:39Z | EDITED (pr) | QubesOS/qubes-gui-daemon#206 | Opus 5.5 factual corrections (Neon R3 APPROVE)
+- 2026-12-28T09:51:39Z | EDITED (issue) | QubesOS/qubes-issues#11487 | Opus 5.5 factual corrections (retitled [sec:low], Neon R3 APPROVE)
+- 2026-12-28T09:51:39Z | EDITED (pr) | QubesOS/qubes-core-qrexec#271 | Opus 5.5 factual corrections (retitled [sec:low], Neon R3 APPROVE)
+- 2026-12-28T09:51:39Z | EDITED (issue) | QubesOS/qubes-issues#11488 | Opus 5.5 factual corrections (retitled [sec:low], Neon R3 APPROVE)
+- 2026-12-28T09:51:39Z | EDITED (pr) | QubesOS/qubes-core-qubesdb#90 | Opus 5.5 factual corrections (retitled [sec:low], Neon R3 APPROVE)
+- 2026-12-28T09:51:39Z | EDITED (issue) | QubesOS/qubes-issues#11490 | Opus 5.5 factual corrections (retitled [sec:low], Neon R3 APPROVE)
+- 2026-12-28T09:51:39Z | EDITED (pr) | QubesOS/qubes-gui-daemon#207 | Opus 5.5 factual corrections (retitled [sec:low], Neon R3 APPROVE)
