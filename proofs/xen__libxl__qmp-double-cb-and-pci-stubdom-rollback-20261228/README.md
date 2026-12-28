@@ -8,7 +8,7 @@ The second defect is in the PCI code. If a hot-add fails after libxl gave the st
 
 ## Reports
 
-Each defect went to `security@xenproject.org` in its own mail, with no embargo. The QMP defect is [QubesOS/qubes-issues#ISSUE_A_NUM](https://github.com/QubesOS/qubes-issues/issues/ISSUE_A_NUM) in the Qubes tracker. The stubdomain access defect is [QubesOS/qubes-issues#ISSUE_B_NUM](https://github.com/QubesOS/qubes-issues/issues/ISSUE_B_NUM).
+Each defect went to `security@xenproject.org` in its own mail, with no embargo. The QMP defect is [QubesOS/qubes-issues#11512](https://github.com/QubesOS/qubes-issues/issues/11512) in the Qubes tracker. The stubdomain access defect is [QubesOS/qubes-issues#11513](https://github.com/QubesOS/qubes-issues/issues/11513).
 
 The patches are in [patches/](patches/) and have no `Signed-off-by`. They come from an anonymous AI-assisted report, so nobody has certified the Developer's Certificate of Origin. No downstream `qubes-vmm-xen` PR is open.
 
