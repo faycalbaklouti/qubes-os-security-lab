@@ -13,9 +13,9 @@ A compromised stubdomain of an HVM qube can make qrexec calls that policy denies
 
 Commit hashes change when the commits are signed, so the trees identify the tested content.
 
-Issue: [QubesOS/qubes-issues#ISSUE_NUM](https://github.com/QubesOS/qubes-issues/issues/ISSUE_NUM)
+Issue: [QubesOS/qubes-issues#11504](https://github.com/QubesOS/qubes-issues/issues/11504)
 
-PR: [QubesOS/qubes-core-qrexec#PR_NUM](https://github.com/QubesOS/qubes-core-qrexec/pull/PR_NUM)
+PR: [QubesOS/qubes-core-qrexec#276](https://github.com/QubesOS/qubes-core-qrexec/pull/276)
 
 ## What breaks
 
