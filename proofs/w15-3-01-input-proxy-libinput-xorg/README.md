@@ -6,7 +6,7 @@ Security grounds: the attacker is a compromised `sys-usb`. It controls which key
 
 Priority is mid. The service is denied by default, dom0 sets no drag lock by default, and without drag lock the only out-of-bounds numbers I showed reaching the server are -11 to -1. I did not try to turn the out-of-bounds accesses into code execution.
 
-The receiver fix is [QubesOS/qubes-app-linux-input-proxy#PR_NUM_PLACEHOLDER](https://github.com/QubesOS/qubes-app-linux-input-proxy/pull/PR_NUM_PLACEHOLDER), for [QubesOS/qubes-issues#11522](https://github.com/QubesOS/qubes-issues/issues/11522). It closes this path through `qubes.InputKeyboard`, but not for a device that skips the receiver. The two upstream bugs went without embargo to `xorg-security@lists.x.org` on 2026-12-29, with a patch for each (`XORG_MAIL_MSGID_PLACEHOLDER`), so the X.Org fixes are needed too.
+The receiver fix is [QubesOS/qubes-app-linux-input-proxy#45](https://github.com/QubesOS/qubes-app-linux-input-proxy/pull/45), for [QubesOS/qubes-issues#11522](https://github.com/QubesOS/qubes-issues/issues/11522). It closes this path through `qubes.InputKeyboard`, but not for a device that skips the receiver. The two upstream bugs went without embargo to `xorg-security@lists.x.org` on 2026-12-29, with a patch for each (`<179852784687.4159056.8666358095324060454@proton.me>`), so the X.Org fixes are needed too.
 
 | Item | Value |
 | --- | --- |
