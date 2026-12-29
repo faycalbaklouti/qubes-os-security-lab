@@ -1,0 +1,99 @@
+From 606af39fb755ec385c01877a0fabe93c49252136 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Tue, 29 Dec 2026 23:16:32 +0000
+Subject: [PATCH] qvm-template: purge only qubes based on the template
+
+purge followed every property that refers to a removed qube, such as
+netvm or default_dispvm. Removing a template could so remove a network
+qube based on it, then every qube that used that network qube, even
+when they were based on other templates. With the yes option there was
+no prompt listing them.
+
+Follow only the template property. A qube that is not purged but still
+uses a removed qube is left unchanged, and qvm-remove reports it as in
+use.
+
+test_211 followed netvm and default_template references, so it now
+follows template references.
+---
+ qubesadmin/tests/tools/qvm_template.py | 16 +++-------------
+ qubesadmin/tools/qvm_template.py       |  8 ++++++--
+ 2 files changed, 9 insertions(+), 15 deletions(-)
+
+diff --git a/qubesadmin/tests/tools/qvm_template.py b/qubesadmin/tests/tools/qvm_template.py
+index 4b6c54e..94d5307 100644
+--- a/qubesadmin/tests/tools/qvm_template.py
++++ b/qubesadmin/tests/tools/qvm_template.py
+@@ -5134,22 +5134,12 @@ test-vm : Qubes template for fedora-31
+                 ('dummy-1', 'admin.vm.feature.Get',
+                     'template-dummy', None)] = \
+             b'0\x001'
+-        self.app.expected_calls[
+-                ('vm2', 'admin.vm.property.Set',
+-                    'default_template', b'dummy-1')] = \
+-            b'0\x00'
+         self.app.expected_calls[
+                 ('vm2', 'admin.vm.property.Set', 'template', b'dummy-1')] = \
+             b'0\x00'
+-        self.app.expected_calls[
+-                ('vm3', 'admin.vm.property.Set', 'netvm', b'dummy-1')] = \
+-            b'0\x00'
+         self.app.expected_calls[
+                 ('vm3', 'admin.vm.property.Set', 'template', b'dummy-1')] = \
+             b'0\x00'
+-        self.app.expected_calls[
+-                ('vm4', 'admin.vm.property.Set', 'netvm', b'dummy-1')] = \
+-            b'0\x00'
+         self.app.expected_calls[
+                 ('vm4', 'admin.vm.property.Set', 'template', b'dummy-1')] = \
+             b'0\x00'
+@@ -5163,10 +5153,10 @@ test-vm : Qubes template for fedora-31
+         def deps(app, vm):
+             # pylint: disable=unused-argument
+             if vm == 'vm1':
+-                return [(self.app.domains['vm2'], 'default_template'),
+-                        (self.app.domains['vm3'], 'netvm')]
++                return [(self.app.domains['vm2'], 'template'),
++                        (self.app.domains['vm3'], 'template')]
+             if vm in ('vm2', 'vm3'):
+-                return [(self.app.domains['vm4'], 'netvm')]
++                return [(self.app.domains['vm4'], 'template')]
+             if vm == 'vm4':
+                 return [(None, 'updatevm')]
+             return []
+diff --git a/qubesadmin/tools/qvm_template.py b/qubesadmin/tools/qvm_template.py
+index bb9ffea..b7de84d 100644
+--- a/qubesadmin/tools/qvm_template.py
++++ b/qubesadmin/tools/qvm_template.py
+@@ -1660,7 +1660,8 @@ def remove(
+     if purge:
+         # Not disassociating first may result in dependency ordering issues
+         disassoc = True
+-        # Remove recursively via BFS
++        # Remove recursively via BFS, following only the qubes based on
++        # the templates. Other users of a removed qube are left alone.
+         remove_set = set(remove_list)  # visited
+         idx = 0
+         while idx < len(remove_list):
+@@ -1668,7 +1669,7 @@ def remove(
+             idx += 1
+             vm = app.domains[tpl]
+             for holder, prop in qubesadmin.utils.vm_dependencies(app, vm):
+-                if holder is not None and holder.name not in remove_set:
++                if prop == 'template' and holder.name not in remove_set:
+                     remove_list.append(holder.name)
+                     remove_set.add(holder.name)
+ 
+@@ -1703,6 +1704,9 @@ def remove(
+         for tpl in remove_list:
+             vm = app.domains[tpl]
+             for holder, prop in qubesadmin.utils.vm_dependencies(app, vm):
++                if purge and holder and holder.name not in remove_set:
++                    # Not purged, so qvm-remove reports it as still in use
++                    continue
+                 if holder:
+                     setattr(holder, prop, dummy_vm)
+                     holder.template = dummy_vm
+-- 
+2.43.0
+

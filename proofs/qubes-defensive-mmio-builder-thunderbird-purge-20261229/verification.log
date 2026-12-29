@@ -1,0 +1,259 @@
+
+######## versions
+gcc (Ubuntu 13.3.0-6ubuntu2~24.04.2) 13.3.0
+Python 3.12.3
+pytest 9.2.0
+pylint 4.2.1
+
+######## 1. qubes-vmm-xen: patch 0301 sub-page MMIO write offset
+--- apply 0301 before and after the fix to pristine Xen 4.19.6 (with 0300)
+HEAD~1: patch exit 0
+HEAD: patch exit 0
+--- prefix function
+FAIL: 8 byte write at 0x40 did not land at 0x40
+FAIL: 8 byte write at 0x40 changed the read only bytes
+FAIL: 8 byte write at 0x48 did not land at 0x48
+FAIL: 8 byte write at 0x48 changed the read only bytes
+FAIL: 8 byte write at 0xff8 did not land at 0xff8
+FAIL: 8 byte write at 0xff8 changed the read only bytes
+FAIL: 16 byte store reached ASSERT_UNREACHABLE
+37 check(s) failed
+[exit 1]
+--- postfix function
+all checks passed
+[exit 0]
+
+######## 2. qubes-builderv2: SigLevel for the Qubes repositories
+--- before the fix
+$ python3 -m pytest -q -p no:cacheprovider tests/test_scripts.py -k pacman_conf
+<venv>/lib/python3.12/site-packages/pytest_asyncio/plugin.py:306: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to "function" scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session". Set it to "fixture-scope" to keep the current behavior.
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+FF                                                                       [100%]
+=================================== FAILURES ===================================
+_______ test_archlinux_pacman_conf_qubes_repositories_are_signed[False] ________
+
+temp_directory = PosixPath('/tmp/tmpih38ld5m'), testing = False
+
+    @pytest.mark.parametrize("testing", [False, True])
+    def test_archlinux_pacman_conf_qubes_repositories_are_signed(
+        temp_directory, testing
+    ):
+        chroot_dir = PROJECT_PATH / "qubesbuilder/plugins/chroot_archlinux"
+        pacman_conf = temp_directory / "pacman.conf"
+        cmd = [
+            sys.executable,
+            str(chroot_dir / "scripts/generate-pacman"),
+            str(chroot_dir / "conf/pacman.conf.j2"),
+            str(pacman_conf),
+            "--use-qubes-repo-version",
+            "4.3",
+        ]
+        if testing:
+            cmd.append("--use-qubes-repo-testing")
+        subprocess.run(cmd, check=True)
+    
+        config = configparser.ConfigParser(interpolation=None, strict=False)
+        config.read(pacman_conf)
+        qubes_repos = [s for s in config.sections() if s.startswith("qubes-")]
+        assert len(qubes_repos) == (2 if testing else 1)
+        for repo in qubes_repos:
+>           assert (
+                config.get(repo, "SigLevel", fallback=None)
+                == "Required DatabaseOptional"
+            )
+E           AssertionError: assert None == 'Required DatabaseOptional'
+E            +  where None = get('qubes-r4.3-current', 'SigLevel', fallback=None)
+E            +    where get = <configparser.ConfigParser object at 0x7bd51b25e840>.get
+
+tests/test_scripts.py:748: AssertionError
+________ test_archlinux_pacman_conf_qubes_repositories_are_signed[True] ________
+
+temp_directory = PosixPath('/tmp/tmpgz_lwn7b'), testing = True
+
+    @pytest.mark.parametrize("testing", [False, True])
+    def test_archlinux_pacman_conf_qubes_repositories_are_signed(
+        temp_directory, testing
+    ):
+        chroot_dir = PROJECT_PATH / "qubesbuilder/plugins/chroot_archlinux"
+        pacman_conf = temp_directory / "pacman.conf"
+        cmd = [
+            sys.executable,
+            str(chroot_dir / "scripts/generate-pacman"),
+            str(chroot_dir / "conf/pacman.conf.j2"),
+            str(pacman_conf),
+            "--use-qubes-repo-version",
+            "4.3",
+        ]
+        if testing:
+            cmd.append("--use-qubes-repo-testing")
+        subprocess.run(cmd, check=True)
+    
+        config = configparser.ConfigParser(interpolation=None, strict=False)
+        config.read(pacman_conf)
+        qubes_repos = [s for s in config.sections() if s.startswith("qubes-")]
+        assert len(qubes_repos) == (2 if testing else 1)
+        for repo in qubes_repos:
+>           assert (
+                config.get(repo, "SigLevel", fallback=None)
+                == "Required DatabaseOptional"
+            )
+E           AssertionError: assert None == 'Required DatabaseOptional'
+E            +  where None = get('qubes-r4.3-current-testing', 'SigLevel', fallback=None)
+E            +    where get = <configparser.ConfigParser object at 0x7bd51ab2a4e0>.get
+
+tests/test_scripts.py:748: AssertionError
+=========================== short test summary info ============================
+FAILED tests/test_scripts.py::test_archlinux_pacman_conf_qubes_repositories_are_signed[False]
+FAILED tests/test_scripts.py::test_archlinux_pacman_conf_qubes_repositories_are_signed[True]
+2 failed, 20 deselected in 0.33s
+[exit 1]
+--- after the fix
+$ python3 -m pytest -q -p no:cacheprovider tests/test_scripts.py -k pacman_conf
+<venv>/lib/python3.12/site-packages/pytest_asyncio/plugin.py:306: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to "function" scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session". Set it to "fixture-scope" to keep the current behavior.
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+..                                                                       [100%]
+2 passed, 20 deselected in 0.31s
+[exit 0]
+--- rendered stanzas (testing repository and local builder repository enabled)
+[qubes]
+SigLevel = Optional TrustAll
+Server = file:///builder/repository/pkgs
+[qubes-r4.3-current-testing]
+SigLevel = Required DatabaseOptional
+Server = https://archlinux.qubes-os.org/r4.3/current-testing/vm/archlinux/pkgs
+[qubes-r4.3-current]
+SigLevel = Required DatabaseOptional
+Server = https://archlinux.qubes-os.org/r4.3/current/vm/archlinux/pkgs
+--- helper tests of the same module
+$ python3 -m pytest -q -p no:cacheprovider tests/test_functions.py
+<venv>/lib/python3.12/site-packages/pytest_asyncio/plugin.py:306: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to "function" scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session". Set it to "fixture-scope" to keep the current behavior.
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+..........................                                               [100%]
+26 passed in 0.20s
+[exit 0]
+$ black -l80 --check qubesbuilder/plugins/chroot_archlinux
+All done! ✨ 🍰 ✨
+1 file would be left unchanged.
+[exit 0]
+
+######## 3. qubes-app-thunderbird: view-only attachments
+--- before the fix
+$ python3 -m unittest -v tests.test_attachment_host
+test_open_in_dvm_is_view_only (tests.test_attachment_host.TestAttachmentHost.test_open_in_dvm_is_view_only) ... FAIL
+test_send_to_vm_is_not_view_only (tests.test_attachment_host.TestAttachmentHost.test_send_to_vm_is_not_view_only) ... ok
+
+======================================================================
+FAIL: test_open_in_dvm_is_view_only (tests.test_attachment_host.TestAttachmentHost.test_open_in_dvm_is_view_only)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<repos>/qubes-app-thunderbird/tests/test_attachment_host.py", line 41, in test_open_in_dvm_is_view_only
+    self.assertEqual(
+AssertionError: Lists differ: ['/usr/bin/qvm-open-in-dvm', '/tmp/qubes-attachment-dn28x6z3/report.pdf'] != ['/usr/bin/qvm-open-in-dvm', '--view-only']
+
+First differing element 1:
+'/tmp/qubes-attachment-dn28x6z3/report.pdf'
+'--view-only'
+
+- ['/usr/bin/qvm-open-in-dvm', '/tmp/qubes-attachment-dn28x6z3/report.pdf']
++ ['/usr/bin/qvm-open-in-dvm', '--view-only']
+
+----------------------------------------------------------------------
+Ran 2 tests in 0.006s
+
+FAILED (failures=1)
+[exit 1]
+--- after the fix
+$ python3 -m unittest -v tests.test_attachment_host
+test_open_in_dvm_is_view_only (tests.test_attachment_host.TestAttachmentHost.test_open_in_dvm_is_view_only) ... ok
+test_send_to_vm_is_not_view_only (tests.test_attachment_host.TestAttachmentHost.test_send_to_vm_is_not_view_only) ... ok
+
+----------------------------------------------------------------------
+Ran 2 tests in 0.006s
+
+OK
+[exit 0]
+
+######## 4. qubes-core-admin-client: qvm-template purge
+--- before the fix
+$ python3 -m unittest -v qubesadmin.tests.tools.qvm_template.TC_00_qvm_template.test_215_remove_purge_keeps_netvm_users
+test_215_remove_purge_keeps_netvm_users (qubesadmin.tests.tools.qvm_template.TC_00_qvm_template.test_215_remove_purge_keeps_netvm_users) ... Property 'template' of 'vm2' set to 'dummy-1'.
+FAIL
+
+======================================================================
+FAIL: test_215_remove_purge_keeps_netvm_users (qubesadmin.tests.tools.qvm_template.TC_00_qvm_template.test_215_remove_purge_keeps_netvm_users)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/usr/lib/python3.12/unittest/mock.py", line 1390, in patched
+    return func(*newargs, **newkeywargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<repos>/qubes-core-admin-client/qubesadmin/tests/tools/qvm_template.py", line 5389, in test_215_remove_purge_keeps_netvm_users
+    qubesadmin.tools.qvm_template.remove(args, self.app, purge=True)
+  File "<repos>/qubes-core-admin-client/qubesadmin/tools/qvm_template.py", line 1707, in remove
+    setattr(holder, prop, dummy_vm)
+  File "<repos>/qubes-core-admin-client/qubesadmin/base.py", line 415, in __setattr__
+    self.qubesd_call(
+  File "<repos>/qubes-core-admin-client/qubesadmin/base.py", line 106, in qubesd_call
+    return self.app.qubesd_call(dest, method, arg, payload,
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<repos>/qubes-core-admin-client/qubesadmin/tests/__init__.py", line 202, in qubesd_call
+    raise AssertionError('Unexpected call {!r}'.format(call_key))
+AssertionError: Unexpected call ('vm3', 'admin.vm.property.Set', 'netvm', b'dummy-1')
+
+----------------------------------------------------------------------
+Ran 1 test in 0.004s
+
+FAILED (failures=1)
+[exit 1]
+--- after the fix, whole qvm-template test module
+$ python3 -m unittest qubesadmin.tests.tools.qvm_template
+......Failed to create /tmp/tmps7hlj0wr//var/lib/qubes/vm-templates/test-vm/template.rpm symlink: Error
+.....................................[Qrexec] 
+............................................Downloading 'qubes-template-fedora-31-1:2-3'...
+Downloading 'qubes-template-fedora-32-0:1-2'...
+..Downloading 'qubes-template-fedora-31-1:2-3'...
+.Downloading 'qubes-template-fedora-31-1:2-3'...
+.......Downloading 'qubes-template-fedora-31-1:2-3'...
+Warning: --nogpgcheck is ignored for downloaded templates
+...Installing template 'test-vm'...
+..Installing template 'test-vm'...
+..Property 'template' of 'vm2' set to 'dummy-1'.
+Property 'template' of 'vm3' set to 'dummy-1'.
+Property 'template' of 'vm4' set to 'dummy-1'.
+Property 'template' of 'vm4' set to 'dummy-1'.
+Global property 'updatevm' set to ''.
+.Property 'default_template' of 'vm2' set to 'dummy-1'.
+Property 'netvm' of 'vm3' set to 'dummy-1'.
+Property 'netvm' of 'vm4' set to 'dummy-1'.
+Property 'netvm' of 'vm4' set to 'dummy-1'.
+Global property 'updatevm' set to ''.
+..Property 'default_template' of 'vm2' set to 'dummy-1'.
+.Property 'template' of 'vm2' set to 'dummy-1'.
+...........ss......
+----------------------------------------------------------------------
+Ran 127 tests in 0.099s
+
+OK (skipped=2)
+[exit 0]
+--- pylint, as in CI
+------------------------------------
+Your code has been rated at 10.00/10
+
+
+######## 5. patches replay on a clean base
+qubes-vmm-xen: applied 01-qubes-vmm-xen-subpage-ro-mmio-offset.patch
+qubes-vmm-xen: tree f0008338165281be7b246717f7c67cd556c61cb7 (checkout f0008338165281be7b246717f7c67cd556c61cb7)
+qubes-builderv2: applied 02a-qubes-builderv2-arch-siglevel-fix.patch
+qubes-builderv2: applied 02b-qubes-builderv2-arch-siglevel-test.patch
+qubes-builderv2: tree af58234fea4594a235daf7a8ba8514328183f08d (checkout af58234fea4594a235daf7a8ba8514328183f08d)
+qubes-app-thunderbird: applied 03a-qubes-app-thunderbird-view-only-fix.patch
+qubes-app-thunderbird: applied 03b-qubes-app-thunderbird-view-only-test.patch
+qubes-app-thunderbird: tree 3759c113150c40b53b49a540d3f28b1dc14588ed (checkout 3759c113150c40b53b49a540d3f28b1dc14588ed)
+qubes-core-admin-client: applied 04a-qubes-core-admin-client-template-purge-fix.patch
+qubes-core-admin-client: applied 04b-qubes-core-admin-client-template-purge-test.patch
+qubes-core-admin-client: tree 74defd81d6615ce9544fb861ee8b2d93c02a5bdb (checkout 74defd81d6615ce9544fb861ee8b2d93c02a5bdb)

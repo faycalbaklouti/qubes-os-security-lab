@@ -1,0 +1,80 @@
+From 41709f314eac089fab646d9f20f1ac6a14fae10d Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Tue, 29 Dec 2026 23:09:45 +0000
+Subject: [PATCH] Write sub-page MMIO at the requested offset
+
+subpage_mmio_write_emulate() mapped the whole MMIO page but wrote at its
+start, not at the offset the guest used. A write to the writable part of
+a partly read-only page landed at offset 0, which can be the read-only
+part.
+
+Add the offset to the mapped address. Aligned stores wider than 8 bytes,
+such as SSE moves, also reached ASSERT_UNREACHABLE on a debug build.
+Ignore them with the existing warning instead.
+---
+ ...or-marking-only-part-of-a-MMIO-page-.patch | 19 +++++++++----------
+ 1 file changed, 9 insertions(+), 10 deletions(-)
+
+diff --git a/0301-x86-mm-add-API-for-marking-only-part-of-a-MMIO-page-.patch b/0301-x86-mm-add-API-for-marking-only-part-of-a-MMIO-page-.patch
+index 2a442ac..39e6620 100644
+--- a/0301-x86-mm-add-API-for-marking-only-part-of-a-MMIO-page-.patch
++++ b/0301-x86-mm-add-API-for-marking-only-part-of-a-MMIO-page-.patch
+@@ -79,9 +79,9 @@ Signed-off-by: Marek Marczykowski-Górecki <marmarek@invisiblethingslab.com>
+  xen/arch/x86/hvm/emulate.c      |   2 +-
+  xen/arch/x86/hvm/hvm.c          |   4 +-
+  xen/arch/x86/include/asm/mm.h   |  23 +++
+- xen/arch/x86/mm.c               | 262 ++++++++++++++++++++++++++++++++
++ xen/arch/x86/mm.c               | 261 +++++++++++++++++++++++++++++++
+  xen/arch/x86/pv/ro-page-fault.c |   6 +-
+- 5 files changed, 292 insertions(+), 5 deletions(-)
++ 5 files changed, 291 insertions(+), 5 deletions(-)
+ 
+ diff --git a/xen/arch/x86/hvm/emulate.c b/xen/arch/x86/hvm/emulate.c
+ index f4b9352c3915..7943a85c9cfa 100644
+@@ -171,7 +171,7 @@ index c3e15a029b48..2f107cccb1e6 100644
+  /* Global bit is allowed to be set on L1 PTEs. Intended for user mappings. */
+  #define L1_DISALLOW_MASK ((base_disallow_mask | _PAGE_GNTTAB) & ~_PAGE_GLOBAL)
+  
+-@@ -4910,6 +4922,253 @@ long arch_memory_op(unsigned long cmd, XEN_GUEST_HANDLE_PARAM(void) arg)
++@@ -4910,6 +4922,252 @@ long arch_memory_op(unsigned long cmd, XEN_GUEST_HANDLE_PARAM(void) arg)
+      return rc;
+  }
+  
+@@ -380,20 +380,19 @@ index c3e15a029b48..2f107cccb1e6 100644
+ +    switch ( len )
+ +    {
+ +    case 1:
+-+        writeb(*(const uint8_t*)data, addr);
+++        writeb(*(const uint8_t*)data, addr + offset);
+ +        break;
+ +    case 2:
+-+        writew(*(const uint16_t*)data, addr);
+++        writew(*(const uint16_t*)data, addr + offset);
+ +        break;
+ +    case 4:
+-+        writel(*(const uint32_t*)data, addr);
+++        writel(*(const uint32_t*)data, addr + offset);
+ +        break;
+ +    case 8:
+-+        writeq(*(const uint64_t*)data, addr);
+++        writeq(*(const uint64_t*)data, addr + offset);
+ +        break;
+ +    default:
+-+        /* mmio_ro_emulated_write() already validated the size */
+-+        ASSERT_UNREACHABLE();
+++        /* Aligned stores wider than 8 bytes (like SSE) are not emulated */
+ +        goto write_ignored;
+ +    }
+ +}
+@@ -425,7 +424,7 @@ index c3e15a029b48..2f107cccb1e6 100644
+  int cf_check mmio_ro_emulated_write(
+      enum x86_segment seg,
+      unsigned long offset,
+-@@ -4928,6 +5187,9 @@ int cf_check mmio_ro_emulated_write(
++@@ -4928,6 +5186,9 @@ int cf_check mmio_ro_emulated_write(
+          return X86EMUL_UNHANDLEABLE;
+      }
+  
+-- 
+2.43.0
+

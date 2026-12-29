@@ -1,0 +1,74 @@
+From 71b88a6f68b44251bb1e3cd2f2ba2026bd4be7e4 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Tue, 29 Dec 2026 23:16:32 +0000
+Subject: [PATCH] Test the qvm-open-in-dvm command line
+
+Run the native host with a fake qvm-open-in-dvm and check that it gets
+the view-only option. Also check that send-to-vm does not.
+---
+ tests/test_attachment_host.py | 53 +++++++++++++++++++++++++++++++++++
+ 1 file changed, 53 insertions(+)
+ create mode 100644 tests/test_attachment_host.py
+
+diff --git a/tests/test_attachment_host.py b/tests/test_attachment_host.py
+new file mode 100644
+index 0000000..4e1c1c7
+--- /dev/null
++++ b/tests/test_attachment_host.py
+@@ -0,0 +1,53 @@
++import importlib.machinery
++import importlib.util
++import pathlib
++import unittest
++from unittest import mock
++
++HOST = pathlib.Path(__file__).parent.parent / "native" / "qubes-attachment-host"
++
++
++def load_host():
++    loader = importlib.machinery.SourceFileLoader(
++        "qubes_attachment_host", str(HOST)
++    )
++    spec = importlib.util.spec_from_loader(loader.name, loader)
++    module = importlib.util.module_from_spec(spec)
++    loader.exec_module(module)
++    return module
++
++
++class TestAttachmentHost(unittest.TestCase):
++    def run_action(self, action):
++        host = load_host()
++        message = {
++            "action": action,
++            "files": [{"name": "report.pdf", "data": "AAAA"}],
++        }
++        replies = []
++        with mock.patch.object(
++            host, "read_message", return_value=message
++        ), mock.patch.object(
++            host, "write_message", replies.append
++        ), mock.patch.object(
++            host.subprocess, "run"
++        ) as run:
++            host.main()
++        self.assertEqual(replies, [{"ok": True}])
++        return run.call_args.args[0]
++
++    def test_open_in_dvm_is_view_only(self):
++        command = self.run_action("open-in-dvm")
++        self.assertEqual(
++            command[:2], ["/usr/bin/qvm-open-in-dvm", "--view-only"]
++        )
++        self.assertTrue(command[2].endswith("/report.pdf"))
++
++    def test_send_to_vm_is_not_view_only(self):
++        command = self.run_action("send-to-vm")
++        self.assertEqual(command[0], "/usr/lib/qubes/qvm-copy-to-vm.gnome")
++        self.assertNotIn("--view-only", command)
++
++
++if __name__ == "__main__":
++    unittest.main()
+-- 
+2.43.0
+

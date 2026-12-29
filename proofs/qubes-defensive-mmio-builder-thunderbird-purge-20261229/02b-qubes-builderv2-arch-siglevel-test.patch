@@ -1,0 +1,62 @@
+From d76f2f0a0d17f29aa6446a677d8a81f29cbf4a26 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Tue, 29 Dec 2026 23:10:51 +0000
+Subject: [PATCH] tests: check SigLevel of Qubes repositories in pacman.conf
+
+Render the pacman.conf template with and without current-testing and
+check that every Qubes repository requires package signatures.
+---
+ tests/test_scripts.py | 31 +++++++++++++++++++++++++++++++
+ 1 file changed, 31 insertions(+)
+
+diff --git a/tests/test_scripts.py b/tests/test_scripts.py
+index 020c10c..9a5f454 100644
+--- a/tests/test_scripts.py
++++ b/tests/test_scripts.py
+@@ -1,8 +1,10 @@
++import configparser
+ import importlib
+ import random
+ import shutil
+ import string
+ import subprocess
++import sys
+ from argparse import Namespace
+ 
+ import pytest
+@@ -718,3 +720,32 @@ def test_repository_shallow_clone(temp_directory):
+         == "true"
+     )
+     assert (temp_directory / "version").exists()
++
++
++@pytest.mark.parametrize("testing", [False, True])
++def test_archlinux_pacman_conf_qubes_repositories_are_signed(
++    temp_directory, testing
++):
++    chroot_dir = PROJECT_PATH / "qubesbuilder/plugins/chroot_archlinux"
++    pacman_conf = temp_directory / "pacman.conf"
++    cmd = [
++        sys.executable,
++        str(chroot_dir / "scripts/generate-pacman"),
++        str(chroot_dir / "conf/pacman.conf.j2"),
++        str(pacman_conf),
++        "--use-qubes-repo-version",
++        "4.3",
++    ]
++    if testing:
++        cmd.append("--use-qubes-repo-testing")
++    subprocess.run(cmd, check=True)
++
++    config = configparser.ConfigParser(interpolation=None, strict=False)
++    config.read(pacman_conf)
++    qubes_repos = [s for s in config.sections() if s.startswith("qubes-")]
++    assert len(qubes_repos) == (2 if testing else 1)
++    for repo in qubes_repos:
++        assert (
++            config.get(repo, "SigLevel", fallback=None)
++            == "Required DatabaseOptional"
++        )
+-- 
+2.43.0
+
