@@ -1393,3 +1393,5 @@
 - 2026-12-29 01:18 UTC (posted manually by the user, own GitHub client) opened https://github.com/QubesOS/qubes-issues/issues/11519
 - 2026-12-29 01:18 UTC (posted manually by the user, own GitHub client) opened https://github.com/QubesOS/qubes-linux-pvgrub2/pull/19
 - 2026-12-29 01:18 UTC (posted manually by the user, own GitHub client) opened https://github.com/QubesOS/qubes-issues/issues/11520
+- 2026-12-29 04:44 UTC (posted manually by the user, own GitHub client) opened https://github.com/QubesOS/qubes-core-agent-linux/pull/725
+- 2026-12-29 04:44 UTC (posted manually by the user, own GitHub client) opened https://github.com/QubesOS/qubes-issues/issues/11521
