@@ -18,8 +18,8 @@ Three findings belong to projects outside Qubes, so we mailed them to the owners
 
 | Mailed to | Subject | Proof folder |
 |---|---|---|
-| `xorg-security@lists.x.org` | `xf86-input-libinput` and the X server: a forwarded keyboard can send an out-of-range button number | [proofs/w15-3-01-input-proxy-xorg-oob](https://github.com/faycalbaklouti/qubes-os-security-lab/tree/e8e26c27ddee/proofs/w15-3-01-input-proxy-xorg-oob) |
-| `security@xenproject.org` | `libxl` `gfx_passthru` gives a qube Xen permission for the host's legacy VGA ranges when it owns a discrete Intel GPU | [proofs/w15-4-02-intel-gpu-gfx-passthru](https://github.com/faycalbaklouti/qubes-os-security-lab/tree/bd367e6e53b8/proofs/w15-4-02-intel-gpu-gfx-passthru) |
+| `xorg-security@lists.x.org` | `xf86-input-libinput` and the X server: a forwarded keyboard can send an out-of-range button number | [proofs/w15-3-01-input-proxy-libinput-xorg](https://github.com/faycalbaklouti/qubes-os-security-lab/tree/e8e26c27ddee/proofs/w15-3-01-input-proxy-libinput-xorg) |
+| `security@xenproject.org` | `libxl` `gfx_passthru` gives a qube Xen permission for the host's legacy VGA ranges when it owns a discrete Intel GPU | [proofs/w15-4-02-igd-passthru-vga-leak](https://github.com/faycalbaklouti/qubes-os-security-lab/tree/bd367e6e53b8/proofs/w15-4-02-igd-passthru-vga-leak) |
 | `devel@lists.libvirt.org` | `libxl` driver: a failed detach of a borrowed device frees a hostdev that is still in the domain definition | [proofs/w16-1-01-libvirt-libxl-detach-uaf](https://github.com/faycalbaklouti/qubes-os-security-lab/tree/37cfc31cf6e0/proofs/w16-1-01-libvirt-libxl-detach-uaf) |
 
 The message IDs of the three mails are in [submissions.md](../submissions.md).
