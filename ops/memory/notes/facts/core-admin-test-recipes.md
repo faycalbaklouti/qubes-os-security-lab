@@ -17,6 +17,10 @@ Check the target release’s builder configuration before choosing a Lorax test 
 
 For `qubes-anaconda`, check `anaconda.spec.in` on the base and in open PRs. Use a free number for both the patch filename and spec tag. Parse the spec alone and with pending additions. On 2026-12-28 two patches each worked alone but both claimed `Patch0048:`. `rpmspec -P` rejected the combined spec.
 
+## Linux kernel package patch queue
+
+For `qubes-linux-kernel`, check `PatchN:` entries in `kernel.spec.in` on the target branch. `%autopatch -p1` applies them, not the legacy `series.conf` (repository guide, 2026-12-29). Check pending PRs for conflicting numbers separately. If the PR lookup fails, the guide alone cannot establish that a number is free.
+
 ## Xen package patch queues
 
 Check each target branch separately. The 2026-12-29 checks on `main` and `release4.3` used `rpmbuild -bp --fuzz=0` for `qubes-vmm-xen` and `quilt push -a` with `qemu/patches/series` for `qubes-vmm-xen-stubdom-linux`. These check whether the downstream patches apply. Report the upstream Xen `-Werror` build separately. Neither check establishes that the downstream packages built or ran.
