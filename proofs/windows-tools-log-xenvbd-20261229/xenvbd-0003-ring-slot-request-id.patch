@@ -1,0 +1,183 @@
+From 28707e8f28d527d9a2f4c588bcfe40c7c3c76c1e Mon Sep 17 00:00:00 2001
+From: Audit Reporter <noreply@invalid>
+Date: Tue, 29 Dec 2026 18:06:30 +0000
+Subject: [PATCH 3/3] Put a slot number in the request id, not a pointer
+
+The id of a request on the ring was the address of its XENVBD_REQUEST.
+That is a NonPagedPool pointer, and a backend that reads the ring
+could use it to find kernel memory.
+
+Put a slot number in the id instead. The slot is an index into a table
+of the requests in flight, and a response with any other id is ignored.
+The slot is freed as soon as the response is taken off the submitted
+list, so a slot is in use exactly while its request is on that list.
+---
+ src/xenvbd/ring.c   | 66 +++++++++++++++++++++++++++++++++------------
+ src/xenvbd/srbext.h |  1 +
+ 2 files changed, 50 insertions(+), 17 deletions(-)
+
+diff --git a/src/xenvbd/ring.c b/src/xenvbd/ring.c
+index a4a648b..d4f0b25 100644
+--- a/src/xenvbd/ring.c
++++ b/src/xenvbd/ring.c
+@@ -56,6 +56,8 @@
+ 
+ #define XENVBD_MAX_RING_PAGE_ORDER  (4)
+ #define XENVBD_MAX_RING_PAGES       (1 << XENVBD_MAX_RING_PAGE_ORDER)
++#define XENVBD_MAX_REQUESTS         __CONST_RING_SIZE(blkif, PAGE_SIZE << XENVBD_MAX_RING_PAGE_ORDER)
++#define XENVBD_NO_ID                ((ULONG)-1)
+ 
+ typedef struct _XENVBD_BLKIF_RING {
+     PXENVBD_RING                    Ring;
+@@ -82,6 +84,7 @@ typedef struct _XENVBD_BLKIF_RING {
+     LIST_ENTRY                      SrbQueue;
+     LIST_ENTRY                      PreparedQueue;
+     LIST_ENTRY                      SubmittedList;
++    PXENVBD_REQUEST                 Requests[XENVBD_MAX_REQUESTS];
+     LIST_ENTRY                      ShutdownQueue;
+     ULONG                           SrbsQueued;
+     ULONG                           SrbsCompleted;
+@@ -416,6 +419,10 @@ BlkifRingPutRequest(
+         BlkifRingPutIndirect(BlkifRing, Indirect);
+     }
+ 
++    if (Request->Id != XENVBD_NO_ID)
++        BlkifRing->Requests[Request->Id] = NULL;
++    Request->Id = XENVBD_NO_ID;
++
+     Request->SrbExt = NULL;
+     Request->Operation = 0;
+     Request->Flags = 0;
+@@ -441,6 +448,7 @@ BlkifRingRequestCtor(
+ 
+     UNREFERENCED_PARAMETER(Argument);
+ 
++    Request->Id = XENVBD_NO_ID;
+     InitializeListHead(&Request->Segments);
+     InitializeListHead(&Request->Indirects);
+     return STATUS_SUCCESS;
+@@ -1032,7 +1040,7 @@ __BlkifRingInsertRequest(
+             req_indirect->operation = BLKIF_OP_INDIRECT;
+             req_indirect->indirect_op = Request->Operation;
+             req_indirect->nr_segments = Request->NrSegments;
+-            req_indirect->id = (ULONG64)(ULONG_PTR)Request;
++            req_indirect->id = Request->Id;
+             req_indirect->sector_number = Request->FirstSector;
+             req_indirect->handle = (USHORT)FrontendGetDeviceId(Frontend);
+ 
+@@ -1069,7 +1077,7 @@ __BlkifRingInsertRequest(
+             req->operation = Request->Operation;
+             req->nr_segments = (UCHAR)Request->NrSegments;
+             req->handle = (USHORT)FrontendGetDeviceId(Frontend);
+-            req->id = (ULONG64)(ULONG_PTR)Request;
++            req->id = Request->Id;
+             req->sector_number = Request->FirstSector;
+ 
+             for (Index = 0, Entry = Request->Segments.Flink;
+@@ -1092,7 +1100,7 @@ __BlkifRingInsertRequest(
+         req->operation = Request->Operation;
+         req->nr_segments = 0;
+         req->handle = (USHORT)FrontendGetDeviceId(Ring->Frontend);
+-        req->id = (ULONG64)(ULONG_PTR)Request;
++        req->id = Request->Id;
+         req->sector_number = Request->FirstSector;
+         InterlockedIncrement(&Ring->Stats[(Request->Operation == BLKIF_OP_WRITE_BARRIER) ?
+                              XENVBD_STAT_BLKIF_OP_WRITE_BARRIER :
+@@ -1106,7 +1114,7 @@ __BlkifRingInsertRequest(
+         req_discard->operation = BLKIF_OP_DISCARD;
+         req_discard->flag = Request->Flags;
+         req_discard->handle = (USHORT)FrontendGetDeviceId(Frontend);
+-        req_discard->id = (ULONG64)(ULONG_PTR)Request;
++        req_discard->id = Request->Id;
+         req_discard->sector_number = Request->FirstSector;
+         req_discard->nr_sectors = Request->NrSectors;
+         InterlockedIncrement(&Ring->Stats[XENVBD_STAT_BLKIF_OP_DISCARD]);
+@@ -1118,6 +1126,28 @@ __BlkifRingInsertRequest(
+     }
+ }
+ 
++static FORCEINLINE BOOLEAN
++__BlkifRingAcquireId(
++    IN  PXENVBD_BLKIF_RING  BlkifRing,
++    IN  PXENVBD_REQUEST     Request
++    )
++{
++    ULONG                   Index;
++
++    for (Index = 0; Index < XENVBD_MAX_REQUESTS; ++Index) {
++        ULONG   Id = (BlkifRing->RequestsPosted + Index) % XENVBD_MAX_REQUESTS;
++
++        if (BlkifRing->Requests[Id] != NULL)
++            continue;
++
++        BlkifRing->Requests[Id] = Request;
++        Request->Id = Id;
++        return TRUE;
++    }
++
++    return FALSE;
++}
++
+ static FORCEINLINE NTSTATUS
+ __BlkifRingPostRequests(
+     IN  PXENVBD_BLKIF_RING  BlkifRing
+@@ -1143,6 +1173,11 @@ __BlkifRingPostRequests(
+                                     XENVBD_REQUEST,
+                                     ListEntry);
+ 
++        if (!__BlkifRingAcquireId(BlkifRing, Request)) {
++            InsertHeadList(&BlkifRing->PreparedQueue, ListEntry);
++            return STATUS_ALLOTTED_SPACE_EXCEEDED;
++        }
++
+         req = RING_GET_REQUEST(&BlkifRing->Front, BlkifRing->Front.req_prod_pvt);
+         BlkifRing->Front.req_prod_pvt++;
+         BlkifRing->RequestsPosted++;
+@@ -1161,22 +1196,19 @@ __BlkifRingGetSubmittedRequest(
+     IN  ULONG64             Id
+     )
+ {
+-    PLIST_ENTRY             ListEntry;
+     PXENVBD_REQUEST         Request;
+ 
+-    for (ListEntry = BlkifRing->SubmittedList.Flink;
+-         ListEntry != &BlkifRing->SubmittedList;
+-         ListEntry = ListEntry->Flink) {
+-        Request = CONTAINING_RECORD(ListEntry,
+-                                    XENVBD_REQUEST,
+-                                    ListEntry);
+-        if ((ULONG64)(ULONG_PTR)Request != Id)
+-            continue;
++    if (Id >= XENVBD_MAX_REQUESTS)
++        return NULL;
+ 
+-        RemoveEntryList(ListEntry);
+-        return Request;
+-    }
+-    return NULL;
++    Request = BlkifRing->Requests[Id];
++    if (Request == NULL)
++        return NULL;
++
++    RemoveEntryList(&Request->ListEntry);
++    BlkifRing->Requests[Id] = NULL;
++    Request->Id = XENVBD_NO_ID;
++    return Request;
+ }
+ 
+ static FORCEINLINE VOID
+diff --git a/src/xenvbd/srbext.h b/src/xenvbd/srbext.h
+index 7116be5..9e98840 100644
+--- a/src/xenvbd/srbext.h
++++ b/src/xenvbd/srbext.h
+@@ -50,6 +50,7 @@ typedef struct _XENVBD_SRBEXT {
+ typedef struct _XENVBD_REQUEST {
+     PXENVBD_SRBEXT          SrbExt;
+     LIST_ENTRY              ListEntry;
++    ULONG                   Id;         // slot in the ring's Requests table, while submitted
+ 
+     UCHAR                   Operation;  // BLKIF_OP_{READ/WRITE/BARRIER/DISCARD}
+     UCHAR                   Flags;      // BLKIF_OP_DISCARD only
+-- 
+2.43.0
+

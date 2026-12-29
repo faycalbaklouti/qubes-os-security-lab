@@ -1,0 +1,784 @@
+Subject: [RFC PATCH 0/3] xenvbd: keep pages the backend may still map, stop sharing whole pages and hide the request address [sec:mid]
+To: win-pv-devel@lists.xenproject.org, security@xenproject.org
+
+There is no embargo on this report. The analysis, the test harness and
+the three patches are public in the repository qubes-os-security-lab, in
+the folder proofs/windows-tools-log-xenvbd-20261229. The same text goes
+to the list and to the security team, because it is a hostile backend
+attack on the frontend, and I do not know which of the two you want it
+on.
+
+I know that upstream does not treat the Windows PV frontends as
+security supported against a hostile backend. Qubes OS does attach block
+devices from other qubes, such as a USB disk from sys-usb, to Windows
+qubes with xenvbd, so for Qubes OS the backend is not trusted. The
+xenvbd.sys of Qubes Windows Tools 4.2.2 and 4.3.0 is version 9.1.0.0.
+The source at master db1af4dede92 has the same code.
+
+Three defects, one patch each.
+
+1. GranterPut() ignores a failed revoke
+
+GranterPut() in src/xenvbd/granter.c calls RevokeForeignAccess and
+checks the status only with ASSERT(NT_SUCCESS(status)). A free build
+drops the ASSERT. The xenvbd.sys that Qubes ships is a Release build
+with no ASSERT strings, and its five inlined copies of GranterPut() all
+discard the return value of the call. A revoke fails when the backend
+still has the page mapped, and a hostile backend can keep it mapped.
+
+The callers then free the page anyway:
+
+ - BlkifRingPutSegment() puts the bounce page back into the shared
+   bounce cache. The adapter has one cache for all disks, so the page
+   later carries data of another disk while the old backend can still
+   read and write it.
+ - BlkifRingPutIndirect() puts the indirect descriptor page back into
+   its cache.
+ - The ring teardown in BlkifRingConnect() and BlkifRingDisconnect()
+   frees the shared ring pages to Windows.
+
+Patch 1 makes GranterPut() return the status and keeps the pinned page
+out of use. A bounce or an indirect gets a new page and goes back into
+its cache, because XENBUS_CACHE_DESTROY wants every object back. The
+old page is leaked. A segment is never mapped by the backend, so it
+always goes back into its cache. The ring pages are leaked.
+
+The granter counts the leaked grants apart from the grants in use, so
+GranterDisconnect() and GranterDestroy() still see none in use. If no
+page can be allocated for the replacement, the object is leaked with
+the page. The xenbus grant cache still holds the entry of a leaked page
+when the granter destroys it. A Checked xenbus.sys asserts on that and
+a Release one leaks the slab.
+
+This cannot help for the data pages of a request that Windows owns,
+because the SRB completes and Windows reuses the pages. The log shows
+the failure and nothing more.
+
+2. Whole pages are shared and bounce pages are not cleared
+
+A grant gives the backend the whole 4 KiB page. BlkifRingPrepareSegment()
+grants the page of a segment directly when its offset and length are
+multiples of the sector size. A 512 byte read of a buffer that shares
+its page with other allocations is such a segment. The grant is not read
+only for a read, and the backend can map the page and write all of it.
+Windows can place a sector sized buffer in a pool page that other
+objects share. The backend can then overwrite neighbouring kernel memory
+on a read, and read it on a write. first_sect and last_sect do not limit
+what the backend can map.
+
+The bounce pages are never cleared when they go back to the cache. The
+next request, possibly for another disk, gets the old contents.
+
+Patch 2 grants a page directly only when the segment fills it, and
+bounces anything else. A bounced segment takes the next scatter/gather
+entry into the same MDL only in one case. The first entry must end at
+the end of its page and the next one must start at the start of its
+page. An MDL maps its pages back to back. Any other entry is bounced on
+its own, and the segment covers the sectors of that one entry.
+
+Patch 2 also clears a bounce page when it returns to the cache. A
+segment shorter than a page now costs a copy. I did not measure how
+often that happens on a real workload.
+
+3. req->id is a pointer
+
+Every request ring entry carries the address of its XENVBD_REQUEST in
+id, which comes from NonPagedPool. A backend gets a kernel pool address
+from each request.
+
+Patch 3 puts a slot number in id. A table with one entry for each slot
+of the ring holds the requests in flight. A slot is free as soon as the
+response comes off the submitted list. A response with an id outside
+the table, or for an empty slot, is ignored.
+
+What was run:
+
+ - A userspace harness compiles the unchanged functions of granter.c,
+   ring.c and adapter.c under AddressSanitizer and UBSan, once at
+   db1af4dede92 and once with the patches, with a model of the grant
+   table and of the caches. A failing ASSERT counts as a failure. Guest
+   memory is one memfd, so an MDL maps the real guest pages back to back
+   at its byte offset. Before the patches, a pinned grant leaves a
+   bounce page and an indirect page in their caches. The ring page is
+   freed, and then the "backend" writes to it and faults. A 512 byte
+   segment is granted from its shared page, and the neighbouring bytes
+   are overwritten. A returned bounce page keeps old data, and id holds
+   the request address. After the patches all of these cases pass, and
+   the caches and the granter have nothing outstanding after a failed
+   revoke.
+ - Reads and writes through BlkifRingPrepareSegment() and
+   __BlkifRingCompleteResponse(). The lists have two 512 byte
+   entries, four 1024 byte entries or two full pages. Another list has
+   an entry that ends a page, followed by one at the start of the next
+   page, at an offset in it, or at an offset in it that runs over two
+   pages. Every byte of the guest pages is checked. A read puts
+   the data at the right offsets and leaves a canary everywhere else.
+   A write gives the backend exactly the data of the request. The cases
+   fail on the base, and on an earlier draft of patch 2 that joined two
+   entries whatever their offsets.
+ - A full page segment is still granted directly. A ring page without a
+   pinned grant is freed once. Ids stay unique when a middle request
+   completes first.
+ - The disassembly of both shipped drivers for the five GranterPut()
+   copies and the id store.
+
+I did not build the driver with the WDK and I did not run it on a
+Windows qube, so the patches are not compiled with MSVC. The model
+treats a failed RevokeForeignAccess as "page still mapped". I did not
+check that against xenbus on a live system. Other ASSERTs that Release
+builds drop are not touched. I only replaced the one that guards memory
+safety.
+
+These patches carry no Signed-off-by line, because the report is
+anonymous. Please re-author them under your own name if you want to take
+them.
+
+AI models did all of this work and nobody checked it by hand. A second
+model reviewed the first version of the patches and the harness, and
+then the revised three patch series. The second review found one defect
+in patch 2, an assertion failure in AdapterGetNextSGEntry() when the next
+entry starts at a larger page offset and runs over two pages. This
+version fixes it and adds that case to the harness. That model has not
+reviewed this last change. The models are named here:
+
+Assisted-by: Gemini 4 Neon (discovery and verification of the defects)
+Assisted-by: Claude Sonnet 5.5 (patches, harness, text)
+Assisted-by: Gemini 4 Carbon (review of the first version and of the revised series)
+
+
+
+-- >8 --
+From: Audit Reporter <noreply@invalid>
+Date: Tue, 29 Dec 2026 18:05:19 +0000
+Subject: [PATCH 1/3] Don't release granted pages if a revoke fails
+
+GranterPut() ignores the status of RevokeForeignAccess, which only an
+ASSERT looked at. A free build drops the check. A revoke fails when
+the backend still has the page mapped. The callers then give that page
+back to Windows or to the bounce cache, and a hostile backend keeps
+reading and writing it.
+
+Make GranterPut() return the status. When a revoke fails, leak the
+page instead of freeing it: the indirect page, the bounce page or the
+ring pages. A cache can only be destroyed when all its objects are
+back, so an indirect or a bounce gets a new page and goes back to its
+cache. A segment, which the backend never maps, always goes back to its
+cache. The granter counts the leaked grants apart from the grants in
+use, so disconnecting it still sees none in use. A page that Windows
+owns, such as one of the SRB data buffers, can't be held back this way
+and is only logged.
+---
+ src/xenvbd/adapter.c | 27 ++++++++++++
+ src/xenvbd/adapter.h |  6 +++
+ src/xenvbd/granter.c | 23 +++++++++--
+ src/xenvbd/granter.h |  2 +-
+ src/xenvbd/ring.c    | 98 ++++++++++++++++++++++++++++++--------------
+ 5 files changed, 122 insertions(+), 34 deletions(-)
+
+diff --git a/src/xenvbd/adapter.c b/src/xenvbd/adapter.c
+index 0f9500c..564bf70 100644
+--- a/src/xenvbd/adapter.c
++++ b/src/xenvbd/adapter.c
+@@ -1144,6 +1144,33 @@ AdapterPutBounce(
+                  FALSE);
+ }
+ 
++VOID
++AdapterQuarantineBounce(
++    IN  PXENVBD_ADAPTER Adapter,
++    IN  PXENVBD_BOUNCE  Bounce
++    )
++{
++    PMDL                Mdl;
++
++    // The backend may still have the page mapped: leak it and give the
++    // bounce a new one, so that the cache can be destroyed with all its
++    // objects returned
++    Mdl = __AllocatePage();
++    if (Mdl == NULL)
++        goto fail1;
++
++    Bounce->BounceMdl = Mdl;
++    Bounce->BouncePtr = MmGetSystemAddressForMdlSafe(Mdl,
++                                                     NormalPagePriority);
++
++    AdapterPutBounce(Adapter, Bounce);
++    return;
++
++fail1:
++    // No memory for a new page: leak the bounce as well
++    Error("fail1\n");
++}
++
+ static DECLSPEC_NOINLINE NTSTATUS
+ AdapterBounceCtor(
+     IN  PVOID       Argument,
+diff --git a/src/xenvbd/adapter.h b/src/xenvbd/adapter.h
+index 7b8b952..ff89c9b 100644
+--- a/src/xenvbd/adapter.h
++++ b/src/xenvbd/adapter.h
+@@ -115,6 +115,12 @@ AdapterPutBounce(
+     IN  PXENVBD_BOUNCE  Bounce
+     );
+ 
++extern VOID
++AdapterQuarantineBounce(
++    IN  PXENVBD_ADAPTER Adapter,
++    IN  PXENVBD_BOUNCE  Bounce
++    );
++
+ extern NTSTATUS
+ AdapterDispatchPnp(
+     IN  PXENVBD_ADAPTER Adapter,
+diff --git a/src/xenvbd/granter.c b/src/xenvbd/granter.c
+index c258cae..cc60e17 100644
+--- a/src/xenvbd/granter.c
++++ b/src/xenvbd/granter.c
+@@ -58,6 +58,7 @@ struct _XENVBD_GRANTER {
+ 
+     LONG                            Current;
+     LONG                            Maximum;
++    LONG                            Quarantined;
+ };
+ #define GRANTER_POOL_TAG            'tnGX'
+ 
+@@ -284,6 +285,11 @@ GranterDisconnect(
+     ASSERT3S(Granter->Current, ==, 0);
+     Granter->Maximum = 0;
+ 
++    if (Granter->Quarantined != 0)
++        Warning("%d grants were not revoked and are leaked\n",
++                Granter->Quarantined);
++    Granter->Quarantined = 0;
++
+     XENBUS_DEBUG(Deregister,
+                  &Granter->DebugInterface,
+                  Granter->DebugCallback);
+@@ -344,7 +350,7 @@ fail1:
+     return status;
+ }
+ 
+-VOID
++NTSTATUS
+ GranterPut(
+     IN  PXENVBD_GRANTER     Granter,
+     IN  PVOID               Handle
+@@ -354,16 +360,27 @@ GranterPut(
+     NTSTATUS                status;
+ 
+     if (Granter->Connected == FALSE)
+-        return;
++        return STATUS_SUCCESS;
+ 
+     status = XENBUS_GNTTAB(RevokeForeignAccess,
+                            &Granter->GnttabInterface,
+                            Granter->Cache,
+                            FALSE,
+                            Entry);
+-    ASSERT(NT_SUCCESS(status));
++    if (!NT_SUCCESS(status))
++        goto fail1;
++
++    InterlockedDecrement(&Granter->Current);
++    return STATUS_SUCCESS;
++
++fail1:
++    Error("fail1 %08x\n", status);
+ 
++    // The caller leaks the page, so the grant is no longer in use by this
++    // driver: count it as quarantined to keep Current balanced
+     InterlockedDecrement(&Granter->Current);
++    InterlockedIncrement(&Granter->Quarantined);
++    return status;
+ }
+ 
+ ULONG
+diff --git a/src/xenvbd/granter.h b/src/xenvbd/granter.h
+index afe41d5..f988b9b 100644
+--- a/src/xenvbd/granter.h
++++ b/src/xenvbd/granter.h
+@@ -84,7 +84,7 @@ GranterGet(
+     OUT PVOID           *Handle
+     );
+ 
+-extern VOID
++extern NTSTATUS
+ GranterPut(
+     IN  PXENVBD_GRANTER Granter,
+     IN  PVOID           Handle
+diff --git a/src/xenvbd/ring.c b/src/xenvbd/ring.c
+index d7daaab..6e67a3b 100644
+--- a/src/xenvbd/ring.c
++++ b/src/xenvbd/ring.c
+@@ -278,9 +278,25 @@ BlkifRingPutIndirect(
+     PXENVBD_RING            Ring = BlkifRing->Ring;
+     PXENVBD_FRONTEND        Frontend = Ring->Frontend;
+     PXENVBD_GRANTER         Granter = FrontendGetGranter(Frontend);
++    NTSTATUS                status;
+ 
+-    if (Indirect->Grant)
+-        GranterPut(Granter, Indirect->Grant);
++    if (Indirect->Grant) {
++        status = GranterPut(Granter, Indirect->Grant);
++        if (!NT_SUCCESS(status)) {
++            PMDL            Mdl;
++
++            // The backend may still have the page mapped: leak it and
++            // give the indirect a new one, so that the cache can be
++            // destroyed with all its objects returned
++            Mdl = __AllocatePage();
++            if (Mdl == NULL)
++                goto fail1;
++
++            Indirect->Mdl = Mdl;
++            Indirect->Page = MmGetSystemAddressForMdlSafe(Mdl,
++                                                          NormalPagePriority);
++        }
++    }
+     Indirect->Grant = NULL;
+ 
+     RtlZeroMemory(&Indirect->ListEntry, sizeof(LIST_ENTRY));
+@@ -290,6 +306,11 @@ BlkifRingPutIndirect(
+                  BlkifRing->IndirectCache,
+                  Indirect,
+                  TRUE);
++    return;
++
++fail1:
++    // No memory for a new page: leak the indirect as well
++    Error("fail1\n");
+ }
+ 
+ static PXENVBD_SEGMENT
+@@ -315,10 +336,10 @@ BlkifRingPutSegment(
+     PXENVBD_FRONTEND        Frontend = Ring->Frontend;
+     PXENVBD_GRANTER         Granter = FrontendGetGranter(Frontend);
+     PXENVBD_BOUNCE          Bounce = Segment->Bounce;
++    NTSTATUS                status = STATUS_SUCCESS;
+ 
+     if (Segment->Grant)
+-        GranterPut(Granter, Segment->Grant);
+-    Segment->Grant = NULL;
++        status = GranterPut(Granter, Segment->Grant);
+ 
+     if (Bounce) {
+         if (Bounce->SourcePtr) {
+@@ -330,9 +351,16 @@ BlkifRingPutSegment(
+         Bounce->SourcePfn[0] = 0;
+         Bounce->SourcePfn[1] = 0;
+ 
+-        AdapterPutBounce(TargetGetAdapter(FrontendGetTarget(Frontend)),
+-                         Bounce);
++        if (NT_SUCCESS(status))
++            AdapterPutBounce(TargetGetAdapter(FrontendGetTarget(Frontend)),
++                             Bounce);
++        else
++            AdapterQuarantineBounce(TargetGetAdapter(FrontendGetTarget(Frontend)),
++                                    Bounce);
+     }
++
++    // The segment is never mapped by the backend, so it always goes back
++    Segment->Grant = NULL;
+     Segment->Bounce = NULL;
+ 
+     Segment->FirstSector = 0;
+@@ -1965,6 +1993,38 @@ BlkifRingDestroy(
+     __RingFree(BlkifRing);
+ }
+ 
++static VOID
++BlkifRingFreePages(
++    IN  PXENVBD_BLKIF_RING  BlkifRing
++    )
++{
++    PXENVBD_RING            Ring = BlkifRing->Ring;
++    PXENVBD_GRANTER         Granter = FrontendGetGranter(Ring->Frontend);
++    BOOLEAN                 Revoked = TRUE;
++    ULONG                   Index;
++
++    for (Index = 0; Index < (1ul << Ring->Order); ++Index) {
++        NTSTATUS            status;
++
++        if (BlkifRing->Grants[Index] == NULL)
++            continue;
++
++        status = GranterPut(Granter, BlkifRing->Grants[Index]);
++        if (!NT_SUCCESS(status))
++            Revoked = FALSE;
++        BlkifRing->Grants[Index] = NULL;
++    }
++
++    // The backend may still have a ring page mapped: leak the pages
++    // rather than hand them back to Windows
++    if (Revoked)
++        __FreePages(BlkifRing->Mdl);
++    else
++        Error("leaking ring pages: grant not revoked\n");
++    BlkifRing->Shared = NULL;
++    BlkifRing->Mdl = NULL;
++}
++
+ static NTSTATUS
+ BlkifRingConnect(
+     IN  PXENVBD_BLKIF_RING  BlkifRing
+@@ -2071,19 +2131,9 @@ fail4:
+     Error("fail4\n");
+ fail3:
+     Error("fail3\n");
+-    for (Index = 0; Index < (1ul << Ring->Order); ++Index) {
+-        if (BlkifRing->Grants[Index] == NULL)
+-            continue;
+-
+-        GranterPut(Granter, BlkifRing->Grants[Index]);
+-        BlkifRing->Grants[Index] = NULL;
+-    }
+-
+     RtlZeroMemory(&BlkifRing->Front, sizeof(blkif_front_ring_t));
+ 
+-    __FreePages(BlkifRing->Mdl);
+-    BlkifRing->Shared = NULL;
+-    BlkifRing->Mdl = NULL;
++    BlkifRingFreePages(BlkifRing);
+ fail2:
+     Error("fail2\n");
+     BlkifRingCacheDestroy(BlkifRing);
+@@ -2276,8 +2326,6 @@ BlkifRingDisconnect(
+     )
+ {
+     PXENVBD_RING            Ring = BlkifRing->Ring;
+-    PXENVBD_GRANTER         Granter = FrontendGetGranter(Ring->Frontend);
+-    ULONG                   Index;
+ 
+     Trace("====> %u\n", BlkifRing->Index);
+     ASSERT(BlkifRing->Connected);
+@@ -2292,19 +2340,9 @@ BlkifRingDisconnect(
+                   BlkifRing->Channel);
+     BlkifRing->Channel = NULL;
+ 
+-    for (Index = 0; Index < (1ul << Ring->Order); ++Index) {
+-        if (BlkifRing->Grants[Index] == NULL)
+-            continue;
+-
+-        GranterPut(Granter, BlkifRing->Grants[Index]);
+-        BlkifRing->Grants[Index] = NULL;
+-    }
+-
+     RtlZeroMemory(&BlkifRing->Front, sizeof(blkif_front_ring_t));
+ 
+-    __FreePages(BlkifRing->Mdl);
+-    BlkifRing->Shared = NULL;
+-    BlkifRing->Mdl = NULL;
++    BlkifRingFreePages(BlkifRing);
+ 
+     BlkifRingCacheDestroy(BlkifRing);
+ 
+-- 
+2.43.0
+
+-- >8 --
+From: Audit Reporter <noreply@invalid>
+Date: Tue, 29 Dec 2026 18:06:10 +0000
+Subject: [PATCH 2/3] Don't share pages with the backend that hold other data
+
+A grant gives the backend the whole 4 KiB page.
+BlkifRingPrepareSegment() granted the page of any sector aligned
+segment, so a segment shorter than a page also exposed, and for a read
+let the backend overwrite, the neighbouring allocations in that page.
+Grant only a segment that fills its page and bounce the rest.
+
+A bounced segment now covers the first scatter/gather entry only. It
+joins the next entry in the same MDL only if the first one ends at the
+end of its page and the next one starts at the start of its page. An
+MDL maps its pages back to back. Before, an entry shorter than a page
+was joined with the next one whatever their offsets. A read then
+overwrote, and a write sent, the bytes that follow the first entry in
+its page.
+
+Zero a bounce page when it goes back to the cache, so the next request
+that gets it, and a backend that kept it mapped, never sees old data.
+---
+ src/xenvbd/adapter.c | 10 ++++++++++
+ src/xenvbd/ring.c    | 34 +++++++++++++++++++++++-----------
+ 2 files changed, 33 insertions(+), 11 deletions(-)
+
+diff --git a/src/xenvbd/adapter.c b/src/xenvbd/adapter.c
+index 564bf70..c596623 100644
+--- a/src/xenvbd/adapter.c
++++ b/src/xenvbd/adapter.c
+@@ -1137,6 +1137,8 @@ AdapterPutBounce(
+     IN  PXENVBD_BOUNCE  Bounce
+     )
+ {
++    RtlZeroMemory(Bounce->BouncePtr, PAGE_SIZE);
++
+     XENBUS_CACHE(Put,
+                  &Adapter->CacheInterface,
+                  Adapter->BounceCache,
+@@ -1652,6 +1654,14 @@ AdapterGetNextSGEntry(
+ 
+     PhysAddr.QuadPart = SGElement->PhysicalAddress.QuadPart + SrbExt->SGOffset;
+     *Offset           = (ULONG)(PhysAddr.QuadPart & (PAGE_SIZE - 1));
++
++    // Data that follows Existing bytes must start at the start of a page.
++    // Return nothing and leave the entry for the next call if it does not.
++    if (Existing != 0 && *Offset != 0) {
++        *Length = 0;
++        return 0;
++    }
++
+     *Length           = __min(PAGE_SIZE - *Offset - Existing, SGElement->Length - SrbExt->SGOffset);
+ 
+     ASSERT3U(*Length, <=, PAGE_SIZE);
+diff --git a/src/xenvbd/ring.c b/src/xenvbd/ring.c
+index 6e67a3b..a4a648b 100644
+--- a/src/xenvbd/ring.c
++++ b/src/xenvbd/ring.c
+@@ -665,15 +665,15 @@ BlkifRingPrepareSegment(
+     PXENVBD_TARGET          Target = FrontendGetTarget(Ring->Frontend);
+     PXENVBD_ADAPTER         Adapter = TargetGetAdapter(Target);
+ 
+-    const ULONG             SectorSize = FrontendGetDiskInfo(Ring->Frontend)->SectorSize;
+-
+     Pfn = AdapterGetNextSGEntry(Adapter,
+                                 SrbExt,
+                                 0,
+                                 &Offset,
+                                 &Length);
+-    if ((Offset & (SectorSize - 1)) == 0 &&
+-        (Length & (SectorSize - 1)) == 0) {
++
++    // A grant exposes the whole page: only grant a page that this
++    // segment fills, and bounce anything that shares it with other data
++    if (Length == PAGE_SIZE) {
+         InterlockedIncrement(&Ring->Stats[XENVBD_STAT_SEGMENTS_GRANTED]);
+ 
+         // get first sector, last sector and count
+@@ -712,21 +712,33 @@ BlkifRingPrepareSegment(
+         Mdl->ByteOffset = Offset;
+         Bounce->SourcePfn[0] = Pfn;
+ 
+-        if (Length < *SectorsNow * BLKIF_SECTOR_SIZE) {
++        // An MDL maps its pages one after the other, so a second page can
++        // only follow a first one that ends at the end of its page, and
++        // only if the data continues at the start of that page. Anything
++        // else is bounced one entry at a time.
++        if (Length < *SectorsNow * BLKIF_SECTOR_SIZE &&
++            Offset + Length == PAGE_SIZE) {
++            ULONG           NextOffset;
++            ULONG           NextLength;
++
+             Pfn = AdapterGetNextSGEntry(Adapter,
+                                         SrbExt,
+                                         Length,
+-                                        &Offset,
+-                                        &Length);
+-            Mdl->Size += sizeof(PFN_NUMBER);
+-            Mdl->ByteCount += Length;
+-            Bounce->SourcePfn[1] = Pfn;
++                                        &NextOffset,
++                                        &NextLength);
++            if (NextLength != 0) {
++                Mdl->Size += sizeof(PFN_NUMBER);
++                Mdl->ByteCount += NextLength;
++                Bounce->SourcePfn[1] = Pfn;
++            }
+         }
+ #pragma warning(pop)
+ 
++        *SectorsNow = Mdl->ByteCount / BLKIF_SECTOR_SIZE;
++        Segment->LastSector = (UCHAR)(*SectorsNow - 1);
++
+         ASSERT((Mdl->ByteCount & (BLKIF_SECTOR_SIZE - 1)) == 0);
+         ASSERT3U(Mdl->ByteCount, <= , PAGE_SIZE);
+-        ASSERT3U(*SectorsNow, == , (Mdl->ByteCount / BLKIF_SECTOR_SIZE));
+ 
+         Bounce->SourcePtr = MmMapLockedPagesSpecifyCache(Mdl,
+                                                          KernelMode,
+-- 
+2.43.0
+
+-- >8 --
+From: Audit Reporter <noreply@invalid>
+Date: Tue, 29 Dec 2026 18:06:30 +0000
+Subject: [PATCH 3/3] Put a slot number in the request id, not a pointer
+
+The id of a request on the ring was the address of its XENVBD_REQUEST.
+That is a NonPagedPool pointer, and a backend that reads the ring
+could use it to find kernel memory.
+
+Put a slot number in the id instead. The slot is an index into a table
+of the requests in flight, and a response with any other id is ignored.
+The slot is freed as soon as the response is taken off the submitted
+list, so a slot is in use exactly while its request is on that list.
+---
+ src/xenvbd/ring.c   | 66 +++++++++++++++++++++++++++++++++------------
+ src/xenvbd/srbext.h |  1 +
+ 2 files changed, 50 insertions(+), 17 deletions(-)
+
+diff --git a/src/xenvbd/ring.c b/src/xenvbd/ring.c
+index a4a648b..d4f0b25 100644
+--- a/src/xenvbd/ring.c
++++ b/src/xenvbd/ring.c
+@@ -56,6 +56,8 @@
+ 
+ #define XENVBD_MAX_RING_PAGE_ORDER  (4)
+ #define XENVBD_MAX_RING_PAGES       (1 << XENVBD_MAX_RING_PAGE_ORDER)
++#define XENVBD_MAX_REQUESTS         __CONST_RING_SIZE(blkif, PAGE_SIZE << XENVBD_MAX_RING_PAGE_ORDER)
++#define XENVBD_NO_ID                ((ULONG)-1)
+ 
+ typedef struct _XENVBD_BLKIF_RING {
+     PXENVBD_RING                    Ring;
+@@ -82,6 +84,7 @@ typedef struct _XENVBD_BLKIF_RING {
+     LIST_ENTRY                      SrbQueue;
+     LIST_ENTRY                      PreparedQueue;
+     LIST_ENTRY                      SubmittedList;
++    PXENVBD_REQUEST                 Requests[XENVBD_MAX_REQUESTS];
+     LIST_ENTRY                      ShutdownQueue;
+     ULONG                           SrbsQueued;
+     ULONG                           SrbsCompleted;
+@@ -416,6 +419,10 @@ BlkifRingPutRequest(
+         BlkifRingPutIndirect(BlkifRing, Indirect);
+     }
+ 
++    if (Request->Id != XENVBD_NO_ID)
++        BlkifRing->Requests[Request->Id] = NULL;
++    Request->Id = XENVBD_NO_ID;
++
+     Request->SrbExt = NULL;
+     Request->Operation = 0;
+     Request->Flags = 0;
+@@ -441,6 +448,7 @@ BlkifRingRequestCtor(
+ 
+     UNREFERENCED_PARAMETER(Argument);
+ 
++    Request->Id = XENVBD_NO_ID;
+     InitializeListHead(&Request->Segments);
+     InitializeListHead(&Request->Indirects);
+     return STATUS_SUCCESS;
+@@ -1032,7 +1040,7 @@ __BlkifRingInsertRequest(
+             req_indirect->operation = BLKIF_OP_INDIRECT;
+             req_indirect->indirect_op = Request->Operation;
+             req_indirect->nr_segments = Request->NrSegments;
+-            req_indirect->id = (ULONG64)(ULONG_PTR)Request;
++            req_indirect->id = Request->Id;
+             req_indirect->sector_number = Request->FirstSector;
+             req_indirect->handle = (USHORT)FrontendGetDeviceId(Frontend);
+ 
+@@ -1069,7 +1077,7 @@ __BlkifRingInsertRequest(
+             req->operation = Request->Operation;
+             req->nr_segments = (UCHAR)Request->NrSegments;
+             req->handle = (USHORT)FrontendGetDeviceId(Frontend);
+-            req->id = (ULONG64)(ULONG_PTR)Request;
++            req->id = Request->Id;
+             req->sector_number = Request->FirstSector;
+ 
+             for (Index = 0, Entry = Request->Segments.Flink;
+@@ -1092,7 +1100,7 @@ __BlkifRingInsertRequest(
+         req->operation = Request->Operation;
+         req->nr_segments = 0;
+         req->handle = (USHORT)FrontendGetDeviceId(Ring->Frontend);
+-        req->id = (ULONG64)(ULONG_PTR)Request;
++        req->id = Request->Id;
+         req->sector_number = Request->FirstSector;
+         InterlockedIncrement(&Ring->Stats[(Request->Operation == BLKIF_OP_WRITE_BARRIER) ?
+                              XENVBD_STAT_BLKIF_OP_WRITE_BARRIER :
+@@ -1106,7 +1114,7 @@ __BlkifRingInsertRequest(
+         req_discard->operation = BLKIF_OP_DISCARD;
+         req_discard->flag = Request->Flags;
+         req_discard->handle = (USHORT)FrontendGetDeviceId(Frontend);
+-        req_discard->id = (ULONG64)(ULONG_PTR)Request;
++        req_discard->id = Request->Id;
+         req_discard->sector_number = Request->FirstSector;
+         req_discard->nr_sectors = Request->NrSectors;
+         InterlockedIncrement(&Ring->Stats[XENVBD_STAT_BLKIF_OP_DISCARD]);
+@@ -1118,6 +1126,28 @@ __BlkifRingInsertRequest(
+     }
+ }
+ 
++static FORCEINLINE BOOLEAN
++__BlkifRingAcquireId(
++    IN  PXENVBD_BLKIF_RING  BlkifRing,
++    IN  PXENVBD_REQUEST     Request
++    )
++{
++    ULONG                   Index;
++
++    for (Index = 0; Index < XENVBD_MAX_REQUESTS; ++Index) {
++        ULONG   Id = (BlkifRing->RequestsPosted + Index) % XENVBD_MAX_REQUESTS;
++
++        if (BlkifRing->Requests[Id] != NULL)
++            continue;
++
++        BlkifRing->Requests[Id] = Request;
++        Request->Id = Id;
++        return TRUE;
++    }
++
++    return FALSE;
++}
++
+ static FORCEINLINE NTSTATUS
+ __BlkifRingPostRequests(
+     IN  PXENVBD_BLKIF_RING  BlkifRing
+@@ -1143,6 +1173,11 @@ __BlkifRingPostRequests(
+                                     XENVBD_REQUEST,
+                                     ListEntry);
+ 
++        if (!__BlkifRingAcquireId(BlkifRing, Request)) {
++            InsertHeadList(&BlkifRing->PreparedQueue, ListEntry);
++            return STATUS_ALLOTTED_SPACE_EXCEEDED;
++        }
++
+         req = RING_GET_REQUEST(&BlkifRing->Front, BlkifRing->Front.req_prod_pvt);
+         BlkifRing->Front.req_prod_pvt++;
+         BlkifRing->RequestsPosted++;
+@@ -1161,22 +1196,19 @@ __BlkifRingGetSubmittedRequest(
+     IN  ULONG64             Id
+     )
+ {
+-    PLIST_ENTRY             ListEntry;
+     PXENVBD_REQUEST         Request;
+ 
+-    for (ListEntry = BlkifRing->SubmittedList.Flink;
+-         ListEntry != &BlkifRing->SubmittedList;
+-         ListEntry = ListEntry->Flink) {
+-        Request = CONTAINING_RECORD(ListEntry,
+-                                    XENVBD_REQUEST,
+-                                    ListEntry);
+-        if ((ULONG64)(ULONG_PTR)Request != Id)
+-            continue;
++    if (Id >= XENVBD_MAX_REQUESTS)
++        return NULL;
+ 
+-        RemoveEntryList(ListEntry);
+-        return Request;
+-    }
+-    return NULL;
++    Request = BlkifRing->Requests[Id];
++    if (Request == NULL)
++        return NULL;
++
++    RemoveEntryList(&Request->ListEntry);
++    BlkifRing->Requests[Id] = NULL;
++    Request->Id = XENVBD_NO_ID;
++    return Request;
+ }
+ 
+ static FORCEINLINE VOID
+diff --git a/src/xenvbd/srbext.h b/src/xenvbd/srbext.h
+index 7116be5..9e98840 100644
+--- a/src/xenvbd/srbext.h
++++ b/src/xenvbd/srbext.h
+@@ -50,6 +50,7 @@ typedef struct _XENVBD_SRBEXT {
+ typedef struct _XENVBD_REQUEST {
+     PXENVBD_SRBEXT          SrbExt;
+     LIST_ENTRY              ListEntry;
++    ULONG                   Id;         // slot in the ring's Requests table, while submitted
+ 
+     UCHAR                   Operation;  // BLKIF_OP_{READ/WRITE/BARRIER/DISCARD}
+     UCHAR                   Flags;      // BLKIF_OP_DISCARD only
+-- 
+2.43.0
+
+-- 
+Written with AI assistance.

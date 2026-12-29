@@ -1,0 +1,45 @@
+From fdebcfbc601d8931c315f7eb3356639f82a9b49b Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Tue, 29 Dec 2026 18:02:38 +0000
+Subject: [PATCH] log: pass format string to fwprintf
+
+_LogFormatUnlocked() echoes warnings and errors to stderr with the
+message text as the format string. A '%' in the message, such as one
+in a file name received over qrexec, is then parsed as a conversion
+specification and reads arguments that were never passed. Pass the
+text as an argument to L"%s" instead.
+
+Also check for an empty message before reading its last byte. An empty
+message now gets a newline like any other message without one.
+---
+ src/log.c | 6 +++---
+ 1 file changed, 3 insertions(+), 3 deletions(-)
+
+diff --git a/src/log.c b/src/log.c
+index ae87474..8e952ca 100644
+--- a/src/log.c
++++ b/src/log.c
+@@ -489,7 +489,7 @@ static void _LogFormatUnlocked(IN int level, IN BOOL raw, IN const char *functio
+         goto cleanup;
+     }
+ 
+-    if (g_BufferUtf8[bufferSize - 1] != '\n')
++    if (bufferSize == 0 || g_BufferUtf8[bufferSize - 1] != '\n')
+         addNewline = TRUE;
+ 
+     if (g_LogfileHandle != INVALID_HANDLE_VALUE)
+@@ -522,9 +522,9 @@ static void _LogFormatUnlocked(IN int level, IN BOOL raw, IN const char *functio
+         if (echoToStderr)
+         {
+             if (!raw)
+-                fwprintf(stderr, prefixBuffer);
++                fwprintf(stderr, L"%s", prefixBuffer);
+ 
+-            fwprintf(stderr, g_Buffer);
++            fwprintf(stderr, L"%s", g_Buffer);
+             if (addNewline && !raw)
+             {
+                 fwprintf(stderr, L"\n");
+-- 
+2.43.0
+
