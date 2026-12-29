@@ -2,8 +2,8 @@
 
 On Qubes OS 4.3, the screen locker can release its keyboard and pointer grabs when someone plugs in or removes a display while the unlock dialog is open. The grabs stay off until a new window is mapped. The fix keeps both grabs on the overlay while the windows are rebuilt. This page holds the logs, the patches and the test.
 
-- Issue: [QubesOS/qubes-issues#ISSUE_NUM](https://github.com/QubesOS/qubes-issues/issues/ISSUE_NUM)
-- Pull request: [QubesOS/qubes-xfce4-screensaver#PR_NUM](https://github.com/QubesOS/qubes-xfce4-screensaver/pull/PR_NUM)
+- Issue: [QubesOS/qubes-issues#11519](https://github.com/QubesOS/qubes-issues/issues/11519)
+- Pull request: [QubesOS/qubes-xfce4-screensaver#1](https://github.com/QubesOS/qubes-xfce4-screensaver/pull/1)
 
 ## What happens
 
@@ -18,8 +18,8 @@ The hashes are those of the unsigned local commits and change when the pull requ
 | What | Hash |
 |---|---|
 | Base, `version 4.18.4-5` | `adabecf721d96b12d54eaf424821494f25c1ea6f` |
-| Commit 1, Keep grab on overlay when recreating windows | `37087cb6c869f63e0767cf345d477a3a68616c2e` |
-| Commit 2, Add test for grabs when a monitor is plugged in | `134d099f02eac0046e51d59df2b5e6ab113154b7` |
+| Commit 1, Keep grab on overlay when recreating windows | `e28ec5309648cef2e6a0532848f5ca02d2c450ba` |
+| Commit 2, Add test for grabs when a monitor is plugged in | `83e8ca6ffe6aeaffa131b23adf315ae4362cb59c` |
 | Tree of Commit 2 (`HEAD^{tree}`) | `55c98908b6d7f4d97a9b63902f7284c1d9376d9e` |
 
 Commit 1 adds the `0004` patch file and its `Patch4:` line in the spec. Commit 2 adds `tests/grab-on-recreate/`. `rel` and `version` are untouched.
