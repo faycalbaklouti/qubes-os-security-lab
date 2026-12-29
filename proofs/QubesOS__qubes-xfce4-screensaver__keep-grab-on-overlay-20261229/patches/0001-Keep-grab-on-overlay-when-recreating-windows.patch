@@ -1,0 +1,94 @@
+From 37087cb6c869f63e0767cf345d477a3a68616c2e Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Mon, 28 Dec 2026 23:55:36 +0000
+Subject: [PATCH 1/2] Keep grab on overlay when recreating windows
+
+Closing the unlock dialog moved the keyboard and pointer grabs from
+the overlay to a window that recreate_windows() destroys next.
+---
+ ...b-on-overlay-when-recreating-windows.patch | 60 +++++++++++++++++++
+ xfce4-screensaver.spec.in                     |  1 +
+ 2 files changed, 61 insertions(+)
+ create mode 100644 0004-manager-Keep-grab-on-overlay-when-recreating-windows.patch
+
+diff --git a/0004-manager-Keep-grab-on-overlay-when-recreating-windows.patch b/0004-manager-Keep-grab-on-overlay-when-recreating-windows.patch
+new file mode 100644
+index 0000000..8ffa904
+--- /dev/null
++++ b/0004-manager-Keep-grab-on-overlay-when-recreating-windows.patch
+@@ -0,0 +1,60 @@
++From c1205a5920436a4b47d845c16ff7ea273a53047e Mon Sep 17 00:00:00 2001
++From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
++Date: Mon, 28 Dec 2026 23:55:28 +0000
++Subject: [PATCH] manager: Keep grab on overlay when recreating windows
++
++Closing the unlock dialog moved the keyboard and pointer grabs from the
++overlay to a window that recreate_windows() destroys next. Destroying it
++released both grabs until a new window was mapped.
++
++Skip the move while the windows are being removed. The rest of
++handle_window_dialog_down() still runs, so dialog_up is reset.
++---
++ src/gs-manager.c | 16 +++++++++++-----
++ 1 file changed, 11 insertions(+), 5 deletions(-)
++
++diff --git a/src/gs-manager.c b/src/gs-manager.c
++index f49baee..c26d2de 100644
++--- a/src/gs-manager.c
+++++ b/src/gs-manager.c
++@@ -57,6 +57,7 @@ struct GSManagerPrivate {
++     guint           lock_active : 1;
++ 
++     guint           dialog_up : 1;
+++    guint           recreating : 1;
++ 
++     guint           lock_timeout_id;
++     guint           cycle_timeout_id;
++@@ -821,11 +822,13 @@ handle_window_dialog_down (GSManager *manager,
++ 
++     gs_debug ("Handling dialog down");
++ 
++-    /* regrab pointer */
++-    gs_grab_move_to_window (manager->priv->grab,
++-                            gs_window_get_gdk_window (window),
++-                            gs_window_get_display (window),
++-                            FALSE, FALSE);
+++    /* regrab pointer, unless the window is being destroyed by recreate_windows() */
+++    if (!manager->priv->recreating) {
+++        gs_grab_move_to_window (manager->priv->grab,
+++                                gs_window_get_gdk_window (window),
+++                                gs_window_get_display (window),
+++                                FALSE, FALSE);
+++    }
++ 
++     /* make all windows sensitive to get events */
++     g_hash_table_iter_init (&iter, manager->priv->windows);
++@@ -954,7 +957,10 @@ recreate_windows (GSManager *manager) {
++     }
++ 
++     g_hash_table_remove_all (manager->priv->jobs);
+++    /* destroying a window closes its dialog, which must not move the grab off the overlay */
+++    manager->priv->recreating = TRUE;
++     g_hash_table_remove_all (manager->priv->windows);
+++    manager->priv->recreating = FALSE;
++ 
++     for (guint n = 0; n < n_monitors; n++) {
++         GdkMonitor *monitor = gdk_display_get_monitor (display, n);
++-- 
++2.43.0
++
+diff --git a/xfce4-screensaver.spec.in b/xfce4-screensaver.spec.in
+index 26a421e..4ac4f2a 100644
+--- a/xfce4-screensaver.spec.in
++++ b/xfce4-screensaver.spec.in
+@@ -14,6 +14,7 @@ Source0:        https://archive.xfce.org/src/apps/%{name}/%{majorver}/%{name}-%{
+ Patch1: 0001-manager-Use-only-one-permanent-window-as-overlay.patch
+ Patch2: 0002-manager-Grab-devices-on-overlay-when-recreating-wind.patch
+ Patch3: 0003-manager-Fix-keyboard-leak-when-recreating-windows.patch
++Patch4: 0004-manager-Keep-grab-on-overlay-when-recreating-windows.patch
+ 
+ BuildRequires: make
+ BuildRequires:  gcc-c++
+-- 
+2.43.0
+
