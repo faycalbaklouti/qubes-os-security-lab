@@ -1,0 +1,153 @@
+Subject: [RFC PATCH] xen-netback: decrement nr_slots in frag_list loop (incomplete XSA-448 fix) [sec:mid]
+
+Per our public security research policy there is no embargo on this
+report. The analysis, the stack frame map of the shipped Qubes OS 4.3.2
+module and the one-line patch are already public at
+
+https://github.com/faycalbaklouti/qubes-os-security-lab/tree/abd8832cf867faac92ede54749eeca694c86fc49/proofs/linux-xen-netback-fraglist-oob-20261229
+
+I'm sending it to you because Linux xen-netback issues such as XSA-423
+and XSA-448 go through your team, and this one is an incomplete fix of
+XSA-448 (CVE-2023-46838).
+
+Commit c7ec4f2d684e ("xen-netback: don't produce zero-size SKB frags")
+moved ++shinfo->nr_frags out of the for header and added a continue
+that skips empty slots, in both fragment loops of
+xenvif_get_requests(). The first loop still ends, because it already
+counts nr_slots down. The frag_list loop right below it still runs while
+shinfo->nr_frags < nr_slots and never decrements nr_slots. An empty
+slot moves txp forward but not nr_frags, so the loop does not stop
+after the last slot. The line is the same in current mainline, in
+linux-6.18.y, in v6.18.51 and in v7.3.9.
+
+A frontend triggers it with 18 continuation slots, the
+XEN_NETBK_LEGACY_SLOTS_MAX limit, on a kernel with CONFIG_MAX_SKB_FRAGS
+17. Slots 0 to 16 are non-empty and slot 17 has size 0. The first loop
+takes 17 slots and leaves nr_slots at 1 and txp at txfrags[17]. The
+frag_list loop answers the empty slot, steps txp to txfrags[18], one
+element past the 18 entry txfrags[] array on the stack of
+xenvif_tx_build_gops(), and goes on, because nr_frags is still 0. The
+128 byte head copy (XEN_NETBACK_TX_COPY_LEN) must not consume a whole
+continuation slot for this. A first slot of 128 bytes or more, such as
+200, stops the copy after the first slot.
+
+What sits behind the array depends on the compiled frame, so I looked at
+the module that Qubes OS 4.3.2 ships. It is xen-netback.ko from
+kernel-qubes-vm 6.18.51-1.qubes.fc41, built with
+CONFIG_INIT_STACK_ALL_ZERO=y and CONFIG_STACKPROTECTOR_STRONG=y, with
+SHA-256
+  17132c21838e4924ffd632dc11f6a06b91ac0126e9f8640be2aac104fc658a6b
+In xenvif_tx_build_gops() the frame is 0x148 bytes. The loop head zeroes
+txfrags[0..17] at rsp+0x68 to rsp+0x13f with a rep stosq of 27 qwords,
+and the zeroing stops there. The walk goes upward from the array.
+txreq and extras[] sit below it at rsp+0x34 to rsp+0x67, so the walk
+does not reach memory that the guest controls.
+
+The next element, txfrags[18] at rsp+0x140, overlays the stack protector
+canary and the low half of the saved rbx. That register holds the
+struct xenvif_queue pointer of the net qube:
+
+  gref          canary bytes 0..3
+  offset, flags canary bytes 4..7
+  id            rbx bytes 0..1
+  size          rbx bytes 2..3
+
+When bytes 2..3 of the pointer are not 0, which is the usual case for a
+kernel pointer, the loop treats txfrags[18] as a real request. From the
+source, xenvif_tx_create_map_op() copies it into pending_tx_info and
+asks for a grant map with the low 32 bits of the canary as the grant
+reference. That map should fail, and the error path of
+xenvif_tx_check_gop() then sends an extra XEN_NETIF_RSP_ERROR response
+with id set to bits 0 to 15 of the queue pointer. If those size bytes
+are 0, the walk continues into the saved rbp, r12 to r15 and the return
+address in 12 byte steps. I think a 16 bit slice of a heap pointer
+reveals little by itself, so the practical effect is the out-of-bounds
+read, the bogus map request and the extra response. I could not show
+more than that.
+
+What was and was not run:
+
+  1. A userspace harness that compiles xenvif_get_requests() and its
+     helpers unchanged from netback.c under AddressSanitizer. Before
+     the patch it reports a stack-buffer-overflow READ at txfrags[18].
+     After the patch it reports 0 errors. An exhaustive sweep of all
+     2^18 empty and non-empty slot patterns for 8 first slot sizes
+     (2,097,152 runs) finds 7 out-of-bounds patterns before and 0 after.
+  2. The disassembly of the shipped module for the frame above.
+  3. A live Qubes OS 4.3.2 net qube running the patched v6.18.51
+     module, SHA-256
+       6ef8dcc6e6bc3bd0f2a9898aa7dc6fc125def12071391bb289f02b93d4bfac31
+     A 16 MiB TCP transfer from the app qube to the net qube kept its SHA-256,
+     ping lost 0 of 3 packets, and the vif counters showed 407 large
+     packets with 0 errors and 0 drops. This only shows that normal
+     traffic still works. It does not reach the changed loop.
+
+I did not run a hostile frontend against a live net qube, so the
+response contents above come from reading the code and the
+disassembly, not from a captured trace.
+
+Counting the loop by nr_slots, as the first loop does, ends it after
+the last slot. At that point nr_slots is at most frag_overflow, which
+xenvif_tx_build_gops() already checks against MAX_SKB_FRAGS, so no
+extra bound is needed. The one line applies to torvalds/linux
+ec4bfec84a86, linux-6.18.y 68322516d397, v6.18.51, v6.18.68 and v7.3.9.
+
+This is an anonymous report, so the patch has no Signed-off-by line.
+Please re-author it under your own name if you want to take it. A
+search of mainline, linux-6.18.y, the netdev patchwork and the Xen
+advisories found no earlier fix or report. lore.kernel.org blocked my
+search, so that archive is not covered.
+
+AI models did all of this work and nobody checked it by hand. They are
+named here:
+
+Assisted-by: Gemini 4 Neon (discovery, triage, patch review)
+Assisted-by: Gemini 4 Carbon (triage, review of this text)
+Assisted-by: Claude Opus 5.5 (review of the claims and the evidence)
+Assisted-by: Claude Sonnet 5.5 (patch, harness, build, live regression, text)
+
+-- >8 --
+Subject: [PATCH] xen-netback: decrement nr_slots in frag_list loop
+
+When more slots than MAX_SKB_FRAGS are used, the leftover slots are
+turned into frags of a second skb. Since the commit below, that loop
+skips empty requests with "continue" but still compares nr_frags, which
+only counts non-empty requests, against the slot count. An empty request
+therefore moves txp on without bringing the loop closer to its end.
+
+A frontend can send 18 continuation slots (the XEN_NETBK_LEGACY_SLOTS_MAX
+limit) where the first 17 are non-empty and the last one has size 0. The
+primary loop consumes 17 frags and leaves nr_slots at 1. The frag_list
+loop then handles the empty slot, increments txp past the end of the
+18 entry txfrags[] array on the stack, and keeps reading requests from
+there, since nr_frags is still 0. The bytes read are used for
+make_tx_response(), xenvif_tx_create_map_op() and the grant map.
+
+Count the loop by nr_slots, as the primary loop does. nr_slots at that
+point is at most frag_overflow, which xenvif_tx_build_gops() BUG_ON()s
+to be <= MAX_SKB_FRAGS, so nr_frags cannot exceed MAX_SKB_FRAGS either.
+If all remaining slots are empty, shinfo->nr_frags stays 0 and the unused
+nskb is freed by the existing code below.
+
+Fixes: c7ec4f2d684e ("xen-netback: don't produce zero-size SKB frags")
+Cc: stable@vger.kernel.org
+---
+ drivers/net/xen-netback/netback.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/drivers/net/xen-netback/netback.c b/drivers/net/xen-netback/netback.c
+index e8c269c08..021f5296e 100644
+--- a/drivers/net/xen-netback/netback.c
++++ b/drivers/net/xen-netback/netback.c
+@@ -486,7 +486,7 @@ static void xenvif_get_requests(struct xenvif_queue *queue,
+ 		shinfo = skb_shinfo(nskb);
+ 		frags = shinfo->frags;
+ 
+-		for (shinfo->nr_frags = 0; shinfo->nr_frags < nr_slots; ++txp) {
++		for (shinfo->nr_frags = 0; nr_slots > 0; nr_slots--, ++txp) {
+ 			if (unlikely(!txp->size)) {
+ 				make_tx_response(queue, txp, 0,
+ 						 XEN_NETIF_RSP_OKAY);
+
+-- 
+Written with AI assistance.
