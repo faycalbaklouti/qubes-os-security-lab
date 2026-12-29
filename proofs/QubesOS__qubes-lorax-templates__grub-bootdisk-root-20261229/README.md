@@ -4,13 +4,13 @@ Finding: the menu of the Qubes OS installer picks its disk by volume label, and 
 
 Security grounds: the attacker controls a disk, for example a USB stick that a qube could write to, or an internal disk of a compromised earlier system. The disk carries the label `QUBES-R4-3-2-X86-64` and the three files. The boundary is the installation medium. GRUB runs first, before Xen, before the media check and before dom0 exists, so the attacker's hypervisor and kernel would run instead of the ones on the verified ISO. The precondition is an installation, or a reinstallation, with that disk attached and listed ahead of the medium. One USB installer next to internal NVMe or SATA disks isn't affected in these runs. Both disks here hold marker files, so the runs show which disk GRUB reads the three files from and don't boot Xen.
 
-Fix: [QubesOS/qubes-lorax-templates#PR_NUM](https://github.com/QubesOS/qubes-lorax-templates/pull/PR_NUM), for [QubesOS/qubes-issues#ISSUE_NUM](https://github.com/QubesOS/qubes-issues/issues/ISSUE_NUM). This is a different place than [QubesOS/qubes-issues#11514](https://github.com/QubesOS/qubes-issues/issues/11514) and [QubesOS/qubes-anaconda#44](https://github.com/QubesOS/qubes-anaconda/pull/44). They cover the initramfs, after GRUB has already loaded the kernel and initrd of the medium. A hijack in GRUB goes around them, and they don't cover it.
+Fix: [QubesOS/qubes-lorax-templates#24](https://github.com/QubesOS/qubes-lorax-templates/pull/24), for [QubesOS/qubes-issues#11517](https://github.com/QubesOS/qubes-issues/issues/11517). This is a different place than [QubesOS/qubes-issues#11514](https://github.com/QubesOS/qubes-issues/issues/11514) and [QubesOS/qubes-anaconda#44](https://github.com/QubesOS/qubes-anaconda/pull/44). They cover the initramfs, after GRUB has already loaded the kernel and initrd of the medium. A hijack in GRUB goes around them, and they don't cover it.
 
 | Item | Value |
 | --- | --- |
 | Base | `e0200b277a17c29cacb399bc5f40b433d555c6b5`, `version 4.3.0` of `qubes-lorax-templates` |
-| Commit 1, the fix | `33386a2473ee6bf0f651a88067ea610b0eeeef7f`: `templates/efi.tmpl`, `templates/x86.tmpl` and the two menu files `grub2-efi.cfg` and `grub2-bios.cfg` (11 lines added, 5 removed) |
-| Commit 2, the test | `f6ab697933ec9ad172cf57d530acaab1ba6b8f03`: `tests/test-grub-bootdisk-root.sh` (new, 189 lines) |
+| Commit 1, the fix | `79d31cf2eeb8375ee1ca57a9591504fd6ad944af`: `templates/efi.tmpl`, `templates/x86.tmpl` and the two menu files `grub2-efi.cfg` and `grub2-bios.cfg` (11 lines added, 5 removed) |
+| Commit 2, the test | `458e733bff1ec5c3c27fc97432c59df0ec322b62`: `tests/test-grub-bootdisk-root.sh` (new, 189 lines) |
 | Reviewed tree | `55dd7f5b9e9f6290491f77d3b4f03610337243e5`, both commits, unsigned |
 
 The patches are [0001](patches/0001-grub-boot-the-installer-from-the-device-GRUB-started.patch) and [0002](patches/0002-Add-a-QEMU-test-for-the-installer-boot-device.patch). Their sha256 sums are in [SHA256SUMS](patches/SHA256SUMS). The tree is what was tested and reviewed. Signing the commits changes their hashes and leaves the tree as it is.
