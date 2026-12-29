@@ -1,0 +1,105 @@
+# case + case: unmocked end-to-end check of qubes.StartApp (dbus-run-session, real Gio + GApplication)
+# generated: 2026-12-29 03:10:19 UTC
+# BEFORE tree: git archive b7b82087aaf33042bae818978a7606c12079c11d (QubesOS/qubes-core-agent-linux main, unpatched)  -> <workdir>/check-before
+# AFTER  tree: git archive f9ec24035ccb22e6fe91a1826a89914ffbeb3a6b (patched series, 3 commits)  -> <workdir>/check-final-HEAD
+# system: Ubuntu 24.04.5 LTS, kernel 6.8.0-155-generic
+# python: Python 3.12.3, PyGObject 3.48.2, dbus-python 1.3.2
+# GLib: 2.80.0, D-Bus Message Bus Daemon 1.14.10
+# method: the real qubes-rpc/qubes.StartApp of each tree runs under its own `dbus-run-session`; its qubesdb module is a stand-in that returns bytes
+#         like the real one; the launched application is a real Gio.Application (GApplication) that reports its environment. Nothing is mocked in Gio, D-Bus or xdg.py.
+====================================================================================================
+S1. case: DBusActivatable=true application, app-dispvm on (legacy entry "1", short name)
+    desktop ID 'org.example.QubesProbe' (22 characters), QubesDB: {"/qubes-service/app-dispvm.org.example.QubesProbe": "1"}
+----------------------------------------------------------------------------------------------------
+BEFORE  tree <workdir>/check-before
+  $ timeout 60 dbus-run-session -- qubes-rpc/qubes.StartApp org.example.QubesProbe
+  exit status 0
+  stderr: dbus-daemon[2699300]: [session uid=0 pid=2699300] Activating service name='org.example.QubesProbe' requested by ':1.0' (uid=0 pid=2699301 comm="/usr/bin/python3 -- <workdir>/fix-w" label="unconfined")
+  stderr: dbus-daemon[2699300]: [session uid=0 pid=2699300] Successfully activated service 'org.example.QubesProbe'
+  application result:
+    via_dbus_activation: True
+    XDG_DATA_DIRS: '<workdir>/verify/run/s1-before/share:/usr/local/share:/usr/share'
+    XDG_DATA_HOME: '<workdir>/verify/run/s1-before/home/.local/share'
+    GLib.get_system_data_dirs(): ['<workdir>/verify/run/s1-before/share', '/usr/local/share', '/usr/share']
+  application saw the override environment: False (expected False) -> OK
+----------------------------------------------------------------------------------------------------
+AFTER  tree <workdir>/check-final-HEAD
+  $ timeout 60 dbus-run-session -- qubes-rpc/qubes.StartApp org.example.QubesProbe
+  exit status 0
+  application result:
+    via_dbus_activation: False
+    XDG_DATA_DIRS: '/usr/share/qubes/xdg-override'
+    XDG_DATA_HOME: None
+    GLib.get_system_data_dirs(): ['/usr/share/qubes/xdg-override']
+  application saw the override environment: True (expected True) -> OK
+====================================================================================================
+S2. case: 47-character desktop ID, only the /hash-app-dispvm/ entry exists
+    desktop ID 'chrome-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-Default' (47 characters), QubesDB: {"/hash-app-dispvm/eZmXFcyXKDJU3F5Pq3Stf8LQ4EW-SjbeKrLu8XdmP1A": "chrome-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-Default"}
+----------------------------------------------------------------------------------------------------
+BEFORE  tree <workdir>/check-before
+  $ timeout 60 dbus-run-session -- qubes-rpc/qubes.StartApp chrome-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-Default
+  exit status 0
+  application result:
+    via_dbus_activation: False
+    XDG_DATA_DIRS: '<workdir>/verify/run/s2-before/share:/usr/local/share:/usr/share'
+    XDG_DATA_HOME: '<workdir>/verify/run/s2-before/home/.local/share'
+    GLib.get_system_data_dirs(): ['<workdir>/verify/run/s2-before/share', '/usr/local/share', '/usr/share']
+  application saw the override environment: False (expected False) -> OK
+----------------------------------------------------------------------------------------------------
+AFTER  tree <workdir>/check-final-HEAD
+  $ timeout 60 dbus-run-session -- qubes-rpc/qubes.StartApp chrome-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-Default
+  exit status 0
+  application result:
+    via_dbus_activation: False
+    XDG_DATA_DIRS: '/usr/share/qubes/xdg-override'
+    XDG_DATA_HOME: None
+    GLib.get_system_data_dirs(): ['/usr/share/qubes/xdg-override']
+  application saw the override environment: True (expected True) -> OK
+====================================================================================================
+S3. case (second defect): "qvm-service ... off" leaves "0" in the legacy entry
+    desktop ID 'org.example.QubesProbeOff' (25 characters), QubesDB: {"/qubes-service/app-dispvm.org.example.QubesProbeOff": "0"}
+----------------------------------------------------------------------------------------------------
+BEFORE  tree <workdir>/check-before
+  $ timeout 60 dbus-run-session -- qubes-rpc/qubes.StartApp org.example.QubesProbeOff
+  exit status 0
+  application result:
+    via_dbus_activation: False
+    XDG_DATA_DIRS: '/usr/share/qubes/xdg-override'
+    XDG_DATA_HOME: None
+    GLib.get_system_data_dirs(): ['/usr/share/qubes/xdg-override']
+  application saw the override environment: True (expected True) -> OK
+----------------------------------------------------------------------------------------------------
+AFTER  tree <workdir>/check-final-HEAD
+  $ timeout 60 dbus-run-session -- qubes-rpc/qubes.StartApp org.example.QubesProbeOff
+  exit status 0
+  application result:
+    via_dbus_activation: False
+    XDG_DATA_DIRS: '<workdir>/verify/run/s3-after/share:/usr/local/share:/usr/share'
+    XDG_DATA_HOME: '<workdir>/verify/run/s3-after/home/.local/share'
+    GLib.get_system_data_dirs(): ['<workdir>/verify/run/s3-after/share', '/usr/local/share', '/usr/share']
+  application saw the override environment: False (expected False) -> OK
+====================================================================================================
+ALL SCENARIOS AS EXPECTED
+
+====================================================================================================
+APPENDIX: why launch(dbus_activate=False) also loads the launcher from a keyfile
+(GLib 2.80.0, gio/gdesktopappinfo.c, g_desktop_app_info_launch_uris_internal(): a launcher with app_id set is D-Bus activated, also by
+ launch_uris_as_manager(); app_id is set only for a launcher loaded from a file whose name is a valid D-Bus name; for new_from_keyfile() it never is)
+[file] new_from_filename(), file named like a D-Bus name
+    info.get_filename() = 'org.example.QubesProbe.desktop', DBusActivatable = True
+    launch_uris_as_manager(): Exec= spawned by Gio (pid callback called): False
+    application reported: via D-Bus activation = True, XDG_DATA_DIRS = '<workdir>/verify/run-gio/file/share:/usr/local/share:/usr/share', XDG_DATA_HOME = '<workdir>/verify/run-gio/file/home/.local/share'
+[file-invalid-name] new_from_filename(), file not named like a D-Bus name
+    info.get_filename() = 'probe-app.desktop', DBusActivatable = True
+    launch_uris_as_manager(): Exec= spawned by Gio (pid callback called): True
+    application reported: via D-Bus activation = False, XDG_DATA_DIRS = '/usr/share/qubes/xdg-override', XDG_DATA_HOME = None
+[keyfile] new_from_keyfile()
+    info.get_filename() = None, DBusActivatable = True
+    launch_uris_as_manager(): Exec= spawned by Gio (pid callback called): True
+    application reported: via D-Bus activation = False, XDG_DATA_DIRS = '/usr/share/qubes/xdg-override', XDG_DATA_HOME = None
+[xdg-launch-wait] qubesagent.xdg.launch(path, dbus_activate=False)
+    launch() returned
+    application reported: via D-Bus activation = False, XDG_DATA_DIRS = '/usr/share/qubes/xdg-override', XDG_DATA_HOME = None
+[xdg-launch-nowait] qubesagent.xdg.launch(path, wait=False, dbus_activate=False)
+    launch() returned
+    application reported: via D-Bus activation = False, XDG_DATA_DIRS = '/usr/share/qubes/xdg-override', XDG_DATA_HOME = None

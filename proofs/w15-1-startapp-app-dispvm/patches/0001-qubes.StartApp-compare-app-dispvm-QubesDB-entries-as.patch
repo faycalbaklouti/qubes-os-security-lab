@@ -1,0 +1,43 @@
+From 1654a733d05327954c393f9cb080482f3e0a27eb Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Tue, 29 Dec 2026 03:09:27 +0000
+Subject: [PATCH 1/3] qubes.StartApp: compare app-dispvm QubesDB entries as
+ bytes
+
+QubesDB returns bytes, so the /hash-app-dispvm/ value never equaled the
+str argument. Applications with a desktop ID longer than 37 characters
+have only that entry, so for them app-dispvm had no effect and files
+opened in the qube itself.
+
+The legacy /qubes-service/app-dispvm. entry had two related problems.
+Any value enabled it, but "qvm-service ... off" leaves "0" there. And
+the 37-character limit on the name counted characters, while QubesDB
+limits the path to 63 bytes. Enable it only for "1", like qubes-sysinit
+does, and count the name in bytes.
+---
+ qubes-rpc/qubes.StartApp | 6 +++---
+ 1 file changed, 3 insertions(+), 3 deletions(-)
+
+diff --git a/qubes-rpc/qubes.StartApp b/qubes-rpc/qubes.StartApp
+index 645c720..bb94f33 100755
+--- a/qubes-rpc/qubes.StartApp
++++ b/qubes-rpc/qubes.StartApp
+@@ -21,12 +21,12 @@ def main(argv):
+         .decode()
+         .rstrip("=")
+     )
+-    if qubes_db.read("/hash-app-dispvm/" + arg_hash) == arg:
++    if qubes_db.read("/hash-app-dispvm/" + arg_hash) == arg.encode():
+         force_open_dvm = True
+     # legacy entry, for short app names only
+     if (
+-        len(arg) <= 37
+-        and qubes_db.read("/qubes-service/app-dispvm." + arg) is not None
++        len(arg.encode()) <= 37
++        and qubes_db.read("/qubes-service/app-dispvm." + arg) == b"1"
+     ):
+         force_open_dvm = True
+     if force_open_dvm:
+-- 
+2.56.1
+
