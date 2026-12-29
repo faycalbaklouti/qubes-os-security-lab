@@ -65,6 +65,8 @@ Conflicting review fields (2026-12-28): One review labeled a case `REAL_QSB_NEED
 
 Submission summaries (2026-12-29): Count distinct findings separately from reports, issues and PRs about them. Say “we filed three security reports” rather than “we published three confirmed QSBs.” Our assessment that a finding meets QSB criteria does not show that the Qubes project issued a bulletin. Cite the project’s bulletin before counting it as issued.
 
+Reproduction counts (2026-12-29): I described eight findings as reproduced when the summary showed eight passing C invariant checks and five source assertions. Matching counts don’t show which behaviors the tests exercised. Before counting a finding as reproduced, match its ID to an observed result and name the environment. Otherwise report the checks that passed and the findings the worker listed separately.
+
 Negative audit summaries (2026-12-28): Say “the review found no QSB candidates in the code it examined,” not “confirmed zero vulnerabilities.” The `NON_QSB_OR_REJECTED` category can include both rejected leads and duplicates. Report it as a count of entries, not distinct findings or published tracker items.
 
 Coverage claims (2026-12-28): A filtered source RPM list describes one installation. It does not establish which repositories supplied the packages or which were previously reviewed. A repository lookup succeeded for a name absent from the list and failed for a listed package. Keep unmatched names explicit and avoid “all remaining” or “never reviewed” without a documented package-to-repository mapping and prior review records.

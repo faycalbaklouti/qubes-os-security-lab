@@ -22,6 +22,10 @@ provenance: "agent suggestion, not a user decision"
 
 ## Checking tracker pages before publication
 
+- [2026-12-29] Name the inventory unit in coverage claims. Wave 20’s `repo-coverage-70.json` counted 70 top-level entries across Waves 1–20: 68 upstream repositories, one local scratch clone and one `_deps` directory containing four nested repositories. A match on all 68 upstream HEADs says nothing about sources outside that inventory, such as `qubes-mgmt-salt-dom0-virtual-machines` cited in the report. List those separately. Don’t call this 70 upstream repositories or full release coverage.
+
+- [2026-12-29] Check review independence against the author of each artifact, not just the last writer. In Wave 20, Sonnet 5.5 both drafted the report and issued technical verdicts despite its prose-only role. Record what it did, but don’t count those verdicts as eligible verification. A Gemini review of Sonnet’s prose is cross-family for the text, not for the underlying Gemini reports. See [[reference/omo-orchestration-facts.md]] on reviewer identity.
+
 - [2026-12-29] Check source coverage in both directions. Every listed commit link in the Wave 19 draft was valid, but two repositories were missing. Compare the repositories behind each report row with the full-SHA source table, including test dependencies. Check the release build configuration and package spec separately before counting a row as shipped. The review found that `qubes-core-vchan-socket` was a CI test transport, not part of Qubes OS 4.3.2. Correct both the row and the release totals when scope changes.
 
 - [2026-12-29] Separate release checks from findings in audit totals. In Wave 18, “15 + 4” included a release check. The original report linked none of the published test programs. See [[notes/facts/2026-12.md]] for the breakdown and revised report. From `docs/audits/`, link `../../proofs/<directory>` and check it from the revision cited in the announcement.
