@@ -2,14 +2,14 @@
 
 Finding: the Xen GRUB that Qubes OS ships for in-qube kernels connects to every virtual disk of the qube and searches all of them for the boot configuration. A block device that another qube provides shows up as `xvdi`. If it holds a `/boot/grub/grub.cfg`, GRUB reads and runs it instead of the file on the qube's own disk, also when the device is read-only. On Qubes OS 4.3.2 the stock `pvgrub2-pvh` did this. With the fix, the patched binary ignored the device and booted the qube's own kernel.
 
-Links: [QubesOS/qubes-issues#ISSUE_NUM](https://github.com/QubesOS/qubes-issues/issues/ISSUE_NUM) and the fix [QubesOS/qubes-linux-pvgrub2#PR_NUM](https://github.com/QubesOS/qubes-linux-pvgrub2/pull/PR_NUM).
+Links: [QubesOS/qubes-issues#11520](https://github.com/QubesOS/qubes-issues/issues/11520) and the fix [QubesOS/qubes-linux-pvgrub2#19](https://github.com/QubesOS/qubes-linux-pvgrub2/pull/19).
 
 Security grounds: the attacker is a malicious qube that provides a block device, such as the USB qube. They control the contents of the device. The boundary is the one between that backend qube and the qube that receives the device. GRUB starts before the kernel and treats the device like the qube's own disk. The precondition is a qube that boots with `pvgrub2` or `pvgrub2-pvh` from the optional dom0 package. The device must be assigned with `--required` or `--persistent`. I showed on Qubes OS 4.3.2 that GRUB read and ran the `grub.cfg` of the device. I didn't boot a kernel from it.
 
 | Item | Value |
 | --- | --- |
 | Base | `b39598f0530ec1d2d956f61e12eb8a68b259d067`, the tip of `main` on 29 December ([log](logs/duplicate-search.log)) |
-| The PR, one commit | `f1da8d9d581a2c9a0e1f26a14342333bd9c65c29`: the queue patch `0301-kern-xen-Connect-only-to-xvda.patch` (new) and one added line in `grub2-xen.spec`, unsigned |
+| The PR, one commit | `36559f97deeebe70d2da10b2d93f7d86313fd909`: the queue patch `0301-kern-xen-Connect-only-to-xvda.patch` (new) and one added line in `grub2-xen.spec`, unsigned |
 | Tree of the PR | `41155361a4c736a7103cfd2fc02b61f1b896c05e` |
 
 The patch is [0001](patches/0001-Connect-pvgrub2-only-to-xvda.patch), and its sum is in [SHA256SUMS](patches/SHA256SUMS). Applying it with `git am` to a clean checkout of the base gives the tree above ([log](logs/build-verification.log)). The builds used the patch and the spec line on top of the unchanged package. Signing the commit changes its hash and leaves the tree as it is.
