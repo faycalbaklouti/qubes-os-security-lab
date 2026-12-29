@@ -4,7 +4,7 @@ We finished reading every Qubes OS 4.3 repository, then re-checked our 48 newest
 
 Waves 15 and 16 covered all 111 repositories listed in `qubes-os-r4.3.yml`. The re-check covered issues `#11448` through `#11524` on `qubes-issues`, plus one on the Mirage firewall. It asked two questions: is the bug real, and is the security impact shown under the Qubes threat model?
 
-We confirmed 7 issues as written and regraded or rewrote 19 in place. Two stay open with their fix moved to draft. We closed 20 as `not_planned`, together with 12 paired pull requests. Closed items keep their `[kind:priority]` title tag. [submissions.md](submissions.md) lists everything that is open or closed.
+We confirmed 7 issues as written and regraded or rewrote 19 in place. Two stay open with their fix moved to draft. We closed 20 as `not_planned`, together with 12 paired pull requests. Closed items keep their `[kind:priority]` title tag. [submissions.md](../submissions.md) lists everything that is open or closed.
 
 ## Coverage
 
@@ -22,7 +22,7 @@ Three findings belong to projects outside Qubes, so we mailed them to the owners
 | `security@xenproject.org` | `libxl` `gfx_passthru` gives a qube Xen permission for the host's legacy VGA ranges when it owns a discrete Intel GPU | [proofs/w15-4-02-intel-gpu-gfx-passthru](https://github.com/faycalbaklouti/qubes-os-security-lab/tree/bd367e6e53b8/proofs/w15-4-02-intel-gpu-gfx-passthru) |
 | `devel@lists.libvirt.org` | `libxl` driver: a failed detach of a borrowed device frees a hostdev that is still in the domain definition | [proofs/w16-1-01-libvirt-libxl-detach-uaf](https://github.com/faycalbaklouti/qubes-os-security-lab/tree/37cfc31cf6e0/proofs/w16-1-01-libvirt-libxl-detach-uaf) |
 
-The message IDs of the three mails are in [submissions.md](submissions.md).
+The message IDs of the three mails are in [submissions.md](../submissions.md).
 
 The `app-dispvm` finding (`qubes-issues#11521`) also has its own proof folder: [proofs/w15-1-startapp-app-dispvm](https://github.com/faycalbaklouti/qubes-os-security-lab/tree/ed3dbe44adb3/proofs/w15-1-startapp-app-dispvm). It shows that the opt-in setting silently does nothing for long desktop IDs and for D-Bus activated apps. The fix is `qubes-core-agent-linux#725`.
 
