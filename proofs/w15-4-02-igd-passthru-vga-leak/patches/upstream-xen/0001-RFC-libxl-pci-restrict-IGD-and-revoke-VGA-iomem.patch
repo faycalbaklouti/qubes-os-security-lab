@@ -1,0 +1,138 @@
+From 8833b35d56e2d0793a1ee2a801489bf835c45f6e Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Tue, 29 Dec 2026 03:04:14 +0000
+Subject: [RFC PATCH] tools/libxl: only treat 0000:00:02.0 as the IGD, revoke
+ its VGA memory
+
+The integrated graphics device is always the PCI device at 0000:00:02.0,
+and QEMU's igd-passthru handling is tied to that address as well. libxl
+is not: libxl__is_igd_vga_passthru() takes any Intel device of the VGA
+or Display class for the IGD. With gfx_passthru set,
+libxl__grant_vga_iomem_permission() then gives the domain and its
+stubdomain the legacy VGA memory (0xa0000-0xbffff) for the first VGA
+class device, whatever its address. Neither is right for a discrete
+Intel GPU.
+
+Accept only an Intel device of the VGA or Display class at 0000:00:02.0
+in libxl__is_igd_vga_passthru(), and use the same test for a single
+device, pci_is_igd(), when granting. A domain with gfx_passthru set and
+a discrete Intel GPU now fails to start with "unable to detect required
+gfx_passthru_kind", as it already does for the GPUs of other vendors.
+
+Nothing takes the grant back either. pci_remove_detached() revokes the
+BARs once the device model has dropped the device, but the legacy VGA
+memory stays accessible to the domain and to its stubdomain. Revoke it
+there for the IGD. pci_remove_detached() runs for the stubdomain too, so
+one check covers both. It has to be the full pci_is_igd() check: on a
+host without an IGD any other device can sit at 0000:00:02.0, and
+detaching it must not touch the VGA memory.
+
+Fixes: 5e6e39a1d66b ("tools/libxl/libxl_pci.c: Judge igd through class code instead of device ID")
+Fixes: abfb006f1ff4 ("tools/libxl: explicitly grant access to needed I/O-memory ranges")
+---
+
+RFC: no Signed-off-by. This was prepared with AI assistance, so the
+sender cannot certify the DCO. Please take it over if it looks right.
+
+Builds on x86_64 from staging and from stable-4.19 with -Werror. The
+changed functions were run under ASan and UBSan in a unit test with a
+mocked libxc: an Arc-like GPU at 0000:03:00.0, a device at 0001:00:02.0,
+other devices at 0000:00:02.0 (a PCIe root port, a virtio device, a VGA
+device of another vendor), the IGD itself, and detach with and without
+a stubdomain. Before the patch the first two and the VGA device get the
+VGA memory and nothing is revoked on detach. After it they do not, and
+a detach revokes only for the IGD. The IGD sequence is unchanged. Not
+tested on hardware with an IGD or a discrete Intel GPU.
+
+ tools/libs/light/libxl_pci.c | 48 +++++++++++++++++++++++++++++++-----
+ 1 file changed, 42 insertions(+), 6 deletions(-)
+
+diff --git a/tools/libs/light/libxl_pci.c b/tools/libs/light/libxl_pci.c
+index 49d272d0de..08df9ddfa4 100644
+--- a/tools/libs/light/libxl_pci.c
++++ b/tools/libs/light/libxl_pci.c
+@@ -615,18 +615,24 @@ out:
+ }
+ 
+ /*
+- * Some devices may need some ways to work well. Here like IGD,
+- * we have to pass a specific option to qemu.
++ * The integrated graphics device is always at 0000:00:02.0, QEMU's
++ * igd-passthru handling assumes the same. On a host without an IGD that
++ * address may belong to any other device.
+  */
+-bool libxl__is_igd_vga_passthru(libxl__gc *gc,
+-                                const libxl_domain_config *d_config)
++static bool pci_devs_have_igd(libxl__gc *gc, libxl_device_pci *pcis,
++                              unsigned int num)
+ {
+     unsigned int i;
+     uint16_t pt_vendor, pt_device;
+     unsigned long class;
+ 
+-    for (i = 0 ; i < d_config->num_pcidevs ; i++) {
+-        libxl_device_pci *pci = &d_config->pcidevs[i];
++    for (i = 0 ; i < num ; i++) {
++        libxl_device_pci *pci = &pcis[i];
++
++        if (pci->domain != 0 || pci->bus != 0 || pci->dev != 2 ||
++            pci->func != 0)
++            continue;
++
+         pt_vendor = sysfs_dev_get_vendor(gc, pci);
+         pt_device = sysfs_dev_get_device(gc, pci);
+ 
+@@ -643,6 +649,21 @@ bool libxl__is_igd_vga_passthru(libxl__gc *gc,
+     return false;
+ }
+ 
++static bool pci_is_igd(libxl__gc *gc, libxl_device_pci *pci)
++{
++    return pci_devs_have_igd(gc, pci, 1);
++}
++
++/*
++ * Some devices may need some ways to work well. Here like IGD,
++ * we have to pass a specific option to qemu.
++ */
++bool libxl__is_igd_vga_passthru(libxl__gc *gc,
++                                const libxl_domain_config *d_config)
++{
++    return pci_devs_have_igd(gc, d_config->pcidevs, d_config->num_pcidevs);
++}
++
+ /*
+  * A brief comment about slots.  I don't know what slots are for; however,
+  * I have by experimentation determined:
+@@ -2061,6 +2082,19 @@ static void pci_remove_detached(libxl__egc *egc,
+     fclose(f);
+ 
+ skip_bar:
++    /*
++     * Take back the legacy VGA memory libxl__grant_vga_iomem_permission()
++     * gave to the domain and, as this function runs for it as well, to its
++     * stubdomain.
++     */
++    if (pci_is_igd(gc, pci)) {
++        rc = xc_domain_iomem_permission(ctx->xch, domid,
++                                        0xa0000 >> XC_PAGE_SHIFT, 0x20, 0);
++        if (rc < 0)
++            LOGED(ERROR, domid,
++                  "xc_domain_iomem_permission error for the VGA memory");
++    }
++
+     if (!pci_supp_legacy_irq())
+         goto skip_legacy_irq;
+ 
+@@ -2397,6 +2431,8 @@ int libxl__grant_vga_iomem_permission(libxl__gc *gc, const uint32_t domid,
+         libxl_device_pci *pci = &d_config->pcidevs[i];
+         unsigned long pci_device_class;
+ 
++        if (!pci_is_igd(gc, pci))
++            continue;
+         if (sysfs_dev_get_class(gc, pci, &pci_device_class))
+             continue;
+         if (pci_device_class != 0x030000) /* VGA class */
+-- 
+2.43.0
+
