@@ -11,9 +11,9 @@ What was not tested: nothing here ran on a machine with an IOMMU and a discrete 
 Report and fixes:
 
 - Issue: [QubesOS/qubes-issues#11523](https://github.com/QubesOS/qubes-issues/issues/11523)
-- Draft fix for libxl: [QubesOS/qubes-vmm-xen#VMM_PR_PLACEHOLDER](https://github.com/QubesOS/qubes-vmm-xen/pull/VMM_PR_PLACEHOLDER)
-- Draft fix for QEMU: [QubesOS/qubes-vmm-xen-stubdom-linux#STUB_PR_PLACEHOLDER](https://github.com/QubesOS/qubes-vmm-xen-stubdom-linux/pull/STUB_PR_PLACEHOLDER)
-- Upstream Xen: reported without embargo to `security@xenproject.org` on 2026-12-29, message ID XEN_MAIL_MSGID_PLACEHOLDER, with [the RFC patch](patches/upstream-xen/0001-RFC-libxl-pci-restrict-IGD-and-revoke-VGA-iomem.patch)
+- Draft fix for libxl: [QubesOS/qubes-vmm-xen#233](https://github.com/QubesOS/qubes-vmm-xen/pull/233)
+- Draft fix for QEMU: [QubesOS/qubes-vmm-xen-stubdom-linux#79](https://github.com/QubesOS/qubes-vmm-xen-stubdom-linux/pull/79)
+- Upstream Xen: reported without embargo to `security@xenproject.org` on 2026-12-29, message ID <179852812011.4160887.12176482852186315183@proton.me>, with [the RFC patch](patches/upstream-xen/0001-RFC-libxl-pci-restrict-IGD-and-revoke-VGA-iomem.patch)
 - Related report: [QubesOS/qubes-issues#10613](https://github.com/QubesOS/qubes-issues/issues/10613), an Intel Arc A380 that doesn't work when passed to an HVM qube
 
 ## What changed
