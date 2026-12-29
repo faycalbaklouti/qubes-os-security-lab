@@ -2,7 +2,7 @@
 
 Wave 18 audited the 27 to 29 December upstream commit delta across 73 repositories, the HVM Linux stubdomain with the R4.4 Wayland and virtio-gpu preview components, nine split-credential and file-converter repositories, and five dom0 firmware, update, storage and udev repositories. It found no new break of a Qubes isolation boundary in shipped Qubes OS 4.3.2, and `qubes-vmm-xen` `v4.19.6-10` on the 4.3 branch resolves XSA-553.
 
-The 18 verified bugs below are R4.4-preview and defense-in-depth fixes. They stay in this tracker, and we opened no `qubes-issues` tickets. Every candidate was checked against the current upstream code, against our earlier submissions and against the Qubes threat model. A second reviewer from a different model family then re-ran all five test programs and re-read the cited source on the exact commits. That review confirmed 15 items and corrected 4. It dropped none. [submissions.md](../submissions.md) lists every issue and pull request the audit has opened so far.
+The 18 verified bugs below are R4.4-preview and defense-in-depth fixes. They stay in this tracker, and we opened no `qubes-issues` tickets. Every candidate was checked against the current upstream code, against our earlier submissions and against the Qubes threat model. A second reviewer from a different model family then re-ran all five test programs in [proofs/wave18-harnesses-20261229](../../proofs/wave18-harnesses-20261229) and re-read the cited source on the exact commits. That review checked 19 items: the 18 findings and the R4.3 XSA-553 resolution. It confirmed 15 as written, which are 14 findings and the XSA-553 resolution, and corrected the other 4 findings. It dropped none. [submissions.md](../submissions.md) lists every issue and pull request the audit has opened so far.
 
 | Area | Bugs that stay here | In shipped Qubes OS 4.3.2 |
 |---|---:|---|
@@ -117,8 +117,10 @@ The commits we read, all of them full SHAs:
 | Split credentials and converters track | Gemini 4 Carbon |
 | Dom0 storage, features and `qubes-fwupd` track | Gemini 4 Neon, after a fallback from GPT 6.3 Astra |
 | Re-run of the five test programs, source re-read on each commit, corrections and this page | Claude Sonnet 5.5 |
+| Cross-family review of the report text, before the link and count edits | Gemini 4 Carbon |
+| Link and count wording, one pass after that review | Claude Sonnet 5.6 |
 | Record check of IDs and commit objects | GPT 6.3 Astra. It stopped incomplete, ran no test and read no source, so we don't count it as verification. |
 
 </details>
 
-Written with AI assistance: Gemini 4 Neon and Gemini 4 Carbon found and tested the 18 items, Claude Sonnet 5.5 re-ran the tests, re-read the source, corrected four items and wrote this page, GPT 6.3 Astra's incomplete record check is not counted as verification, and no step was checked by hand.
+Written with AI assistance: Gemini 4 Neon and Gemini 4 Carbon found and tested the 18 items, Claude Sonnet 5.5 re-ran the tests, re-read the source, corrected four items and wrote this page, Gemini 4 Carbon then reviewed the report text, Claude Sonnet 5.6 polished the test link and count wording in one pass after that review, GPT 6.3 Astra's incomplete record check is not counted as verification, and no step was checked by hand.
