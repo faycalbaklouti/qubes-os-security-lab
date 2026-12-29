@@ -116,6 +116,8 @@ On 2026-12-27 the builder had `libxenvchan.so.4.21`, but the Qubes 4.3.2 dom0 co
 
 In the 2026-12-29 `xenvbd` review, the test stub for `MmMapLockedPagesSpecifyCache` returned a fresh buffer unrelated to the original pages. The harness also omitted request completion. A clean sanitizer run could not establish that the right bytes moved. For read and write tests, make the mapped view share the fixture’s backing pages at the specified offset. Run through completion and compare the requested byte range at the destination with the original source data.
 
+The 2026-12-29 re-review confirmed that the Linux mock used `memfd_create` and `mmap(..., MAP_SHARED, ...)` to give the fixture and driver views of the same pages, with a trailing `PROT_NONE` guard page. It exercised the real `__BlkifRingCompleteResponse` on multi-segment reads and writes. The reviewer accepted the mapping correction but still requested changes to the harness and driver.
+
 ## qubes-core-qubesdb Windows build
 
 Cross-compile changes to `daemon/db-daemon.c` for Windows even when only Linux behavior changed. Keep Linux-only static helpers under the same `#ifndef _WIN32` guard as their callers. The Windows build treats warnings as errors. On 2026-12-27 a helper outside the guard passed Linux tests but was unused on Windows.
