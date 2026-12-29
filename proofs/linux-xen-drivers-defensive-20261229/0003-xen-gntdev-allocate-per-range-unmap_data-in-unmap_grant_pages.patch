@@ -1,0 +1,109 @@
+From 761a0081b495fed9128c08f5795aef20fb5ed8a5 Mon Sep 17 00:00:00 2001
+From: Xen Driver Fix Author <noreply@example.invalid>
+Date: Tue, 29 Dec 2026 21:05:27 +0000
+Subject: [PATCH 3/4] xen/gntdev: preallocate unmap data for each page
+
+__unmap_grant_pages() fills the single gntab_unmap_queue_data embedded
+in the map and passes it to gnttab_unmap_refs_async(), which runs
+INIT_DELAYED_WORK() on it. unmap_grant_pages() calls it once for every
+range of pages that is not yet being removed. It can also be called
+again later for another part of the same map, for example after a VMA
+split. If an earlier call still waits for the pages to be released, its
+delayed work is armed and gets reinitialised under the timer. The first
+range is then not unmapped, and its grants and its reference on the map
+leak.
+
+Give every range its own item. A page is unmapped only once, so use an
+array with one item per page of the map, indexed by the first page of
+the range. Allocate the array together with the map, as unmapping must
+not need an allocation.
+
+Assisted-by: Claude:claude-sonnet-5-6
+---
+ drivers/xen/gntdev-common.h |  9 +++++++--
+ drivers/xen/gntdev.c        | 20 +++++++++++++-------
+ 2 files changed, 20 insertions(+), 9 deletions(-)
+
+diff --git a/drivers/xen/gntdev-common.h b/drivers/xen/gntdev-common.h
+index ac8ce3179..863b44f32 100644
+--- a/drivers/xen/gntdev-common.h
++++ b/drivers/xen/gntdev-common.h
+@@ -83,8 +83,13 @@ struct gntdev_grant_map {
+ 
+ 	/* Number of live grants */
+ 	atomic_t live_grants;
+-	/* Needed to avoid allocation in __unmap_grant_pages */
+-	struct gntab_unmap_queue_data unmap_data;
++	/*
++	 * One item per page, used by the unmap range that starts at that
++	 * page.  A page is unmapped at most once, so an item is never reused
++	 * while its delayed work may still be armed.  Allocated up front to
++	 * avoid allocation in __unmap_grant_pages().
++	 */
++	struct gntab_unmap_queue_data *unmap_data;
+ };
+ 
+ struct gntdev_grant_map *gntdev_alloc_map(struct gntdev_priv *priv, int count,
+diff --git a/drivers/xen/gntdev.c b/drivers/xen/gntdev.c
+index 5ff783dbe..5a1122911 100644
+--- a/drivers/xen/gntdev.c
++++ b/drivers/xen/gntdev.c
+@@ -129,6 +129,7 @@ static void gntdev_free_map(struct gntdev_grant_map *map)
+ 	kvfree(map->grants);
+ 	kvfree(map->map_ops);
+ 	kvfree(map->unmap_ops);
++	kvfree(map->unmap_data);
+ 	kvfree(map->kmap_ops);
+ 	kvfree(map->kunmap_ops);
+ 	kvfree(map->being_removed);
+@@ -151,12 +152,15 @@ struct gntdev_grant_map *gntdev_alloc_map(struct gntdev_priv *priv, int count,
+ 					GFP_KERNEL);
+ 	add->unmap_ops = kvmalloc_array(count, sizeof(add->unmap_ops[0]),
+ 					GFP_KERNEL);
++	add->unmap_data = kvcalloc(count, sizeof(add->unmap_data[0]),
++				   GFP_KERNEL);
+ 	add->pages     = kvcalloc(count, sizeof(add->pages[0]), GFP_KERNEL);
+ 	add->being_removed =
+ 		kvcalloc(count, sizeof(add->being_removed[0]), GFP_KERNEL);
+ 	if (NULL == add->grants    ||
+ 	    NULL == add->map_ops   ||
+ 	    NULL == add->unmap_ops ||
++	    !add->unmap_data       ||
+ 	    NULL == add->pages     ||
+ 	    NULL == add->being_removed)
+ 		goto err;
+@@ -449,6 +453,8 @@ static void __unmap_grant_pages_done(int result,
+ static void __unmap_grant_pages(struct gntdev_grant_map *map, int offset,
+ 			       int pages)
+ {
++	struct gntab_unmap_queue_data *unmap_data = &map->unmap_data[offset];
++
+ 	if (map->notify.flags & UNMAP_NOTIFY_CLEAR_BYTE) {
+ 		int pgno = (map->notify.addr >> PAGE_SHIFT);
+ 
+@@ -461,15 +467,15 @@ static void __unmap_grant_pages(struct gntdev_grant_map *map, int offset,
+ 		}
+ 	}
+ 
+-	map->unmap_data.unmap_ops = map->unmap_ops + offset;
+-	map->unmap_data.kunmap_ops = xen_pv_domain() ? map->kunmap_ops + offset : NULL;
+-	map->unmap_data.pages = map->pages + offset;
+-	map->unmap_data.count = pages;
+-	map->unmap_data.done = __unmap_grant_pages_done;
+-	map->unmap_data.data = map;
++	unmap_data->unmap_ops = map->unmap_ops + offset;
++	unmap_data->kunmap_ops = xen_pv_domain() ? map->kunmap_ops + offset : NULL;
++	unmap_data->pages = map->pages + offset;
++	unmap_data->count = pages;
++	unmap_data->done = __unmap_grant_pages_done;
++	unmap_data->data = map;
+ 	refcount_inc(&map->users); /* to keep map alive during async call below */
+ 
+-	gnttab_unmap_refs_async(&map->unmap_data);
++	gnttab_unmap_refs_async(unmap_data);
+ }
+ 
+ static void unmap_grant_pages(struct gntdev_grant_map *map, int offset,
+-- 
+2.43.0
+

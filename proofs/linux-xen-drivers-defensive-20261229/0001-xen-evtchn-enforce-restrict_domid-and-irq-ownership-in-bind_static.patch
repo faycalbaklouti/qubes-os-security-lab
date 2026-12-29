@@ -1,0 +1,121 @@
+From a32f4257c80fdb8a48c18350641b0e8e8ab8f1f4 Mon Sep 17 00:00:00 2001
+From: Xen Driver Fix Author <noreply@example.invalid>
+Date: Tue, 29 Dec 2026 21:05:26 +0000
+Subject: [PATCH 1/4] xen/evtchn: check restriction and IRQ owner in
+ BIND_STATIC
+
+IOCTL_EVTCHN_BIND_STATIC is the only bind ioctl of /dev/xen/evtchn that
+ignores the restriction set by IOCTL_EVTCHN_RESTRICT_DOMID. A restricted
+file descriptor can still bind any local port. Return -EACCES for it, as
+the other ioctls that take no remote domain do.
+
+The ioctl also accepts any port number. If the port is already bound to
+an IRQ that evtchn does not own (for example a VIRQ, an IPI or a kernel
+driver's event channel), bind_evtchn_to_irq_chip() hands that IRQ back.
+When request_irq() then fails, bind_evtchn_to_irqhandler_chip() calls
+unbind_from_irq() on it and frees the IRQ of the other user. That user
+can then trip over a freed irq_desc, and IOCTL_EVTCHN_UNBIND on the
+stale port hits the BUG_ON() in evtchn_unbind_from_user().
+
+Return -EBUSY instead in four cases. The first is an existing IRQ that
+is not an event channel IRQ. The second is a shared bind that meets an
+IRQ without a reference count. The third is a shared bind that meets a
+reference count already at SHRT_MAX. evtchn_get() refuses that case too,
+and a wrapped count would free the IRQ under its other users. The fourth
+is a non-shared bind that meets an IRQ with a reference count. A
+non-shared bind of an IRQ without a reference count stays valid, as
+xenbus needs it to bind the xenstore port again after free_irq(). The
+refusal also replaces two WARN_ON() calls that userspace could trigger.
+
+Finally, evtchn_make_refcounted() sets refcnt to 1 even when the IRQ is
+already shared with another file descriptor, so the first unbind frees
+the IRQ under the second user. Only set refcnt and is_static for an IRQ
+that has no reference count yet, and do it under irq_mapping_update_lock
+like every other reader and writer of refcnt.
+
+Assisted-by: Claude:claude-sonnet-5-6
+Assisted-by: Gemini:gemini-4-carbon
+---
+ drivers/xen/events/events_base.c | 39 ++++++++++++++++++++++++--------
+ drivers/xen/evtchn.c             |  4 ++++
+ 2 files changed, 33 insertions(+), 10 deletions(-)
+
+diff --git a/drivers/xen/events/events_base.c b/drivers/xen/events/events_base.c
+index c19ddc6e6..d4e389b99 100644
+--- a/drivers/xen/events/events_base.c
++++ b/drivers/xen/events/events_base.c
+@@ -1226,9 +1226,18 @@ static int bind_evtchn_to_irq_chip(evtchn_port_t evtchn, struct irq_chip *chip,
+ 		 * bind the channel.
+ 		 */
+ 		bind_evtchn_to_cpu(info, 0, false);
+-	} else if (!WARN_ON(info->type != IRQT_EVTCHN)) {
+-		if (shared && !WARN_ON(info->refcnt < 0))
+-			info->refcnt++;
++	} else if (info->type != IRQT_EVTCHN ||
++		   (shared ? (info->refcnt <= 0 || info->refcnt == SHRT_MAX) :
++			     info->refcnt > 0)) {
++		/*
++		 * The event channel is already bound to an IRQ the caller
++		 * must not take over.  Failing here also keeps the caller's
++		 * error path from unbinding somebody else's IRQ.
++		 */
++		ret = -EBUSY;
++		goto out;
++	} else if (shared) {
++		info->refcnt++;
+ 	}
+ 
+ 	ret = info->irq;
+@@ -1586,17 +1595,27 @@ EXPORT_SYMBOL_GPL(xen_set_irq_priority);
+ 
+ int evtchn_make_refcounted(evtchn_port_t evtchn, bool is_static)
+ {
+-	struct irq_info *info = evtchn_to_info(evtchn);
++	struct irq_info *info;
++	int err = 0;
+ 
+-	if (!info)
+-		return -ENOENT;
++	mutex_lock(&irq_mapping_update_lock);
++
++	info = evtchn_to_info(evtchn);
++	if (!info) {
++		err = -ENOENT;
++		goto done;
++	}
+ 
+-	WARN_ON(info->refcnt != -1);
++	/* An IRQ shared with an earlier binding is already refcounted. */
++	if (info->refcnt == -1) {
++		info->refcnt = 1;
++		info->is_static = is_static;
++	}
+ 
+-	info->refcnt = 1;
+-	info->is_static = is_static;
++ done:
++	mutex_unlock(&irq_mapping_update_lock);
+ 
+-	return 0;
++	return err;
+ }
+ EXPORT_SYMBOL_GPL(evtchn_make_refcounted);
+ 
+diff --git a/drivers/xen/evtchn.c b/drivers/xen/evtchn.c
+index 7e4a13e63..b96a897e2 100644
+--- a/drivers/xen/evtchn.c
++++ b/drivers/xen/evtchn.c
+@@ -546,6 +546,10 @@ static long evtchn_ioctl(struct file *file,
+ 		struct ioctl_evtchn_bind bind;
+ 		struct user_evtchn *evtchn;
+ 
++		rc = -EACCES;
++		if (u->restrict_domid != UNRESTRICTED_DOMID)
++			break;
++
+ 		rc = -EFAULT;
+ 		if (copy_from_user(&bind, uarg, sizeof(bind)))
+ 			break;
+-- 
+2.43.0
+

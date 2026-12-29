@@ -1,0 +1,173 @@
+From 565bb5444ca9403e96528bcdbd3a13e16edb3fc6 Mon Sep 17 00:00:00 2001
+From: Xen Driver Fix Author <noreply@example.invalid>
+Date: Tue, 29 Dec 2026 21:05:26 +0000
+Subject: [PATCH 2/4] xen/gntalloc: track VMA grefs and fix add_grefs undo
+
+gntalloc_mmap() collects the grefs of a mapping from the per-file
+list. gntalloc_vma_close() releases them by following the global
+gref_list from the first gref. The two lists only agree while a file
+allocates its grefs back to back. When another file allocates in
+between, the close drops the use count of that file's grefs. It frees
+them while they are still granted and possibly mapped, and the grefs of
+the mapping are never released.
+
+Remember the grefs of a mapping in its private data and release exactly
+those. Take the use counts only after every page is inserted, so a
+vm_insert_page() failure no longer leaks the private data and the
+counts already taken.
+
+The undo path of add_grefs() has two more defects. It lowers gref_size
+by the number of grefs it never queued. __del_gref() lowers it again for
+every queued gref, including the one that failed, so gref_size ends one
+too low. And __del_gref() does not free the page of a gref whose grant
+failed. Count the queued grefs, and free the page when no grant
+reference exists.
+
+Assisted-by: Claude:claude-sonnet-5-6
+---
+ drivers/xen/gntalloc.c | 51 +++++++++++++++++++++++-------------------
+ 1 file changed, 28 insertions(+), 23 deletions(-)
+
+diff --git a/drivers/xen/gntalloc.c b/drivers/xen/gntalloc.c
+index 462f67dc3..f72ba3285 100644
+--- a/drivers/xen/gntalloc.c
++++ b/drivers/xen/gntalloc.c
+@@ -102,9 +102,9 @@ struct gntalloc_file_private_data {
+ };
+ 
+ struct gntalloc_vma_private_data {
+-	struct gntalloc_gref *gref;
+ 	int users;
+ 	int count;
++	struct gntalloc_gref *grefs[] __counted_by(count);
+ };
+ 
+ static void __del_gref(struct gntalloc_gref *gref);
+@@ -121,7 +121,7 @@ static void do_cleanup(void)
+ static int add_grefs(struct ioctl_gntalloc_alloc_gref *op,
+ 	uint32_t *gref_ids, struct gntalloc_file_private_data *priv)
+ {
+-	int i, rc, readonly;
++	int i, rc, readonly, queued = 0;
+ 	LIST_HEAD(queue_gref);
+ 	LIST_HEAD(queue_file);
+ 	struct gntalloc_gref *gref, *next;
+@@ -135,6 +135,7 @@ static int add_grefs(struct ioctl_gntalloc_alloc_gref *op,
+ 		}
+ 		list_add_tail(&gref->next_gref, &queue_gref);
+ 		list_add_tail(&gref->next_file, &queue_file);
++		queued++;
+ 		gref->users = 1;
+ 		gref->file_index = op->index + i * PAGE_SIZE;
+ 		gref->page = alloc_page(GFP_KERNEL|__GFP_ZERO);
+@@ -162,7 +163,8 @@ static int add_grefs(struct ioctl_gntalloc_alloc_gref *op,
+ 
+ undo:
+ 	mutex_lock(&gref_mutex);
+-	gref_size -= (op->count - i);
++	/* __del_gref() below drops gref_size for each queued entry. */
++	gref_size -= (op->count - queued);
+ 
+ 	list_for_each_entry_safe(gref, next, &queue_file, next_file) {
+ 		list_del(&gref->next_file);
+@@ -192,6 +194,8 @@ static void __del_gref(struct gntalloc_gref *gref)
+ 			gnttab_end_foreign_access(gref->gref_id, gref->page);
+ 		else
+ 			gnttab_free_grant_reference(gref->gref_id);
++	} else if (gref->page) {
++		__free_page(gref->page);
+ 	}
+ 
+ 	gref_size--;
+@@ -469,7 +473,7 @@ static void gntalloc_vma_open(struct vm_area_struct *vma)
+ static void gntalloc_vma_close(struct vm_area_struct *vma)
+ {
+ 	struct gntalloc_vma_private_data *priv = vma->vm_private_data;
+-	struct gntalloc_gref *gref, *next;
++	struct gntalloc_gref *gref;
+ 	int i;
+ 
+ 	if (!priv)
+@@ -478,14 +482,11 @@ static void gntalloc_vma_close(struct vm_area_struct *vma)
+ 	mutex_lock(&gref_mutex);
+ 	priv->users--;
+ 	if (priv->users == 0) {
+-		gref = priv->gref;
+ 		for (i = 0; i < priv->count; i++) {
++			gref = priv->grefs[i];
+ 			gref->users--;
+-			next = list_entry(gref->next_gref.next,
+-					  struct gntalloc_gref, next_gref);
+ 			if (gref->users == 0)
+ 				__del_gref(gref);
+-			gref = next;
+ 		}
+ 		kfree(priv);
+ 	}
+@@ -510,44 +511,48 @@ static int gntalloc_mmap(struct file *filp, struct vm_area_struct *vma)
+ 		return -EINVAL;
+ 	}
+ 
+-	vm_priv = kmalloc(sizeof(*vm_priv), GFP_KERNEL);
+-	if (!vm_priv)
+-		return -ENOMEM;
+-
+ 	mutex_lock(&gref_mutex);
+ 
+-	pr_debug("%s: priv %p,%p, page %lu+%d\n", __func__,
+-		       priv, vm_priv, vma->vm_pgoff, count);
+-
+ 	gref = find_grefs(priv, vma->vm_pgoff << PAGE_SHIFT, count);
+ 	if (gref == NULL) {
+ 		rv = -ENOENT;
+ 		pr_debug("%s: Could not find grant reference",
+ 				__func__);
+-		kfree(vm_priv);
+ 		goto out_unlock;
+ 	}
+ 
+-	vm_priv->gref = gref;
++	vm_priv = kzalloc(struct_size(vm_priv, grefs, count), GFP_KERNEL);
++	if (!vm_priv) {
++		rv = -ENOMEM;
++		goto out_unlock;
++	}
++
++	pr_debug("%s: priv %p,%p, page %lu+%d\n", __func__,
++		 priv, vm_priv, vma->vm_pgoff, count);
++
+ 	vm_priv->users = 1;
+ 	vm_priv->count = count;
+ 
+-	vma->vm_private_data = vm_priv;
+-
+ 	vm_flags_set(vma, VM_DONTEXPAND | VM_DONTDUMP);
+ 
+-	vma->vm_ops = &gntalloc_vmops;
+-
+ 	for (i = 0; i < count; i++) {
+-		gref->users++;
++		vm_priv->grefs[i] = gref;
+ 		rv = vm_insert_page(vma, vma->vm_start + i * PAGE_SIZE,
+ 				gref->page);
+-		if (rv)
++		if (rv) {
++			kfree(vm_priv);
+ 			goto out_unlock;
++		}
+ 
+ 		gref = list_entry(gref->next_file.next,
+ 				struct gntalloc_gref, next_file);
+ 	}
++
++	for (i = 0; i < count; i++)
++		vm_priv->grefs[i]->users++;
++
++	vma->vm_private_data = vm_priv;
++	vma->vm_ops = &gntalloc_vmops;
+ 	rv = 0;
+ 
+ out_unlock:
+-- 
+2.43.0
+

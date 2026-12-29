@@ -1,0 +1,82 @@
+$ gcc --version | head -1
+gcc (Ubuntu 13.3.0-6ubuntu2~24.04.2) 13.3.0
+$ gcc -Wall -Wextra -Werror -fsanitize=address,undefined -O1 -g -o test_linux_xen_fixes test_linux_xen_fixes.c
+$ ASAN_OPTIONS=detect_leaks=0 ./test_linux_xen_fixes
+== check mode: invariants, no access to freed memory
+evtchn-a BIND_STATIC on a restricted descriptor
+    pre-fix : FAIL (defect reproduced): restricted fd bound a port with BIND_STATIC
+    post-fix: PASS
+evtchn-b BIND_STATIC on a kernel-owned port
+    pre-fix : FAIL (defect reproduced): the kernel driver's IRQ was freed by BIND_STATIC
+    post-fix: PASS
+evtchn-c BIND_STATIC on a VIRQ port
+    pre-fix : FAIL (defect reproduced): BIND_STATIC took over a VIRQ IRQ
+    post-fix: PASS
+evtchn-d shared IRQ refcnt overwritten
+    pre-fix : FAIL (defect reproduced): refcnt of the shared IRQ is not 2
+    post-fix: PASS
+evtchn-e regression: normal and static binds
+    pre-fix : PASS
+    post-fix: PASS
+evtchn-f kernel non-shared bind on a user-owned port
+    pre-fix : FAIL (defect reproduced): user-owned IRQ was freed or its refcnt changed
+    post-fix: PASS
+evtchn-g regression: xenstore port rebind after free_irq
+    pre-fix : PASS
+    post-fix: PASS
+evtchn-h shared bind at refcnt SHRT_MAX wraps refcnt
+    pre-fix : FAIL (defect reproduced): shared bind at refcnt SHRT_MAX did not fail with -EBUSY
+    post-fix: PASS
+evtchn-i evtchn_make_refcounted() holds irq_mapping_update_lock
+    pre-fix : FAIL (defect reproduced): evtchn_make_refcounted() used refcnt without irq_mapping_update_lock
+    post-fix: PASS
+gntalloc-a munmap walks the global gref list
+    pre-fix : FAIL (defect reproduced): close freed a gref that is still in use
+    post-fix: PASS
+gntalloc-b add_grefs undo, alloc_page() failure
+    pre-fix : FAIL (defect reproduced): gref_size is not 0 after a failed add_grefs
+    post-fix: PASS
+gntalloc-c add_grefs undo, grant failure (page leak)
+    pre-fix : FAIL (defect reproduced): gref_size is not 0 after a failed add_grefs
+    post-fix: PASS
+gntalloc-d mmap error path
+    pre-fix : FAIL (defect reproduced): failed mmap left use counts raised
+    post-fix: PASS
+gntalloc-e regression: alloc, map, close, unmap
+    pre-fix : PASS
+    post-fix: PASS
+gntdev-unmap-a two ranges with a hole, work armed
+    pre-fix : FAIL (defect reproduced): INIT_DELAYED_WORK() ran on an armed work item
+    post-fix: PASS
+gntdev-unmap-b two unmap calls, first still armed
+    pre-fix : FAIL (defect reproduced): INIT_DELAYED_WORK() ran on an armed work item
+    post-fix: PASS
+gntdev-unmap-c regression: single range, immediate and deferred
+    pre-fix : PASS
+    post-fix: PASS
+dmabuf-a UNMAP_GRANT_REF on an exported map
+    pre-fix : FAIL (defect reproduced): ioctl found and released the dma-buf's map
+    post-fix: PASS
+dmabuf-b regression: export, release, error path
+    pre-fix : PASS
+    post-fix: PASS
+
+== crash mode: AddressSanitizer/LeakSanitizer in a child process
+evtchn-b pre-fix : exit 1, ERROR: AddressSanitizer: heap-use-after-free on address 0x50200000001c at pc 0x60059bfab214 bp 0x7fffa7ece4c0 sp 0x7fffa7ece4b0
+evtchn-b post-fix: exit 0, no sanitizer report
+evtchn-d pre-fix : exit 1, ERROR: AddressSanitizer: heap-use-after-free on address 0x50200000001c at pc 0x5f2c016e4c29 bp 0x7ffe89aa0170 sp 0x7ffe89aa0160
+evtchn-d post-fix: exit 0, no sanitizer report
+evtchn-f pre-fix : exit 1, ERROR: AddressSanitizer: heap-use-after-free on address 0x50200000001c at pc 0x5ba16f90610a bp 0x7ffd8d3bea90 sp 0x7ffd8d3bea80
+evtchn-f post-fix: exit 0, no sanitizer report
+evtchn-h pre-fix : exit 1, ERROR: AddressSanitizer: heap-use-after-free on address 0x50200000001c at pc 0x5a480cd24a32 bp 0x7ffcc9725d70 sp 0x7ffcc9725d60
+evtchn-h post-fix: exit 0, no sanitizer report
+gntalloc-a pre-fix : exit 1, ERROR: AddressSanitizer: heap-use-after-free on address 0x506000000090 at pc 0x5ab1fcc60d33 bp 0x7ffd76e6e770 sp 0x7ffd76e6e760
+gntalloc-a post-fix: exit 0, no sanitizer report
+gntalloc-c pre-fix : exit 1, ERROR: LeakSanitizer: detected memory leaks
+gntalloc-c post-fix: exit 0, no sanitizer report
+gntalloc-d pre-fix : exit 1, ERROR: LeakSanitizer: detected memory leaks
+gntalloc-d post-fix: exit 0, no sanitizer report
+dmabuf-a pre-fix : exit 1, ERROR: AddressSanitizer: heap-use-after-free on address 0x503000000040 at pc 0x601b39a1dd33 bp 0x7fff3f749310 sp 0x7fff3f749300
+dmabuf-a post-fix: exit 0, no sanitizer report
+
+PASS: 0 unexpected result(s)

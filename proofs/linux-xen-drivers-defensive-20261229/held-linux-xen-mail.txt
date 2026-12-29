@@ -1,0 +1,60 @@
+HELD DRAFT. Not sent. A human reporter reads the patches, adds their own
+Signed-off-by to each one and then sends this. Per Linux
+Documentation/process/coding-assistants.rst, an AI agent must not add
+Signed-off-by, so the patches have none.
+
+From: <reporter name and address, to be filled in by the human sender>
+To: Juergen Gross <jgross@suse.com>, Stefano Stabellini <sstabellini@kernel.org>
+Cc: Oleksandr Tyshchenko <oleksandr_tyshchenko@epam.com>,
+    xen-devel@lists.xenproject.org, linux-kernel@vger.kernel.org
+Subject: [RFC PATCH 0/4] xen: fix four local memory-safety bugs in /dev/xen/* drivers
+
+Four bugs in the Xen drivers let a local process free kernel objects that
+another user still holds. The process needs access to the evtchn, gntalloc
+or gntdev device. They are present in Linux 6.18.71 and in current mainline
+(ec4bfec84a86).
+
+These are plain bugs with a kernel memory-safety effect, not a boundary
+break for a default Qubes OS install. The device nodes are root-owned and
+only local code reaches them, so an untrusted guest cannot trigger them
+remotely. The exception is a program that runs as a restricted
+/dev/xen/evtchn user, as a device model with dm_restrict does. Patch 1
+lets it escape the restriction.
+
+1. evtchn: IOCTL_EVTCHN_BIND_STATIC ignores IOCTL_EVTCHN_RESTRICT_DOMID. It
+   can also bind a port that a kernel driver already owns. When request_irq()
+   fails, the error path frees the driver's IRQ. A shared IRQ also gets its
+   reference count reset to 1. A shared bind also wrapped the 16-bit reference
+   count at SHRT_MAX, and evtchn_make_refcounted() ran without
+   irq_mapping_update_lock.
+2. gntalloc: munmap walks the global gref list instead of the grefs of the
+   mapping, so it can free grefs of another file. The error paths leak a
+   page, and gref_size ends one too low after a failed allocation.
+3. gntdev: one embedded unmap work item serves several unmap ranges, and
+   INIT_DELAYED_WORK() runs on it while it is still armed.
+4. gntdev-dmabuf: IOCTL_GNTDEV_UNMAP_GRANT_REF frees the map of an exported
+   dma-buf, and releasing the dma-buf then uses and frees it again.
+
+Each patch is one change and passes checkpatch.pl in strict mode, except for
+the missing Signed-off-by. I compiled all four against the Qubes OS 4.3.2
+kernel headers and config (6.18.51, gcc 14.3.1) with the 6.18.71 sources.
+They build without warnings, also with W=1. I did not boot
+a patched kernel and did not run the ioctls on a live Xen guest. A userspace
+model of the old and new logic under AddressSanitizer and UBSan reproduces
+each defect with the old code and runs clean with the new code. That model
+checks the logic, not the kernel code itself.
+
+Please add the Fixes: tags. I had no history for these files, so I could not
+find the commits that introduced the bugs. Patch 3 adds one work item per
+page of a map. If you prefer an allocation per range, tell me and I will
+change it.
+
+This report is public and has no embargo. The patches, the model, the build
+logs and the notes are in the public audit repository under
+proofs/linux-xen-drivers-defensive-20261229.
+
+Models used: claude-sonnet-5-6 wrote the patches, the model and this text. gpt-6.3-astra reviewed the patch style only. gemini-4-carbon reviewed all four patches and found the two defects in patch 1 that are fixed here.
+Written with AI assistance: the AI wrote the patches, gemini-4-carbon reviewed them, and a human reads them before they go out.
+
+---
+Cover letter only. The patches are 0001 to 0004 in the same directory.

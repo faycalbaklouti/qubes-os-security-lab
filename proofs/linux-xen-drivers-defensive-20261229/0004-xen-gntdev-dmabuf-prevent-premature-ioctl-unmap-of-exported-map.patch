@@ -1,0 +1,110 @@
+From cdf75e6b65063f2ef653ae5f9661d91e5cacbae2 Mon Sep 17 00:00:00 2001
+From: Xen Driver Fix Author <noreply@example.invalid>
+Date: Tue, 29 Dec 2026 21:05:27 +0000
+Subject: [PATCH 4/4] xen/gntdev-dmabuf: keep exported map off priv->maps
+
+dmabuf_exp_from_refs() puts the map of an exported dma-buf on
+priv->maps. The map holds the only reference, and the dma-buf drops it
+in dmabuf_exp_ops_release(). IOCTL_GNTDEV_UNMAP_GRANT_REF finds the map
+by its index and drops that reference as well. The map and its pages are
+then freed while the dma-buf is still open. Releasing the dma-buf
+removes the map from the list a second time and puts it again, which is
+a use after free and a double free.
+
+The map is never looked up through priv->maps for a dma-buf. The export
+already holds the gntdev file, so closing it cannot release the map
+either. Do not add the map to the list, and let the dma-buf release put
+it directly.
+
+Assisted-by: Claude:claude-sonnet-5-6
+---
+ drivers/xen/gntdev-dmabuf.c | 26 ++++++--------------------
+ 1 file changed, 6 insertions(+), 20 deletions(-)
+
+diff --git a/drivers/xen/gntdev-dmabuf.c b/drivers/xen/gntdev-dmabuf.c
+index 5d38506a1..6269e49f4 100644
+--- a/drivers/xen/gntdev-dmabuf.c
++++ b/drivers/xen/gntdev-dmabuf.c
+@@ -36,7 +36,6 @@ struct gntdev_dmabuf {
+ 			/* Exported buffers are reference counted. */
+ 			struct kref refcount;
+ 
+-			struct gntdev_priv *priv;
+ 			struct gntdev_grant_map *map;
+ 		} exp;
+ 		struct {
+@@ -317,22 +316,12 @@ static void dmabuf_exp_release(struct kref *kref)
+ 	kfree(gntdev_dmabuf);
+ }
+ 
+-static void dmabuf_exp_remove_map(struct gntdev_priv *priv,
+-				  struct gntdev_grant_map *map)
+-{
+-	mutex_lock(&priv->lock);
+-	list_del(&map->next);
+-	gntdev_put_map(NULL /* already removed */, map);
+-	mutex_unlock(&priv->lock);
+-}
+-
+ static void dmabuf_exp_ops_release(struct dma_buf *dma_buf)
+ {
+ 	struct gntdev_dmabuf *gntdev_dmabuf = dma_buf->priv;
+ 	struct gntdev_dmabuf_priv *priv = gntdev_dmabuf->priv;
+ 
+-	dmabuf_exp_remove_map(gntdev_dmabuf->u.exp.priv,
+-			      gntdev_dmabuf->u.exp.map);
++	gntdev_put_map(NULL /* not on priv->maps */, gntdev_dmabuf->u.exp.map);
+ 	mutex_lock(&priv->lock);
+ 	kref_put(&gntdev_dmabuf->u.exp.refcount, dmabuf_exp_release);
+ 	mutex_unlock(&priv->lock);
+@@ -347,7 +336,6 @@ static const struct dma_buf_ops dmabuf_exp_ops =  {
+ };
+ 
+ struct gntdev_dmabuf_export_args {
+-	struct gntdev_priv *priv;
+ 	struct gntdev_grant_map *map;
+ 	struct gntdev_dmabuf_priv *dmabuf_priv;
+ 	struct device *dev;
+@@ -374,7 +362,6 @@ static int dmabuf_exp_from_pages(struct gntdev_dmabuf_export_args *args)
+ 	gntdev_dmabuf->priv = args->dmabuf_priv;
+ 	gntdev_dmabuf->nr_pages = args->count;
+ 	gntdev_dmabuf->pages = args->pages;
+-	gntdev_dmabuf->u.exp.priv = args->priv;
+ 	gntdev_dmabuf->u.exp.map = args->map;
+ 
+ 	exp_info.exp_name = KBUILD_MODNAME;
+@@ -443,10 +430,10 @@ static int dmabuf_exp_from_refs(struct gntdev_priv *priv, int flags,
+ 		map->grants[i].ref = refs[i];
+ 	}
+ 
+-	mutex_lock(&priv->lock);
+-	gntdev_add_map(priv, map);
+-	mutex_unlock(&priv->lock);
+-
++	/*
++	 * The dma-buf owns the only reference.  Keep the map off priv->maps,
++	 * so that IOCTL_GNTDEV_UNMAP_GRANT_REF cannot release it early.
++	 */
+ 	map->flags |= GNTMAP_host_map;
+ #if defined(CONFIG_X86)
+ 	map->flags |= GNTMAP_device_map;
+@@ -456,7 +443,6 @@ static int dmabuf_exp_from_refs(struct gntdev_priv *priv, int flags,
+ 	if (ret < 0)
+ 		goto out;
+ 
+-	args.priv = priv;
+ 	args.map = map;
+ 	args.dev = priv->dma_dev;
+ 	args.dmabuf_priv = priv->dmabuf_priv;
+@@ -472,7 +458,7 @@ static int dmabuf_exp_from_refs(struct gntdev_priv *priv, int flags,
+ 	return 0;
+ 
+ out:
+-	dmabuf_exp_remove_map(priv, map);
++	gntdev_put_map(NULL /* not on priv->maps */, map);
+ 	return ret;
+ }
+ 
+-- 
+2.43.0
+
