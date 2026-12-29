@@ -6,7 +6,7 @@ Security grounds: the attacker controls a file or link that the user opens from 
 
 Priority is low because the service is opt-in, only these two kinds of apps are affected, and the user still has to open the file or link. Thunderbird is not D-Bus activated and has a short ID, so the documented Thunderbird setup works.
 
-Fix: [QubesOS/qubes-core-agent-linux#PR_NUM_PLACEHOLDER](https://github.com/QubesOS/qubes-core-agent-linux/pull/PR_NUM_PLACEHOLDER), for [QubesOS/qubes-issues#ISSUE_NUM_PLACEHOLDER](https://github.com/QubesOS/qubes-issues/issues/ISSUE_NUM_PLACEHOLDER). The steps to reproduce are in the issue.
+Fix: [QubesOS/qubes-core-agent-linux#725](https://github.com/QubesOS/qubes-core-agent-linux/pull/725), for [QubesOS/qubes-issues#11521](https://github.com/QubesOS/qubes-issues/issues/11521). The steps to reproduce are in the issue.
 
 | Item | Value |
 | --- | --- |
