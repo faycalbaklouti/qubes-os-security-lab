@@ -1,0 +1,17 @@
+long dm_get_next_target(void){return 0;}
+long dm_is_dm_major(void){return 0;}
+long dm_lib_release(void){return 0;}
+long dm_log_with_errno_init(void){return 0;}
+long dm_task_create(void){return 0;}
+long dm_task_destroy(void){return 0;}
+long dm_task_get_uuid(void){return 0;}
+long dm_task_no_open_count(void){return 0;}
+long dm_task_run(void){return 0;}
+long dm_task_set_major_minor(void){return 0;}
+long dm_tree_add_dev(void){return 0;}
+long dm_tree_create(void){return 0;}
+long dm_tree_find_node(void){return 0;}
+long dm_tree_free(void){return 0;}
+long dm_tree_next_child(void){return 0;}
+long dm_tree_node_get_info(void){return 0;}
+long dm_tree_node_get_uuid(void){return 0;}

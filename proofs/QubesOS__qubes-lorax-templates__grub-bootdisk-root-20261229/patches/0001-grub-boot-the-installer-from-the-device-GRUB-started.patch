@@ -1,0 +1,98 @@
+From 33386a2473ee6bf0f651a88067ea610b0eeeef7f Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Tue, 29 Dec 2026 00:11:31 +0000
+Subject: [PATCH 1/2] grub: boot the installer from the device GRUB started
+ from
+
+The menu chose its root with `search -l`, which scans every disk.
+Another disk with the same volume label could then supply xen.gz, the
+kernel and the initrd. That includes a second USB stick, or an internal
+disk that GRUB lists before the CD drive.
+
+UEFI: GRUB already starts with $root on the boot device, so look for
+xen.gz on that disk only, in the whole disk and in the first GPT or MBR
+partition. The check uses regexp, which the Qubes image must carry
+inside BOOTX64.EFI because it has no module directory. $cmdpath is no
+alternative, as GRUB 2.06 does not set it.
+
+BIOS: $root is already the El Torito or hybrid USB device, so drop the
+search. The two menu files now differ, as only the EFI image has regexp.
+
+Nothing uses the @ISOLABEL@ replacements any more, so they go too.
+---
+ templates/config_files/x86/grub2-bios.cfg |  2 +-
+ templates/config_files/x86/grub2-efi.cfg  | 10 +++++++++-
+ templates/efi.tmpl                        |  3 +--
+ templates/x86.tmpl                        |  1 -
+ 4 files changed, 11 insertions(+), 5 deletions(-)
+
+diff --git a/templates/config_files/x86/grub2-bios.cfg b/templates/config_files/x86/grub2-bios.cfg
+index 82c6f5e..17505c2 100644
+--- a/templates/config_files/x86/grub2-bios.cfg
++++ b/templates/config_files/x86/grub2-bios.cfg
+@@ -19,7 +19,7 @@ insmod chain
+ set timeout=60
+ ### END /etc/grub.d/00_header ###
+ 
+-search --no-floppy --set=root -l '@ISOLABEL@'
++# $root is already the device GRUB was started from (El Torito CD or hybrid USB).
+ 
+ menuentry 'Install @PRODUCT@ @VERSION@' --class qubes --class gnu-linux --class gnu --class os {
+     multiboot2 @XENPATH@ console=none
+diff --git a/templates/config_files/x86/grub2-efi.cfg b/templates/config_files/x86/grub2-efi.cfg
+index 82c6f5e..81a1331 100644
+--- a/templates/config_files/x86/grub2-efi.cfg
++++ b/templates/config_files/x86/grub2-efi.cfg
+@@ -19,7 +19,15 @@ insmod chain
+ set timeout=60
+ ### END /etc/grub.d/00_header ###
+ 
+-search --no-floppy --set=root -l '@ISOLABEL@'
++# Take the installer files only from the disk GRUB was started from, never from
++# another disk that happens to carry the same volume label.
++regexp --set=1:bootdisk '^([^,]+)' "$root"
++for part in '' ',gpt1' ',msdos1'; do
++    if test -f "(${bootdisk}${part})@XENPATH@"; then
++        set root="${bootdisk}${part}"
++        break
++    fi
++done
+ 
+ menuentry 'Install @PRODUCT@ @VERSION@' --class qubes --class gnu-linux --class gnu --class os {
+     multiboot2 @XENPATH@ console=none
+diff --git a/templates/efi.tmpl b/templates/efi.tmpl
+index dd61e17..b9b89dc 100644
+--- a/templates/efi.tmpl
++++ b/templates/efi.tmpl
+@@ -22,7 +22,7 @@ grub_modules = "  all_video boot btrfs         \
+     loadenv loopback linux lvm lsefi lsefimmap	\
+     mdraid09 mdraid1x minicmd net           \
+     normal part_apple part_msdos part_gpt       \
+-    password_pbkdf2 png reboot          \
++    password_pbkdf2 png reboot regexp   \
+     search search_fs_uuid search_fs_file        \
+     search_label serial sleep syslinuxcfg test tftp \
+     video xfs \
+@@ -96,7 +96,6 @@ ${make_efiboot("images/efiboot.img", include_kernel=False)}
+ ## END QUBES SPECIFIC PART
+     replace @KERNELPATH@ /${kdir}/vmlinuz ${eficonf}
+     replace @INITRDPATH@ /${kdir}/initrd.img ${eficonf}
+-    replace @ISOLABEL@ '${isolabel}' ${eficonf}
+     %if disk:
+         replace @ROOT@ inst.repo=hd:LABEL=ANACONDA ${eficonf}
+     %else:
+diff --git a/templates/x86.tmpl b/templates/x86.tmpl
+index 3d6c34e..4d581c2 100644
+--- a/templates/x86.tmpl
++++ b/templates/x86.tmpl
+@@ -83,7 +83,6 @@ replace @KERNELNAME@ vmlinuz ${GRUB2DIR}/grub.cfg
+ replace @XENPATH@ /${KERNELDIR}/xen.gz ${GRUB2DIR}/grub.cfg
+ replace @KERNELPATH@ /${KERNELDIR}/vmlinuz ${GRUB2DIR}/grub.cfg
+ replace @INITRDPATH@ /${KERNELDIR}/initrd.img ${GRUB2DIR}/grub.cfg
+-replace @ISOLABEL@ '${isolabel}' ${GRUB2DIR}/grub.cfg
+ replace @ROOT@ 'inst.repo=hd:LABEL=${isolabel|udev}' ${GRUB2DIR}/grub.cfg
+ ## END QUBES SPECIFIC PART
+ 
+-- 
+2.43.0
+
