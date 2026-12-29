@@ -1406,3 +1406,4 @@
 - 2026-12-29 07:43 UTC mailed <email> (no Cc): "[RFC PATCH] libxl: do not free borrowed device on failed detach (no embargo)" (Message-ID <email>, non-embargoed upstream RFC report and patch for QubesOS/qubes-issues#11524, verdict aws2:/tmp/deep-races-20261227/fix-w16-1-01/prose/mail-verdict.json)
 - 2026-12-29 07:45 UTC (posted manually by the user, own GitHub client) opened https://github.com/QubesOS/qubes-core-libvirt/pull/58
 - 2026-12-29 16:33 UTC (posted manually by the user, own GitHub client) comment https://github.com/QubesOS/qubes-issues/issues/11508#issuecomment-8192346658
+- 2026-12-29 17:23 UTC (posted manually by the user, own GitHub client) comment https://github.com/QubesOS/qubes-issues/issues/11508#issuecomment-8193690750
