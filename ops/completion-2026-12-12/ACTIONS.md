@@ -1385,3 +1385,11 @@
 - 2026-12-28 22:59 UTC mailed security@xenproject.org (no Cc): "xenvif: pages are reused after a failed RevokeForeignAccess" (Message-ID <email>, Xen Windows PV xenvif no-embargo security report + RFC patch, verdict JUDGE-MAIL-W12-3-20261228)
 - 2026-12-28 23:02 UTC (posted manually by the user, own GitHub client) opened https://github.com/QubesOS/qubes-issues/issues/11515
 - 2026-12-28 23:02 UTC (posted manually by the user, own GitHub client) opened https://github.com/QubesOS/qubes-issues/issues/11516
+- 2026-12-29 00:58 UTC (posted manually by the user, own GitHub client) opened https://github.com/QubesOS/qubes-lorax-templates/pull/24
+- 2026-12-29 00:58 UTC (posted manually by the user, own GitHub client) opened https://github.com/QubesOS/qubes-issues/issues/11517
+- 2026-12-29 01:12 UTC mailed <email> (no Cc): "[RFC PATCH] xfree86: bound EDID DS_RANGES in xf86Crtc.c and xf86Configure.c" (Message-ID <email>, X.Org CVE-2026-109091 incomplete-fix no-embargo report + RFC patch, verdict JUDGE-MAIL-W14-1-03-20261229)
+- 2026-12-29 01:13 UTC (posted manually by the user, own GitHub client) opened https://github.com/QubesOS/qubes-issues/issues/11518
+- 2026-12-29 01:18 UTC (posted manually by the user, own GitHub client) opened https://github.com/QubesOS/qubes-xfce4-screensaver/pull/1
+- 2026-12-29 01:18 UTC (posted manually by the user, own GitHub client) opened https://github.com/QubesOS/qubes-issues/issues/11519
+- 2026-12-29 01:18 UTC (posted manually by the user, own GitHub client) opened https://github.com/QubesOS/qubes-linux-pvgrub2/pull/19
+- 2026-12-29 01:18 UTC (posted manually by the user, own GitHub client) opened https://github.com/QubesOS/qubes-issues/issues/11520

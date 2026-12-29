@@ -1,5 +1,5 @@
 ---
-description: Read when publishing the public tracker, checking export privacy or keeping work and submissions current while the lab host is unavailable.
+description: Read when checking proof pages, model credits and rendered links, publishing the public tracker, checking export privacy or keeping submissions current during a lab outage.
 provenance: "agent suggestion, not a user decision"
 ---
 ## When the lab host is unavailable
@@ -31,15 +31,15 @@ provenance: "agent suggestion, not a user decision"
 
 - [2026-12-27] A tracker push succeeded despite a warning that the current Git remote contained credentials. The warning did not show a secret or establish that one was published. Keep `git remote -v` and raw Git configuration out of diagnostics and transcripts. Use `git remote` for names only. A clean scan of the committed tree says nothing about local remote settings.
 
-- [2026-12-27] For a fix followed by a regression-test commit, label three runs separately in the PR and proof README: base with the new test, clean fix commit alone, and full PR head. Copy the new test only into the base checkout. In the core-admin#1069 draft, the writer also copied it into the fix checkout. That repeated the head run instead of testing the intermediate commit on its own. Check the worktree before each run and match the quoted results to the code review. If they disagree, verify what ran rather than just changing the counts.
-
-- [2026-12-28] Verify that the base run reaches the expected failing assertions. An installer test created its baseline only when it found the fix patch, so the unpatched run failed during setup instead.
+- [2026-12-27 to 2026-12-29] Label the three runs in “Checking a split patch series” in [[notes/facts/core-admin-test-recipes.md]] separately in the PR and proof README. If the quoted results disagree with the code review, verify what ran rather than just changing the counts.
 
 - [2026-12-27] Check which inputs the test actually reached, not just which ones the command listed. In the backup restore review, validation stopped at the first of two settings. The log supported a result for the first only. Mark the second as not reached unless a separate trace shows its result. Expand every `<details>` block during review: internal test qube names survived in folded output despite clean style and privacy checks.
 
 - [2026-12-28] Search both folded excerpts and staged logs for compact and underscore-separated versions of the internal run ID, ignoring case. The `style-check` rule matched only the hyphenated form. Review found the other forms in executable paths and a completion marker. After scrubbing the public log, copy excerpts from it verbatim, including any fields before the path.
 
 - [2026-12-27] Wait for the reviewer to finish before treating a missing report as lost. A failed remote write left a draft verdict in the child’s tool arguments while the task was still running. The reviewer recovered and saved the report. Read the final file, match each verdict to its input hash and count the blockers there, not in the progress summary. A changed file needs fresh review even if its previous version passed.
+
+- [2026-12-29] When a console quote contains a literal backtick, use double backticks around the inline code span. A single-backtick delimiter broke a later link despite clean style and render checks. Inspect the rendered HTML for the expected link text and destination. For boot logs where progress and a diagnostic share a line, quote the exact diagnostic substring as an excerpt. Don’t attach a timestamp from a neighboring line.
 
 - [2026-12-27] On `aws2`, `render_md.py --check` passed but wrote no images, even with `--out`. For visual review run `python3 /srv/lanes/tools/render_md.py --out <fresh-directory> --tiles all <page.md>` separately on the same candidate. Verify the desktop and phone PNGs in light and dark mode plus the desktop light view with details expanded. Generating them isn't visual approval.
 
@@ -57,9 +57,13 @@ provenance: "agent suggestion, not a user decision"
 
 - [2026-12-27] For two PRs sharing one issue and proof page, check links in both directions. The tracker push succeeded before a missing helper stopped the GitHub updates. Check the live proof README for the issue and both repository-qualified PR numbers. Read back both PRs for the same `Fixes` target and any required companion link. Check every proof link in all three bodies against the full published commit SHA. One issue cited the proof twice. Reconcile with `ACTIONS.md` and resume only missing approved updates, not the push or creation calls.
 
+- [2026-12-29] For reply counts in `Models used`, count completed assistant messages once using only assistant `message_end` records in `out.jsonl`. Counting `message_start`, `message_end` and `turn_end` together tripled four totals. For final code review credit, match the written verdict and terminal `STATUS` to the exact tree. In one draft, only one of three attempts targeted the final tree, and it ended without either record. None established final approval.
+
 - [2026-12-28] Check each closing disclosure and the proof’s `Models used` table against the full transcripts for each role, including earlier review rounds. One PR draft omitted both the first council reviewer and the prose reviewer. Check the whole sentence after adding a credit. Appending “and the text” to “A and B reviewed the patch” credits both with prose review. If only B reviewed the text, use a separate clause naming B. A model that wrote code but returned only errors with no text or tool calls in the prose session gets code credit, not prose credit. Conversely, a fallback wrote every file in another session, but the first model had already checked evidence and run tests. Credit those checks separately from authorship. For interrupted drafts and conflicting writer credits, see “Paired PR drafts” in [[reference/omo-orchestration-facts.md]].
 
-- [2026-12-27] On Qubes PRs, `mergeable: true` and successful CI and signing checks can coexist with `mergeable_state: unstable` and `policy/qubesos/maintainer-tag` pending. Check both check runs and commit statuses on the current head. `draft: false` means the PR is out of draft, not that it is ready to merge. Name the pending status and report CI success separately. If GitHub shows `continuous-integration/pullrequest:pending`, say “CI pending.” Check the linked GitLab pipeline for the same head before saying it’s running.
+- [2026-12-27 to 2026-12-29] On Qubes PRs, `mergeable: true` and successful CI and signing checks can coexist with `mergeable_state: unstable` and `policy/qubesos/maintainer-tag` pending. `draft: false` means the PR is out of draft, not that it is ready to merge. For each PR in a summary, check both check runs and commit statuses on its current head. Report signing, maintainer tag and CI separately. If `continuous-integration/pullrequest` is absent and no other CI result is visible, say “no CI result reported,” not “passed,” “pending” or “never ran.” If the status is pending, check the linked GitLab pipeline for the same head before saying it’s running. Only name a stage such as compilation if the job details show it.
+
+- [2026-12-29] For each entry in an audit summary, compare the requested change with the live issue, the mechanism and line counts with the PR diff, and the test limits with the proof. A request to land a fix upstream is not a request for a specific release. Keep standalone and single-variant test limits in the summary itself, even when the linked proof explains them.
 
 - [2026-12-27] When the test log names an unsigned commit, keep that ID as the tested revision. Identify the signed head separately and verify the two Git tree IDs match before claiming the same content. Link earlier test jobs to their original proof page, not a new bundle that lacks their logs. Matching trees do not expand review scope. See [[reference/omo-orchestration-facts.md]].
 
