@@ -1,0 +1,44 @@
+From eb8285323abae50f253d9c3050ab0200bb71dfea Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Tue, 29 Dec 2026 08:48:50 +0000
+Subject: [PATCH] xen-netback: decrement nr_slots in frag_list loop
+
+When more slots than MAX_SKB_FRAGS are used, the leftover slots are
+turned into frags of a second skb. Since the commit below, that loop
+skips empty requests with "continue" but still compares nr_frags, which
+only counts non-empty requests, against the slot count. An empty request
+therefore moves txp on without bringing the loop closer to its end.
+
+A frontend can send 18 continuation slots (the XEN_NETBK_LEGACY_SLOTS_MAX
+limit) where the first 17 are non-empty and the last one has size 0. The
+primary loop consumes 17 frags and leaves nr_slots at 1. The frag_list
+loop then handles the empty slot, increments txp past the end of the
+18 entry txfrags[] array on the stack, and keeps reading requests from
+there, since nr_frags is still 0. The bytes read are used for
+make_tx_response(), xenvif_tx_create_map_op() and the grant map.
+
+Count the loop by nr_slots, as the primary loop does. nr_slots at that
+point is at most frag_overflow, which xenvif_tx_build_gops() BUG_ON()s
+to be <= MAX_SKB_FRAGS, so nr_frags cannot exceed MAX_SKB_FRAGS either.
+If all remaining slots are empty, shinfo->nr_frags stays 0 and the unused
+nskb is freed by the existing code below.
+
+Fixes: c7ec4f2d684e ("xen-netback: don't produce zero-size SKB frags")
+Cc: stable@vger.kernel.org
+---
+ drivers/net/xen-netback/netback.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/drivers/net/xen-netback/netback.c b/drivers/net/xen-netback/netback.c
+index e8c269c08..021f5296e 100644
+--- a/drivers/net/xen-netback/netback.c
++++ b/drivers/net/xen-netback/netback.c
+@@ -486,7 +486,7 @@ static void xenvif_get_requests(struct xenvif_queue *queue,
+ 		shinfo = skb_shinfo(nskb);
+ 		frags = shinfo->frags;
+ 
+-		for (shinfo->nr_frags = 0; shinfo->nr_frags < nr_slots; ++txp) {
++		for (shinfo->nr_frags = 0; nr_slots > 0; nr_slots--, ++txp) {
+ 			if (unlikely(!txp->size)) {
+ 				make_tx_response(queue, txp, 0,
+ 						 XEN_NETIF_RSP_OKAY);
