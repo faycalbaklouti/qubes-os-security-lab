@@ -1395,3 +1395,13 @@
 - 2026-12-29 01:18 UTC (posted manually by the user, own GitHub client) opened https://github.com/QubesOS/qubes-issues/issues/11520
 - 2026-12-29 04:44 UTC (posted manually by the user, own GitHub client) opened https://github.com/QubesOS/qubes-core-agent-linux/pull/725
 - 2026-12-29 04:44 UTC (posted manually by the user, own GitHub client) opened https://github.com/QubesOS/qubes-issues/issues/11521
+- 2026-12-29 07:00 UTC (posted manually by the user, own GitHub client) opened https://github.com/QubesOS/qubes-issues/issues/11522
+- 2026-12-29 07:04 UTC mailed <email> (no Cc): "[RFC PATCH] xf86-input-libinput, xserver: out-of-bounds button numbers (no embargo)" (Message-ID <email>, non-embargoed upstream RFC report and patches for QubesOS/qubes-issues#11522, verdict aws2:/tmp/deep-races-20261227/fix-w15-3-01/prose/mail-verdict.json)
+- 2026-12-29 07:05 UTC (posted manually by the user, own GitHub client) opened https://github.com/QubesOS/qubes-app-linux-input-proxy/pull/45
+- 2026-12-29 07:05 UTC (posted manually by the user, own GitHub client) opened https://github.com/QubesOS/qubes-issues/issues/11523
+- 2026-12-29 07:05 UTC (posted manually by the user, own GitHub client) opened https://github.com/QubesOS/qubes-vmm-xen-stubdom-linux/pull/79
+- 2026-12-29 07:05 UTC (posted manually by the user, own GitHub client) opened https://github.com/QubesOS/qubes-vmm-xen/pull/233
+- 2026-12-29 07:08 UTC mailed security@xenproject.org (no Cc): "[RFC PATCH] libxl: gfx_passthru grants VGA memory to any VGA device and never revokes it (no embargo)" (Message-ID <email>, non-embargoed upstream RFC report and patch for QubesOS/qubes-issues#11523, verdict aws2:/tmp/deep-races-20261227/fix-w15-4-02/prose/mail-verdict.json)
+- 2026-12-29 07:40 UTC (posted manually by the user, own GitHub client) opened https://github.com/QubesOS/qubes-issues/issues/11524
+- 2026-12-29 07:43 UTC mailed <email> (no Cc): "[RFC PATCH] libxl: do not free borrowed device on failed detach (no embargo)" (Message-ID <email>, non-embargoed upstream RFC report and patch for QubesOS/qubes-issues#11524, verdict aws2:/tmp/deep-races-20261227/fix-w16-1-01/prose/mail-verdict.json)
+- 2026-12-29 07:45 UTC (posted manually by the user, own GitHub client) opened https://github.com/QubesOS/qubes-core-libvirt/pull/58
