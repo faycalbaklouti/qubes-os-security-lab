@@ -1,0 +1,91 @@
+From f1da8d9d581a2c9a0e1f26a14342333bd9c65c29 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Mon, 28 Dec 2026 23:56:45 +0000
+Subject: [PATCH 1/2] Connect pvgrub2 only to xvda
+
+Qubes always attaches a qube's own disk as xvda. Block devices assigned
+from other qubes start at xvdi and can come from a less trusted backend
+such as sys-usb.
+
+GRUB registered every disk under device/vbd. So "search" in
+grub-xen.cfg, and "search" in the guest's own grub.cfg, also read xvdi.
+If xvdi held /boot/xen/pvboot-x86_64.elf or /boot/grub/grub.cfg, GRUB
+started it instead of the files on xvda, even for a read-only device.
+
+Add a patch that skips every virtual disk except xvda when GRUB lists
+them. GRUB then shares no pages with the other backends and parses none
+of their filesystems. Partitions, LVM and RAID on xvda work as before.
+---
+ 0301-kern-xen-Connect-only-to-xvda.patch | 47 ++++++++++++++++++++++++
+ grub2-xen.spec                           |  1 +
+ 2 files changed, 48 insertions(+)
+ create mode 100644 0301-kern-xen-Connect-only-to-xvda.patch
+
+diff --git a/0301-kern-xen-Connect-only-to-xvda.patch b/0301-kern-xen-Connect-only-to-xvda.patch
+new file mode 100644
+index 0000000..e36c9cf
+--- /dev/null
++++ b/0301-kern-xen-Connect-only-to-xvda.patch
+@@ -0,0 +1,47 @@
++From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
++From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
++Date: Mon, 28 Dec 2026 23:56:22 +0000
++Subject: [PATCH] kern/xen: Connect only to xvda
++
++Qubes OS attaches the qube's own disk as xvda, and block devices
++assigned from other qubes start at xvdi. GRUB registered every disk under
++device/vbd, so "search" probed the filesystems of all of them, and a
++/boot/grub/grub.cfg or /boot/xen/pvboot-x86_64.elf on an assigned device
++could be booted instead of the one on xvda.
++
++Skip every virtual disk except xvda (device ID 51712) when enumerating
++disks. GRUB then never grants pages to the backend domain of the other
++disks or reads from them, and its disk iteration only sees xvda.
++---
++ grub-core/disk/xen/xendisk.c | 11 +++++++++++
++ 1 file changed, 11 insertions(+)
++
++diff --git a/grub-core/disk/xen/xendisk.c b/grub-core/disk/xen/xendisk.c
++index 496f1ea..c170c48 100644
++--- a/grub-core/disk/xen/xendisk.c
+++++ b/grub-core/disk/xen/xendisk.c
++@@ -50,6 +50,12 @@ static struct virtdisk *virtdisks;
++ static grub_size_t vdiskcnt;
++ struct virtdisk *compat_head;
++ 
+++/* Qubes OS always attaches the qube's own disk as xvda (device ID
+++   (202 << 8) | 0).  Every other virtual disk may come from a less trusted
+++   backend domain (for example block devices assigned from sys-usb start at
+++   xvdi), so do not connect to it or read from it.  */
+++#define QUBES_XVDA_HANDLE 51712
+++
++ static int
++ grub_virtdisk_iterate (grub_disk_dev_iterate_hook_t hook, void *hook_data,
++ 		       grub_disk_pull_t pull)
++@@ -286,6 +292,11 @@ fill (const char *dir, void *data)
++       grub_errno = 0;
++       return 0;
++     }
+++  if (virtdisks[vdiskcnt].handle != QUBES_XVDA_HANDLE)
+++    {
+++      grub_dprintf ("xen", "ignoring virtual disk %s\n", dir);
+++      return 0;
+++    }
++   virtdisks[vdiskcnt].fullname = 0;
++   virtdisks[vdiskcnt].backend_dir = 0;
++ 
+diff --git a/grub2-xen.spec b/grub2-xen.spec
+index 929b153..e0cb0e1 100644
+--- a/grub2-xen.spec
++++ b/grub2-xen.spec
+@@ -301,6 +301,7 @@ Patch0282: 0282-kern-riscv-efi-init-Use-time-register-in-grub_efi_ge.patch
+ Patch0283: 0283-Use-medany-instead-of-large-model-for-RISCV.patch
+ Patch0284: 0284-fs-xfs-Fix-large-extent-counters-incompat-feature-su.patch
+ Patch0300: 0300-Add-Xen-parameter-parsing.patch
++Patch0301: 0301-kern-xen-Connect-only-to-xvda.patch
+ 
+ 
+ BuildRequires:  autoconf
+-- 
+2.43.0
+
