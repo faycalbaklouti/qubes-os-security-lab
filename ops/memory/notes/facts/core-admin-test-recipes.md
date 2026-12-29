@@ -17,6 +17,10 @@ Check the target release’s builder configuration before choosing a Lorax test 
 
 For `qubes-anaconda`, check `anaconda.spec.in` on the base and in open PRs. Use a free number for both the patch filename and spec tag. Parse the spec alone and with pending additions. On 2026-12-28 two patches each worked alone but both claimed `Patch0048:`. `rpmspec -P` rejected the combined spec.
 
+## Xen package patch queues
+
+Check each target branch separately. The 2026-12-29 checks on `main` and `release4.3` used `rpmbuild -bp --fuzz=0` for `qubes-vmm-xen` and `quilt push -a` with `qemu/patches/series` for `qubes-vmm-xen-stubdom-linux`. These check whether the downstream patches apply. Report the upstream Xen `-Werror` build separately. Neither check establishes that the downstream packages built or ran.
+
 ## Checking a split patch series
 
 A matching final tree doesn't verify the split. Compare `git log --stat <base>..HEAD` with “Commit layout” in [[reference/human-explicit-full.md]] and the writer’s file list, including binaries. On 2026-12-27 one fix included test changes despite a separate test commit. A test commit contained two unreported `__pycache__/*.pyc` files despite a clean working tree and passing tests. For exported series see “Patch exports” in [[notes/facts/public-ops-publishing.md]].

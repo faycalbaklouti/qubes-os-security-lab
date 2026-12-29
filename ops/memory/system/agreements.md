@@ -51,7 +51,6 @@ description: Agreements - standing working agreements with my person, with how o
 - [project] In #1011 keep all eight exact credits in the README Models used fold. Name models only there and in the supplied one-sentence closing disclosures. End the README outside the fold and the PR identically, stating there was no check by hand. <!-- id: 4528e3f1ba; by: agent; n: 3; since: 2026-12-27; last: 2026-12-27; status: needs-human -->
 - [project] For both #1041 add-on PRs, follow 1–2 short what-and-why paragraphs with a bold Testing and verification fold, plain trace folds, Fixes #11418, Related to #1041, the paired PR link and the AI disclosure, in that order. <!-- id: 4dd8117be5; by: agent; n: 2; since: 2026-12-27; last: 2026-12-27; status: active -->
 - [project] Assemble #1011 without tools. Return only reply.md, pr-body.md and README.md blocks for the three-file revision, or just the latter two for the final pass. Preserve verified drafts outside requested edits. Do not invent claims. <!-- id: 6a65541adc; by: agent; n: 4; since: 2026-12-27; last: 2026-12-27; status: needs-human -->
-- [project] For upstream Qubes delta reviews, report externally only verified security issues or confirmed regressions with real user impact. Keep minor observations internal or tracker-only, without unsolicited review comments. <!-- id: 7d2d61960e; by: agent; n: 1; since: 2026-12-27; last: 2026-12-27; status: active -->
 - [project] For all three #1011 texts, omit semicolons, em dashes, bold-headed bullets, emojis, chatbot formulas, internal hostnames, lane IDs, KSM and “shape review”. Omit force-push history from the PR. Require zero style-check failures. <!-- id: 98f9c1b93f; by: agent; n: 3; since: 2026-12-27; last: 2026-12-27; status: needs-human -->
 - [project] For @ben-grande’s inline thread discussion_r5008021134 on qubes-core-admin#1011, change only the reply’s signed-commit sentence to say “923082c07ede for the fix and 50b3bd5b39f3 for the test” and use the supplied reply disclosure. <!-- id: a12ea5e4fb; by: agent; n: 2; since: 2026-12-27; last: 2026-12-27; status: active -->
 - [project] Use the exact B1 model table and closing disclosure in the deferred-template proof README, including separate step credits and no hand checks. Keep all model names inside the Models used fold or the closing disclosure. <!-- id: ad90344a4e; by: agent; n: 5; since: 2026-12-27; last: 2026-12-27; status: needs-human -->
@@ -60,6 +59,7 @@ description: Agreements - standing working agreements with my person, with how o
 - [project] For all four #1041 texts, keep the supplied AI disclosure to one sentence of at most 35 words without semicolons. Name models only in the Models used fold or the closing disclosure. <!-- id: cde7ea04f3; by: agent; n: 3; since: 2026-12-27; last: 2026-12-27; status: needs-human -->
 - [project] Keep code identifiers out of the Whonix PR opening sentence. Omit semicolons, em dashes, bold-headed bullets, emojis, internal hostnames, KSM and “shape review” from the PR and core-admin #1041 reply. <!-- id: d0b81395ea; by: agent; n: 5; since: 2026-12-27; last: 2026-12-27; status: needs-human -->
 - [project] In whonix-pr-body.md, reproduce the supplied stock WKC traces for both directions between Fedora and Whonix-Workstation and the patched after.log lines verbatim in three separate plain folds. <!-- id: dd5fa1beb6; by: agent; n: 4; since: 2026-12-27; last: 2026-12-27; status: needs-human -->
+- [project] Keep Matrix status updates going throughout the project, including across model changes and long sessions. Do not let standing reporting instructions lapse. <!-- id: e83fff2f00; by: agent; n: 1; since: 2026-12-27; last: 2026-12-27; status: active -->
 - [project] Include the verbatim IPv4 and IPv6 refusals, qvm-ls --prefs results and negative controls 10.137.0.212 and fd09:24ef:4179::fffe in the qubes-core-admin#1011 proof README. <!-- id: f55b51a4ae; by: agent; n: 2; since: 2026-12-27; last: 2026-12-27; status: active -->
 - [project] In the #1011 proof, document the 4.3.2 packages and test qubes. State the v4.3.51 hunk was applied in dom0 without rebuilding the RPM or running main live. Show shared IPv4 with a halted peer as starts, rc=0 in both columns. <!-- id: f585a7525d; by: agent; n: 2; since: 2026-12-27; last: 2026-12-27; status: active -->
 - [project] For the Kicksecure PR and proof README, lead without code identifiers. Leave core-admin unquoted in paragraph two. Avoid semicolons, em dashes, bold-headed bullets, emojis, internal hostnames, KSM and “shape review”. <!-- id: f5f2e8c0ea; by: agent; n: 6; since: 2026-12-27; last: 2026-12-27; status: needs-human -->
@@ -481,6 +481,7 @@ description: Agreements - standing working agreements with my person, with how o
 <!-- agreement-event: 84625b46b5c3321be1988deb8e6ba8e0f22d9b1aeba8b99780f496d0d13a78db -->
 <!-- agreement-event: 848e46950fa821f1a649579ba6130baf76a5a4e22c1ebac4ea8dd321e08e72d3 -->
 <!-- agreement-event: 84dfcf74cabff006b9a8d162b19be9d2cacf09cc4fdb76e21017eaaf2a271fe5 -->
+<!-- agreement-event: 8576b0c113dab8efce571722942e2f63321a3d19f7ceda5ce0949eb5385d1e0c -->
 <!-- agreement-event: 86942d3750d6704d6b34d3012a0b9da081bbe8cdb2976ffa42361f3dab45d9f0 -->
 <!-- agreement-event: 86a6effdad4d94ad408e69f28ca9a5b91dadd7223baab9002e73f8199ee8766a -->
 <!-- agreement-event: 86cc7b6eec8864b93436284495156c375a8bd46e284a55cd40b4b16d8eaa42cd -->
@@ -653,6 +654,7 @@ description: Agreements - standing working agreements with my person, with how o
 <!-- agreement-event: c1c126e9e80830307f377a77b19740ad604ca6c9c55e3e526c95b23e6d3a511d -->
 <!-- agreement-event: c1f3360f940d14571714ef7ecc144d930d43edec748cd7befaa2ab671a8c4e41 -->
 <!-- agreement-event: c1ffffd4db6f867a75687bce8dbc834cce5d1a86939fff8d4a1d33d947b1b1aa -->
+<!-- agreement-event: c22995aaebf778dc1c7e771119a57855642efd95197df1a470450731cdb1629c -->
 <!-- agreement-event: c28921a6810f4bb0915bfc4416d18994ffdc16c64088dd7628ac9e8c9df8ccc9 -->
 <!-- agreement-event: c28cde77e97e406688696e56d07f5ce4515e954ba18fa5e32cd83ac5aca60a49 -->
 <!-- agreement-event: c347c01932bf7305a7679895be38b0d9d7c50af1a50ba75f0da245b529265cea -->
