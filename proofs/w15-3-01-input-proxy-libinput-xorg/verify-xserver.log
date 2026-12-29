@@ -1,0 +1,127 @@
+### verify_xserver: negative button numbers posted to the X server through an input driver
+### host: Linux 6.8.0-155-generic, gcc (Ubuntu 13.3.0-6ubuntu2~24.04.2) 13.3.0
+### base:    xorg-server 21.1.23 tag, dix/getevents.c: 1632:    BUG_RETURN_VAL(buttons >= MAX_BUTTONS, 0);
+### patched: xorg-server 21.1.23 tag + fix, dix/getevents.c: 1632:    BUG_RETURN_VAL(buttons < 0 || buttons >= MAX_BUTTONS, 0);
+### commit under test: beca62fe8 dix: reject negative button numbers in GetPointerEvents, tree d33b3ba84a9119ba38225dbfa72f3d22542e82a8, on main a31bf55ce1db
+### both built with -Db_sanitize=address,undefined (Xorg, dummy video driver, two inputtest devices)
+### sanitizer output counts only if the server printed it after the button was posted; the
+### UBSan report at server start (randr/rrcrtc.c:195, memcpy with NULL) is in both builds and unrelated
+
+################ base server
+== [base] button -11 (BTN_0 (0x100) as the libinput driver numbers it)
+  posting button -11, press and release
+  delivered to the XI2 client before the marker: RawButtonPress(-11) RawButtonRelease(-11)
+  FAIL: expected no event
+  sanitizer report from the server after the button was posted:
+    ../xserver-21.1.23/mi/mieq.c:374:63: runtime error: index -11 out of bounds for type 'CARD8 [256]'
+        #0 0x617312b20883 in FixUpEventForMaster ../xserver-21.1.23/mi/mieq.c:374
+        #1 0x617312b20883 in CopyGetMasterEvent ../xserver-21.1.23/mi/mieq.c:425
+        #2 0x617312b21286 in mieqProcessDeviceEvent ../xserver-21.1.23/mi/mieq.c:484
+        #3 0x617312b21cfc in mieqProcessInputEvents ../xserver-21.1.23/mi/mieq.c:563
+        #4 0x61731333b619 in ProcessInputEvents ../xserver-21.1.23/hw/xfree86/common/xf86Events.c:143
+        #5 0x617312caa694 in Dispatch ../xserver-21.1.23/dix/dispatch.c:488
+        #6 0x617312ccb86a in dix_main ../xserver-21.1.23/dix/main.c:274
+        #7 0x72700642a1c9  (/lib/x86_64-linux-gnu/libc.so.6+0x2a1c9) (BuildId: f4b9688e06e5cbd9a4d6ce8cb3c53d639fc8db42)
+        #8 0x72700642a28a in __libc_start_main (/lib/x86_64-linux-gnu/libc.so.6+0x2a28a) (BuildId: f4b9688e06e5cbd9a4d6ce8cb3c53d639fc8db42)
+        #9 0x617312ac7854 in _start (<workdir>/xs-build-asan/hw/xfree86/Xorg+0xf88854) (BuildId: 7e4f941d59ecda87df1d40f100bccca3dde798c2)
+    
+    ../xserver-21.1.23/Xi/exevents.c:953:20: runtime error: index -11 out of bounds for type 'CARD8 [256]'
+        #0 0x61731306da06 in UpdateDeviceState ../xserver-21.1.23/Xi/exevents.c:953
+  server refused the button with a BUG message: no
+  -> FAIL (probe exit 1, sanitizer report: yes)
+== [base] button -1 (0x10a as the libinput driver numbers it)
+  posting button -1, press and release
+  delivered to the XI2 client before the marker: RawButtonPress(-1) RawButtonRelease(-1)
+  FAIL: expected no event
+  sanitizer report from the server after the button was posted:
+    ../xserver-21.1.23/mi/mieq.c:374:63: runtime error: index -1 out of bounds for type 'CARD8 [256]'
+        #0 0x561715da0883 in FixUpEventForMaster ../xserver-21.1.23/mi/mieq.c:374
+        #1 0x561715da0883 in CopyGetMasterEvent ../xserver-21.1.23/mi/mieq.c:425
+        #2 0x561715da1286 in mieqProcessDeviceEvent ../xserver-21.1.23/mi/mieq.c:484
+        #3 0x561715da1cfc in mieqProcessInputEvents ../xserver-21.1.23/mi/mieq.c:563
+        #4 0x5617165bb619 in ProcessInputEvents ../xserver-21.1.23/hw/xfree86/common/xf86Events.c:143
+        #5 0x561715f2a694 in Dispatch ../xserver-21.1.23/dix/dispatch.c:488
+        #6 0x561715f4b86a in dix_main ../xserver-21.1.23/dix/main.c:274
+        #7 0x7925d722a1c9  (/lib/x86_64-linux-gnu/libc.so.6+0x2a1c9) (BuildId: f4b9688e06e5cbd9a4d6ce8cb3c53d639fc8db42)
+        #8 0x7925d722a28a in __libc_start_main (/lib/x86_64-linux-gnu/libc.so.6+0x2a28a) (BuildId: f4b9688e06e5cbd9a4d6ce8cb3c53d639fc8db42)
+        #9 0x561715d47854 in _start (<workdir>/xs-build-asan/hw/xfree86/Xorg+0xf88854) (BuildId: 7e4f941d59ecda87df1d40f100bccca3dde798c2)
+    
+    ../xserver-21.1.23/Xi/exevents.c:953:20: runtime error: index -1 out of bounds for type 'CARD8 [256]'
+        #0 0x5617162eda06 in UpdateDeviceState ../xserver-21.1.23/Xi/exevents.c:953
+  server refused the button with a BUG message: no
+  -> FAIL (probe exit 1, sanitizer report: yes)
+== [base] button -1000 (a larger negative number)
+  posting button -1000, press and release
+  the X server stopped answering: the inputtest socket was closed
+  sanitizer report from the server after the button was posted:
+    ==3080442==ERROR: AddressSanitizer: heap-buffer-overflow on address 0x51a00000b42f at pc 0x612da18ba333 bp 0x7ffe96e7b5e0 sp 0x7ffe96e7b5d0
+    READ of size 1 at 0x51a00000b42f thread T0
+        #0 0x612da18ba332 in set_button_down ../xserver-21.1.23/dix/getevents.c:98
+        #1 0x612da18bbfe6 in fill_pointer_events ../xserver-21.1.23/dix/getevents.c:1474
+        #2 0x612da18c61f1 in GetPointerEvents ../xserver-21.1.23/dix/getevents.c:1696
+        #3 0x612da18c7c30 in QueuePointerEvents ../xserver-21.1.23/dix/getevents.c:1291
+        #4 0x7823aa355af7 in handle_button ../xserver-21.1.23/hw/xfree86/drivers/inputtest/xf86-input-inputtest.c:662
+        #5 0x7823aa355af7 in client_ready_handle_event ../xserver-21.1.23/hw/xfree86/drivers/inputtest/xf86-input-inputtest.c:754
+        #6 0x7823aa355af7 in handle_event ../xserver-21.1.23/hw/xfree86/drivers/inputtest/xf86-input-inputtest.c:796
+        #7 0x7823aa355af7 in read_input_from_connection ../xserver-21.1.23/hw/xfree86/drivers/inputtest/xf86-input-inputtest.c:898
+        #8 0x612da1e31a9c in ospoll_wait ../xserver-21.1.23/os/ospoll.c:658
+        #9 0x612da1e0ca76 in WaitForSomething ../xserver-21.1.23/os/WaitFor.c:208
+        #10 0x612da18063de in Dispatch ../xserver-21.1.23/dix/dispatch.c:492
+        #11 0x612da182786a in dix_main ../xserver-21.1.23/dix/main.c:274
+  server refused the button with a BUG message: no
+  -> FAIL (probe exit 3, sanitizer report: yes)
+== [base] button 0 (no button)
+  posting button 0, press and release
+  delivered to the XI2 client before the marker: nothing
+  server refused the button with a BUG message: no
+  -> PASS
+== [base] button 256 (MAX_BUTTONS, refused before the change too)
+  posting button 256, press and release
+  delivered to the XI2 client before the marker: nothing
+  server refused the button with a BUG message: yes
+    Xorg.log: (EE) BUG: triggered 'if (buttons >= 256)'
+  -> PASS
+== [base] button 1 (left button, must keep working)
+  posting button 1, press and release
+  delivered to the XI2 client before the marker: RawButtonPress(1) RawButtonRelease(1)
+  server refused the button with a BUG message: no
+  -> PASS
+
+################ patched server
+== [patched] button -11 (BTN_0 (0x100) as the libinput driver numbers it)
+  posting button -11, press and release
+  delivered to the XI2 client before the marker: nothing
+  server refused the button with a BUG message: yes
+    Xorg.log: (EE) BUG: triggered 'if (buttons < 0 || buttons >= 256)'
+  -> PASS
+== [patched] button -1 (0x10a as the libinput driver numbers it)
+  posting button -1, press and release
+  delivered to the XI2 client before the marker: nothing
+  server refused the button with a BUG message: yes
+    Xorg.log: (EE) BUG: triggered 'if (buttons < 0 || buttons >= 256)'
+  -> PASS
+== [patched] button -1000 (a larger negative number)
+  posting button -1000, press and release
+  delivered to the XI2 client before the marker: nothing
+  server refused the button with a BUG message: yes
+    Xorg.log: (EE) BUG: triggered 'if (buttons < 0 || buttons >= 256)'
+  -> PASS
+== [patched] button 0 (no button)
+  posting button 0, press and release
+  delivered to the XI2 client before the marker: nothing
+  server refused the button with a BUG message: no
+  -> PASS
+== [patched] button 256 (MAX_BUTTONS, refused before the change too)
+  posting button 256, press and release
+  delivered to the XI2 client before the marker: nothing
+  server refused the button with a BUG message: yes
+    Xorg.log: (EE) BUG: triggered 'if (buttons < 0 || buttons >= 256)'
+  -> PASS
+== [patched] button 1 (left button, must keep working)
+  posting button 1, press and release
+  delivered to the XI2 client before the marker: RawButtonPress(1) RawButtonRelease(1)
+  server refused the button with a BUG message: no
+  -> PASS
+
+base server: 3 of 6 scenarios failed
+patched server: 0 of 6 scenarios failed

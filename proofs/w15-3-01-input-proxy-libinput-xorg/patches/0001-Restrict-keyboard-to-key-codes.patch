@@ -1,0 +1,56 @@
+From d3a2051d5efa6c76c127e5c450c26c8dd57e7d3c Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Tue, 29 Dec 2026 02:49:47 +0000
+Subject: [PATCH 1/2] Restrict --keyboard to key codes
+
+--keyboard allowed every code of the key bitmap, so a keyboard could
+also send the BTN_* codes that are not keys: miscellaneous, joystick and
+gamepad buttons, the D-pad and BTN_TRIGGER_HAPPY1-40.
+qubes.InputKeyboard also passes --mouse, and libinput then reports some
+of these codes, like BTN_0 to 0x10a, as pointer buttons of the forwarded
+device. Xorg's libinput driver turns BTN_0 to 0x10a into negative button
+numbers, and the X server accepts them.
+
+Allow the key code ranges only. --mouse and --tablet already allow the
+buttons they need, and the result doesn't depend on the order of the
+options. Keys that a device sends as BTN_TRIGGER_HAPPY1-40 are no longer
+forwarded.
+
+Fixes QubesOS/qubes-issues#11522
+---
+ src/input-proxy-receiver.c | 12 ++++++++++--
+ 1 file changed, 10 insertions(+), 2 deletions(-)
+
+diff --git a/src/input-proxy-receiver.c b/src/input-proxy-receiver.c
+index 2f9c14c..d492ae7 100644
+--- a/src/input-proxy-receiver.c
++++ b/src/input-proxy-receiver.c
+@@ -481,7 +481,7 @@ int parse_options(struct options *opt, int argc, char **argv) {
+         { "verbose",   0, 0, 'v' },
+         { 0 }
+     };
+-    int o;
++    int o, i;
+ 
+     memset(opt, 0, sizeof(*opt));
+     opt->name = NULL;
+@@ -509,7 +509,15 @@ int parse_options(struct options *opt, int argc, char **argv) {
+                 LONG_SET_BIT(opt->caps.evbit, EV_KEY);
+                 LONG_SET_BIT(opt->caps.evbit, EV_LED);
+                 /* TODO: some configuration for that */
+-                memset(opt->caps.keybit, 0xff, sizeof(opt->caps.keybit));
++                /* Key codes only: --mouse and --tablet allow the buttons
++                 * they need. Newer kernels put more buttons after
++                 * BTN_DPAD_RIGHT. */
++                for (i = KEY_ESC; i < BTN_TRIGGER_HAPPY; i++) {
++                    if ((i >= BTN_MISC && i < KEY_OK) ||
++                            (i >= BTN_DPAD_UP && i < KEY_ALS_TOGGLE))
++                        continue;
++                    LONG_SET_BIT(opt->caps.keybit, i);
++                }
+                 memset(opt->caps.ledbit, 0xff, sizeof(opt->caps.ledbit));
+                 break;
+             case 't':
+-- 
+2.56.1
+

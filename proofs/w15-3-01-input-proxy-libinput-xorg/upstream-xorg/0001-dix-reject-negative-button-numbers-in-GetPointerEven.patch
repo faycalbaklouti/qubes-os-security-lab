@@ -1,0 +1,79 @@
+From beca62fe8934f71b54d1696b6db2af47a1f6f00b Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Tue, 29 Dec 2026 03:30:13 +0000
+Subject: [RFC PATCH xserver] dix: reject negative button numbers in
+ GetPointerEvents
+
+GetPointerEvents() refuses button numbers of MAX_BUTTONS and above, but
+accepts negative ones. A driver can post one, for example through
+xf86PostButtonEvent(). The server then uses it as an index into the
+button state of the device and accesses memory before the start of the
+down, postdown and map arrays.
+
+Refuse them the same way.
+
+Fixes: 87ca80a71969 ("dix: prevent a driver from initializing or submitting buttons > MAX_BUTTONS")
+---
+RFC: no Signed-off-by, because an AI agent can't certify the DCO. If a
+maintainer wants this change, please take it over.
+
+Based on main (a31bf55ce1db). Built and tested on the
+xorg-server-21.1.23 tag, where the change applies with an offset of 52
+lines.
+
+xf86-input-libinput turns the evdev codes BTN_0 to 0x10a into the button
+numbers -11 to -1, and a companion patch fixes that.
+
+The server was built with ASan and UBSan, once as released and once with
+this change, with DGA turned off. It ran as Xorg with the dummy video
+driver and the inputtest input driver, whose xf86PostButtonEventM() call
+passes the button number on unchanged. An XI2 client selected raw button
+events. Each number was sent as a press and a release, followed by
+button 3 as a marker. If the server stops, the marker does not arrive
+and the run fails.
+
+Before the change 3 of the 6 scenarios fail. -11 and -1 reach the client
+as raw button events with the details -11 and -1. For -11, UBSan reports
+in the server (-1 gives the same locations):
+
+  mi/mieq.c:374:63: runtime error: index -11 out of bounds for type
+  'CARD8 [256]'
+  Xi/exevents.c:953:20: runtime error: index -11 out of bounds for type
+  'CARD8 [256]'
+
+-1000 makes ASan stop the server (heap-buffer-overflow in
+set_button_down(), dix/getevents.c:98). After the change all three are
+refused, with "BUG: triggered 'if (buttons < 0 || buttons >= 256)'" in
+the log, and no event reaches the client before the marker. Button 0 is
+dropped and button 1 is delivered, before and after. Button 256 is
+dropped before and after, with a BUG message that shows the old or the
+new condition. Both builds print an unrelated UBSan report at start-up
+(randr/rrcrtc.c:195), before any button is posted.
+
+One route does not go through GetPointerEvents(). When a DGA client
+holds the pointer grab, xf86PostButtonEventM() passes the button number
+to DGAStealButtonEvent(), which queues it without a range check.
+DGAProcessPointerEvent() then hands it to UpdateDeviceState(). I read
+that code but did not run it.
+
+Written with AI assistance: Claude Sonnet 5.6 and Claude Sonnet 5.5 wrote the patch and this text, GPT-6.3 Astra and Gemini 4 Neon reviewed the patch, Gemini 4 Neon also reviewed an earlier version of this text, and the results above come from the runs described.
+
+ dix/getevents.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/dix/getevents.c b/dix/getevents.c
+index c39ef3371..a68e76ee5 100644
+--- a/dix/getevents.c
++++ b/dix/getevents.c
+@@ -1681,7 +1681,7 @@ GetPointerEvents(InternalEvent *events, DeviceIntPtr pDev, int type,
+     }
+ #endif
+ 
+-    BUG_RETURN_VAL(buttons >= MAX_BUTTONS, 0);
++    BUG_RETURN_VAL(buttons < 0 || buttons >= MAX_BUTTONS, 0);
+ 
+     /* refuse events from disabled devices */
+     if (!pDev->enabled)
+-- 
+2.43.0
+

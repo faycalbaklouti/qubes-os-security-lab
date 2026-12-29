@@ -1,0 +1,76 @@
+### integration tests of the receiver, host Linux 6.8.0-155-generic, udev 255, libinput driver 1.4.0-1ubuntu24.04.1, Xorg 21.1.23 ASan+UBSan
+### test file: qubesinputproxy/tests.py of 2ae3e7863759, tree 51a3585ebcb42ba08e2194218319039a4223d854
+### the fix commit changes only:  src/input-proxy-receiver.c | 12 ++++++++++--  1 file changed, 10 insertions(+), 2 deletions(-) 
+
+################ base receiver (<workdir>/base-tree/src/input-proxy-receiver)
+test_000_simple_mouse (qubesinputproxy.tests.TC_00_InputProxy.test_000_simple_mouse)
+Plain mouse ... ok
+test_010_mouse_deny_keyboard (qubesinputproxy.tests.TC_00_InputProxy.test_010_mouse_deny_keyboard)
+Mouse trying to send keyboard events ... ok
+test_020_mouse_keyboard_mouse_only (qubesinputproxy.tests.TC_00_InputProxy.test_020_mouse_keyboard_mouse_only)
+Mouse and keyboard combined device, but only mouse allowed ... ok
+test_030_simple_keyboard (qubesinputproxy.tests.TC_00_InputProxy.test_030_simple_keyboard)
+Just keyboard ... ok
+test_040_mouse_keyboard (qubesinputproxy.tests.TC_00_InputProxy.test_040_mouse_keyboard)
+Mouse and keyboard combined device ... ok
+test_045_keyboard_deny_other_buttons (qubesinputproxy.tests.TC_00_InputProxy.test_045_keyboard_deny_other_buttons)
+Keyboard and mouse combined device trying to send other buttons ... FAIL
+test_050_mouse_late_attach (qubesinputproxy.tests.TC_00_InputProxy.test_050_mouse_late_attach)
+Test reattach at user login/GUI start - #1930 ... skipped 'makes no sense without a vm'
+test_060_tablet (qubesinputproxy.tests.TC_00_InputProxy.test_060_tablet)
+Test tablet events (absolute axis) ... ok
+
+======================================================================
+FAIL: test_045_keyboard_deny_other_buttons (qubesinputproxy.tests.TC_00_InputProxy.test_045_keyboard_deny_other_buttons)
+Keyboard and mouse combined device trying to send other buttons
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<workdir>/input-proxy/qubesinputproxy/tests.py", line 447, in test_045_keyboard_deny_other_buttons
+    self.assertNoEvent(msg="buttons other than mouse should be denied")
+  File "<workdir>/input-proxy/qubesinputproxy/tests.py", line 248, in assertNoEvent
+    self.assertNoEvent(msg, timeout)
+  File "<workdir>/input-proxy/qubesinputproxy/tests.py", line 250, in assertNoEvent
+    self.fail("Received unexpected {} event{}".format(
+AssertionError: Received unexpected ['RawButtonPress', '-11', {}] event: buttons other than mouse should be denied
+
+----------------------------------------------------------------------
+Ran 8 tests in 16.152s
+
+FAILED (failures=1, skipped=1)
+unittest exit status: 1
+X server output from the start of the tests until the server exited (includes the report the server prints when it exits), sanitizer reports:
+      1 ../xserver-21.1.23/Xi/exevents.c:986:20: runtime error: index -11 out of bounds for type 'CARD8 [256]'
+      1 ../xserver-21.1.23/Xi/exevents.c:953:20: runtime error: index -11 out of bounds for type 'CARD8 [256]'
+      1 ../xserver-21.1.23/mi/mieq.c:374:63: runtime error: index -11 out of bounds for type 'CARD8 [256]'
+      1 ==3201116==ERROR: AddressSanitizer: heap-use-after-free on address 0x50d00000af60 at pc 0x5dd63bbe687e bp 0x7ffdcb8ff170 sp 0x7ffdcb8ff160
+AddressSanitizer reports of the server, first three frames of the access stack and of the freeing stack:
+    heap-use-after-free | access: DeleteInputDeviceRequest xf86Xinput.c:1139 < CloseDeviceList devices.c:1073 < CloseDownDevices devices.c:1108 | freed by: free asan_malloc_linux.cpp:52 < DeleteInputDeviceRequest xf86Xinput.c:1146 < remove_device config.c:91
+
+################ patched receiver (<workdir>/patched-tree/src/input-proxy-receiver)
+test_000_simple_mouse (qubesinputproxy.tests.TC_00_InputProxy.test_000_simple_mouse)
+Plain mouse ... ok
+test_010_mouse_deny_keyboard (qubesinputproxy.tests.TC_00_InputProxy.test_010_mouse_deny_keyboard)
+Mouse trying to send keyboard events ... ok
+test_020_mouse_keyboard_mouse_only (qubesinputproxy.tests.TC_00_InputProxy.test_020_mouse_keyboard_mouse_only)
+Mouse and keyboard combined device, but only mouse allowed ... ok
+test_030_simple_keyboard (qubesinputproxy.tests.TC_00_InputProxy.test_030_simple_keyboard)
+Just keyboard ... ok
+test_040_mouse_keyboard (qubesinputproxy.tests.TC_00_InputProxy.test_040_mouse_keyboard)
+Mouse and keyboard combined device ... ok
+test_045_keyboard_deny_other_buttons (qubesinputproxy.tests.TC_00_InputProxy.test_045_keyboard_deny_other_buttons)
+Keyboard and mouse combined device trying to send other buttons ... ok
+test_050_mouse_late_attach (qubesinputproxy.tests.TC_00_InputProxy.test_050_mouse_late_attach)
+Test reattach at user login/GUI start - #1930 ... skipped 'makes no sense without a vm'
+test_060_tablet (qubesinputproxy.tests.TC_00_InputProxy.test_060_tablet)
+Test tablet events (absolute axis) ... ok
+
+----------------------------------------------------------------------
+Ran 8 tests in 19.751s
+
+OK (skipped=1)
+unittest exit status: 0
+X server output from the start of the tests until the server exited (includes the report the server prints when it exits), sanitizer reports:
+      1 ==3203605==ERROR: AddressSanitizer: heap-use-after-free on address 0x50d00000af60 at pc 0x61c2d437b87e bp 0x7fffa2b2b020 sp 0x7fffa2b2b010
+AddressSanitizer reports of the server, first three frames of the access stack and of the freeing stack:
+    heap-use-after-free | access: DeleteInputDeviceRequest xf86Xinput.c:1139 < CloseDeviceList devices.c:1073 < CloseDownDevices devices.c:1108 | freed by: free asan_malloc_linux.cpp:52 < DeleteInputDeviceRequest xf86Xinput.c:1146 < remove_device config.c:91
+

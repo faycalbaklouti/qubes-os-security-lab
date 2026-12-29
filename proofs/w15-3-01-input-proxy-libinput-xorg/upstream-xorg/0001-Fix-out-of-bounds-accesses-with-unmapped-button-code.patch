@@ -1,0 +1,112 @@
+From 9193cbc4edc9eddde8600cd09c1921e5d4dfab07 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Tue, 29 Dec 2026 03:14:23 +0000
+Subject: [RFC PATCH xf86-input-libinput] Fix out-of-bounds accesses with
+ unmapped button codes
+
+btn_linux2xorg() returns 8 + code - BTN_SIDE for the codes it has no
+special case for. This unsigned value wraps around for the codes up to
+0x10a, and xf86libinput_handle_button() stores it in an int. BTN_0 to
+0x10a, which libinput reports as pointer buttons, become the button
+numbers -11 to -1. They pass the "button && button < 256" check and are
+posted to the server, which uses them as indexes into the button arrays
+of the device. Map the remaining codes below BTN_SIDE to 0, the value
+for "no button".
+
+The pointer button codes above BTN_TASK give button numbers up to 476,
+for example 437 for BTN_TRIGGER_HAPPY1. With DragLockButtons set,
+draglock_filter_button() runs before the range check. In meta mode it
+indexes lock_state[] with the number, in button pairs mode lock_pair[]
+and lock_state[]. These arrays have DRAGLOCK_MAX_BUTTONS + 1 entries.
+Let it pass buttons outside 1 to DRAGLOCK_MAX_BUTTONS through unchanged.
+
+Fixes: a323e221a715 ("Use the button conversion helper for normal button events too")
+Fixes: e3a888c3ab0f ("Add drag lock support")
+---
+RFC: no Signed-off-by, because an AI agent can't certify the DCO. If a
+maintainer wants this change, please take it over.
+
+A companion patch makes the X server refuse negative button numbers.
+
+Tested on master (4079b5e14090) with clang and
+-fsanitize=address,undefined,implicit-integer-sign-change
+-fno-sanitize-recover=all. The code under test is the real
+btn_linux2xorg(), xf86libinput_handle_button() and draglock.c. Only the
+libinput event getters and xf86PostButtonEvent() are replaced, the last
+one to record the button numbers the driver would post. There are 35
+scenarios, each in its own process: BTN_0, BTN_9, 0x10a, BTN_GEAR_UP,
+BTN_DPAD_UP, BTN_TRIGGER_HAPPY1 and BTN_TRIGGER_HAPPY40, each without
+drag lock, with a meta button and with a button pair,
+draglock_filter_button() with six button numbers in both modes, and two
+general checks.
+
+Before the change 30 scenarios fail. BTN_0, BTN_9 and 0x10a fail in
+UBSan with every drag lock setup:
+
+  xf86libinput.c:1713:11: runtime error: implicit conversion from type
+  'unsigned int' of value 4294967285 (32-bit, unsigned) to type 'int'
+  changed the value to -11 (32-bit, signed)
+
+BTN_GEAR_UP (button 70) fails with a meta button in ASan:
+
+  ERROR: AddressSanitizer: heap-buffer-overflow
+  READ of size 4 ... in draglock_filter_meta draglock.c:193:10
+
+and with button pairs in UBSan:
+
+  draglock.c:230:6: runtime error: index 70 out of bounds for type
+  'unsigned int[33]'
+
+After the change all 35 pass. With only the btn_linux2xorg() hunk 20
+still fail, with only the draglock hunk 10. BTN_LEFT to BTN_TASK keep
+their button numbers, and test-draglock and test-bezier pass before and
+after.
+
+Codes 0x10b to 0x10f gave the buttons 0 to 4 before and give 0 now.
+btn_linux2xorg() is also used for the tablet tool buttons and for the
+scroll button option and its default property. I did not test those on a
+device.
+
+End to end, a uinput device that claims REL_X, REL_Y, KEY_A, BTN_LEFT,
+BTN_RIGHT, BTN_MIDDLE and BTN_0 makes xf86-input-libinput 1.4.0, as
+built by Ubuntu, post the button -11. An X server 21.1.23 without the
+companion patch delivers raw button events with the detail -11 to an XI2
+client. Without BTN_MIDDLE, libinput 1.25 enables middle button
+emulation by default, and that discards BTN_0 itself.
+
+Written with AI assistance: Claude Sonnet 5.6 and Claude Sonnet 5.5 wrote the patch and this text, GPT-6.3 Astra and Gemini 4 Neon reviewed the patch, Gemini 4 Neon also reviewed an earlier version of this text, and the results above come from the runs described.
+
+ src/draglock.c     | 2 +-
+ src/xf86libinput.c | 3 ++-
+ 2 files changed, 3 insertions(+), 2 deletions(-)
+
+diff --git a/src/draglock.c b/src/draglock.c
+index 1ab4678..9f0b899 100644
+--- a/src/draglock.c
++++ b/src/draglock.c
+@@ -265,7 +265,7 @@ draglock_filter_pair(struct draglock *dl, int *button, int *press)
+ int
+ draglock_filter_button(struct draglock *dl, int *button, int *is_press)
+ {
+-	if (*button == 0)
++	if (*button <= 0 || *button > DRAGLOCK_MAX_BUTTONS)
+ 		return 0;
+ 
+ 	switch(dl->mode) {
+diff --git a/src/xf86libinput.c b/src/xf86libinput.c
+index c3fe351..24a193a 100644
+--- a/src/xf86libinput.c
++++ b/src/xf86libinput.c
+@@ -264,7 +264,8 @@ btn_linux2xorg(unsigned int b)
+ 	case BTN_STYLUS2: button = 3; break;
+ 	case BTN_STYLUS3: button = 8; break;
+ 	default:
+-		button = 8 + b - BTN_SIDE;
++		/* the other codes below BTN_SIDE have no X button */
++		button = b < BTN_SIDE ? 0 : 8 + b - BTN_SIDE;
+ 		break;
+ 	}
+ 
+-- 
+2.43.0
+
