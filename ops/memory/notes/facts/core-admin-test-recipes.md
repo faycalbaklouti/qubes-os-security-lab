@@ -1,5 +1,5 @@
 ---
-description: Read when testing Qubes changes outside CI, including installer package sources, split patch series, RPM patch queues, USB fixtures, core-admin policy, feature events and ZFS, backup restore, clipboard isolation, qrexec fixtures, Windows driver I/O mocks and daemon builds.
+description: Read when testing Qubes changes outside CI, including installer package sources, split patch series, RPM patch queues, Linux Xen driver builds, USB fixtures, core-admin policy, feature events and ZFS, backup restore, clipboard isolation, qrexec fixtures, Windows driver I/O mocks and daemon builds.
 provenance: "agent suggestion, not a user decision"
 ---
 - qubes-core-admin CI (`checks:tests`) installs OpenZFS and runs `qubes/tests/storage_zfs.py` including `TC_10_ZFSPool` on a real pool (GitLab job 18897607741 on main, 2026-12-11). A ZFS-driver PR whose TC_10 tests were never run can turn CI red; IF7's #9855 fix was held on 2026-12-13 because its new test_031 failed in setup.
@@ -21,6 +21,14 @@ For `qubes-anaconda`, check `anaconda.spec.in` on the base and in open PRs. Use 
 ## Linux kernel package patch queue
 
 For `qubes-linux-kernel`, check `PatchN:` entries in `kernel.spec.in` on the target branch. `%autopatch -p1` applies them, not the legacy `series.conf` (repository guide, 2026-12-29). Check pending PRs for conflicting numbers separately. If the PR lookup fails, the guide alone cannot establish that a number is free.
+
+## Linux Xen driver compile checks
+
+For each tree from the base through each cumulative patch, run `make -C "$kernel_devel" M="$xen_copy" modules` on a copy of `drivers/xen`. Build `events/events_base.o` separately with the same `-C` and `M=` arguments: the Qubes configuration builds it into the kernel, so the modules target misses it. Check both targets at the default warning level and with `W=1`. Verify that the configuration actually includes the objects under review, such as `gntdev-dmabuf.o` in `xen-gntdev.ko`.
+
+Report source and header versions separately. The 2026-12-29 check used Linux 6.18.71 sources with Qubes OS 4.3.2 `kernel-devel` 6.18.51 and its configured compiler. The `include/xen/*.h` files matched, but this was a compile check only. No modules were loaded or run.
+
+For a standalone driver test, match the kernel field’s width and signedness. The 2026-12-29 review of a proposed Xen change noted that `irq_info.refcnt` is a signed `short`. A wider mock can hide overflow. Check that a rejected increment at `SHRT_MAX` leaves the count unchanged.
 
 ## Xen package patch queues
 
@@ -84,6 +92,7 @@ Reviews on 2026-12-27 caught regressions in two proposed patches, not in a relea
 - Check each setup step independently of the final exit code. On 2026-12-27 the script exited successfully after cleanup even when fixture creation failed. Switching from stdin to a passphrase file produced the same failure, so the first run did not establish an input-channel problem.
 - Check each VM’s verification messages, not just the process exit status. On 2026-12-29, `qvm-backup-restore --verify-only` on Qubes 4.3.2 returned zero and printed `Done` after logging a verification failure for the selected VM. Report the command status and the per-VM result separately.
 - Distinguish VM recreation from file recovery. On Qubes 4.3.2, `--verify-only` and restore both succeeded and `qvm-check` confirmed the VM existed, but the log reported `0 to restore`. To claim that nonempty data survived, include a known file in the test backup and compare its restored contents.
+- For nested backup chunks, keep a valid nested path as a control and test symlink rejection separately for the parent directory and the final filename. `O_NOFOLLOW` on the full path protects only the last component. Check that verification and restore both leave the target unchanged. See the 2026-12-29 review suggestion in [[people/demimarie/observations.md]].
 - When testing `launch_scrypt` with `scrypt 1.3.2`, omit the output filename for stdout. Contrary to the wrapper's docstring at review time, an explicit `-` in the output position creates a file named `-`.
 
 ## qubes-core-qrexec policy tests
