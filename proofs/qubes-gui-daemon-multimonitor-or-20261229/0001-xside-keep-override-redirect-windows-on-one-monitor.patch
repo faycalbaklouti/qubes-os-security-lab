@@ -1,0 +1,209 @@
+From 78929fefa8ddb923c74346bf6e7cb4532f9e775b Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Tue, 29 Dec 2026 09:13:49 +0000
+Subject: [PATCH] xside: keep override-redirect windows on one monitor
+
+force_on_screen() and validate_override_redirect() used _NET_WORKAREA,
+which is the bounding box of all monitors. When the monitors differ in
+size or position, the box includes parts of the screen that no monitor
+shows. An override-redirect window could sit across a monitor edge there
+and lose most of its colored frame. Another could cover a whole monitor
+and still be below 90% of the box, so the size limit did not apply.
+
+Use the part of the work area on the monitor the window overlaps most
+(RandR 1.5 monitors, the closest one if none overlaps) for both moving
+the window back and the 90% size limit. If RandR doesn't report
+monitors, keep using the whole work area. With one monitor nothing
+changes.
+---
+ gui-daemon/Makefile |  2 +-
+ gui-daemon/xside.c  | 81 +++++++++++++++++++++++++++++++++++++++++----
+ gui-daemon/xside.h  |  4 +++
+ 3 files changed, 79 insertions(+), 8 deletions(-)
+
+diff --git a/gui-daemon/Makefile b/gui-daemon/Makefile
+index b79b76b..4baf970 100644
+--- a/gui-daemon/Makefile
++++ b/gui-daemon/Makefile
+@@ -22,7 +22,7 @@
+ MAKEFLAGS := -rR
+ VCHAN_PKG = $(if $(BACKEND_VMM),vchan-$(BACKEND_VMM),vchan)
+ CC=gcc
+-pkgs := x11 x11-xcb xcb xcb-shm xcb-aux glib-2.0 $(VCHAN_PKG) libpng libnotify libconfig
++pkgs := x11 x11-xcb xcb xcb-shm xcb-aux xrandr glib-2.0 $(VCHAN_PKG) libpng libnotify libconfig
+ objs := xside.o png.o trayicon.o ../gui-common/double-buffer.o ../gui-common/txrx-vchan.o \
+ 	../gui-common/error.o list.o
+ extra_cflags := -I../include/ -g -O2 -Wall -Wextra -Werror -pie -fPIC \
+diff --git a/gui-daemon/xside.c b/gui-daemon/xside.c
+index d2897d3..2b5c797 100644
+--- a/gui-daemon/xside.c
++++ b/gui-daemon/xside.c
+@@ -580,6 +580,12 @@ check_width_height:
+                 g->work_width, g->work_height, override_redirect_padding);
+         exit(1);
+     }
++    /* monitors for get_monitor_work_area() */
++    XRRFreeMonitors(g->monitors);
++    g->monitors = g->randr_monitors ?
++        XRRGetMonitors(g->display, g->root_win, True, &g->nmonitors) : NULL;
++    if (g->monitors == NULL)
++        g->nmonitors = 0;
+ }
+ 
+ /*
+@@ -714,6 +720,9 @@ static void mkghandles(Ghandles * g)
+         fprintf(stderr, "MIT-SHM X extension missing!\n");
+     /* get the work area */
+     XSelectInput(g->display, g->root_win, PropertyChangeMask | StructureNotifyMask);
++    int randr_major, randr_minor;
++    g->randr_monitors = XRRQueryVersion(g->display, &randr_major, &randr_minor) &&
++        (randr_major > 1 || (randr_major == 1 && randr_minor >= 5));
+     update_work_area(g);
+     /* create graphical contexts */
+     get_frame_gc(g, g->cmdline_color ? g->cmdline_color : "red");
+@@ -2158,6 +2167,58 @@ static void moveresize_vm_window(Ghandles * g, struct windowdata *vm_window,
+         map_vm_window(g, vm_window);
+ }
+ 
++struct work_area {
++    int x, y, width, height;
++};
++
++/*
++ * Get the part of the work area that is on the monitor of a window, so that
++ * an override-redirect window can't have its frame cut off by the edge of a
++ * monitor or be spread over several of them.  The monitor is the one that
++ * overlaps the window the most, or the closest one when none does.  Use the
++ * whole work area if RandR can't tell the monitors apart.
++ */
++static void get_monitor_work_area(Ghandles *g,
++                                  const struct windowdata *vm_window,
++                                  struct work_area *area)
++{
++    int64_t best_score = INT64_MIN;
++
++    area->x = g->work_x;
++    area->y = g->work_y;
++    area->width = g->work_width;
++    area->height = g->work_height;
++    for (int i = 0; i < g->nmonitors; i++) {
++        const int x1 = max(g->monitors[i].x, g->work_x),
++            y1 = max(g->monitors[i].y, g->work_y),
++            x2 = min(g->monitors[i].x + g->monitors[i].width,
++                     g->work_x + g->work_width),
++            y2 = min(g->monitors[i].y + g->monitors[i].height,
++                     g->work_y + g->work_height);
++        if (x2 - x1 <= 2 * override_redirect_padding ||
++            y2 - y1 <= 2 * override_redirect_padding)
++            continue;
++        const int overlap_x = min(x2, vm_window->x + (int)vm_window->width) -
++            max(x1, vm_window->x),
++            overlap_y = min(y2, vm_window->y + (int)vm_window->height) -
++            max(y1, vm_window->y);
++        const int64_t distance_x = (x1 + x2) -
++            (2 * vm_window->x + (int)vm_window->width),
++            distance_y = (y1 + y2) -
++            (2 * vm_window->y + (int)vm_window->height);
++        const int64_t score = overlap_x > 0 && overlap_y > 0 ?
++            (int64_t)overlap_x * overlap_y :
++            -(distance_x * distance_x + distance_y * distance_y);
++        if (score > best_score) {
++            best_score = score;
++            area->x = x1;
++            area->y = y1;
++            area->width = x2 - x1;
++            area->height = y2 - y1;
++        }
++    }
++}
++
+ /* force window to not hide its frame
+  * checks if at least border_width is from every screen edge (and fix if not)
+  * Exception: allow window to be entirely off the screen */
+@@ -2182,6 +2243,7 @@ static int force_on_screen(Ghandles * g, struct windowdata *vm_window,
+ 
+     int x = vm_window->x, y = vm_window->y,
+         w = vm_window->width, h = vm_window->height;
++    struct work_area area;
+ 
+     /* Check if the window is entirely off-screen */
+     if (x >= g->root_width ||
+@@ -2208,10 +2270,12 @@ static int force_on_screen(Ghandles * g, struct windowdata *vm_window,
+         RIGHT_BORDER_OFF_SCREEN = (1 << 4),
+         BOTTOM_BORDER_OFF_SCREEN = (1 << 5),
+     };
+-    const int border_x = border_width + g->work_x,
+-        border_y = border_width + g->work_y,
+-        max_width = g->work_width - 2 * border_width,
+-        max_height = g->work_height - 2 * border_width;
++    /* The frame has to stay on the one monitor the window is on */
++    get_monitor_work_area(g, vm_window, &area);
++    const int border_x = border_width + area.x,
++        border_y = border_width + area.y,
++        max_width = area.width - 2 * border_width,
++        max_height = area.height - 2 * border_width;
+     /* Sanitize width and height */
+     if (w > max_width) {
+         vm_window->width = max_width;
+@@ -2252,7 +2316,7 @@ static int force_on_screen(Ghandles * g, struct windowdata *vm_window,
+             "force_on_screen(from %s) returns %d (reason %x): window 0x%x, xy %d %d, wh %d %d, work area %d %d %d %d borderwidth %d\n",
+             caller, do_move, reason,
+             (int) vm_window->local_winid, x, y, w, h,
+-            g->work_x, g->work_y, g->work_width, g->work_height,
++            area.x, area.y, area.width, area.height,
+             border_width);
+     return do_move;
+ }
+@@ -2262,6 +2326,7 @@ static int validate_override_redirect(Ghandles * g, struct windowdata *vm_window
+ {
+     static int warning_shown;
+     uint64_t avail, desired;
++    struct work_area area;
+     char warning_msg[1024];
+ 
+     snprintf(warning_msg, sizeof warning_msg,
+@@ -2295,7 +2360,9 @@ static int validate_override_redirect(Ghandles * g, struct windowdata *vm_window
+             vm_window->local_frame_winid)
+         req_override_redirect = vm_window->override_redirect;
+ 
+-    avail = (uint64_t) g->work_width * (uint64_t) g->work_height;
++    /* Compare with the monitor the window is on, not with all of them */
++    get_monitor_work_area(g, vm_window, &area);
++    avail = (uint64_t) area.width * (uint64_t) area.height;
+     desired = (uint64_t) vm_window->width * (uint64_t) vm_window->height;
+ 
+     if (g->override_redirect_protection && req_override_redirect &&
+@@ -2311,7 +2378,7 @@ static int validate_override_redirect(Ghandles * g, struct windowdata *vm_window
+                     (unsigned) vm_window->local_winid,
+                     (unsigned) vm_window->remote_winid,
+                     vm_window->width, vm_window->height,
+-                    g->work_width, g->work_height);
++                    area.width, area.height);
+ 
+         /* Show a message to the user, but do this only once. */
+         if (!warning_shown) {
+diff --git a/gui-daemon/xside.h b/gui-daemon/xside.h
+index 091d67c..79626db 100644
+--- a/gui-daemon/xside.h
++++ b/gui-daemon/xside.h
+@@ -88,6 +88,7 @@
+ #include <sys/queue.h>
+ #include <libvchan.h>
+ #include <X11/Xlib.h>
++#include <X11/extensions/Xrandr.h>
+ #include <xcb/xcb.h>
+ #include <xcb/xproto.h>
+ #include <xcb/shm.h>
+@@ -270,6 +271,9 @@ struct _global_handles {
+     xcb_connection_t *cb_connection; /**< XCB connection */
+     xcb_gcontext_t gc; /**< XCB graphics context */
+     int work_x, work_y, work_width, work_height;  /* do not allow a window to go beyond these bounds */
++    bool randr_monitors; /* RandR 1.5 monitors are available */
++    XRRMonitorInfo *monitors; /* monitors cached by update_work_area() */
++    int nmonitors;
+     Atom qubes_label, qubes_label_color, qubes_vmname, qubes_vmwindowid, net_wm_icon;
+     bool in_dom0; /* true if we are in dom0, otherwise false */
+     Atom net_supported;
+-- 
+2.43.0
+
