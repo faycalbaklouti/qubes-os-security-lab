@@ -1,0 +1,103 @@
+From c9bb120bdfd25f3f480a2e533f3a21431c389c7b Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 02:11:42 +0000
+Subject: [PATCH] Unmap chained entries on a map cache invalidate
+
+The carried xen-mapcache patch keeps released DMA mappings cached.
+xen_invalidate_map_cache_single() only unmapped the first entry of each
+bucket, so a released mapping chained behind it survived an invalidate
+request. A later DMA request then read guest memory through the old
+mapping.
+
+Make the invalidate walk the whole chain and free the chained entries
+that are not locked.
+---
+ ...he-Keep-released-DMA-mappings-cached.patch | 64 ++++++++++++++++++-
+ 1 file changed, 61 insertions(+), 3 deletions(-)
+
+diff --git a/qemu/patches/0003-xen-mapcache-Keep-released-DMA-mappings-cached.patch b/qemu/patches/0003-xen-mapcache-Keep-released-DMA-mappings-cached.patch
+index 5e65c2e..39aaa10 100644
+--- a/qemu/patches/0003-xen-mapcache-Keep-released-DMA-mappings-cached.patch
++++ b/qemu/patches/0003-xen-mapcache-Keep-released-DMA-mappings-cached.patch
+@@ -11,13 +11,19 @@ overhead to virtio.
+ Keep valid foreign DMA buckets cached when their lock count reaches
+ zero. Exclude dummy mappings so later requests retry foreign mapping.
+ 
++Qubes: xen_invalidate_map_cache_single() looked only at the first
++entry of each bucket. A released DMA mapping that sits further down
++the chain was not unmapped by the invalidate request, so a later DMA
++request could be served from a stale mapping. Walk the whole chain and
++free the chained entries that are not locked.
++
+ Signed-off-by: Edgar E. Iglesias <edgar.iglesias@amd.com>
+ ---
+- hw/xen/xen-mapcache.c | 8 ++++++++
+- 1 file changed, 8 insertions(+)
++ hw/xen/xen-mapcache.c | 50 ++++++++++++++++++++++++++++++-------------
++ 1 file changed, 35 insertions(+), 15 deletions(-)
+ 
+ diff --git a/hw/xen/xen-mapcache.c b/hw/xen/xen-mapcache.c
+-index 85cf0cf359..ca6065c832 100644
++index 85cf0cf359..36fb28faef 100644
+ --- a/hw/xen/xen-mapcache.c
+ +++ b/hw/xen/xen-mapcache.c
+ @@ -558,6 +558,7 @@ static void xen_invalidate_map_cache_entry_unlocked(MapCache *mc,
+@@ -49,6 +55,58 @@ index 85cf0cf359..ca6065c832 100644
+      ram_block_notify_remove(entry->vaddr_base, entry->size, entry->size);
+      if (entry->flags & XEN_MAPCACHE_ENTRY_GRANT) {
+          rc = xengnttab_unmap(xen_region_gnttabdev, entry->vaddr_base,
++@@ -694,24 +702,36 @@ static void xen_invalidate_map_cache_single(MapCache *mc)
++ 
++     for (i = 0; i < mc->nr_buckets; i++) {
++         MapCacheEntry *entry = &mc->entry[i];
+++        MapCacheEntry *pentry = NULL;
+++        MapCacheEntry *next;
++ 
++-        if (entry->vaddr_base == NULL) {
++-            continue;
++-        }
++-        if (entry->lock > 0) {
++-            continue;
++-        }
+++        /* Released DMA mappings stay cached in the chain too. */
+++        for (; entry; entry = next) {
+++            next = entry->next;
++ 
++-        if (munmap(entry->vaddr_base, entry->size) != 0) {
++-            perror("unmap fails");
++-            exit(-1);
++-        }
+++            if (entry->vaddr_base == NULL || entry->lock > 0) {
+++                pentry = entry;
+++                continue;
+++            }
++ 
++-        entry->paddr_index = 0;
++-        entry->vaddr_base = NULL;
++-        entry->size = 0;
++-        g_free(entry->valid_mapping);
++-        entry->valid_mapping = NULL;
+++            if (munmap(entry->vaddr_base, entry->size) != 0) {
+++                perror("unmap fails");
+++                exit(-1);
+++            }
+++
+++            g_free(entry->valid_mapping);
+++            if (pentry) {
+++                pentry->next = next;
+++                g_free(entry);
+++                continue;
+++            }
+++
+++            entry->paddr_index = 0;
+++            entry->vaddr_base = NULL;
+++            entry->size = 0;
+++            entry->valid_mapping = NULL;
+++            pentry = entry;
+++        }
++     }
++ 
++     mc->last_entry = NULL;
+ -- 
+ 2.52.0
+ 

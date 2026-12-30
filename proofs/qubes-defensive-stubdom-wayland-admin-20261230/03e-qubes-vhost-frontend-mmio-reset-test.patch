@@ -1,0 +1,94 @@
+From 028ee45d938b2a6ddd2a4fba9f5a18e000d27438 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 02:22:45 +0000
+Subject: [PATCH] Test the reset of the MMIO state
+
+Check that a reset gives back the state the guest changed, and keeps the
+registers of the device.
+---
+ src/mmio.rs | 75 +++++++++++++++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 75 insertions(+)
+
+diff --git a/src/mmio.rs b/src/mmio.rs
+index 7095994..5e2bb8a 100644
+--- a/src/mmio.rs
++++ b/src/mmio.rs
+@@ -572,3 +572,78 @@ impl XenMmio {
+         }
+     }
+ }
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    use crate::vhost_user_frontend::test_region;
++
++    fn configured_queue(size_max: u32) -> VirtQueue {
++        VirtQueue {
++            ready: 1,
++            size: 16,
++            size_max,
++            desc_lo: 1,
++            desc_hi: 2,
++            avail_lo: 3,
++            avail_hi: 4,
++            used_lo: 5,
++            used_hi: 6,
++            kick: EventFd::new(EFD_NONBLOCK).unwrap(),
++        }
++    }
++
++    #[test]
++    fn reset_returns_the_state_the_guest_changed_to_its_initial_values() {
++        let mut mmio = XenMmio {
++            addr: 0x2000,
++            magic: *b"virt",
++            version: 2,
++            vendor_id: 0x4d564b4c,
++            status: 0xf,
++            queue_sel: 1,
++            device_features_sel: 1,
++            driver_features: u64::MAX,
++            driver_features_sel: 1,
++            interrupt_state: 1,
++            queues_count: 2,
++            queues: vec![(0, Queue::new(16).unwrap(), EventFd::new(0).unwrap())],
++            vq: vec![configured_queue(1024), configured_queue(512)],
++            regions: vec![test_region(0x1000)],
++            guest_size: 0x100000,
++            pool_base_lo: 7,
++            pool_base_hi: 0,
++            pool_len_lo: 8,
++            pool_len_hi: 0,
++            pool_registered: true,
++        };
++
++        mmio.reset();
++
++        assert!(mmio.queues.is_empty());
++        assert!(mmio.regions.is_empty());
++        for (vq, size_max) in mmio.vq.iter().zip([1024, 512]) {
++            let state = [
++                vq.ready,
++                vq.size,
++                vq.desc_lo,
++                vq.desc_hi,
++                vq.avail_lo,
++                vq.avail_hi,
++                vq.used_lo,
++                vq.used_hi,
++            ];
++            assert_eq!(state, [0; 8]);
++            assert_eq!(vq.size_max, size_max);
++        }
++        assert_eq!(mmio.queue_sel, 0);
++        assert_eq!(mmio.device_features_sel, 0);
++        assert_eq!(mmio.driver_features, 0);
++        assert_eq!(mmio.driver_features_sel, 0);
++        assert_eq!(mmio.interrupt_state, 0);
++        assert!(!mmio.pool_registered);
++        // The registers of the device stay.
++        assert_eq!(mmio.queues_count, 2);
++        assert_eq!(mmio.pool_base_lo, 7);
++    }
++}

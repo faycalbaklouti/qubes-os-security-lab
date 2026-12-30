@@ -1,0 +1,112 @@
+From 083b5c63a9cdbf26caa77683abbddbc17b80fe27 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 02:30:46 +0000
+Subject: [PATCH] tests: check that a rejected feature is not stored
+
+Set the features on a real Features object with the extension hooked
+up, so the order of the events decides and not the call of one handler.
+The rejected value must not be in vm.features afterwards. Add
+make_vm() to build that VM for both extension tests, and
+add_extension_handlers() to hook an extension to an emitter.
+---
+ qubes/tests/__init__.py           | 25 +++++++++++++++++++++++++
+ qubes/tests/ext_custom_persist.py | 20 ++++++++++++++++++++
+ qubes/tests/ext_vm_config.py      | 17 +++++++++++++++++
+ 3 files changed, 62 insertions(+)
+
+diff --git a/qubes/tests/__init__.py b/qubes/tests/__init__.py
+index 8bba5105..aca8e0d3 100644
+--- a/qubes/tests/__init__.py
++++ b/qubes/tests/__init__.py
+@@ -63,6 +63,7 @@ import qubes.devices
+ import qubes.events
+ import qubes.exc
+ import qubes.ext.pci
++import qubes.features
+ import qubes.tests.never_awaited
+ import qubes.vm.appvm
+ import qubes.vm.dispvm
+@@ -229,6 +230,30 @@ class TestEmitter(qubes.events.Emitter):
+         return effects
+ 
+ 
++def add_extension_handlers(emitter, ext):
++    """Hook the event handlers of an extension to an emitter, like the
++    extension does for the VMs."""
++    for name in dir(ext):
++        handler = getattr(ext, name)
++        if qubes.events.ishandler(handler):
++            for event in handler.ha_events:
++                emitter.add_handler(event, handler)
++
++
++def make_vm(ext, running):
++    """Return an emitter with real features and the handlers of *ext*."""
++
++    class TestVM(TestEmitter):
++        def is_running(self):
++            return running
++
++    vm = TestVM()
++    vm.features = qubes.features.Features(vm)
++    vm.untrusted_qdb = unittest.mock.MagicMock()
++    add_extension_handlers(vm, ext)
++    return vm
++
++
+ def expectedFailureIfTemplate(templates):
+     """
+     Decorator for marking specific test as expected to fail only for some
+diff --git a/qubes/tests/ext_custom_persist.py b/qubes/tests/ext_custom_persist.py
+index b013c237..ed893427 100644
+--- a/qubes/tests/ext_custom_persist.py
++++ b/qubes/tests/ext_custom_persist.py
+@@ -237,3 +237,23 @@ class TC_40_CustomPersist(qubes.tests.QubesTestCase):
+         self.vm.untrusted_qdb.write.assert_called_with(
+             "/persist/test", "/var/test:dir:with:colon"
+         )
++
++    def test_016_rejected_feature_is_not_stored(self):
++        vm = qubes.tests.make_vm(self.ext, running=True)
++        for value in ("relative/path", "bad:root:root:0755:/var/test"):
++            with self.subTest(value=value):
++                with self.assertRaises(qubes.exc.QubesValueError):
++                    vm.features["custom-persist.test"] = value
++                self.assertNotIn("custom-persist.test", vm.features)
++        with self.assertRaises(qubes.exc.QubesValueError):
++            vm.features["custom-persist."] = "/test"
++        self.assertNotIn("custom-persist.", vm.features)
++        vm.untrusted_qdb.write.assert_not_called()
++
++    def test_017_accepted_feature_is_stored_and_written_to_qdb(self):
++        vm = qubes.tests.make_vm(self.ext, running=True)
++        vm.features["custom-persist.test"] = "/var/test"
++        self.assertEqual(vm.features["custom-persist.test"], "/var/test")
++        vm.untrusted_qdb.write.assert_called_once_with(
++            "/persist/test", "/var/test"
++        )
+diff --git a/qubes/tests/ext_vm_config.py b/qubes/tests/ext_vm_config.py
+index 5a4151fa..5051aaf9 100644
+--- a/qubes/tests/ext_vm_config.py
++++ b/qubes/tests/ext_vm_config.py
+@@ -110,3 +110,20 @@ class TC_20_VmConfig(qubes.tests.QubesTestCase):
+                 ("rm", ("/vm-config/test3",), {}),
+             ],
+         )
++
++    def test_003_rejected_feature_is_not_stored(self):
++        vm = qubes.tests.make_vm(self.ext, running=True)
++        for name in ("", "-leading-dash", "..", "x" * 53):
++            with self.subTest(name=name):
++                with self.assertRaises(qubes.exc.QubesValueError):
++                    vm.features["vm-config." + name] = "value"
++                self.assertNotIn("vm-config." + name, vm.features)
++        vm.untrusted_qdb.write.assert_not_called()
++
++    def test_004_accepted_feature_is_stored_and_written_to_qdb(self):
++        vm = qubes.tests.make_vm(self.ext, running=True)
++        vm.features["vm-config.test"] = "value"
++        self.assertEqual(vm.features["vm-config.test"], "value")
++        vm.untrusted_qdb.write.assert_called_once_with(
++            "/vm-config/test", "value"
++        )

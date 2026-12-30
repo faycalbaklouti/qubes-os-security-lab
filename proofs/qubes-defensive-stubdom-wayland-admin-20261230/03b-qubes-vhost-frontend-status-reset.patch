@@ -1,0 +1,93 @@
+From bddbef64c87afe76166b77967784e08f49333923 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 02:21:15 +0000
+Subject: [PATCH] Reset the device on a status write of zero
+
+The status register only stored the value, so a guest that wrote zero
+did not reset the device. Every activation of the queues also replaced
+the kill eventfd of the earlier one without signalling it. The worker
+thread of each earlier activation then waited forever, and kept its
+eventfd and epoll descriptors, in the one dom0 daemon.
+
+Reset the vhost-user device and the MMIO state when the guest writes
+zero. Reset before each activation too, so that a guest which does not
+write zero cannot pile up workers by turning its queues off and on.
+---
+ src/mmio.rs                | 35 ++++++++++++++++++++++++++++++++++-
+ src/vhost_user_frontend.rs |  3 +++
+ 2 files changed, 37 insertions(+), 1 deletion(-)
+
+diff --git a/src/mmio.rs b/src/mmio.rs
+index 53edc92..7095994 100644
+--- a/src/mmio.rs
++++ b/src/mmio.rs
+@@ -69,6 +69,20 @@ struct VirtQueue {
+     kick: EventFd,
+ }
+ 
++impl VirtQueue {
++    // Back to the state before the guest configured the queue. The ioeventfd stays registered.
++    fn reset(&mut self) {
++        self.ready = 0;
++        self.size = 0;
++        self.desc_lo = 0;
++        self.desc_hi = 0;
++        self.avail_lo = 0;
++        self.avail_hi = 0;
++        self.used_lo = 0;
++        self.used_hi = 0;
++    }
++}
++
+ pub struct XenMmio {
+     addr: u64,
+     magic: [u8; 4],
+@@ -290,7 +304,14 @@ impl XenMmio {
+                 self.driver_features_sel = ioreq.data as u32;
+             }
+             VIRTIO_MMIO_QUEUE_SEL => self.queue_sel = ioreq.data as u32,
+-            VIRTIO_MMIO_STATUS => self.status = ioreq.data as u32,
++            VIRTIO_MMIO_STATUS => {
++                self.status = ioreq.data as u32;
++                // Writing zero resets the device, the guest then starts the negotiation again.
++                if self.status == 0 {
++                    dev.gdev.lock().unwrap().reset();
++                    self.reset();
++                }
++            }
+             VIRTIO_MMIO_QUEUE_NUM => vq.size = ioreq.data as u32,
+             VIRTIO_MMIO_QUEUE_DESC_LOW => vq.desc_lo = ioreq.data as u32,
+             VIRTIO_MMIO_QUEUE_DESC_HIGH => vq.desc_hi = ioreq.data as u32,
+@@ -500,6 +521,18 @@ impl XenMmio {
+         self.queues.drain(..);
+     }
+ 
++    fn reset(&mut self) {
++        self.destroy_vq();
++        self.regions.clear();
++        self.vq.iter_mut().for_each(VirtQueue::reset);
++        self.queue_sel = 0;
++        self.device_features_sel = 0;
++        self.driver_features = 0;
++        self.driver_features_sel = 0;
++        self.interrupt_state = 0;
++        self.pool_registered = false;
++    }
++
+     fn mem(&mut self) -> GuestMemoryAtomic<GuestRegionCollection> {
+         GuestMemoryAtomic::new(
+             GuestRegionCollection::from_regions(self.regions.drain(..).collect()).unwrap(),
+diff --git a/src/vhost_user_frontend.rs b/src/vhost_user_frontend.rs
+index 2b28a1b..396c5ad 100644
+--- a/src/vhost_user_frontend.rs
++++ b/src/vhost_user_frontend.rs
+@@ -443,6 +443,9 @@ impl VhostUserDevice {
+             return Err(Error::BadActivate);
+         }
+ 
++        // Stop the worker and the vrings of an earlier activation, nothing else ends them.
++        self.reset();
++
+         let kill_evt = EventFd::new(EFD_NONBLOCK).map_err(|e| {
+             log::error!("failed creating kill EventFd: {}", e);
+             Error::BadActivate

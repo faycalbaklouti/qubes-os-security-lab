@@ -1,0 +1,74 @@
+From c85d9662fe2c9fefe30c88b06698084c2ba645ca Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 02:30:46 +0000
+Subject: [PATCH] Reject a non-finite preload-dispvm-delay
+
+float() accepts "inf" and "nan", so the validator of
+preload-dispvm-delay stored them. The preload handler passes the delay
+to asyncio.sleep(), which never returns for either value. One feature
+value on a disposable template or on dom0 therefore stopped the
+preload of disposables for good.
+
+Refuse values that are not finite, in both the AdminVM and the
+disposable template validators.
+---
+ qubes/vm/adminvm.py         | 8 ++++++--
+ qubes/vm/mix/dvmtemplate.py | 8 ++++++--
+ 2 files changed, 12 insertions(+), 4 deletions(-)
+
+diff --git a/qubes/vm/adminvm.py b/qubes/vm/adminvm.py
+index 7fd3c7b3..a0c5b50d 100644
+--- a/qubes/vm/adminvm.py
++++ b/qubes/vm/adminvm.py
+@@ -24,6 +24,7 @@
+ 
+ import asyncio
+ import grp
++import math
+ import subprocess
+ import libvirt
+ import lxml
+@@ -459,10 +460,13 @@ class AdminVM(LocalVM):
+         if not value:
+             value = "0"
+         try:
+-            float(value)
++            finite = math.isfinite(float(value))
+         except ValueError:
++            finite = False
++        if not finite:
+             raise qubes.exc.QubesValueError(
+-                "Invalid preload-dispvm-delay value: not an integer or float"
++                "Invalid preload-dispvm-delay value: not a finite integer or"
++                " float"
+             )
+ 
+     @qubes.events.handler("domain-feature-delete:preload-dispvm-max")
+diff --git a/qubes/vm/mix/dvmtemplate.py b/qubes/vm/mix/dvmtemplate.py
+index 523c6a5c..4d53b5da 100644
+--- a/qubes/vm/mix/dvmtemplate.py
++++ b/qubes/vm/mix/dvmtemplate.py
+@@ -19,6 +19,7 @@
+ # with this program; if not, see <http://www.gnu.org/licenses/>.
+ 
+ import asyncio
++import math
+ from typing import Optional, Union, Iterator, Tuple
+ 
+ import qubes.config
+@@ -196,10 +197,13 @@ class DVMTemplateMixin(qubes.events.Emitter):
+         if not value:
+             value = "0"
+         try:
+-            float(value)
++            finite = math.isfinite(float(value))
+         except ValueError:
++            finite = False
++        if not finite:
+             raise qubes.exc.QubesValueError(
+-                "Invalid preload-dispvm-delay value: not an integer or float"
++                "Invalid preload-dispvm-delay value: not a finite integer or"
++                " float"
+             )
+ 
+     @qubes.events.handler("domain-feature-delete:preload-dispvm-max")

@@ -1,0 +1,264 @@
+
+######## versions
+git version 2.43.0
+gcc (Ubuntu 13.3.0-6ubuntu2~24.04.2) 13.3.0
+Python 3.12.3
+cargo 1.101.0 (6b5fa4792 2026-12-16)
+rustc 1.101.0 (4fe83d837 2026-12-22)
+black, 26.12.0 (compiled: yes)
+Python (CPython) 3.12.3
+pylint 4.2.1
+pytest 7.4.4
+GNU patch 2.7.6
+
+######## 1. qubes-gui-agent-xen-hvm-stubdom: window hints message is zeroed
+qubes-gui-agent-xen-hvm-stubdom: tree 57e15890d33102e66a8a7078eb44134d7f4bfbcd matches trees.json
+--- send_wmhints() before the fix
+FAIL: stack pattern 0xca, width_inc=0xcacacaca height_inc=0xcacacaca base_width=0xcacacaca base_height=0xcacacaca
+FAIL: stack pattern 0xa5, width_inc=0xa5a5a5a5 height_inc=0xa5a5a5a5 base_width=0xa5a5a5a5 base_height=0xa5a5a5a5
+FAIL: stack pattern 0xff, width_inc=0xffffffff height_inc=0xffffffff base_width=0xffffffff base_height=0xffffffff
+FAIL: stack pattern 0x5a, width_inc=0x5a5a5a5a height_inc=0x5a5a5a5a base_width=0x5a5a5a5a base_height=0x5a5a5a5a
+FAIL: 4 of 4 runs sent stack bytes to the GUI daemon
+[exit 1] as expected: stack bytes reach the wire before the fix
+--- send_wmhints() after the fix
+PASS: stack pattern 0xca, width_inc=0x00000000 height_inc=0x00000000 base_width=0x00000000 base_height=0x00000000
+PASS: stack pattern 0xa5, width_inc=0x00000000 height_inc=0x00000000 base_width=0x00000000 base_height=0x00000000
+PASS: stack pattern 0xff, width_inc=0x00000000 height_inc=0x00000000 base_width=0x00000000 base_height=0x00000000
+PASS: stack pattern 0x5a, width_inc=0x00000000 height_inc=0x00000000 base_width=0x00000000 base_height=0x00000000
+PASS: all window hints bytes sent are initialized
+[exit 0] as expected: no stack bytes reach the wire after the fix
+
+######## 2. qubes-vmm-xen-stubdom-linux: invalidate walks the chained cache entries
+qemu.tar.xz: OK
+<repos>/qubes-vmm-xen-stubdom-linux/.git/worktrees/sl-after/rebase-apply/patch:37: trailing whitespace.
+ 
+<repos>/qubes-vmm-xen-stubdom-linux/.git/worktrees/sl-after/rebase-apply/patch:42: trailing whitespace.
+ 
+<repos>/qubes-vmm-xen-stubdom-linux/.git/worktrees/sl-after/rebase-apply/patch:52: trailing whitespace.
+ 
+<repos>/qubes-vmm-xen-stubdom-linux/.git/worktrees/sl-after/rebase-apply/patch:61: trailing whitespace.
+ 
+<repos>/qubes-vmm-xen-stubdom-linux/.git/worktrees/sl-after/rebase-apply/patch:86: trailing whitespace.
+ 
+warning: 5 lines add whitespace errors.
+qubes-vmm-xen-stubdom-linux: tree 3899b92bb7dbd1410f51b57f66385ddc410cbabe matches trees.json
+--- hunk counts of the changed quilt patch and of the commit that changes it
+<tmp>/wt/sl-after/qemu/patches/0003-xen-mapcache-Keep-released-DMA-mappings-cached.patch: 4 hunks, line counts match
+<work>/02-qubes-vmm-xen-stubdom-linux-dma-cache-chained-buckets.patch: 2 hunks, line counts match
+[exit 0] as expected: hunk counts match
+--- patch -p1 --dry-run -F0 of the before quilt patch on QEMU 11.1.3
+checking file hw/xen/xen-mapcache.c
+--- patch -p1 --dry-run -F0 of the after quilt patch on QEMU 11.1.3
+checking file hw/xen/xen-mapcache.c
+--- map cache before the fix
+PASS: two buckets share one chain (length 2)
+PASS: both mappings read the guest
+PASS: released DMA mappings stay cached (2 live)
+FAIL: invalidate unmapped every released mapping (1 still live)
+FAIL: chained address reads fresh guest memory (got 0x11, want 0x22)
+FAIL: no mapping left at the end (1 live)
+PASS: three buckets share one chain (length 3)
+FAIL: only the locked mapping is left (2 live)
+PASS: locked mapping is still readable
+PASS: first entry of the bucket is empty
+FAIL: chain keeps only the locked entry
+FAIL: released chained address reads fresh guest memory (got 0x33, want 0x44)
+FAIL: no mapping left at the end (2 live)
+FAIL: 7 checks failed
+[exit 1] as expected: released chained DMA mapping survives an invalidate
+--- map cache after the fix
+PASS: two buckets share one chain (length 2)
+PASS: both mappings read the guest
+PASS: released DMA mappings stay cached (2 live)
+PASS: invalidate unmapped every released mapping (0 still live)
+PASS: chained address reads fresh guest memory (got 0x22, want 0x22)
+PASS: no mapping left at the end (0 live)
+PASS: three buckets share one chain (length 3)
+PASS: only the locked mapping is left (1 live)
+PASS: locked mapping is still readable
+PASS: first entry of the bucket is empty
+PASS: chain keeps only the locked entry
+PASS: released chained address reads fresh guest memory (got 0x44, want 0x44)
+PASS: no mapping left at the end (0 live)
+PASS: all checks passed
+[exit 0] as expected: invalidate unmaps every unlocked mapping
+
+######## 3a. qubes-virtgpu-host: wl-secproxy keeps a nonzero size for a tiny viewport source
+qubes-virtgpu-host: tree c428f9c02c959fce12e21481118a9e8b9ef16934 matches trees.json
+--- cargo test before the fix (test commit only)
+test xdg::tests::viewport_source_is_capped_to_the_surface_limit ... ok
+test xdg::tests::viewport_source_of_whole_pixels_is_unchanged ... ok
+test xdg::tests::viewport_source_below_half_a_pixel_keeps_a_nonzero_size ... FAILED
+test xdg::tests::subsurface_stays_near_a_main_surface_with_a_tiny_viewport_source ... FAILED
+thread 'xdg::tests::viewport_source_below_half_a_pixel_keeps_a_nonzero_size' (1357013) panicked at wl-secproxy/src/xdg.rs:1442:9:
+  left: Some((0, 0))
+thread 'xdg::tests::subsurface_stays_near_a_main_surface_with_a_tiny_viewport_source' (1357012) panicked at wl-secproxy/src/xdg.rs:1453:9:
+x = 100000
+test result: FAILED. 2 passed; 2 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+[exit 101] as expected: viewport tests fail before the fix
+--- cargo test after the fix
+test xdg::tests::subsurface_stays_near_a_main_surface_with_a_tiny_viewport_source ... ok
+test xdg::tests::viewport_source_below_half_a_pixel_keeps_a_nonzero_size ... ok
+test xdg::tests::viewport_source_is_capped_to_the_surface_limit ... ok
+test xdg::tests::viewport_source_of_whole_pixels_is_unchanged ... ok
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+[exit 0] as expected: viewport tests pass after the fix
+--- cargo fmt after the fix (the stable channel ignores the unstable options of rustfmt.toml)
+[exit 0] as expected: wl-secproxy is formatted
+--- cargo clippy findings, before and after
+      1 error: constants have by default a `'static` lifetime
+[exit 0] as expected: the fix adds no clippy finding
+
+######## 3b. qubes-vhost-frontend: a status write of zero and a new activation stop the worker
+qubes-vhost-frontend: tree 0966e817bdb265cbaf1f373bd0326d1d787e835a matches trees.json
+--- cargo test before the fix (activation test only)
+test vhost_user_frontend::tests::activating_again_stops_the_worker_of_the_earlier_activation ... FAILED
+thread 'vhost_user_frontend::tests::activating_again_stops_the_worker_of_the_earlier_activation' (1360955) panicked at src/vhost_user_frontend.rs:634:42:
+called `Result::unwrap()` on an `Err` value: Os { code: 11, kind: WouldBlock, message: "Resource temporarily unavailable" }
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+[exit 101] as expected: the old worker is not stopped before the fix
+--- cargo test after the fix
+test mmio::tests::reset_returns_the_state_the_guest_changed_to_its_initial_values ... ok
+test vhost_user_frontend::tests::activating_again_stops_the_worker_of_the_earlier_activation ... ok
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+[exit 0] as expected: both tests pass after the fix
+--- cargo fmt after the fix
+[exit 0] as expected: qubes-vhost-frontend is formatted
+--- cargo clippy findings, before and after (the base already has some)
+      1 error: mutable borrow from immutable input(s)
+      1 error: this loop never actually loops
+      1 warning: borrow of a named constant with interior mutability
+      1 warning: can be more succinctly written as a byte str
+      1 warning: casting to the same type is unnecessary (`u32` -> `u32`)
+      3 warning: draining all elements of a collection into a new collection of the same type
+      1 warning: named constant with interior mutability
+      1 warning: redundant pattern matching
+      2 warning: this `if` statement can be collapsed
+      2 warning: useless use of `vec!`
+      1 warning: use of a fallible conversion when an infallible one could be used
+[exit 0] as expected: the fix adds no clippy finding
+
+######## 4. qubes-core-admin: features are checked before they are stored, preload delay is finite
+qubes-core-admin: tree 3141fd8930020555665541026c4bed7bade4e5a3 matches trees.json
+--- the test helpers leave TestEmitter.fire_event_async on TestEmitter
+[exit 0] as expected: fire_event_async is in TestEmitter.__dict__ (ca-before)
+[exit 0] as expected: fire_event_async is in TestEmitter.__dict__ (ca-after)
+--- new tests, fixes not applied
+qubes/tests/ext_custom_persist.py::TC_40_CustomPersist::test_016_rejected_feature_is_not_stored FAILED [ 16%]
+qubes/tests/ext_custom_persist.py::TC_40_CustomPersist::test_017_accepted_feature_is_stored_and_written_to_qdb PASSED [ 33%]
+qubes/tests/ext_vm_config.py::TC_20_VmConfig::test_003_rejected_feature_is_not_stored FAILED [ 50%]
+qubes/tests/ext_vm_config.py::TC_20_VmConfig::test_004_accepted_feature_is_stored_and_written_to_qdb PASSED [ 66%]
+qubes/tests/vm/adminvm.py::TC_00_AdminVM::test_803_preload_set_delay FAILED [ 83%]
+qubes/tests/vm/mix/dvmtemplate.py::TC_00_DVMTemplateMixin::test_010_dvm_preload_get_delay FAILED [100%]
+FAILED qubes/tests/ext_custom_persist.py::TC_40_CustomPersist::test_016_rejected_feature_is_not_stored
+FAILED qubes/tests/ext_vm_config.py::TC_20_VmConfig::test_003_rejected_feature_is_not_stored
+FAILED qubes/tests/vm/adminvm.py::TC_00_AdminVM::test_803_preload_set_delay
+FAILED qubes/tests/vm/mix/dvmtemplate.py::TC_00_DVMTemplateMixin::test_010_dvm_preload_get_delay
+==================== 4 failed, 2 passed, 1 warning in 0.48s ====================
+[exit 1] as expected: the new tests fail without the fixes
+--- new tests, fixes applied
+qubes/tests/ext_custom_persist.py::TC_40_CustomPersist::test_016_rejected_feature_is_not_stored PASSED [ 16%]
+qubes/tests/ext_custom_persist.py::TC_40_CustomPersist::test_017_accepted_feature_is_stored_and_written_to_qdb PASSED [ 33%]
+qubes/tests/ext_vm_config.py::TC_20_VmConfig::test_003_rejected_feature_is_not_stored PASSED [ 50%]
+qubes/tests/ext_vm_config.py::TC_20_VmConfig::test_004_accepted_feature_is_stored_and_written_to_qdb PASSED [ 66%]
+qubes/tests/vm/adminvm.py::TC_00_AdminVM::test_803_preload_set_delay PASSED [ 83%]
+qubes/tests/vm/mix/dvmtemplate.py::TC_00_DVMTemplateMixin::test_010_dvm_preload_get_delay PASSED [100%]
+========================= 6 passed, 1 warning in 0.52s =========================
+[exit 0] as expected: the new tests pass with the fixes
+--- test modules of the touched code, fixes applied
+qubes/tests/ext_custom_persist.py::TC_40_CustomPersist::test_000_write_to_qdb PASSED [  1%]
+qubes/tests/ext_custom_persist.py::TC_40_CustomPersist::test_001_feature_set PASSED [  2%]
+qubes/tests/ext_custom_persist.py::TC_40_CustomPersist::test_002_feature_delete PASSED [  3%]
+qubes/tests/ext_custom_persist.py::TC_40_CustomPersist::test_003_empty_key PASSED [  4%]
+qubes/tests/ext_custom_persist.py::TC_40_CustomPersist::test_004_key_too_long PASSED [  6%]
+qubes/tests/ext_custom_persist.py::TC_40_CustomPersist::test_005_other_feature_deletion PASSED [  7%]
+qubes/tests/ext_custom_persist.py::TC_40_CustomPersist::test_006_feature_set_while_vm_is_not_running PASSED [  8%]
+qubes/tests/ext_custom_persist.py::TC_40_CustomPersist::test_007_feature_set_value_with_option PASSED [  9%]
+qubes/tests/ext_custom_persist.py::TC_40_CustomPersist::test_008_feature_set_invalid_path PASSED [ 11%]
+qubes/tests/ext_custom_persist.py::TC_40_CustomPersist::test_009_feature_set_invalid_option_type PASSED [ 12%]
+qubes/tests/ext_custom_persist.py::TC_40_CustomPersist::test_010_feature_set_invalid_option_mode_too_high PASSED [ 13%]
+qubes/tests/ext_custom_persist.py::TC_40_CustomPersist::test_011_feature_set_invalid_option_mode_negative_high PASSED [ 14%]
+qubes/tests/ext_custom_persist.py::TC_40_CustomPersist::test_012_feature_set_option_mode_without_leading_zero PASSED [ 16%]
+qubes/tests/ext_custom_persist.py::TC_40_CustomPersist::test_013_feature_set_invalid_path_with_option PASSED [ 17%]
+qubes/tests/ext_custom_persist.py::TC_40_CustomPersist::test_014_feature_set_path_with_colon_with_options PASSED [ 18%]
+qubes/tests/ext_custom_persist.py::TC_40_CustomPersist::test_015_feature_set_path_with_colon_without_options PASSED [ 19%]
+qubes/tests/ext_custom_persist.py::TC_40_CustomPersist::test_016_rejected_feature_is_not_stored PASSED [ 20%]
+qubes/tests/ext_custom_persist.py::TC_40_CustomPersist::test_017_accepted_feature_is_stored_and_written_to_qdb PASSED [ 22%]
+qubes/tests/ext_vm_config.py::TC_20_VmConfig::test_000_write_to_qdb PASSED [ 23%]
+qubes/tests/ext_vm_config.py::TC_20_VmConfig::test_001_feature_set PASSED [ 24%]
+qubes/tests/ext_vm_config.py::TC_20_VmConfig::test_002_feature_delete PASSED [ 25%]
+qubes/tests/ext_vm_config.py::TC_20_VmConfig::test_003_rejected_feature_is_not_stored PASSED [ 27%]
+qubes/tests/ext_vm_config.py::TC_20_VmConfig::test_004_accepted_feature_is_stored_and_written_to_qdb PASSED [ 28%]
+qubes/tests/ext_services.py::TC_20_Services::test_000_write_to_qdb PASSED [ 29%]
+qubes/tests/ext_services.py::TC_20_Services::test_001_feature_set PASSED [ 30%]
+qubes/tests/ext_services.py::TC_20_Services::test_002_feature_delete PASSED [ 32%]
+qubes/tests/ext_services.py::TC_20_Services::test_003_feature_set_invalid PASSED [ 33%]
+qubes/tests/ext_services.py::TC_20_Services::test_010_supported_services PASSED [ 34%]
+qubes/tests/ext_services.py::TC_20_Services::test_011_supported_services_add PASSED [ 35%]
+qubes/tests/ext_services.py::TC_20_Services::test_012_supported_services_remove PASSED [ 37%]
+qubes/tests/ext_services.py::TC_20_Services::test_013_feature_set_dom0 PASSED [ 38%]
+qubes/tests/ext_services.py::TC_20_Services::test_014_feature_delete_dom0 PASSED [ 39%]
+qubes/tests/ext_services.py::TC_20_Services::test_014_feature_set_empty_value_dom0 PASSED [ 40%]
+qubes/tests/ext_services.py::TC_20_Services::test_020_app_dispvm_init PASSED [ 41%]
+qubes/tests/ext_services.py::TC_20_Services::test_021_app_dispvm_add PASSED [ 43%]
+qubes/tests/ext_services.py::TC_20_Services::test_022_app_dispvm_del PASSED [ 44%]
+qubes/tests/ext_services.py::TC_21_R3CheckUpdates::test_000_migrate_disabled PASSED [ 45%]
+qubes/tests/ext_services.py::TC_21_R3CheckUpdates::test_001_migrate_enabled PASSED [ 46%]
+qubes/tests/ext_services.py::TC_21_R3CheckUpdates::test_002_migrate_conflict PASSED [ 48%]
+qubes/tests/ext_services.py::TC_21_R3CheckUpdates::test_003_migrate_nothing PASSED [ 49%]
+qubes/tests/ext_services.py::TC_21_R3CheckUpdates::test_004_migrate_skip_dom0 PASSED [ 50%]
+qubes/tests/ext_services.py::TC_21_R3CheckUpdates::test_010_qdb_legacy_only PASSED [ 51%]
+qubes/tests/ext_services.py::TC_21_R3CheckUpdates::test_011_qdb_conflict PASSED [ 53%]
+qubes/tests/vm/adminvm.py::TC_00_AdminVM::test_000_init PASSED           [ 54%]
+qubes/tests/vm/adminvm.py::TC_00_AdminVM::test_001_property_icon PASSED  [ 55%]
+qubes/tests/vm/adminvm.py::TC_00_AdminVM::test_100_xid PASSED            [ 56%]
+qubes/tests/vm/adminvm.py::TC_00_AdminVM::test_101_libvirt_domain PASSED [ 58%]
+qubes/tests/vm/adminvm.py::TC_00_AdminVM::test_102_maxmem PASSED         [ 59%]
+qubes/tests/vm/adminvm.py::TC_00_AdminVM::test_300_is_running PASSED     [ 60%]
+qubes/tests/vm/adminvm.py::TC_00_AdminVM::test_301_get_power_state PASSED [ 61%]
+qubes/tests/vm/adminvm.py::TC_00_AdminVM::test_302_get_mem PASSED        [ 62%]
+qubes/tests/vm/adminvm.py::TC_00_AdminVM::test_303_get_mem_static_max SKIPPED [ 64%]
+qubes/tests/vm/adminvm.py::TC_00_AdminVM::test_310_start PASSED          [ 65%]
+qubes/tests/vm/adminvm.py::TC_00_AdminVM::test_311_suspend SKIPPED (...) [ 66%]
+qubes/tests/vm/adminvm.py::TC_00_AdminVM::test_312_shutdown PASSED       [ 67%]
+qubes/tests/vm/adminvm.py::TC_00_AdminVM::test_313_pause PASSED          [ 69%]
+qubes/tests/vm/adminvm.py::TC_00_AdminVM::test_314_unpause PASSED        [ 70%]
+qubes/tests/vm/adminvm.py::TC_00_AdminVM::test_315_resume PASSED         [ 71%]
+qubes/tests/vm/adminvm.py::TC_00_AdminVM::test_700_run_service PASSED    [ 72%]
+qubes/tests/vm/adminvm.py::TC_00_AdminVM::test_710_run_service_for_stdio PASSED [ 74%]
+qubes/tests/vm/adminvm.py::TC_00_AdminVM::test_711_adminvm_ordering PASSED [ 75%]
+qubes/tests/vm/adminvm.py::TC_00_AdminVM::test_800_preload_set_max PASSED [ 76%]
+qubes/tests/vm/adminvm.py::TC_00_AdminVM::test_801_preload_del_max PASSED [ 77%]
+qubes/tests/vm/adminvm.py::TC_00_AdminVM::test_802_preload_set_threshold PASSED [ 79%]
+qubes/tests/vm/adminvm.py::TC_00_AdminVM::test_803_preload_set_delay PASSED [ 80%]
+qubes/tests/vm/adminvm.py::TC_00_AdminVM::test_901_prop_event_disposable_template PASSED [ 81%]
+qubes/tests/vm/mix/dvmtemplate.py::TC_00_DVMTemplateMixin::test_010_dvm_preload_can PASSED [ 82%]
+qubes/tests/vm/mix/dvmtemplate.py::TC_00_DVMTemplateMixin::test_010_dvm_preload_get_delay PASSED [ 83%]
+qubes/tests/vm/mix/dvmtemplate.py::TC_00_DVMTemplateMixin::test_010_dvm_preload_get_list PASSED [ 85%]
+qubes/tests/vm/mix/dvmtemplate.py::TC_00_DVMTemplateMixin::test_010_dvm_preload_get_max PASSED [ 86%]
+qubes/tests/vm/mix/dvmtemplate.py::TC_00_DVMTemplateMixin::test_011_dvm_preload_del_max PASSED [ 87%]
+qubes/tests/vm/mix/dvmtemplate.py::TC_00_DVMTemplateMixin::test_012_dvm_preload_set_max PASSED [ 88%]
+qubes/tests/vm/mix/dvmtemplate.py::TC_00_DVMTemplateMixin::test_013_dvm_preload_get_treshold PASSED [ 90%]
+qubes/tests/vm/mix/dvmtemplate.py::TC_00_DVMTemplateMixin::test_030_dvm_preload_set_template PASSED [ 91%]
+qubes/tests/vm/mix/dvmtemplate.py::TC_00_DVMTemplateMixin::test_040_dvm_preload_set_template_for_dispvms PASSED [ 92%]
+qubes/tests/vm/mix/dvmtemplate.py::TC_00_DVMTemplateMixin::test_050_dvm_del_template_for_dispvms_used_by_system PASSED [ 93%]
+qubes/tests/vm/mix/dvmtemplate.py::TC_00_DVMTemplateMixin::test_051_dvm_del_template_for_dispvms_from_self PASSED [ 95%]
+qubes/tests/vm/mix/dvmtemplate.py::TC_00_DVMTemplateMixin::test_052_dvm_del_template_for_dispvms_used_by_others PASSED [ 96%]
+qubes/tests/vm/mix/dvmtemplate.py::TC_00_DVMTemplateMixin::test_060_icon PASSED [ 97%]
+qubes/tests/vm/mix/dvmtemplate.py::TC_00_DVMTemplateMixin::test_060_refresh_outdated_preload_skip_check PASSED [ 98%]
+qubes/tests/vm/mix/dvmtemplate.py::TC_00_DVMTemplateMixin::test_100_get_preload_templates PASSED [100%]
+=================== 79 passed, 2 skipped, 1 warning in 5.38s ===================
+[exit 0] as expected: the touched test modules pass
+--- black -l80 on the changed files
+All done!
+9 files would be left unchanged.
+[exit 0] as expected: black is clean
+--- pylint on the changed files
+------------------------------------
+Your code has been rated at 10.00/10
+
+[exit 0] as expected: pylint rates 10.00/10
+
+######## result
+ALL CHECKS BEHAVED AS EXPECTED
+verify exit 0

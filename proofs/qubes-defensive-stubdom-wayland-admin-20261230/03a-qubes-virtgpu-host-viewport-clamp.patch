@@ -1,0 +1,35 @@
+From 3ed12ff43b117eb425463184b5ebb835a27f0007 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 02:30:14 +0000
+Subject: [PATCH] wl-secproxy: do not round a viewport source down to zero
+
+A client can set a wp_viewport source below half a pixel, for example
+0.25 by 0.25. The proxy then tracked the surface as 0 by 0.
+reclamp_tree() and clamp_position() skip the clamping of subsurfaces
+when the main surface has no size. A subsurface could then sit anywhere
+and push the frame borders off the screen.
+
+Round the source size up, so a source that is not empty keeps a size of
+at least one pixel.
+---
+ wl-secproxy/src/xdg.rs | 7 +++----
+ 1 file changed, 3 insertions(+), 4 deletions(-)
+
+diff --git a/wl-secproxy/src/xdg.rs b/wl-secproxy/src/xdg.rs
+index 646f0d1..3dfce3d 100644
+--- a/wl-secproxy/src/xdg.rs
++++ b/wl-secproxy/src/xdg.rs
+@@ -620,10 +620,9 @@ impl WpViewportHandler for ClientWpViewport {
+                 width.clamp(Fixed::ZERO, max),
+                 height.clamp(Fixed::ZERO, max),
+             );
+-            surf_handler.wp_src_size = Some((
+-                width.to_i32_round_towards_nearest(),
+-                height.to_i32_round_towards_nearest(),
+-            ));
++            // Round up: a source below half a pixel must not become a zero
++            // size, which disables the subsurface clamping.
++            surf_handler.wp_src_size = Some((width.to_i32_ceil(), height.to_i32_ceil()));
+             slf.send_set_source(x, y, width, height);
+         }
+     }

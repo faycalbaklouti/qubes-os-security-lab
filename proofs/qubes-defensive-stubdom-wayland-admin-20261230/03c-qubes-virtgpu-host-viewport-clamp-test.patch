@@ -1,0 +1,91 @@
+From 220e8d8aed9b5d530df895509499dd44272861ab Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 02:30:14 +0000
+Subject: [PATCH] wl-secproxy: test the size kept for a tiny viewport source
+
+Cover the size tracked for a source below half a pixel. Cover the
+clamping of a subsurface of such a surface. Keep the sizes that were
+already right: whole pixels and a source over the surface limit.
+---
+ wl-secproxy/src/xdg.rs | 71 ++++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 71 insertions(+)
+
+diff --git a/wl-secproxy/src/xdg.rs b/wl-secproxy/src/xdg.rs
+index 3dfce3d..b2a9713 100644
+--- a/wl-secproxy/src/xdg.rs
++++ b/wl-secproxy/src/xdg.rs
+@@ -1404,3 +1404,74 @@ impl XdgPositionerHandler for ClientXdgPositioner {
+         }
+     }
+ }
++
++#[cfg(test)]
++mod tests {
++    use wl_proxy::state::State;
++
++    use super::*;
++
++    fn new_state() -> Rc<State> {
++        State::builder().without_server().build().unwrap()
++    }
++
++    /// A surface whose client set a viewport source rectangle of
++    /// `width` x `height`.
++    fn surface_with_source(state: &Rc<State>, width: Fixed, height: Fixed) -> Rc<WlSurface> {
++        let surface = state.create_object::<WlSurface>(6);
++        surface.set_handler(ClientWlSurface::default());
++        let viewport = state.create_object::<WpViewport>(1);
++        let mut handler = ClientWpViewport {
++            surface: surface.clone(),
++        };
++        handler.handle_set_source(&viewport, Fixed::ZERO, Fixed::ZERO, width, height);
++        surface
++    }
++
++    fn tracked_size(surface: &Rc<WlSurface>) -> Option<(i32, i32)> {
++        let handler = surface.get_handler_ref::<ClientWlSurface>();
++        handler.effective_size()
++    }
++
++    #[test]
++    fn viewport_source_below_half_a_pixel_keeps_a_nonzero_size() {
++        let state = new_state();
++        let quarter = Fixed::from_f64_lossy(0.25);
++        let surface = surface_with_source(&state, quarter, quarter);
++        assert_eq!(tracked_size(&surface), Some((1, 1)));
++    }
++
++    #[test]
++    fn subsurface_stays_near_a_main_surface_with_a_tiny_viewport_source() {
++        let state = new_state();
++        let quarter = Fixed::from_f64_lossy(0.25);
++        let main = surface_with_source(&state, quarter, quarter);
++        let one = Fixed::from_i32_saturating(1);
++        let sub = surface_with_source(&state, one, one);
++        let (x, y) = clamp_position(&main, &sub, 100_000, -100_000);
++        assert!(x <= 1 + CLAMP_MARGIN, "x = {x}");
++        assert!(y >= -CLAMP_MARGIN - 1, "y = {y}");
++    }
++
++    #[test]
++    fn viewport_source_of_whole_pixels_is_unchanged() {
++        let state = new_state();
++        let (w, h) = (
++            Fixed::from_i32_saturating(100),
++            Fixed::from_i32_saturating(50),
++        );
++        let surface = surface_with_source(&state, w, h);
++        assert_eq!(tracked_size(&surface), Some((100, 50)));
++    }
++
++    #[test]
++    fn viewport_source_is_capped_to_the_surface_limit() {
++        let state = new_state();
++        let huge = Fixed::from_i32_saturating(MAX_SURFACE_DIM * 2);
++        let surface = surface_with_source(&state, huge, huge);
++        assert_eq!(
++            tracked_size(&surface),
++            Some((MAX_SURFACE_DIM, MAX_SURFACE_DIM))
++        );
++    }
++}

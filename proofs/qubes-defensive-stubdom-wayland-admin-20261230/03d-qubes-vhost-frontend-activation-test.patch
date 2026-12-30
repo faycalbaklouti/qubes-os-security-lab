@@ -1,0 +1,163 @@
+From 3a9d6fba58a80d2cd621d7b1e6ee61782d2e056d Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 02:22:45 +0000
+Subject: [PATCH] Test that activating again ends the earlier worker
+
+Run the activation twice against a stand-in vhost-user backend that
+speaks the minimum of the protocol. The kill eventfd of the first
+activation has to be signalled and each queue has to be listed once.
+---
+ src/interrupt.rs           |  10 +++
+ src/vhost_user_frontend.rs | 124 +++++++++++++++++++++++++++++++++++++
+ 2 files changed, 134 insertions(+)
+
+diff --git a/src/interrupt.rs b/src/interrupt.rs
+index 9cbdb9f..1b17607 100644
+--- a/src/interrupt.rs
++++ b/src/interrupt.rs
+@@ -32,3 +32,13 @@ impl XenInterrupt {
+         self.call.try_clone().unwrap()
+     }
+ }
++
++#[cfg(test)]
++impl XenInterrupt {
++    /// An interrupt that is not connected to an event channel.
++    pub fn for_test() -> Arc<Self> {
++        Arc::new(XenInterrupt {
++            call: EventFd::new(0).unwrap(),
++        })
++    }
++}
+diff --git a/src/vhost_user_frontend.rs b/src/vhost_user_frontend.rs
+index 396c5ad..3da4a21 100644
+--- a/src/vhost_user_frontend.rs
++++ b/src/vhost_user_frontend.rs
+@@ -516,3 +516,127 @@ impl Drop for VhostUserDevice {
+         }
+     }
+ }
++
++/// A guest memory region backed by a temporary file, like the ones the
++/// vhost-user backend receives.
++#[cfg(test)]
++pub(crate) fn test_region(len: usize) -> GuestRegion {
++    use vm_memory::guest_memory::FileOffset;
++    use vm_memory::{MmapRange, MmapRegion};
++    use vmm_sys_util::tempfile::TempFile;
++
++    let file = TempFile::new().unwrap().into_file();
++    file.set_len(len as u64).unwrap();
++    let range = MmapRange::new_unix(len, Some(FileOffset::new(file, 0)), GuestAddress(0));
++    GuestRegion::new(MmapRegion::from_range(range).unwrap(), GuestAddress(0)).unwrap()
++}
++
++#[cfg(test)]
++mod tests {
++    use std::io::{Read, Write};
++    use std::os::unix::net::{UnixListener, UnixStream};
++    use std::path::PathBuf;
++    use std::thread;
++
++    use super::*;
++
++    const REQ_GET_FEATURES: u32 = 1;
++    const REQ_GET_VRING_BASE: u32 = 11;
++    const REQ_GET_PROTOCOL_FEATURES: u32 = 15;
++    const HEADER_LEN: usize = 12;
++    // Protocol version 1 and the reply bit.
++    const REPLY_FLAGS: u32 = 0x5;
++    const REGION_LEN: usize = 0x10000;
++
++    /// Answers the requests of the frontend that expect a reply and ignores
++    /// the others, like a backend that offers no protocol feature, REPLY_ACK included.
++    fn serve(mut sock: UnixStream) {
++        loop {
++            let mut header = [0u8; HEADER_LEN];
++            if sock.read_exact(&mut header).is_err() {
++                return;
++            }
++            let request = u32::from_ne_bytes(header[0..4].try_into().unwrap());
++            let size = u32::from_ne_bytes(header[8..12].try_into().unwrap()) as usize;
++            let mut payload = vec![0u8; size];
++            sock.read_exact(&mut payload).unwrap();
++            let body = match request {
++                REQ_GET_FEATURES => VhostUserVirtioFeatures::PROTOCOL_FEATURES
++                    .bits()
++                    .to_ne_bytes()
++                    .to_vec(),
++                REQ_GET_PROTOCOL_FEATURES => 0u64.to_ne_bytes().to_vec(),
++                // Same queue index, base 0.
++                REQ_GET_VRING_BASE => [&payload[0..4], &0u32.to_ne_bytes()].concat(),
++                _ => continue,
++            };
++            let mut reply = Vec::new();
++            reply.extend_from_slice(&request.to_ne_bytes());
++            reply.extend_from_slice(&REPLY_FLAGS.to_ne_bytes());
++            reply.extend_from_slice(&(body.len() as u32).to_ne_bytes());
++            reply.extend_from_slice(&body);
++            sock.write_all(&reply).unwrap();
++        }
++    }
++
++    /// The socket of a stand-in backend, removed when the test ends or panics.
++    struct MockBackend {
++        path: PathBuf,
++    }
++
++    impl Drop for MockBackend {
++        fn drop(&mut self) {
++            let _ = std::fs::remove_file(&self.path);
++        }
++    }
++
++    fn mock_backend(name: &str) -> MockBackend {
++        // Not under $TMPDIR, which can be too long for the path of a socket.
++        let path = PathBuf::from(format!("/tmp/vh-{}-{name}.sock", std::process::id()));
++        let _ = std::fs::remove_file(&path);
++        let listener = UnixListener::bind(&path).unwrap();
++        thread::spawn(move || serve(listener.accept().unwrap().0));
++        MockBackend { path }
++    }
++
++    fn queue() -> (usize, Queue, EventFd) {
++        let mut queue = Queue::new(16).unwrap();
++        queue.set_desc_table_address(Some(0), Some(0));
++        queue.set_avail_ring_address(Some(0x1000), Some(0));
++        queue.set_used_ring_address(Some(0x2000), Some(0));
++        (0, queue, EventFd::new(EFD_NONBLOCK).unwrap())
++    }
++
++    #[test]
++    fn activating_again_stops_the_worker_of_the_earlier_activation() {
++        let backend = mock_backend("activate");
++        let exit_evt = EventFd::new(EFD_NONBLOCK).unwrap();
++        let mut dev = VhostUserDevice::new(
++            backend.path.to_str().unwrap(),
++            1,
++            16,
++            exit_evt,
++            4,
++            "test-vhost",
++        )
++        .unwrap();
++        dev.negotiate_features(0, VhostUserProtocolFeatures::XEN_MMAP)
++            .unwrap();
++        let mem = GuestMemoryAtomic::new(
++            GuestRegionCollection::from_regions(vec![test_region(REGION_LEN)]).unwrap(),
++        );
++        let interrupt = XenInterrupt::for_test();
++
++        dev.activate(mem.clone(), interrupt.clone(), vec![queue()])
++            .unwrap();
++        let first_kill_evt = dev.kill_evt.as_ref().unwrap().try_clone().unwrap();
++        dev.activate(mem.clone(), interrupt.clone(), vec![queue()])
++            .unwrap();
++
++        // The earlier worker has been told to exit, and each queue is listed once.
++        assert_eq!(first_kill_evt.read().unwrap(), 1);
++        assert_eq!(dev.queue_indexes, [0]);
++
++        dev.reset();
++    }
++}

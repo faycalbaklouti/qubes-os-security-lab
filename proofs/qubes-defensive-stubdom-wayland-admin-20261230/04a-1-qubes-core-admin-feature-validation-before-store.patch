@@ -1,0 +1,155 @@
+From 8288ca84a3d8861187fca3de63507e23ac052195 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 02:30:46 +0000
+Subject: [PATCH] Check custom-persist and vm-config before storing
+
+CustomPersist and VMConfig checked the value of a feature in the
+domain-feature-set handler. That event fires after the feature is
+stored. A rejected value therefore stayed in vm.features. The next save
+wrote it out. The next start then failed in domain-qdb-create, or
+exported a name that the set had refused.
+
+Check in domain-feature-pre-set, as ServicesExtension does. The
+domain-feature-set handlers only write to QubesDB now.
+---
+ qubes/ext/custom_persist.py       | 16 +++++++++++++---
+ qubes/ext/vm_config.py            | 17 ++++++++++++++---
+ qubes/tests/ext_custom_persist.py | 14 +++++++-------
+ 3 files changed, 34 insertions(+), 13 deletions(-)
+
+diff --git a/qubes/ext/custom_persist.py b/qubes/ext/custom_persist.py
+index 5f27fb7c..5f8fa36b 100644
+--- a/qubes/ext/custom_persist.py
++++ b/qubes/ext/custom_persist.py
+@@ -104,9 +104,11 @@ class CustomPersist(qubes.ext.Extension):
+                 self._check_value(value)
+                 self._write_db_value(feature, value, vm)
+ 
+-    @qubes.ext.handler("domain-feature-set:*")
+-    def on_domain_feature_set(self, vm, event, feature, value, oldvalue=None):
+-        """Inject persist keys in QubesDB in runtime"""
++    @qubes.ext.handler("domain-feature-pre-set:*")
++    def on_domain_feature_pre_set(
++        self, vm, event, feature, value, oldvalue=None
++    ):
++        """Reject invalid persist keys and values before they are stored"""
+         # pylint: disable=unused-argument
+ 
+         if not self._is_expected_feature(feature):
+@@ -115,6 +117,14 @@ class CustomPersist(qubes.ext.Extension):
+         self._check_key(self._extract_key_from_feature(feature))
+         self._check_value(value)
+ 
++    @qubes.ext.handler("domain-feature-set:*")
++    def on_domain_feature_set(self, vm, event, feature, value, oldvalue=None):
++        """Inject persist keys in QubesDB in runtime"""
++        # pylint: disable=unused-argument
++
++        if not self._is_expected_feature(feature):
++            return
++
+         if not vm.is_running():
+             return
+ 
+diff --git a/qubes/ext/vm_config.py b/qubes/ext/vm_config.py
+index 1486dda6..b8fdac1b 100644
+--- a/qubes/ext/vm_config.py
++++ b/qubes/ext/vm_config.py
+@@ -42,9 +42,11 @@ class VMConfig(qubes.ext.Extension):
+ 
+             vm.untrusted_qdb.write("/vm-config/{}".format(config), str(value))
+ 
+-    @qubes.ext.handler("domain-feature-set:*")
+-    def on_domain_feature_set(self, vm, event, feature, value, oldvalue=None):
+-        """Update /vm-config/ QubesDB tree in runtime"""
++    @qubes.ext.handler("domain-feature-pre-set:*")
++    def on_domain_feature_pre_set(
++        self, vm, event, feature, value, oldvalue=None
++    ):
++        """Reject invalid config names before they are stored"""
+         # pylint: disable=unused-argument
+ 
+         if not feature.startswith(PREFIX):
+@@ -67,6 +69,15 @@ class VMConfig(qubes.ext.Extension):
+                 "Config name must start with an ASCII letter"
+             )
+ 
++    @qubes.ext.handler("domain-feature-set:*")
++    def on_domain_feature_set(self, vm, event, feature, value, oldvalue=None):
++        """Update /vm-config/ QubesDB tree in runtime"""
++        # pylint: disable=unused-argument
++
++        if not feature.startswith(PREFIX):
++            return
++        config = feature[len(PREFIX) :]
++
+         if not vm.is_running():
+             return
+ 
+diff --git a/qubes/tests/ext_custom_persist.py b/qubes/tests/ext_custom_persist.py
+index aa9bcd52..b013c237 100644
+--- a/qubes/tests/ext_custom_persist.py
++++ b/qubes/tests/ext_custom_persist.py
+@@ -95,7 +95,7 @@ class TC_40_CustomPersist(qubes.tests.QubesTestCase):
+ 
+     def test_003_empty_key(self):
+         with self.assertRaises(qubes.exc.QubesValueError) as e:
+-            self.ext.on_domain_feature_set(
++            self.ext.on_domain_feature_pre_set(
+                 self.vm,
+                 "feature-set:custom-persist.",
+                 "custom-persist.",
+@@ -107,7 +107,7 @@ class TC_40_CustomPersist(qubes.tests.QubesTestCase):
+ 
+     def test_004_key_too_long(self):
+         with self.assertRaises(qubes.exc.QubesValueError) as e:
+-            self.ext.on_domain_feature_set(
++            self.ext.on_domain_feature_pre_set(
+                 self.vm,
+                 "feature-set:custom-persist." + "X" * 55,
+                 "custom-persist." + "X" * 55,
+@@ -151,7 +151,7 @@ class TC_40_CustomPersist(qubes.tests.QubesTestCase):
+ 
+     def test_008_feature_set_invalid_path(self):
+         with self.assertRaises(qubes.exc.QubesValueError):
+-            self.ext.on_domain_feature_set(
++            self.ext.on_domain_feature_pre_set(
+                 self.vm,
+                 "feature-set:custom-persist.test",
+                 "custom-persist.test",
+@@ -162,7 +162,7 @@ class TC_40_CustomPersist(qubes.tests.QubesTestCase):
+ 
+     def test_009_feature_set_invalid_option_type(self):
+         with self.assertRaises(qubes.exc.QubesValueError):
+-            self.ext.on_domain_feature_set(
++            self.ext.on_domain_feature_pre_set(
+                 self.vm,
+                 "feature-set:custom-persist.test",
+                 "custom-persist.test",
+@@ -173,7 +173,7 @@ class TC_40_CustomPersist(qubes.tests.QubesTestCase):
+ 
+     def test_010_feature_set_invalid_option_mode_too_high(self):
+         with self.assertRaises(qubes.exc.QubesValueError):
+-            self.ext.on_domain_feature_set(
++            self.ext.on_domain_feature_pre_set(
+                 self.vm,
+                 "feature-set:custom-persist.test",
+                 "custom-persist.test",
+@@ -184,7 +184,7 @@ class TC_40_CustomPersist(qubes.tests.QubesTestCase):
+ 
+     def test_011_feature_set_invalid_option_mode_negative_high(self):
+         with self.assertRaises(qubes.exc.QubesValueError):
+-            self.ext.on_domain_feature_set(
++            self.ext.on_domain_feature_pre_set(
+                 self.vm,
+                 "feature-set:custom-persist.test",
+                 "custom-persist.test",
+@@ -207,7 +207,7 @@ class TC_40_CustomPersist(qubes.tests.QubesTestCase):
+ 
+     def test_013_feature_set_invalid_path_with_option(self):
+         with self.assertRaises(qubes.exc.QubesValueError):
+-            self.ext.on_domain_feature_set(
++            self.ext.on_domain_feature_pre_set(
+                 self.vm,
+                 "feature-set:custom-persist.test",
+                 "custom-persist.test",
