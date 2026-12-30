@@ -5,9 +5,10 @@ provenance: "inferred, not a user decision"
 ## Explicit
 
 - [2026-12-28] qubes-issues#11500, 8149814797: Marek proposed “Feature request: support @dispvm:uuid:... syntax” for the issue only, not core-qrexec#275. He saw `uuid:` as direct-name only.
-- [2026-12-27] qubes-desktop-linux-common#79, public review of another contributor’s PR: Marek asked to drop dom0 from the clipboard tool name and use the local name (e.g. hostname) for sys-gui.
-- [2026-12-27] #79: He suggested getting timestamps from X because they wrap and zero can follow the wrap.
+- [2026-12-27] qubes-desktop-linux-common#79, another’s PR: Marek asked to drop dom0 from the clipboard tool name, use a local name for sys-gui. He suggested X timestamps (wrap can yield zero).
 - [2026-12-25] qubes-core-qubesdb#80: Marek said he’d take only the first commit, calling the rest too complex. On 2026-10-20 he had called the first two acceptable and questioned the third.
+- [2026-12-30] qubes-issues#11505, 8218045879: Marek said gui-daemon must present well-behaved clients to dom0/sys-gui window managers. #11505 breaks this rule. #11506 (xfwm4) does not.
+- [2026-12-30] #11505, 8218045879: Marek said dropping override-redirect risks breaking apps. Wayland likely needs compositor updates and possibly Mesa updates for opt-in GPU acceleration.
 - [2026-12-25] #80: He suggested a buffer limit high enough for normal qubes and logging when exceeded. Reconnection was optional.
 - [2026-12-24] qubes-issues#11459, 8031785037: Marek asked to keep memory ballooning out of the thread. <!-- status: open vs 2026-12-24 data exchange account below. -->
 - [2026-12-24] #11459, 8031785037: Inferred account says the off-topic subject was data exchange between cooperating qubes. <!-- status: open vs 2026-12-24 ballooning account above. -->
@@ -22,8 +23,7 @@ provenance: "inferred, not a user decision"
 - [2026-12-16] Agent report: On merged core-admin-linux#254, Marek told deeplow he was considering an R4.3 backport after more testing in main.
 - [2026-12-16] 16:20Z, status room: Asked about less dense rewrites, Marek said “it is definitely better now”. The user noted complex issues still had larger paragraphs.
 - [2026-12-16] 19:59Z, qubes-desktop-linux-manager#366: Asked about escaping notification descriptions alongside device names for Pango markup, Marek said “It's okay to add it here”.
-- [2026-12-16] qubes-issues#11316 (2026-12-02, major security): Marek’s gui-daemon#189 fixed missing borders on 1x1-SHM override_redirect windows instead of our PR.
-- [2026-12-16] GitHub labels, #11316: The bot moved the fix to R4.3 stable for dom0 and Debian, Fedora and forky VMs.
+- [2026-12-16] #11316 (2026-12-02, major security): Marek’s gui-daemon#189, not ours, fixed 1x1-SHM override_redirect borders. Bot labels: R4.3 stable for dom0 and Debian, Fedora and forky VMs.
 - [2026-12-16] 15:27Z, qubes-core-admin#1029, libxl and stubdomain fix vs netvm guard: “I would insist on a proper fix here. Preferably also sent upstream (but parallel PR to our repo is okay too).”
 - [2026-12-16] #1029: A patchless xen-devel report plus Qubes PRs was the initial plan. The 17:34Z reply superseded it. See [[people/human/observations.md]].
 - [2026-12-16] 23:05Z, status room, qubes-vmm-xen#231 (NIC hotplug, #1029): Asked about waiting for upstream, Marek said “this one is rather specific to stubdomains, so it's okay to keep it in”.

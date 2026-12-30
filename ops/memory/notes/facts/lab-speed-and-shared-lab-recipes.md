@@ -101,6 +101,8 @@ Shared workstation cleanup (2026-12-28): Record exact staging paths when creatin
 
 Runner disk pressure (`aws2`, 2026-12-22): Broad disk scans repeatedly timed out. Check `df -h /`, then rank directories under `/srv/lanes` with a bounded `du -x -d1` and inspect the largest subdirectories. Even `work/` and `scratch/` held deliverables, proof and scripts alongside disposable builds. Confirm the lane is finished, not just stopped, and no process still uses the files. Keep resumable work, transcripts, attempts, council records and evidence. Remove only individually verified reproducible artifacts such as downloaded ISOs or build outputs, then recheck `df`. See [[reference/omo-orchestration-facts.md]] for backup exclusions and full-disk failures.
 
+Journal space (`aws2`, 2026-12-30): I misread `journalctl --disk-usage` as the size of archived logs alone. It counts active and archived journals together. Don’t treat the total as reclaimable space or assume archived logs are disposable. Check retention requirements and evidence holds first. After authorized cleanup, use `df -h /` to verify actual headroom.
+
 Lab snapshot on 2026-12-18, checked from aws2:
 
 - aws3, aws4 and e2e1 time out over ssh (the second AWS account, whose key has been refused since 2026-12-15 ~19:59Z). Their standing nested labs (`aws3-lab-dom0`, `aws4-lab-dom0`, `e2e1-lab2-dom0`, `e2e1-lab3-dom0`) and the `ssh dom0` shortcut are gone with them. From aws2, `aws`, perf2bm, perf3bm and amd1bm answer.

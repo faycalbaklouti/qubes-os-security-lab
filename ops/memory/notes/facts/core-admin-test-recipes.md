@@ -116,11 +116,15 @@ Reviews on 2026-12-27 caught regressions in two proposed patches, not in a relea
 
 In the 2026-12-30 review, `qvm.template_installed` called `qvm.check` as a Salt state (`cli_mode=False`, no `__pub_fun`). That path returns `qubes_utils.Status`, an `argparse.Namespace` subclass with `.passed()`, not a mapping. Use the real object or a non-mapping double with that method. A dict mock hides the `TypeError` from wrapping the result in `Status(**result)`. Check the call mode in `qubes-mgmt-salt-base/_modules/module_utils.py` and the type in `_utils/qubes_utils.py` before changing the caller.
 
-## qubes-core-agent-linux test packaging
+## Test packaging: qubes-core-agent-linux, input-proxy and split-gpg
 
 The 2026-12-30 review found that `make install-vm` installs every `qubesagent/*.py` via `setup.py`, including new test modules. Compare the staged files with `%files` in `rpm_spec/core-agent.spec.in`. The reviewed series added `%{python3_sitelib}/qubesagent/test_<name>.py*` in the same commit as each module. Where pending patches edit the same list, check `git am` in both orders.
 
 For tests that need files outside `qubesagent/`, guard the class with `unittest.skipUnless` on the required path. Run the tests in the checkout and again with only `qubesagent/` copied outside it. Verify that the tests actually run in the checkout and skip in the isolated copy. Both runs can exit zero.
+
+The same installed-copy check applies to `qubes-app-linux-input-proxy`. The dom0 RPM includes `qubesinputproxy/test_receiver.py`. Guard trigger tests that require the source tree, not the entire module (2026-12-30 review).
+
+In `qubes-app-linux-split-gpg`, `tests/Makefile` installs every top-level `tests/test_*.py`, but the RPM and Debian manifests reviewed on 2026-12-30 listed only `test_evolution.py` and `test_thunderbird.py`. Keep checkout-only tests in `tests/unit/` and adjust their source-root lookup and runner paths. Stage `make -C tests install-vm DESTDIR="${scratch:?}"` with `scratch` set to the absolute path of an empty temporary directory and compare `usr/lib/qubes-gpg-split/` against both manifests. Passing unit tests won’t catch an extra unowned file.
 
 ## qubes-core-agent-linux dual-stack DNS tests
 
