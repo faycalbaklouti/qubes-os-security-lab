@@ -1,0 +1,35 @@
+From 171c5efb777b3914edbb01ef3782f75d1e074ac6 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 23:31:22 +0000
+Subject: [PATCH] Do not count a failed read as data in the proxy
+
+When read() on the UNIX socket failed with EAGAIN, the proxy still
+added the returned -1 to the number of buffered bytes and printed it
+as a length in verbose mode. The next write to the vchan then used a
+negative size. Count the bytes only when read() returned some.
+---
+ helpers/vchan-socket-proxy.c | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/helpers/vchan-socket-proxy.c b/helpers/vchan-socket-proxy.c
+index 3d428e6..3d61c78 100644
+--- a/helpers/vchan-socket-proxy.c
++++ b/helpers/vchan-socket-proxy.c
+@@ -345,7 +345,7 @@ int data_loop(struct vchan_proxy_state *state)
+             ret = read(state->input_fd, inbuf + insiz, BUFSIZE - insiz);
+             if (ret < 0 && errno != EAGAIN)
+                 exit(1);
+-            if (verbose)
++            if (verbose && ret > 0)
+                 fprintf(stderr, "from-unix: %.*s\n", ret, inbuf + insiz);
+             if (ret == 0) {
+                 /* EOF on socket, write everything in the buffer and close the
+@@ -361,7 +361,7 @@ int data_loop(struct vchan_proxy_state *state)
+                 /* TODO: maybe signal the vchan client somehow? */
+                 break;
+             }
+-            if (ret)
++            if (ret > 0)
+                 insiz += ret;
+             vchan_wr(state->ctrl);
+         }

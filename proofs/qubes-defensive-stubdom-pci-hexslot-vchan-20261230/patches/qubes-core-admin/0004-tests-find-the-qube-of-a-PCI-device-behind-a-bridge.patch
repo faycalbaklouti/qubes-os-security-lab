@@ -1,0 +1,40 @@
+From 5dfcf6bfa98247df53b22bf9cf302b1cfcfaddf6 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 23:28:10 +0000
+Subject: [PATCH 4/4] tests: find the qube of a PCI device behind a bridge
+
+The device of the test sits behind two bridges. attached_devices()
+used to return a key that no port id of such a device has.
+---
+ qubes/tests/devices_pci.py | 21 +++++++++++++++++++++
+ 1 file changed, 21 insertions(+)
+
+diff --git a/qubes/tests/devices_pci.py b/qubes/tests/devices_pci.py
+index 3fb9f140..0f859900 100644
+--- a/qubes/tests/devices_pci.py
++++ b/qubes/tests/devices_pci.py
+@@ -616,3 +616,24 @@ class TC_10_PCI(qubes.tests.QubesTestCase):
+             input=b"00:0a.0",
+         )
+         vm._libvirt_domain.detachDevice.assert_called_once_with("<device/>")
++
++    @mock.patch("qubes.utils.SYSFS_BASE", tests_sysfs_path)
++    def test_024_attached_devices_behind_bridge(self):
++        xs_data = {
++            "backend/pci": ["5"],
++            "backend/pci/5": ["0"],
++            "backend/pci/5/0/domain": "test-appvm",
++            "backend/pci/5/0/num_devs": "2",
++            "backend/pci/5/0/dev-0": "0000:00:18.4",
++            "backend/pci/5/0/dev-1": "0000:c6:00.0",
++        }
++        self.app.vmm.xs = mock.Mock()
++        self.app.vmm.xs.ls.side_effect = lambda _t, path: xs_data[path]
++        self.app.vmm.xs.read.side_effect = lambda _t, path: xs_data[path]
++        self.assertEqual(
++            qubes.ext.pci.attached_devices(self.app),
++            {
++                "00_18.4": self.appvm,
++                "c0_03.5-00_00.0-00_00.0": self.appvm,
++            },
++        )

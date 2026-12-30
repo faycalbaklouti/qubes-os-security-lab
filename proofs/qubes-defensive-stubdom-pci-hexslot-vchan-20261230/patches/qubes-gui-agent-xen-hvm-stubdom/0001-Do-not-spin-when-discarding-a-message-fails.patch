@@ -1,0 +1,35 @@
+From 703aa9fba6e153860be55df8d006747b7a1ba2d2 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 23:31:54 +0000
+Subject: [PATCH] Do not spin when discarding a message fails
+
+While it discarded a message that the agent does not handle, the
+loop subtracted the result of libvchan_read() from the number of
+bytes left. When the read failed, that result is -1, so the number
+grew and the loop never ended. Stop at a failed read and wait for
+the next event, as the loop around it does for a missing payload.
+---
+ gui-agent-qemu/qubes-gui.c | 9 +++++++--
+ 1 file changed, 7 insertions(+), 2 deletions(-)
+
+diff --git a/gui-agent-qemu/qubes-gui.c b/gui-agent-qemu/qubes-gui.c
+index ade9045..f1410a4 100644
+--- a/gui-agent-qemu/qubes-gui.c
++++ b/gui-agent-qemu/qubes-gui.c
+@@ -532,9 +532,14 @@ static void qubesgui_message_handler(void *opaque)
+         }
+ 
+         if (qs->vchan_data_to_discard >= 0) {
+-            while (libvchan_data_ready(qs->vchan) && qs->vchan_data_to_discard) {
+-                qs->vchan_data_to_discard -= libvchan_read(qs->vchan, discard,
++            while (libvchan_data_ready(qs->vchan) > 0 &&
++                   qs->vchan_data_to_discard) {
++                int ret = libvchan_read(qs->vchan, discard,
+                         min(qs->vchan_data_to_discard, sizeof(discard)));
++                if (ret <= 0)
++                    /* try again at the next event */
++                    return;
++                qs->vchan_data_to_discard -= ret;
+             }
+             if (!qs->vchan_data_to_discard) {
+                 /* whole message "processed" */
