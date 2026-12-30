@@ -188,6 +188,7 @@ Waves 14 to 17 filed reports (section 1). From wave 18 on, no finding broke a Qu
 |  |  | [infra mirrors hwsetup meta secpack](proofs/qubes-defensive-infra-mirrors-hwsetup-meta-secpack-20261230) | 46 | Infrastructure, mirrors, hardware setup, meta packages, libdnf, secpack |
 |  |  | [fwupd kernel psu tpm xenguest](proofs/qubes-defensive-fwupd-kernel-psu-tpm-xenguest-20261230) | 23 | `qubes-fwupd`, kernel modules, Xen guest, TPM |
 |  |  | [splitssh openssh hid qwtcross](proofs/qubes-defensive-splitssh-openssh-hid-qwtcross-20261230) | 27 | split-SSH, OpenSSH, HID libraries, Windows cross builds |
+| [Wave 24](docs/audits/qubes-wave24-tcb-2026-12-30.md) | Last 24 `QubesOS/*` repositories, completing 203 of 203 in the organization. 18 defensive bugs in 11 repositories, no QSB break. 13 repositories clean. | [plymouth firmware packaging libs](proofs/qubes-defensive-plymouth-firmware-packaging-libs-20261230) | 46 | Plymouth passphrase clearing, early boot firmware initramfs rebuilds, System76 firmware digests, `qubes-builder-github`, Arch repo signing |
 
 The [Qubes OS per-file audit](docs/audits/qubes-per-file-2026-12.md) reviewed 5,583 source entries in 308 chunks, and the [coverage ledger](docs/coverage-ledger-2026-12-12.md) lists every component shipped in R4.3.
 
