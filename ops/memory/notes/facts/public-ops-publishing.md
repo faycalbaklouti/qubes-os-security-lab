@@ -129,6 +129,8 @@ provenance: "agent suggestion, not a user decision"
 
 - [2026-12-24] Check the staged proof README separately from the PR body and reply. For the qubes-doc proof, `style-check` rejected the visible model table and missing disclosure. Put the per-step table of actual writers, reviewers and fallbacks in a labeled `<details>` fold. End the page with a `Written with AI assistance:` sentence outside the fold. Run `style-check` and `render_md.py --check` on the assembled README and send that exact version for independent review.
 
+  - [2026-12-30] Check the sentence count and credits separately from `style-check`. A proof README passed with no warnings despite a three-sentence disclosure. After independent review, keep the internal reviewer’s credit and add the independent reviewer’s actual role to both the table and the single closing sentence. Model version dots are not sentence breaks.
+
 - [2026-12-24] When inserting verbatim logs into a proof README, use either a fenced placeholder for raw text or a bare placeholder for already fenced Markdown. In #11465, nested triple backticks passed the style check but left the scope and disclosure inside a code block. Render the assembled page and confirm those sections appear as prose before final review.
 
 - [2026-12-24] Check the evidence excerpt before filing. One `LAB.md` can cover several findings, each with commands, controls and output for different builds. The first matching code block gave #11454 another finding's trace and #11455 commands instead of output. Match the section, log filename, version and actual result to the claim. If the match is ambiguous, stop before posting. Include the selected lines in the final style, privacy and independent review checks, not in a later unchecked edit.

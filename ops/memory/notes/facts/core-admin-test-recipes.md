@@ -18,6 +18,8 @@ Check the target release’s builder configuration before choosing a Lorax test 
 
 For `qubes-anaconda`, check `anaconda.spec.in` on the base and in open PRs. Use a free number for both the patch filename and spec tag. Parse the spec alone and with pending additions. On 2026-12-28 two patches each worked alone but both claimed `Patch0048:`. `rpmspec -P` rejected the combined spec.
 
+For `qubes-anaconda` boot option tests (2026-12-30 review), pair repeated `CMDLINE_APPEND` options such as `ip` or `ifname` with a quoted value outside that list, such as `acpi_osi="!Windows 2020"`. Check that the repeated options survive individually and the quoted value stays together. This tests argument handling, not how `grub2.py` quotes `GRUB_CMDLINE_LINUX` on output.
+
 ## Linux kernel package patch queue
 
 For `qubes-linux-kernel`, check `PatchN:` entries in `kernel.spec.in` on the target branch. `%autopatch -p1` applies them, not the legacy `series.conf` (repository guide, 2026-12-29). Check pending PRs for conflicting numbers separately. If the PR lookup fails, the guide alone cannot establish that a number is free.
