@@ -4,7 +4,7 @@ A 64-bit PV guest kernel needs no special device, option or privilege to crash t
 
 By default, Qubes OS runs dom0 and the QEMU stub domains for HVM qubes such as sys-net and sys-usb in PV mode. A stub domain could do this only after an attacker took over QEMU from its qube and then ran code in the stub domain's kernel. A qube switched to non-default PV mode could do it from its own kernel. Both scenarios are inferred from the configuration, not reproduced on Qubes OS.
 
-The test showed denial of service only, which the Qubes OS security model excludes. Xen's [SUPPORT.md](https://github.com/xen-project/xen/blob/28bd01fa26a3/SUPPORT.md) lists 64-bit PV guests as supported. Upstream Xen and Qubes OS R4.3 and R4.4 have no fix yet.
+The test showed denial of service only, which the Qubes OS security model excludes. Xen's [SUPPORT.md](https://github.com/xen-project/xen/blob/28bd01fa26a3/SUPPORT.md) lists 64-bit PV guests as supported. As of 30 December 2026, upstream has fixed it. On 28 December 2026 the Xen Project published [XSA-553](https://xenbits.xen.org/xsa/advisory-553.html) (`CVE-2026-161219`, "x86: PV emulation may invoke NULL put-FPU hook") for this bug. Qubes OS fixed R4.3 in [`868e9a9b`](https://github.com/QubesOS/qubes-vmm-xen/commit/868e9a9b84beef6b2e547512aecaf34ceccbda67) (`v4.19.6-10`) and published [QSB-133](https://github.com/QubesOS/qubes-secpack/blob/30d049f/QSBs/qsb-133-2026.txt) on 29 December 2026, scoped to systems without SMEP. R4.4 development (Xen 4.22.1) did not yet carry the XSA-553 fix when checked on 30 December 2026.
 
 ## Results
 
@@ -125,7 +125,11 @@ Checked on 21 December 2026.
 [xen-4.22]: https://github.com/xen-project/xen/tree/59e7e3917930
 [xen-4.19]: https://github.com/xen-project/xen/tree/f671f965a517
 
-Releases and branches between 4.11.0 and 4.19 weren't checked. No public XSA through XSA-552 covers this path. XSA-551 changed another part of the same page-fault handler.
+Releases and branches between 4.11.0 and 4.19 weren't checked. XSA-551 changed another part of the same page-fault handler.
+
+### Upstream resolution, 30 December 2026
+
+When this proof was published on 21 December 2026 (`0bb63c2fc19f`), no public XSA through XSA-552 covered this path. On 28 December 2026 the Xen Project published XSA-553 (`CVE-2026-161219`). The advisory credits an automated scan by AMD and the `OSS-Scanner` service, and says the issue was also reported in public. Qubes OS applied `xen-4.19.6-10` on `release4.3` on 28 December 2026 and published QSB-133 on 29 December 2026. The table above is the 21 December check and was not redone.
 
 ## What a fix has to do
 
@@ -160,7 +164,8 @@ Other emulator tables without FPU hooks, known from the source only:
 | Review | Checked the triage and the fact sheet against the code and the logs and asked for factual fixes, which the triage applied | Gemini 4 Neon |
 | Second review | Checked the fixes and accepted the fact sheet | Gemini 4 Neon, then Gemini 4 Carbon after provider errors |
 | This page | Written from the fact sheet and the logs, with the upstream branch heads checked again | Claude Opus 5.5, reviewed by OpenAI GPT 6.3 Astra |
+| Upstream status update, 30 December 2026 | Recorded XSA-553, QSB-133 and the state of `release4.3` and `main` | Claude Sonnet 5.5, reviewed by Gemini 4 Neon |
 
 </details>
 
-Written with AI assistance: AI models did every step in the table above, Claude Opus 5.5 wrote this page and OpenAI GPT 6.3 Astra reviewed it, and no person checked it by hand.
+Written with AI assistance: AI models did every step in the table above, Claude Sonnet 5.5 wrote the 30 December 2026 update and Gemini 4 Neon reviewed it, and no person checked it by hand.
