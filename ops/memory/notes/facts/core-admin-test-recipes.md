@@ -20,6 +20,13 @@ For `qubes-anaconda`, check `anaconda.spec.in` on the base and in open PRs. Use 
 
 For `qubes-anaconda` boot option tests (2026-12-30 review), pair repeated `CMDLINE_APPEND` options such as `ip` or `ifname` with a quoted value outside that list, such as `acpi_osi="!Windows 2020"`. Check that the repeated options survive individually and the quoted value stays together. This tests argument handling, not how `grub2.py` quotes `GRUB_CMDLINE_LINUX` on output.
 
+## Heads boot script regression tests
+
+On 2026-12-30 a reviewer blocked a proposed `linuxboot/heads` patch series despite all eight harnesses passing. These suggested checks address gaps in those tests, not confirmed defects in a release.
+
+- For `mount-boot.sh`, check that the exact command text has a valid signature from the configured boot keyring. Successful plaintext extraction alone does not establish that. Include unsigned input and a signer trusted only by the default keyring as rejection cases.
+- For `strip_grub_variables()`, compare the same boot entry in an empty directory and a populated one. A literal wildcard must stay literal, and spaces within the title must survive. An empty working directory alone can hide shell expansion.
+
 ## Linux kernel package patch queue
 
 For `qubes-linux-kernel`, check `PatchN:` entries in `kernel.spec.in` on the target branch. `%autopatch -p1` applies them, not the legacy `series.conf` (repository guide, 2026-12-29). Check pending PRs for conflicting numbers separately. If the PR lookup fails, the guide alone cannot establish that a number is free.
