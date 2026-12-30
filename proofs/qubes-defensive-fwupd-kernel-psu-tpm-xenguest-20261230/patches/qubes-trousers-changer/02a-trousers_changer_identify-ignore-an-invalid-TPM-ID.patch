@@ -1,0 +1,38 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 17:17:40 +0000
+Subject: [PATCH] trousers_changer_identify: ignore an invalid TPM ID
+
+A TPM ID script that printed nothing and exited with status 0 made
+tpm_setup link /var/lib/tpm to the directory tpms/ itself, which holds
+the data of all TPMs.
+
+Accept only 40 hex digits or unknown, and keep the unknown ID
+otherwise.
+
+diff --git a/sbin/trousers_changer_identify b/sbin/trousers_changer_identify
+index 38ccdc6..682576a 100755
+--- a/sbin/trousers_changer_identify
++++ b/sbin/trousers_changer_identify
+@@ -25,8 +25,19 @@ if [ "$(cat /sys/class/tpm/tpm0/tpm_version_major)" -eq 1 ]; then
+     trap "killall -w tcsd" EXIT
+ fi
+ if tpm_id_try="$($tpm_id_script)"; then
+-    tpm_id=$tpm_id_try
+-    tpm_setup "$tpm_id"
++    # an empty or multi-line ID would link /var/lib/tpm to the wrong directory
++    valid=
++    case "$tpm_id_try" in
++        unknown) valid=1 ;;
++        *[!0-9a-f]*) ;;
++        *) [ "${#tpm_id_try}" -ne 40 ] || valid=1 ;;
++    esac
++    if [ -n "$valid" ]; then
++        tpm_id=$tpm_id_try
++        tpm_setup "$tpm_id"
++    else
++        log "ignoring invalid TPM ID '$tpm_id_try'"
++    fi
+ fi
+ 
+ log "TPM identity: $tpm_id"

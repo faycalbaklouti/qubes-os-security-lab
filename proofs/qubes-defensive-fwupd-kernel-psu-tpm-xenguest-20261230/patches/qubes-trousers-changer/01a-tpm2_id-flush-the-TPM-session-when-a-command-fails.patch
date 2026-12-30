@@ -1,0 +1,31 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 17:17:40 +0000
+Subject: [PATCH] tpm2_id: flush the TPM session when a command fails
+
+tpm2_id stopped at the first failing command (set -e) after it had
+started a policy session, without flushing the session or removing its
+context file. A TPM keeps only a few sessions, so repeated failures made
+later TPM commands fail with TPM_RC_SESSION_MEMORY.
+
+Flush the session and remove the file from an EXIT trap.
+
+diff --git a/sbin/tpm2_id b/sbin/tpm2_id
+index 38e036b..7ed423a 100755
+--- a/sbin/tpm2_id
++++ b/sbin/tpm2_id
+@@ -41,11 +41,12 @@ getid() {
+         echo "unknown"
+     else
+         session=$(mktemp)
++        # a failing command must not leave the session in the TPM, which has
++        # room for only a few
++        trap 'tpm2_flushcontext "$session" 2>/dev/null || true; rm -f "$session"' EXIT
+         tpm2_startauthsession -S "$session" --policy-session
+         tpm2_policycommandcode -Q -S "$session" TPM2_CC_NV_Read
+         tpm2_nvread "$TPM_ID_INDEX" -P "session:$session" | hex
+-        tpm2_flushcontext "$session"
+-        rm "$session"
+ 
+         # add a newline
+         echo

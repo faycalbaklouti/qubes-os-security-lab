@@ -1,0 +1,141 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 17:07:24 +0000
+Subject: [PATCH] Start qrexec-client-vm without a shell
+
+The qube name given as argument was appended to a command line that
+popen() runs through /bin/sh, so shell metacharacters in it were
+executed.
+
+Check the name like a qube name and start qrexec-client-vm with
+fork() and execv().
+
+diff --git a/receiver/qubes-psu-client.c b/receiver/qubes-psu-client.c
+index b0dcdb1..a21cc2e 100644
+--- a/receiver/qubes-psu-client.c
++++ b/receiver/qubes-psu-client.c
+@@ -1,7 +1,10 @@
+ #include <errno.h>
++#include <ctype.h>
+ #include <fcntl.h>
+ #include <stdio.h>
+ #include <sys/ioctl.h>
++#include <sys/types.h>
++#include <sys/wait.h>
+ #include <unistd.h>
+ #include <string.h>
+ #include <stdbool.h>
+@@ -11,6 +14,8 @@
+ #include "dummy_psu.h"
+ 
+ #define BUFSIZE 4096
++#define QREXEC_CLIENT "/usr/bin/qrexec-client-vm"
++#define QUBE_NAME_MAX 31
+ 
+ int sigint_received = 0;
+ int sigterm_received = 0;
+@@ -46,6 +51,52 @@ void clean_power_supplies(struct psu *power_supplies)
+ 	cleaned_power_supplies = 1;
+ }
+ 
++/* The name of a qube, as a target for qrexec-client-vm. */
++static bool valid_target(const char *name)
++{
++	size_t i;
++
++	if (!isalpha((unsigned char)name[0]) || strlen(name) > QUBE_NAME_MAX)
++		return false;
++	for (i = 1; name[i]; i++) {
++		if (!isalnum((unsigned char)name[i]) && !strchr("_.-", name[i]))
++			return false;
++	}
++	return true;
++}
++
++/* Runs qubes.PowerSupply in target and returns a stream with its output. */
++static FILE *start_qrexec_client(const char *target, pid_t *pid)
++{
++	int fds[2];
++	FILE *fp;
++
++	if (pipe(fds) < 0)
++		return NULL;
++	*pid = fork();
++	if (*pid < 0) {
++		close(fds[0]);
++		close(fds[1]);
++		return NULL;
++	}
++	if (*pid == 0) {
++		char *args[] = { QREXEC_CLIENT, (char *)target,
++				 "qubes.PowerSupply", NULL };
++
++		close(fds[0]);
++		if (dup2(fds[1], STDOUT_FILENO) < 0)
++			_exit(127);
++		close(fds[1]);
++		execv(QREXEC_CLIENT, args);
++		_exit(127);
++	}
++	close(fds[1]);
++	fp = fdopen(fds[0], "r");
++	if (!fp)
++		close(fds[0]);
++	return fp;
++}
++
+ int main(int argc, char *argv[])
+ {
+ 	signal(SIGINT, sig_handler);
+@@ -63,31 +114,28 @@ int main(int argc, char *argv[])
+ 	struct ioctl_pspval propval;
+ 	int status;
+ 	FILE *fp;
+-	char cmd[79];
++	pid_t pid;
++	const char *target = "@default";
+ 	char *debug = getenv("DEBUG");
+ 
+ 	if ((debug != NULL) && (!strncmp(debug, "1", 1))) {
+ 		print_debug = 1;
+ 	}
+ 
+-	strncpy(cmd, "/usr/bin/qrexec-client-vm ", 27);
+-
+ 	if (argc == 2) {
+-		if (!strncmp("default", argv[1], 9)) {
+-			strncat(cmd, "@default", 9);
+-		} else {
+-			strncat(cmd, argv[1], 33);
++		if (strcmp("default", argv[1])) {
++			if (!valid_target(argv[1])) {
++				printf("ERROR: invalid qube name\n");
++				return -1;
++			}
++			target = argv[1];
+ 		}
+ 	} else if (argc > 2) {
+ 		printf("ERROR: too many arguments provided\n");
+ 		return -1;
+-	} else {
+-		strncat(cmd, "@default", 9);
+ 	}
+ 
+-	strncat(cmd, " qubes.PowerSupply", 19);
+-
+-	fp = popen(cmd, "r");
++	fp = start_qrexec_client(target, &pid);
+ 	if (fp == NULL) {
+ 		printf("ERROR: failed to open pipe\n");
+ 		return -1;
+@@ -232,8 +280,8 @@ int main(int argc, char *argv[])
+ 		}
+ 	}
+ 
+-	status = pclose(fp);
+-	if (status == -1) {
++	fclose(fp);
++	if (waitpid(pid, &status, 0) == -1) {
+ 		fprintf(stderr, "ERROR: an error occurred while running cmd\n");
+ 		return -1;
+ 	}

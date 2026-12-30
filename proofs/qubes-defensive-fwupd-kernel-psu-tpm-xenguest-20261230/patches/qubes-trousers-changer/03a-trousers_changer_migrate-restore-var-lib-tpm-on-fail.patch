@@ -1,0 +1,32 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 17:17:40 +0000
+Subject: [PATCH] trousers_changer_migrate: restore /var/lib/tpm on failure
+
+When trousers_changer_identify failed, the old directory stayed in
+/var/lib/tpm.migrating. If the identify script had already made
+/var/lib/tpm a link, the next run treated the migration as done. The
+data never moved back. Otherwise the next run stopped at the stale
+directory every time.
+
+Put the old directory back and fail.
+
+diff --git a/sbin/trousers_changer_migrate b/sbin/trousers_changer_migrate
+index f81a704..118dbca 100755
+--- a/sbin/trousers_changer_migrate
++++ b/sbin/trousers_changer_migrate
+@@ -24,6 +24,13 @@ if [ -e "$TPM_MIGRATE_DIR" ]; then
+ fi
+ 
+ mv "$TPM_DIR" "$TPM_MIGRATE_DIR"
+-trousers_changer_identify
++if ! trousers_changer_identify; then
++    # without this /var/lib/tpm stays a link to a new empty directory and the
++    # old data stays in $TPM_MIGRATE_DIR
++    log "identifying the TPM failed, restoring $TPM_DIR/"
++    rm -f "$TPM_DIR"  # symlink
++    mv "$TPM_MIGRATE_DIR" "$TPM_DIR"
++    exit 1
++fi
+ find "$TPM_MIGRATE_DIR" -mindepth 1 -maxdepth 1 -exec mv {} "$TPM_DIR"/ \;
+ rmdir "$TPM_MIGRATE_DIR"

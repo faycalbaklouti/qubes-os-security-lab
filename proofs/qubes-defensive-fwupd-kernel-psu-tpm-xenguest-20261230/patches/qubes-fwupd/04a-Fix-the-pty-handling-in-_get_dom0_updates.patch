@@ -1,0 +1,82 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 16:58:01 +0000
+Subject: [PATCH] Fix the pty handling in _get_dom0_updates
+
+The pty master was never closed, an exit status of 2 (nothing to do)
+raised an exception and a read error other than EIO was ignored.
+
+Close the master, accept status 2 as before the pty was added and let
+other read errors through.
+
+diff --git a/0015-qubes-fix-the-pty-handling-in-_get_dom0_updates.patch b/0015-qubes-fix-the-pty-handling-in-_get_dom0_updates.patch
+new file mode 100644
+index 0000000..f70688f
+--- /dev/null
++++ b/0015-qubes-fix-the-pty-handling-in-_get_dom0_updates.patch
+@@ -0,0 +1,53 @@
++From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
++From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
++Date: Wed, 30 Dec 2026 16:57:24 +0000
++Subject: [PATCH 15/15] qubes: fix the pty handling in _get_dom0_updates
++
++The pty master was never closed, an exit status of 2 (nothing to do) raised
++an exception and a read error other than EIO was ignored.
++
++Close the master, accept status 2 as before the pty was added and let
++other read errors through.
++---
++ contrib/qubes/src/qubes_fwupdmgr.py | 24 ++++++++++++++----------
++ 1 file changed, 14 insertions(+), 10 deletions(-)
++
++diff --git a/contrib/qubes/src/qubes_fwupdmgr.py b/contrib/qubes/src/qubes_fwupdmgr.py
++index 7b275d6..4248204 100755
++--- a/contrib/qubes/src/qubes_fwupdmgr.py
+++++ b/contrib/qubes/src/qubes_fwupdmgr.py
++@@ -190,20 +190,24 @@ class QubesFwupdmgr(FwupdHeads, FwupdUpdate, FwupdReceiveUpdates):
++         p = subprocess.Popen(cmd_get_dom0_updates, stdout=sstdout)
++         os.close(sstdout)
++         data = b""
++-        while True:
++-            try:
++-                new_data = os.read(mstdout, 4096)
++-            except OSError as e:
++-                if e.errno == errno.EIO:
+++        try:
+++            while True:
+++                try:
+++                    new_data = os.read(mstdout, 4096)
+++                except OSError as e:
+++                    if e.errno != errno.EIO:
+++                        raise
++                     # process exited
++                     break
++-            if not new_data:
++-                break
++-            data += new_data
+++                if not new_data:
+++                    break
+++                data += new_data
+++        finally:
+++            os.close(mstdout)
++         self.dom0_updates_info = data.decode()
++         p.wait()
++-        if p.returncode != 0:
++-            raise Exception("fwupd-qubes: Getting devices info failed")
+++        if p.returncode != 0 and p.returncode != 2:
+++            raise Exception("fwupd-qubes: Getting available updates failed")
++ 
++ 
++     def _parse_dom0_updates_info(self, updates_info):
+diff --git a/fwupd.spec.in b/fwupd.spec.in
+index 6f326fd..9e5a3dc 100644
+--- a/fwupd.spec.in
++++ b/fwupd.spec.in
+@@ -19,6 +19,7 @@ Patch11: 0011-qubes-replace-PGP-with-PKCS-7-verification.patch
+ Patch12: 0012-qubes-download-the-Heads-update-over-Tor-with-whonix.patch
+ Patch13: 0013-qubes-bound-and-check-untrusted-files-from-the-Updat.patch
+ Patch14: 0014-qubes-run-the-firmware-download-like-the-metadata-do.patch
++Patch15: 0015-qubes-fix-the-pty-handling-in-_get_dom0_updates.patch
+ BuildArch: noarch
+ 
+ BuildRequires: meson

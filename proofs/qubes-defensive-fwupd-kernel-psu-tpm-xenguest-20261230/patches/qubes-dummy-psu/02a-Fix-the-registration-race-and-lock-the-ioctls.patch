@@ -1,0 +1,143 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 17:03:35 +0000
+Subject: [PATCH] Fix the registration race and lock the ioctls
+
+A reader of the power supply could run dummy_get_psp() before
+IOCTL_PSU_REGISTER stored the PSU in drv_data, and the callback then
+dereferenced a NULL pointer. The ioctls also changed the property, USB
+type and supplicant arrays without a lock. Concurrent ioctls on one file
+descriptor could write past the arrays.
+
+Store the PSU object in config.drv_data before registering. Take a mutex
+in the ioctl handler and refuse changes after registering.
+
+diff --git a/module/dummy_psu.c b/module/dummy_psu.c
+index e8d18f7..9f6716a 100644
+--- a/module/dummy_psu.c
++++ b/module/dummy_psu.c
+@@ -5,12 +5,16 @@
+ #include <linux/major.h>
+ #include <linux/miscdevice.h>
+ #include <linux/module.h>
++#include <linux/mutex.h>
+ #include <linux/slab.h>
+ #include <linux/uaccess.h>
+ #include <linux/power_supply.h>
+ 
+ #include "dummy_psu.h"
+ 
++/* Serializes the ioctls: they change a PSU object that others may read. */
++static DEFINE_MUTEX(dummy_psu_lock);
++
+ static int strtoenum(const char *str_enum)
+ {
+ 	if (!strcmp("POWER_SUPPLY_PROP_STATUS", str_enum)) {
+@@ -420,26 +424,18 @@ static int dummy_get_psp(struct power_supply *psy,
+ 			 enum power_supply_property psp,
+ 			 union power_supply_propval *val)
+ {
+-	int ret = 0;
+-	struct file *filep;
+-	struct psu *pobj;
+-
+-	filep = psy->drv_data;
+-	if (filep->private_data) {
+-		pobj = filep->private_data;
+-		if (pobj->psp_val) {
+-			if (power_supply_is_str_property(psp)) {
+-				val->strval = pobj->psp_val[psp].strval;
+-			} else {
+-				val->intval = pobj->psp_val[psp].intval;
+-			}
+-		} else {
+-			ret = -EINVAL;
+-		}
++	/*
++	 * Do not take dummy_psu_lock here: power_supply_register() calls this
++	 * while dummy_psu_ioctl() holds it for IOCTL_PSU_REGISTER.
++	 */
++	struct psu *pobj = psy->drv_data;
++
++	if (power_supply_is_str_property(psp)) {
++		val->strval = pobj->psp_val[psp].strval;
+ 	} else {
+-		ret = -EINVAL;
++		val->intval = pobj->psp_val[psp].intval;
+ 	}
+-	return ret;
++	return 0;
+ }
+ 
+ static ssize_t dummy_psu_read(struct file *file, char __user *buf, size_t count,
+@@ -484,7 +480,8 @@ int dummy_psu_release(struct inode *inode, struct file *filep)
+ 	return 0;
+ }
+ 
+-long dummy_psu_ioctl(struct file *filep, unsigned int cmd, unsigned long arg)
++static long dummy_psu_do_ioctl(struct file *filep, unsigned int cmd,
++			       unsigned long arg)
+ {
+ 	int ret = 0;
+ 	int i;
+@@ -526,6 +523,8 @@ long dummy_psu_ioctl(struct file *filep, unsigned int cmd, unsigned long arg)
+ 	case IOCTL_PSU_ADD_PSP:
+ 		if (filep->private_data) {
+ 			pobj = filep->private_data;
++			if (pobj->psy)
++				return -EBUSY;
+ 			if (pobj->num_properties >= MAX_PSU_PROPS) {
+ 				pr_err("IOCTL_PSU_ADD_PSP: %s: Cannot add property. Number of properties is reached\n",
+ 				       pobj->dev_name);
+@@ -553,6 +552,8 @@ long dummy_psu_ioctl(struct file *filep, unsigned int cmd, unsigned long arg)
+ 	case IOCTL_PSU_ADD_USB_TYPE:
+ 		if (filep->private_data) {
+ 			pobj = filep->private_data;
++			if (pobj->psy)
++				return -EBUSY;
+ 			if (pobj->num_usb_types >= MAX_PSU_UBS_TYPES) {
+ 				pr_err("IOCTL_PSU_ADD_USB_TYPE: %s: Cannot add USB type. Number of USB types is reached\n",
+ 				       pobj->dev_name);
+@@ -581,6 +582,8 @@ long dummy_psu_ioctl(struct file *filep, unsigned int cmd, unsigned long arg)
+ 	case IOCTL_PSU_ADD_SUPPLIED_TO:
+ 		if (filep->private_data) {
+ 			pobj = filep->private_data;
++			if (pobj->psy)
++				return -EBUSY;
+ 			if (pobj->num_supplicants >= MAX_SUPPLICANTS) {
+ 				pr_err("IOCTL_PSU_ADD_SUPPLIED_TO: %s: Cannot add supplicant. Number of supplicants is reached\n",
+ 				       pobj->dev_name);
+@@ -683,6 +686,7 @@ long dummy_psu_ioctl(struct file *filep, unsigned int cmd, unsigned long arg)
+ 				pobj->desc.num_properties =
+ 					pobj->num_properties;
+ 				pobj->desc.get_property = dummy_get_psp,
++				pobj->config.drv_data = pobj;
+ 				pobj->psy = power_supply_register(
+ 					NULL, &pobj->desc, &pobj->config);
+ 				if (IS_ERR(pobj->psy)) {
+@@ -690,8 +694,6 @@ long dummy_psu_ioctl(struct file *filep, unsigned int cmd, unsigned long arg)
+ 					pr_err("IOCTL_PSU_REGISTER: Failed to register\n");
+ 					pobj->psy = NULL;
+ 					return ret;
+-				} else {
+-					pobj->psy->drv_data = filep;
+ 				}
+ 			} else {
+ 				return -EBUSY;
+@@ -705,6 +707,16 @@ long dummy_psu_ioctl(struct file *filep, unsigned int cmd, unsigned long arg)
+ 	return ret;
+ }
+ 
++long dummy_psu_ioctl(struct file *filep, unsigned int cmd, unsigned long arg)
++{
++	long ret;
++
++	mutex_lock(&dummy_psu_lock);
++	ret = dummy_psu_do_ioctl(filep, cmd, arg);
++	mutex_unlock(&dummy_psu_lock);
++	return ret;
++}
++
+ static struct file_operations dummy_psu_fops = {
+ 	read: dummy_psu_read,
+ 	write: dummy_psu_write,

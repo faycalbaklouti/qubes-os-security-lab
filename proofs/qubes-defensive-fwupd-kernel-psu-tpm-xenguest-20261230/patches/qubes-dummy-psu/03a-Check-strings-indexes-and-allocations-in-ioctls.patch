@@ -1,0 +1,121 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 17:03:35 +0000
+Subject: [PATCH] Check strings, indexes and allocations in ioctls
+
+The strings copied from user space were not terminated, but pr_debug()
+and kstrtoint() read them. The property update loop read one entry past
+the properties. PSU creation tested kzalloc() with IS_ERR(), and
+IOCTL_PSU_ADD_SUPPLIED_TO ignored a kstrndup() failure. An unknown type
+name became type -1, which the power supply core uses as an array
+index.
+
+Terminate the strings, stop the loop at num_properties and check for
+NULL. Require the prefix of the wanted enum, and use the unknown type
+for an unknown type name.
+
+diff --git a/module/dummy_psu.c b/module/dummy_psu.c
+index 9f6716a..40f4e72 100644
+--- a/module/dummy_psu.c
++++ b/module/dummy_psu.c
+@@ -327,6 +327,14 @@ static inline _Bool power_supply_is_str_property(enum power_supply_property psp)
+ 	return 0;
+ }
+ 
++/* strtoenum() knows the names of several enums: accept only the wanted one. */
++static int strtoenum_prefix(const char *prefix, const char *str_enum)
++{
++	if (!strstarts(str_enum, prefix))
++		return -1;
++	return strtoenum(str_enum);
++}
++
+ // battery_property_map related picked and adapted from test_power.c
+ // power_supply_sysfs.c holds all the values
+ struct battery_property_map {
+@@ -495,6 +503,7 @@ static long dummy_psu_do_ioctl(struct file *filep, unsigned int cmd,
+ 
+ 	enum power_supply_property parsed_psp;
+ 	enum power_supply_usb_type parsed_usbtype;
++	int parsed_type;
+ 
+ 	switch (cmd) {
+ 	case IOCTL_PSU_CREATE:
+@@ -504,16 +513,23 @@ static long dummy_psu_do_ioctl(struct file *filep, unsigned int cmd,
+ 		if (copy_from_user(&psu_spec, (void __user *)arg,
+ 				   sizeof(struct ioctl_psu)) != 0)
+ 			return -EFAULT;
++		psu_spec.dev_type[MAX_KEYLENGTH - 1] = '\0';
++		psu_spec.dev_name[MAX_KEYLENGTH - 1] = '\0';
++
++		parsed_type = strtoenum_prefix("POWER_SUPPLY_TYPE_",
++					       psu_spec.dev_type);
++		if (parsed_type < 0)
++			parsed_type = POWER_SUPPLY_TYPE_UNKNOWN;
+ 
+ 		pobj = kzalloc(sizeof(struct psu), GFP_KERNEL);
+-		if (IS_ERR(pobj)) {
++		if (!pobj) {
+ 			pr_err("IOCTL_PSU_CREATE: Failed to create PSU object\n");
+-			return PTR_ERR(pobj);
++			return -ENOMEM;
+ 		}
+ 		filep->private_data = pobj;
+ 
+ 		strscpy(pobj->dev_name, psu_spec.dev_name, MAX_KEYLENGTH);
+-		pobj->desc.type = strtoenum(psu_spec.dev_type);
++		pobj->desc.type = parsed_type;
+ 
+ 		pobj->num_properties = 0;
+ 		pobj->num_usb_types = 0;
+@@ -533,7 +549,8 @@ static long dummy_psu_do_ioctl(struct file *filep, unsigned int cmd,
+ 			if (copy_from_user(&psp, (void __user *)arg,
+ 					   sizeof(char[MAX_KEYLENGTH])) != 0)
+ 				return -EFAULT;
+-			parsed_psp = strtoenum(psp);
++			psp[MAX_KEYLENGTH - 1] = '\0';
++			parsed_psp = strtoenum_prefix("POWER_SUPPLY_PROP_", psp);
+ 			if ((parsed_psp >= MAX_PSU_PROPS) || (parsed_psp < 0)) {
+ 				pr_err("IOCTL_PSU_ADD_PSP: %d: Invalid property.\n",
+ 				       parsed_psp);
+@@ -562,7 +579,9 @@ static long dummy_psu_do_ioctl(struct file *filep, unsigned int cmd,
+ 			if (copy_from_user(&usbtype, (void __user *)arg,
+ 					   sizeof(char[MAX_KEYLENGTH])) != 0)
+ 				return -EFAULT;
+-			parsed_usbtype = strtoenum(usbtype);
++			usbtype[MAX_KEYLENGTH - 1] = '\0';
++			parsed_usbtype = strtoenum_prefix("POWER_SUPPLY_USB_TYPE_",
++							  usbtype);
+ 			if ((parsed_usbtype >= MAX_PSU_UBS_TYPES) ||
+ 			    (parsed_usbtype < 0)) {
+ 				pr_err("IOCTL_PSU_ADD_USB_TYPE: %d: Invalid USB type.\n",
+@@ -592,12 +611,15 @@ static long dummy_psu_do_ioctl(struct file *filep, unsigned int cmd,
+ 			if (copy_from_user(&supplied_to, (void __user *)arg,
+ 					   sizeof(char[MAX_KEYLENGTH])) != 0)
+ 				return -EFAULT;
++			supplied_to[MAX_KEYLENGTH - 1] = '\0';
+ 			if (pobj->desc.type != POWER_SUPPLY_TYPE_MAINS) {
+ 				pr_err("IOCTL_PSU_ADD_SUPPLIED_TO: %s: Cannot supply PSU type other than ac.\n",
+ 				       pobj->dev_name);
+ 				return -EFAULT;
+ 			}
+ 			pobj->supplied_to[pobj->num_supplicants] = kstrndup(supplied_to, MAX_KEYLENGTH, GFP_KERNEL);
++			if (!pobj->supplied_to[pobj->num_supplicants])
++				return -ENOMEM;
+ 			pobj->num_supplicants += 1;
+ 			pr_debug("IOCTL_PSU_ADD_SUPPLIED_TO: %s: Supply to %s", pobj->dev_name, supplied_to);
+ 		} else {
+@@ -614,8 +636,11 @@ static long dummy_psu_do_ioctl(struct file *filep, unsigned int cmd,
+ 					    &propval, (void __user *)arg,
+ 					    sizeof(struct ioctl_pspval)) != 0)
+ 					return -EFAULT;
+-				parsed_psp = strtoenum(propval.psp);
+-				for (i = 0; i <= pobj->num_properties; i++) {
++				propval.psp[MAX_KEYLENGTH - 1] = '\0';
++				propval.val[MAX_KEYLENGTH - 1] = '\0';
++				parsed_psp = strtoenum_prefix("POWER_SUPPLY_PROP_",
++							      propval.psp);
++				for (i = 0; i < pobj->num_properties; i++) {
+ 					if (parsed_psp == pobj->props[i]) {
+ 						if (power_supply_is_str_property(
+ 							    parsed_psp)) {

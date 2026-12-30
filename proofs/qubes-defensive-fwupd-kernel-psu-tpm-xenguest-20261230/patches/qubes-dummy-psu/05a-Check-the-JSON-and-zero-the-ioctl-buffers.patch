@@ -1,0 +1,134 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 17:08:14 +0000
+Subject: [PATCH] Check the JSON and zero the ioctl buffers
+
+A message without NAME or TYPE, or one that was not JSON, crashed the
+client with a NULL pointer. The parsed object of every message leaked.
+IOCTL_PSU_ADD_PSP passed the key string straight from json-c, while the
+module copies MAX_KEYLENGTH bytes from it, so it read past the end of
+that string.
+
+Skip messages that do not have the strings, release each object and
+copy the key into a zeroed buffer of MAX_KEYLENGTH bytes.
+
+diff --git a/receiver/qubes-psu-client.c b/receiver/qubes-psu-client.c
+index a21cc2e..96b753d 100644
+--- a/receiver/qubes-psu-client.c
++++ b/receiver/qubes-psu-client.c
+@@ -97,6 +97,17 @@ static FILE *start_qrexec_client(const char *target, pid_t *pid)
+ 	return fp;
+ }
+ 
++/* Copies the string value to dest, which holds MAX_KEYLENGTH bytes. */
++static bool copy_json_string(struct json_object *val, char *dest)
++{
++	const char *str = json_object_get_string(val);
++
++	if (!str)
++		return false;
++	strncpy(dest, str, MAX_KEYLENGTH - 1);
++	return true;
++}
++
+ int main(int argc, char *argv[])
+ {
+ 	signal(SIGINT, sig_handler);
+@@ -107,11 +118,12 @@ int main(int argc, char *argv[])
+ 	char buf[BUFSIZE];
+ 	struct json_object *jobj;
+ 	struct json_object *tmp;
+-	char curr_type[MAX_KEYLENGTH];
+-	char curr_name[MAX_KEYLENGTH];
+-	char supplied_to[MAX_KEYLENGTH];
++	char curr_type[MAX_KEYLENGTH] = "";
++	char curr_name[MAX_KEYLENGTH] = "";
++	char supplied_to[MAX_KEYLENGTH] = "";
++	char psp_buf[MAX_KEYLENGTH] = "";
+ 	int dev_num;
+-	struct ioctl_pspval propval;
++	struct ioctl_pspval propval = { 0 };
+ 	int status;
+ 	FILE *fp;
+ 	pid_t pid;
+@@ -147,14 +159,19 @@ int main(int argc, char *argv[])
+ 		}
+ 		setvbuf(stdout, NULL, _IONBF, 0);
+ 		jobj = json_tokener_parse(buf);
++		if (jobj == NULL) {
++			fprintf(stderr, "WARNING: ignoring invalid JSON\n");
++			continue;
++		}
+ 
+-		json_object_object_get_ex(jobj, "NAME", &tmp);
+-		strncpy(curr_name, json_object_get_string(tmp),
+-			MAX_KEYLENGTH - 1);
+-
+-		json_object_object_get_ex(jobj, "TYPE", &tmp);
+-		strncpy(curr_type, json_object_get_string(tmp),
+-			MAX_KEYLENGTH - 1);
++		if (!json_object_object_get_ex(jobj, "NAME", &tmp) ||
++		    !copy_json_string(tmp, curr_name) ||
++		    !json_object_object_get_ex(jobj, "TYPE", &tmp) ||
++		    !copy_json_string(tmp, curr_type)) {
++			fprintf(stderr, "WARNING: ignoring message without NAME or TYPE\n");
++			json_object_put(jobj);
++			continue;
++		}
+ 
+ 		dev_num = -1;
+ 		if (strncmp(curr_name, "\0", 1) &&
+@@ -205,11 +222,13 @@ int main(int argc, char *argv[])
+ 							    key,
+ 							    "POWER_SUPPLY_PROP_",
+ 							    18)) {
++							strncpy(psp_buf, key,
++								MAX_KEYLENGTH - 1);
+ 							ret = ioctl(
+ 								power_supplies[dev_num]
+ 									.fd,
+ 								IOCTL_PSU_ADD_PSP,
+-								key);
++								psp_buf);
+ 							if (print_debug) {
+ 								printf("IOCTL_PSU_ADD_PSP: return (%d) errno (%d): %s\n",
+ 								       ret,
+@@ -219,12 +238,8 @@ int main(int argc, char *argv[])
+ 							}
+ 						}
+ 						if (!strncmp(key, "SUPPLIED_TO",
+-							     11)) {
+-							strncpy(supplied_to,
+-								json_object_get_string(
+-									val),
+-								MAX_KEYLENGTH -
+-									1);
++							     11) &&
++						    copy_json_string(val, supplied_to)) {
+ 							ret = ioctl(
+ 								power_supplies[dev_num]
+ 									.fd,
+@@ -252,13 +267,10 @@ int main(int argc, char *argv[])
+ 				json_object_object_foreach(jobj, key, val)
+ 				{
+ 					if (!strncmp(key, "POWER_SUPPLY_PROP_",
+-						     18)) {
++						     18) &&
++					    copy_json_string(val, propval.val)) {
+ 						strncpy(propval.psp, key,
+ 							MAX_KEYLENGTH - 1);
+-						strncpy(propval.val,
+-							json_object_get_string(
+-								val),
+-							MAX_KEYLENGTH - 1);
+ 						ret = ioctl(
+ 							power_supplies[dev_num]
+ 								.fd,
+@@ -278,6 +290,7 @@ int main(int argc, char *argv[])
+ 					"WARNING: maximum number of device reached\n");
+ 			}
+ 		}
++		json_object_put(jobj);
+ 	}
+ 
+ 	fclose(fp);

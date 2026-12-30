@@ -1,0 +1,36 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 17:21:24 +0000
+Subject: [PATCH] Sign modules with the configured hash
+
+The script signed with sha256, while the kernel is configured with
+CONFIG_MODULE_SIG_HASH="sha512".
+
+Read the hash from .config.
+
+diff --git a/mod-sign.sh b/mod-sign.sh
+index ed2bd62..ccde7f8 100755
+--- a/mod-sign.sh
++++ b/mod-sign.sh
+@@ -15,13 +15,20 @@ moddir=$3
+ 
+ modules=`find $moddir -type f -name '*.ko'`
+ 
++# The hash that the kernel checks the signatures with.
++MODHASH=$(sed -n 's/^CONFIG_MODULE_SIG_HASH="\(.*\)"$/\1/p' .config)
++if [ -z "$MODHASH" ]; then
++    echo "CONFIG_MODULE_SIG_HASH is not set in .config"
++    exit 1
++fi
++
+ NPROC=`nproc`
+ [ -z "$NPROC" ] && NPROC=1
+ 
+ # NB: this loop runs 2000+ iterations. Try to be fast.
+ echo "$modules" | xargs -r -n16 -P $NPROC sh -c "
+ for mod; do
+-    ./scripts/sign-file sha256 $MODSECKEY $MODPUBKEY \$mod
++    ./scripts/sign-file $MODHASH $MODSECKEY $MODPUBKEY \$mod
+     rm -f \$mod.sig \$mod.dig
+ done
+ " DUMMYARG0   # xargs appends ARG1 ARG2..., which go into $mod in for loop.

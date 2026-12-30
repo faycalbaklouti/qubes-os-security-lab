@@ -1,0 +1,42 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 17:11:12 +0000
+Subject: [PATCH] Set every backlight device in SetBrightness
+
+SetBrightness could not set the brightness on a laptop with several
+devices in /sys/class/backlight. ls returned more than one name, and
+the paths built from them did not exist.
+
+Set each device by its own maximum.
+
+diff --git a/dom0/qubes.SetBrightness b/dom0/qubes.SetBrightness
+index d4fbf28..ff0dc50 100755
+--- a/dom0/qubes.SetBrightness
++++ b/dom0/qubes.SetBrightness
+@@ -4,17 +4,21 @@ brightness="$1"
+ 
+ # brightness value is provided as purcentage of the max_brightness
+ if [[ $brightness =~ ^[0-9]+$ ]] && [ "$brightness" -le 100 ]; then
+-    backlight="$(ls -1 /sys/class/backlight/)"
+-    if [ -n "$backlight" ]; then
+-        sysfs_backlight="/sys/class/backlight/$backlight"
++    found=0
++    status=0
++    for sysfs_backlight in /sys/class/backlight/*; do
++        [ -e "$sysfs_backlight/max_brightness" ] || continue
++        found=1
+         max_brightness="$(cat "$sysfs_backlight/max_brightness")"
+         # the value can have leading zeros, which bash takes for octal
+         new_brightness=$(( max_brightness * 10#$brightness / 100))
+-        echo "$new_brightness" > "$sysfs_backlight/brightness"
+-    else
++        echo "$new_brightness" > "$sysfs_backlight/brightness" || status=1
++    done
++    if [ "$found" -eq 0 ]; then
+         echo "Cannot find any backlight provider"
+         exit 1
+     fi
++    exit "$status"
+ else
+     echo "Invalid brightness value"
+     exit 1

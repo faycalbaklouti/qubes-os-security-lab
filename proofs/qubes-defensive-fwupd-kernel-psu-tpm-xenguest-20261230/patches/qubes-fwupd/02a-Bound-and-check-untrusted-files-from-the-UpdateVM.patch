@@ -1,0 +1,137 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 16:58:01 +0000
+Subject: [PATCH] Bound and check untrusted files from the UpdateVM
+
+Files copied from the UpdateVM had no size limit, so a compromised
+UpdateVM could fill the dom0 disk or memory. The .p7b signature went to
+openssl and jcat-tool with any text around the PEM block. filecmp.cmp
+compared files by size and mtime only.
+
+Limit the size of each copy with prlimit, hash in chunks, accept only a
+single PEM block as signature and compare file contents.
+
+diff --git a/0013-qubes-bound-and-check-untrusted-files-from-the-Updat.patch b/0013-qubes-bound-and-check-untrusted-files-from-the-Updat.patch
+new file mode 100644
+index 0000000..241c6fd
+--- /dev/null
++++ b/0013-qubes-bound-and-check-untrusted-files-from-the-Updat.patch
+@@ -0,0 +1,106 @@
++From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
++From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
++Date: Wed, 30 Dec 2026 16:57:16 +0000
++Subject: [PATCH 13/15] qubes: bound and check untrusted files from the
++ UpdateVM in dom0
++
++Files copied from the UpdateVM had no size limit, so a compromised UpdateVM
++could fill the dom0 disk or memory. The .p7b signature was also passed to
++openssl and jcat-tool with any text around the PEM block, and filecmp.cmp
++compared files by size and mtime only.
++
++Limit the size of each copy with prlimit, hash in chunks, accept only a
++single PEM block as signature and compare file contents.
++---
++ contrib/qubes/src/fwupd_receive_updates.py | 28 ++++++++++++++++++++--
++ 1 file changed, 26 insertions(+), 2 deletions(-)
++
++diff --git a/contrib/qubes/src/fwupd_receive_updates.py b/contrib/qubes/src/fwupd_receive_updates.py
++index 3810136..6166283 100644
++--- a/contrib/qubes/src/fwupd_receive_updates.py
+++++ b/contrib/qubes/src/fwupd_receive_updates.py
++@@ -13,6 +13,7 @@ import filecmp
++ import hashlib
++ import itertools
++ import os
+++import re
++ import shutil
++ import struct
++ import subprocess
++@@ -32,6 +33,16 @@ FWUPD_PKI_P7B = "/etc/pki/fwupd-metadata/LVFS-CA.pem"
++ FWUPD_DOWNLOAD_PREFIX = "https://fwupd.org/downloads/"
++ HEADS_UPDATES_DIR = "/boot/updates"
++ 
+++# Upper bounds for files copied from the UpdateVM, which dom0 does not trust.
+++MAX_METADATA_SIZE = 64 * 1024 * 1024
+++MAX_SIGNATURE_SIZE = 64 * 1024
+++MAX_FIRMWARE_SIZE = 1024 * 1024 * 1024
+++
+++# A detached signature is exactly one PEM block: no text around it.
+++P7B_REGEX = re.compile(
+++    rb"-----BEGIN (PKCS7|CMS)-----\n[A-Za-z0-9+/=\n]+\n-----END \1-----\n*"
+++)
+++
++ 
++ class FwupdReceiveUpdates:
++     def _check_shasum(self, file_path, sha):
++@@ -41,8 +52,11 @@ class FwupdReceiveUpdates:
++         file_path -- absolute path to the file
++         sha -- SHA256 checksum of the file
++         """
+++        digest = hashlib.sha256()
++         with open(file_path, "rb") as f:
++-            c_sha = hashlib.sha256(f.read()).hexdigest()
+++            for chunk in iter(lambda: f.read(1024 * 1024), b""):
+++                digest.update(chunk)
+++        c_sha = digest.hexdigest()
++         if c_sha != sha:
++             self.clean_cache()
++             raise ValueError(f"Computed checksum {c_sha} did NOT match {sha}.")
++@@ -75,6 +89,10 @@ class FwupdReceiveUpdates:
++         file_path -- absolute path to the signed file location
++         """
++         assert file_path.startswith("/"), f"bad file path {file_path!r}"
+++        with open(signature_path, "rb") as f:
+++            if not P7B_REGEX.fullmatch(f.read()):
+++                self.clean_cache()
+++                raise Exception("PKCS#7: signature is not a single PEM block")
++         verify_output = file_path + ".verified"
++         cmd_verify = [
++             "openssl",
++@@ -101,7 +119,7 @@ class FwupdReceiveUpdates:
++         if p.returncode != 0 or stderr != b"CMS Verification successful\n":
++             self.clean_cache()
++             raise Exception(f"PKCS#7: Verification failed: {stderr}")
++-        if not filecmp.cmp(file_path, verify_output):
+++        if not filecmp.cmp(file_path, verify_output, shallow=False):
++             self.clean_cache()
++             raise Exception("PKCS#7: verification output does not match original file")
++ 
++@@ -151,6 +169,8 @@ class FwupdReceiveUpdates:
++             updatevm_firmware_file_path = os.path.join(FWUPD_VM_UPDATES_DIR, filename)
++ 
++             cmd_copy = [
+++                "prlimit",
+++                f"--fsize={MAX_FIRMWARE_SIZE}",
++                 "qvm-run",
++                 "--pass-io",
++                 "--no-gui",
++@@ -188,6 +208,8 @@ class FwupdReceiveUpdates:
++         create_dirs(FWUPD_DOM0_METADATA_DIR, FWUPD_DOM0_UNTRUSTED_DIR)
++         with tempfile.TemporaryDirectory(dir=FWUPD_DOM0_UNTRUSTED_DIR) as tmpdir:
++             cmd_copy_metadata_file = [
+++                "prlimit",
+++                f"--fsize={MAX_METADATA_SIZE}",
++                 "qvm-run",
++                 "--pass-io",
++                 "--no-gui",
++@@ -199,6 +221,8 @@ class FwupdReceiveUpdates:
++                 self.metadata_file_updatevm,
++             ]
++             cmd_copy_metadata_file_signature = [
+++                "prlimit",
+++                f"--fsize={MAX_SIGNATURE_SIZE}",
++                 "qvm-run",
++                 "--pass-io",
++                 "--no-gui",
+diff --git a/fwupd.spec.in b/fwupd.spec.in
+index 9a14b72..33bb9fa 100644
+--- a/fwupd.spec.in
++++ b/fwupd.spec.in
+@@ -17,6 +17,7 @@ Patch9: 0009-qubes-use-Locations-0-field-of-update-instead-of-Uri.patch
+ Patch10: 0010-qubes-tests-fix-metadata-signature-timestamp-skew.patch
+ Patch11: 0011-qubes-replace-PGP-with-PKCS-7-verification.patch
+ Patch12: 0012-qubes-download-the-Heads-update-over-Tor-with-whonix.patch
++Patch13: 0013-qubes-bound-and-check-untrusted-files-from-the-Updat.patch
+ BuildArch: noarch
+ 
+ BuildRequires: meson

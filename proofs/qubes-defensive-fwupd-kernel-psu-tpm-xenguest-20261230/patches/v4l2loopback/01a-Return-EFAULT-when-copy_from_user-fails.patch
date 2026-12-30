@@ -1,0 +1,43 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 17:13:12 +0000
+Subject: [PATCH] Return -EFAULT when copy_from_user() fails
+
+copy_from_user() returns the number of bytes it could not copy, never a
+negative value, so the test for < 0 never caught a bad pointer. The ADD
+ioctl then created a device from an uninitialized configuration, and
+the QUERY ioctl looked one up.
+
+Return -EFAULT when any byte is missing, as the other copies in the
+driver do.
+
+diff --git a/v4l2loopback.c b/v4l2loopback.c
+index af9ec3e..e2125a8 100644
+--- a/v4l2loopback.c
++++ b/v4l2loopback.c
+@@ -3057,9 +3057,10 @@ static long v4l2loopback_control_ioctl(struct file *file, unsigned int cmd,
+ 	case V4L2LOOPBACK_CTL_ADD:
+ 	case V4L2LOOPBACK_CTL_ADD_legacy:
+ 		if (parm) {
+-			if ((ret = copy_from_user(&conf, (void *)parm,
+-						  sizeof(conf))) < 0)
++			if (copy_from_user(&conf, (void *)parm, sizeof(conf))) {
++				ret = -EFAULT;
+ 				break;
++			}
+ 		} else
+ 			confptr = NULL;
+ 		ret = v4l2_loopback_add(confptr, &device_nr);
+@@ -3085,9 +3086,10 @@ static long v4l2loopback_control_ioctl(struct file *file, unsigned int cmd,
+ 	case V4L2LOOPBACK_CTL_QUERY_legacy:
+ 		if (!parm)
+ 			break;
+-		if ((ret = copy_from_user(&conf, (void *)parm, sizeof(conf))) <
+-		    0)
++		if (copy_from_user(&conf, (void *)parm, sizeof(conf))) {
++			ret = -EFAULT;
+ 			break;
++		}
+ 		capture_nr = output_nr = conf.output_nr;
+ #ifdef SPLIT_DEVICES
+ 		capture_nr = conf.capture_nr;

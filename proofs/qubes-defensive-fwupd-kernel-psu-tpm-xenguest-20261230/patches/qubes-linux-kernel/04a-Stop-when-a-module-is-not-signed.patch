@@ -1,0 +1,47 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 17:21:29 +0000
+Subject: [PATCH] Stop when a module is not signed
+
+A failing sign-file did not stop the loop in xargs. Only one random
+module was checked afterwards, so the build could succeed with unsigned
+modules.
+
+Stop at the first error, check the signature of every module and fail
+when there are no modules, as before.
+
+diff --git a/mod-sign.sh b/mod-sign.sh
+index ccde7f8..3302a49 100755
+--- a/mod-sign.sh
++++ b/mod-sign.sh
+@@ -14,6 +14,10 @@ MODPUBKEY=$2
+ moddir=$3
+ 
+ modules=`find $moddir -type f -name '*.ko'`
++if [ -z "$modules" ]; then
++    echo "No modules found in $moddir"
++    exit 1
++fi
+ 
+ # The hash that the kernel checks the signatures with.
+ MODHASH=$(sed -n 's/^CONFIG_MODULE_SIG_HASH="\(.*\)"$/\1/p' .config)
+@@ -26,15 +30,14 @@ NPROC=`nproc`
+ [ -z "$NPROC" ] && NPROC=1
+ 
+ # NB: this loop runs 2000+ iterations. Try to be fast.
+-echo "$modules" | xargs -r -n16 -P $NPROC sh -c "
++if ! echo "$modules" | xargs -r -n16 -P $NPROC sh -c "
++set -e
+ for mod; do
+     ./scripts/sign-file $MODHASH $MODSECKEY $MODPUBKEY \$mod
+     rm -f \$mod.sig \$mod.dig
++    [ \"~Module signature appended~\" = \"\$(tail -c 28 \$mod)\" ]
+ done
+-" DUMMYARG0   # xargs appends ARG1 ARG2..., which go into $mod in for loop.
+-
+-RANDOMMOD=$(echo "$modules" | sort -R | head -n 1)
+-if [ "~Module signature appended~" != "$(tail -c 28 $RANDOMMOD)" ]; then
++" DUMMYARG0; then   # xargs appends ARG1 ARG2..., which go into $mod in for loop.
+     echo "*****************************"
+     echo "*** Modules are unsigned! ***"
+     echo "*****************************"

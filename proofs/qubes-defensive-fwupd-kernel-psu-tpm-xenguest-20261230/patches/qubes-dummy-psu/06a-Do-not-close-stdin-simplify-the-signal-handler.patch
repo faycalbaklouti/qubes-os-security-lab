@@ -1,0 +1,48 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 17:08:14 +0000
+Subject: [PATCH] Do not close stdin, simplify the signal handler
+
+The table of power supplies was zeroed, so its unused entries had file
+descriptor 0 and clean_power_supplies() closed standard input. The
+signal handler called fprintf(), and its flags were plain ints.
+
+Close only descriptors above 0, as the check before open() does. Make
+the flags sig_atomic_t and drop the messages from the handler.
+
+diff --git a/receiver/qubes-psu-client.c b/receiver/qubes-psu-client.c
+index 96b753d..1125b77 100644
+--- a/receiver/qubes-psu-client.c
++++ b/receiver/qubes-psu-client.c
+@@ -17,8 +17,8 @@
+ #define QREXEC_CLIENT "/usr/bin/qrexec-client-vm"
+ #define QUBE_NAME_MAX 31
+ 
+-int sigint_received = 0;
+-int sigterm_received = 0;
++volatile sig_atomic_t sigint_received = 0;
++volatile sig_atomic_t sigterm_received = 0;
+ int cleaned_power_supplies = 0;
+ int print_debug = 0;
+ 
+@@ -30,11 +30,9 @@ struct psu {
+ void sig_handler(int s)
+ {
+ 	if (s == SIGINT) {
+-		fprintf(stderr, "INFO: SIGINT received\n");
+ 		sigint_received = 1;
+ 	}
+ 	if (s == SIGTERM) {
+-		fprintf(stderr, "INFO: SIGTERM received\n");
+ 		sigterm_received = 1;
+ 	}
+ }
+@@ -43,7 +41,7 @@ void clean_power_supplies(struct psu *power_supplies)
+ {
+ 	int i;
+ 	for (i = 0; i < MAX_PSU; i++) {
+-		if (power_supplies[i].fd >= 0) {
++		if (power_supplies[i].fd > 0) {
+ 			close(power_supplies[i].fd);
+ 		}
+ 	}
