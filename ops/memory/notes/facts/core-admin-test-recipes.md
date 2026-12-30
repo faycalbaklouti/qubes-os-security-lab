@@ -1,5 +1,5 @@
 ---
-description: Read when testing Qubes changes outside CI, including installer package sources, split patch series, RPM patch queues, Linux Xen driver builds, USB fixtures, core-admin policy, feature events and ZFS, backup restore, dual-stack DNS, clipboard isolation, qrexec fixtures, Windows driver I/O mocks and daemon builds.
+description: Read when testing Qubes changes outside CI, including installer package sources, split patch series, RPM patch queues, Linux Xen driver builds, USB and vhost socket fixtures, core-admin policy, feature events and ZFS, backup restore, dual-stack DNS, clipboard isolation, qrexec fixtures, Windows driver I/O mocks and daemon builds.
 provenance: "agent suggestion, not a user decision"
 ---
 - qubes-core-admin CI (`checks:tests`) installs OpenZFS and runs `qubes/tests/storage_zfs.py` including `TC_10_ZFSPool` on a real pool (GitLab job 18897607741 on main, 2026-12-11). A ZFS-driver PR whose TC_10 tests were never run can turn CI red; IF7's #9855 fix was held on 2026-12-13 because its new test_031 failed in setup.
@@ -50,6 +50,12 @@ For packaging changes, check which binary the test actually runs. In `qubes-linu
 
 If the base already has type errors, compare the full diagnostics from the same command on the base, fix commit and final tree. Equal counts can hide a new error replacing an old one. In a 2026-12-27 qrexec review, the `mypy qrexec` diff showed only line numbers shifting after a deletion. Report “no new diagnostics”, not a clean pass.
 
+Read the overall review verdict before reporting approval. On 2026-12-30 the reviewer approved the production changes (`production_code_verdict: SHIP`) but blocked the series (`verdict: CHANGES_NEEDED`). The test commits had fixture bugs that style checks missed.
+
+## qubes-vhost-frontend socket fixtures
+
+Run the mock backend test with a long `TMPDIR` and check cleanup after a failed assertion. The 2026-12-30 review found that joining a PID-based socket name to `std::env::temp_dir()` could exceed the Unix socket path limit. Use a short, private temporary directory independent of `TMPDIR`. Keep its cleanup guard alive through the test so unwinding removes the socket too.
+
 ## qubes-core-admin policy tests
 
 `qubes/tests/ext_admin.py` review (2026-12-27): Policy tests also run from installed packages. Resolve the checkout's `qubes-rpc-policy/<file>` first and fall back to `/etc/qubes/policy.d/<file>` only when the checkout file is absent. A checkout-only pass doesn't verify the installed layout.
@@ -67,6 +73,8 @@ Distinguish the caller from the target when describing protected tags. In the re
 Check derived state, not just the global preference. In the 2026-12-28 test of `qubes-core-dom0` 4.3.51-1, `qubes-prefs --default` restored `default_audiovm` and `default_guivm` to dom0, but an inheriting qube retained the previous service tags and audio domain ID. Check its `audiovm-*` and `guivm-*` tags and QubesDB `/qubes-audio-domain-xid` immediately after reset. For dom0 the expected tags are `audiovm-dom0` and `guivm-dom0`, with audio ID `0`. Include a second qube with explicit overrides and verify its tags stay unchanged.
 
 ## qubes-core-admin feature events
+
+When adding module-level helpers to `qubes/tests/__init__.py`, place them after the entire `TestEmitter` class. On 2026-12-30 a helper inserted between methods silently turned `fire_event_async` into a nested function. Check `'fire_event_async' in qubes.tests.TestEmitter.__dict__` on base and head, then await the method and check that the emitter records the event in `fired_events`.
 
 In fixtures and reproduction steps, name the qube class that owns each feature. A `TemplateVM` has no `template` property. Distinguish the installed `TemplateVM` from the `AppVM` based on it that serves as a disposable template. A 2026-12-27 Whonix review caught this mix-up after both style and rendering checks passed.
 
