@@ -11,6 +11,33 @@ The 18 verified bugs below are R4.4-preview and defense-in-depth fixes. They sta
 | Split credentials and converters | 4 | Yes, all in opt-in or per-request code |
 | Dom0 storage, features and `qubes-fwupd` | 7 | Five, and each needs admin rights or an opt-in feature |
 
+## Defensive patches for these findings
+
+Fifteen of the 18 items have a defensive patch and a test in two proof bundles of this tracker. The two upstream delta items have none, and the table names the parts of other items that stay unpatched.
+
+| Item | What the patch changes | Proof bundle |
+|---|---|---|
+| Stack leak in `send_wmhints()` | Zeroes the window hints message before it is sent | [stubdomain, Wayland and admin bundle][pb-b8] |
+| Chained buckets in the QEMU map cache | The invalidate walks the whole chain and unmaps every entry that is not locked | [stubdomain, Wayland and admin bundle][pb-b8] |
+| Tiny `wp_viewport` source | Rounds the source size up so it keeps one pixel. The title prefix, NUL string and position overflow items have no patch | [stubdomain, Wayland and admin bundle][pb-b8] |
+| `qubes-vhost-frontend` status register | A write of 0 resets the device and a new activation stops the older worker. The small guest size wrap has no patch | [stubdomain, Wayland and admin bundle][pb-b8] |
+| `qubes-app-u2f` malformed replies | Answers short, failed, incomplete and oversized replies from `sys-usb` instead of raising | [split credentials, storage and fwupd bundle][pb-b9] |
+| Split GPG 2 `%0d` and `%0a` | Writes uppercase escapes so the reader accepts its own output | [split credentials, storage and fwupd bundle][pb-b9] |
+| Split GPG TOFU trust model | Refuses `tofu` trust models, so no `tofu.db` appears in the vault | [split credentials, storage and fwupd bundle][pb-b9] |
+| `split-ssh enroll` | Copies `.ssh-add-option` and creates the agent directory with mode 0700. The original key that stays behind and the missing argument error have no patch | [split credentials, storage and fwupd bundle][pb-b9] |
+| `CustomPersist` and `VMConfig` feature checks | Checks the value before it is stored | [stubdomain, Wayland and admin bundle][pb-b8] |
+| `preload-dispvm-delay` with `inf` and `nan` | Refuses values that are not finite | [stubdomain, Wayland and admin bundle][pb-b8] |
+| `is_preload_outdated()` and `ephemeral-storage` | Reads the feature the way a start does | [split credentials, storage and fwupd bundle][pb-b9] |
+| `private-changes` on `xvde` | Lists the volume as a system disk and not as a user-attached device | [split credentials, storage and fwupd bundle][pb-b9] |
+| `import_volume()` across volume groups | Takes the snapshot path only inside one volume group. The revision guard that never fires has no patch | [split credentials, storage and fwupd bundle][pb-b9] |
+| `qubes-fwupd` refresh check and tty reads | Raises when the refresh output differs and no longer swallows read errors. The Heads timestamp check has no patch | [split credentials, storage and fwupd bundle][pb-b9] |
+| `qubes-core-admin-linux` temporary directory | Removes the archive directory in dom0. The ZFS partition regex has no patch | [split credentials, storage and fwupd bundle][pb-b9] |
+
+Each patch is a defensive fix with a test that fails on the unpatched source and passes with the fix. The tests are unit, sanitizer and model harnesses that ran on a build host. None ran on a Qubes OS system, on Xen or in a Windows qube. These are not Qubes Security Bulletins. We have not sent them upstream, because new upstream submissions are paused, and they carry no `Signed-off-by`, so a person has to review them first. Each bundle page names the model from another family that reviewed it and lists what its tests did not cover.
+
+[pb-b8]: https://github.com/faycalbaklouti/qubes-os-security-lab/tree/d1cabca958bc/proofs/qubes-defensive-stubdom-wayland-admin-20261230
+[pb-b9]: https://github.com/faycalbaklouti/qubes-os-security-lab/tree/b72a95af5005/proofs/qubes-defensive-split-crypto-storage-fwupd-20261230
+
 ## The upstream delta and XSA-553
 
 Between 27 and 29 December, upstream pushed new commits to five of the repositories. Most of them are clean. Only one matters for 4.3.2. On 28 December the Xen package for the 4.3 branch got the XSA-553 fix in commit `868e9a9`, and the next commit bumps the version to `v4.19.6-10`. XSA-553 is the x86 emulator bug where a missing hook was called through a NULL pointer. The update closes the Xen finding that our earlier report left open on `release4.3`. R4.4 `main` still carried Xen 4.22.1 without the fix when we checked, and that was already in the tracker.
@@ -120,7 +147,9 @@ The commits we read, all of them full SHAs:
 | Cross-family review of the report text, before the link and count edits | Gemini 4 Carbon |
 | Link and count wording, one pass after that review | Claude Sonnet 5.6 |
 | Record check of IDs and commit objects | GPT 6.3 Astra. It stopped incomplete, ran no test and read no source, so we don't count it as verification. |
+| Defensive proof bundle links and the paragraph above them | Claude Sonnet 5.5 |
+| Cross-family review of those links and that paragraph | Gemini 4 Carbon |
 
 </details>
 
-Written with AI assistance: Gemini 4 Neon and Gemini 4 Carbon found and tested the 18 items, Claude Sonnet 5.5 re-ran the tests, re-read the source, corrected four items and wrote this page, Gemini 4 Carbon then reviewed the report text, Claude Sonnet 5.6 polished the test link and count wording in one pass after that review, GPT 6.3 Astra's incomplete record check is not counted as verification, and no step was checked by hand.
+Written with AI assistance: Gemini 4 Neon and Gemini 4 Carbon found and tested the 18 items, Claude Sonnet 5.5 re-ran the tests, re-read the source, corrected four items and wrote this page, Gemini 4 Carbon then reviewed the report text, Claude Sonnet 5.6 polished the test link and count wording in one pass after that review, GPT 6.3 Astra's incomplete record check is not counted as verification, and Claude Sonnet 5.5 added the defensive proof bundle links in one pass afterwards, Gemini 4 Carbon then reviewed those links and that paragraph, and no step was checked by hand.

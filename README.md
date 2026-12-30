@@ -87,6 +87,36 @@ Later on 14 December more pull requests tagged `[sec:low]` went out, among them 
 
 ## Recent changes
 
+### 29 and 30 December 2026
+
+Audit waves [18](docs/audits/qubes-wave18-tcb-2026-12-29.md), [19](docs/audits/qubes-wave19-compositional-2026-12-29.md) and [20](docs/audits/qubes-wave20-full-tcb-sweep-2026-12-29.md) verified 69 more bugs in the Qubes OS trusted code. None of them is a security advisory, and we opened no upstream tickets for them.
+
+Defensive patches with tests now cover 15 of the 18 bugs of wave 18, 15 of the 26 of wave 19 and 15 of the 25 of wave 20. They sit in nine proof bundles with 86 patch files, fixes and tests together. Each report links the bundle for each bug it covers.
+
+| Proof bundle | Patch files | What it covers | Report |
+|---|---:|---|---|
+| [Windows Tools bundle][pb-b1] | 4 | `windows-utils` logging format string and three `xenvbd` fixes | [Wave 19](docs/audits/qubes-wave19-compositional-2026-12-29.md) |
+| [Linux Xen drivers bundle][pb-b2] | 4 | Linux `drivers/xen/` event channel, `gntalloc` and two `gntdev` fixes | [Wave 20](docs/audits/qubes-wave20-full-tcb-sweep-2026-12-29.md) |
+| [MMIO, builder, Thunderbird and purge bundle][pb-b3] | 7 | `qubes-vmm-xen` patch 0301, `qubes-builderv2` Arch `SigLevel`, `qubes-app-thunderbird` `--view-only`, `qvm-template purge` | [Wave 19](docs/audits/qubes-wave19-compositional-2026-12-29.md), [Wave 20](docs/audits/qubes-wave20-full-tcb-sweep-2026-12-29.md) |
+| [policy, qrexec and i3 bundle][pb-b4] | 8 | `qubes-desktop-linux-manager` policy order, `qubes-core-qrexec` console target and vchan wait, `qubes-desktop-linux-i3` | [Wave 19](docs/audits/qubes-wave19-compositional-2026-12-29.md) |
+| [Mirage firewall and GUI bundle][pb-b5] | 9 | `mirage-nat`, `qubes-mirage-firewall`, `qubes-core-admin` connected IPs, `qubes-core-agent-linux` DNS, `qubes-gui-agent-linux` icons | [Wave 19](docs/audits/qubes-wave19-compositional-2026-12-29.md) |
+| [Xen spec, admin client and Salt bundle][pb-b6] | 15 | `qubes-vmm-xen` spec and config, `qubes-core-admin-client`, `qubes-mgmt-salt-base-topd`, `qubes-app-thunderbird` package paths | [Wave 20](docs/audits/qubes-wave20-full-tcb-sweep-2026-12-29.md) |
+| [GuiVM, reconnect, installer and builder bundle][pb-b7] | 10 | GuiVM paste policy, GUI agent reconnect, `qubes-anaconda`, `qubes-anaconda-addon`, `update-templates-cache` | [Wave 19](docs/audits/qubes-wave19-compositional-2026-12-29.md), [Wave 20](docs/audits/qubes-wave20-full-tcb-sweep-2026-12-29.md) |
+| [stubdomain, Wayland and admin bundle][pb-b8] | 11 | Stubdomain GUI agent, QEMU map cache, Wayland proxy, vhost frontend, `qubes-core-admin` feature checks | [Wave 18](docs/audits/qubes-wave18-tcb-2026-12-29.md) |
+| [split credentials, storage and fwupd bundle][pb-b9] | 18 | Split credential tools, U2F proxy, `qubes-core-admin` storage code, `qubes-fwupd`, `qubes-core-admin-linux` | [Wave 18](docs/audits/qubes-wave18-tcb-2026-12-29.md) |
+
+Each test fails on the unpatched source and passes with the fix. The tests are unit, sanitizer and model harnesses that ran on a build host, and none ran on a Qubes OS system, on Xen or in a Windows qube. These are not Qubes Security Bulletins and no upstream pull request exists, because new upstream submissions are paused. The patches carry no `Signed-off-by`, so a person has to review them first. Each bundle page names its review by a model from another family and lists what its tests did not cover.
+
+[pb-b1]: https://github.com/faycalbaklouti/qubes-os-security-lab/tree/30836b4cb/proofs/windows-tools-log-xenvbd-20261229
+[pb-b2]: https://github.com/faycalbaklouti/qubes-os-security-lab/tree/a8890a557aea/proofs/linux-xen-drivers-defensive-20261229
+[pb-b3]: https://github.com/faycalbaklouti/qubes-os-security-lab/tree/0ac9146adc43/proofs/qubes-defensive-mmio-builder-thunderbird-purge-20261229
+[pb-b4]: https://github.com/faycalbaklouti/qubes-os-security-lab/tree/1d812736e031/proofs/qubes-defensive-policy-qrexec-i3-20261230
+[pb-b5]: https://github.com/faycalbaklouti/qubes-os-security-lab/tree/90e2ff5393ed/proofs/qubes-defensive-mirage-firewall-gui-20261230
+[pb-b6]: https://github.com/faycalbaklouti/qubes-os-security-lab/tree/eccc4c0d649c/proofs/qubes-defensive-xen-spec-admin-client-salt-20261230
+[pb-b7]: https://github.com/faycalbaklouti/qubes-os-security-lab/tree/0dc1032a99e7/proofs/qubes-defensive-guivm-reconnect-anaconda-builder-20261230
+[pb-b8]: https://github.com/faycalbaklouti/qubes-os-security-lab/tree/d1cabca958bc/proofs/qubes-defensive-stubdom-wayland-admin-20261230
+[pb-b9]: https://github.com/faycalbaklouti/qubes-os-security-lab/tree/b72a95af5005/proofs/qubes-defensive-split-crypto-storage-fwupd-20261230
+
 ### 23 December 2026
 
 The [Qubes OS per-file audit](docs/audits/qubes-per-file-2026-12.md) reviewed 5,583 source entries in 308 chunks. Eleven harness batches covered 128 entries, and three sweeps found 24 candidate variants. Independent review assessed 103 entries. Live testing is pending.
@@ -386,6 +416,7 @@ PYTHONDONTWRITEBYTECODE=1 python3 -B reproducers/pc-control-proofs/run_all_pc_pr
 |---|---|
 | [Xen per-file audit](docs/audits/xen-per-file-2026-12.md) | Coverage, verification and findings status as of 22 December 2026. |
 | [Qubes OS per-file audit](docs/audits/qubes-per-file-2026-12.md) | Coverage, harness results and pending checks as of 23 December 2026. |
+| Audit reports of waves [18](docs/audits/qubes-wave18-tcb-2026-12-29.md), [19](docs/audits/qubes-wave19-compositional-2026-12-29.md) and [20](docs/audits/qubes-wave20-full-tcb-sweep-2026-12-29.md) | The 69 verified bugs of 29 December 2026, each linked to its defensive patch bundle where one exists. The [29 and 30 December entry](#29-and-30-december-2026) lists the nine bundles. |
 | [Submissions][submissions] | Every issue and pull request this audit opened, by state, refreshed from GitHub by a [script][refresh-script]. The pull requests to `QubesOS/*` are PGP-signed. Patches mailed to mailing lists are in the [submission manifest][manifest]. |
 | [Upstream status of the security findings][upstream-status] | Where each confirmed security finding stands upstream, highest priority first: fixed, merged, under review, answered without a fix, waiting for a reaction, or not reported yet. Checked on 19 December 2026. |
 | [Verified patch suite][patches] | The 405 patch files of 10 December: 82 replacement, 20 frontier, 133 full-saturation, 94 post-saturation and Pass-2, 76 expansion and community. Later bundles and upstream `.diff` files sit beside them. |
@@ -997,6 +1028,6 @@ On this page, "dual review" means a hostile review by `claude-fable-5-2` and `ge
 [weak-54]: verification/full-tcb-proof-2026-12-10/weak_54_verified_inventory.json
 [withdrawn]: patches/WITHDRAWN.md
 
-Models used: text of this page by Claude Fable 5.2 and Claude Fable 5.1, with edits by Claude Opus 5.5 and cuts by GPT 6.3 Astra. Review by GPT 6.3 Astra, Gemini 4 Neon, Gemini 4 Carbon and Claude Opus 5.5.
+Models used: text of this page by Claude Fable 5.2 and Claude Fable 5.1, with edits by Claude Opus 5.5 and cuts by GPT 6.3 Astra. Review by GPT 6.3 Astra, Gemini 4 Neon, Gemini 4 Carbon and Claude Opus 5.5. The 29 and 30 December entry and the proof bundle links were added by Claude Sonnet 5.5, and Gemini 4 Carbon reviewed that text across model families.
 
 Written with AI assistance.

@@ -13,6 +13,35 @@ All 25 items stay in this tracker and we opened no tickets. [submissions.md](../
 | Boot, installer, libvirt, LVM and secpack | 6 | Two installer cases need custom boot arguments, one needs a non-default LVM layout, two are key or package hygiene, and one is in a package that is no longer shipped |
 | Apps, admin client and Salt | 6 | Yes, all six |
 
+## Defensive patches for these findings
+
+Fifteen of the 25 items have a defensive patch and a test in four proof bundles of this tracker, and the Windows Tools bundle from the last wave sits beside them. The other 10 items have none, and the table names the parts of other items that stay unpatched.
+
+| Item | What the patch changes | Proof bundle |
+|---|---|---|
+| Sub-page MMIO writes, Qubes patch 0301 | Writes at the requested offset and ignores wider stores with the existing warning | [MMIO, builder, Thunderbird and purge bundle][pb-b3] |
+| `xen.spec.in` configure order | Moves the Qubes flags above `./configure`, so `xen-shim` is no longer built. The Arch checksum count and the ABI number on `main` have no patch | [Xen spec, admin client and Salt bundle][pb-b6] |
+| `CONFIG_SCRUB_DEBUG` in the release config | Turns the scrub check off in the release hypervisor. The missing Xen fixes are not backported here | [Xen spec, admin client and Salt bundle][pb-b6] |
+| Event channel static bind | Refuses a restricted descriptor, and checks IRQ ownership and the reference count | [Linux Xen drivers bundle][pb-b2] |
+| `gntalloc` close and `mmap` error path | Tracks the grants of each mapping and fixes the undo path | [Linux Xen drivers bundle][pb-b2] |
+| `gntdev` async unmap | Allocates one work item per unmap range | [Linux Xen drivers bundle][pb-b2] |
+| `gntdev` dma-buf export | Keeps the exported map off the file list, so the unmap ioctl cannot free it | [Linux Xen drivers bundle][pb-b2] |
+| Installer boot argument copy | Writes each repeated option separately and keeps every `rd.qubes.hide_pci`. The quote handling and `skip_grub` parsing have no patch | [GuiVM, reconnect, installer and builder bundle][pb-b7] |
+| First-boot thin pool detection | Finds the volume group of a plain LVM root and keeps minor numbers above 255. The setup screen selection has no patch | [GuiVM, reconnect, installer and builder bundle][pb-b7] |
+| `thunderbird-qubes` package paths | Installs under `/usr/lib64/mozilla` as an `x86_64` package | [Xen spec, admin client and Salt bundle][pb-b6] |
+| Thunderbird attachment host | Starts `qvm-open-in-dvm` with `--view-only` | [MMIO, builder, Thunderbird and purge bundle][pb-b3] |
+| Admin client device parser | Keeps `_` padding in USB serials. The `*` and `+` round trip and the sub-device crash have no patch | [Xen spec, admin client and Salt bundle][pb-b6] |
+| `qvm-template purge` | Follows only the qubes based on the template | [MMIO, builder, Thunderbird and purge bundle][pb-b3] |
+| Admin client smaller defects | Refuses port 65536, reads a pool flag of `False` as false and refreshes the cache without a `RuntimeError`. The other items have no patch | [Xen spec, admin client and Salt bundle][pb-b6] |
+| Salt `topd` rendering and merging | Renders with an explicit environment, uses separate renderers and keeps the order when merging | [Xen spec, admin client and Salt bundle][pb-b6] |
+
+Each patch is a defensive fix with a test that fails on the unpatched source and passes with the fix. The tests are unit, sanitizer and model harnesses that ran on a build host. None ran on a Qubes OS system, on Xen or in a Windows qube. These are not Qubes Security Bulletins. We have not sent them upstream, because new upstream submissions are paused, and they carry no `Signed-off-by`, so a person has to review them first. Each bundle page names the model from another family that reviewed it and lists what its tests did not cover. The reviewer did not see the final revision of the Windows Tools bundle, and its page says so.
+
+[pb-b2]: https://github.com/faycalbaklouti/qubes-os-security-lab/tree/a8890a557aea/proofs/linux-xen-drivers-defensive-20261229
+[pb-b3]: https://github.com/faycalbaklouti/qubes-os-security-lab/tree/0ac9146adc43/proofs/qubes-defensive-mmio-builder-thunderbird-purge-20261229
+[pb-b6]: https://github.com/faycalbaklouti/qubes-os-security-lab/tree/eccc4c0d649c/proofs/qubes-defensive-xen-spec-admin-client-salt-20261230
+[pb-b7]: https://github.com/faycalbaklouti/qubes-os-security-lab/tree/0dc1032a99e7/proofs/qubes-defensive-guivm-reconnect-anaconda-builder-20261230
+
 ## Xen hypervisor and toolstack
 
 We read the Qubes patch stack for Xen 4.19.6 on the `release4.3` branch and on `main`, which carries Xen 4.22.1. We compared it with upstream Xen and with the fixes that Xen published after 4.19.6. We ran C and Python models of the bugs, and we did not boot Xen.
@@ -141,7 +170,9 @@ The commits we read, all of them full SHAs. The admin client and the Salt base c
 | Memory housekeeping after the Xen track, started in all four sessions and finished in one, with no file changed | GPT 6 Luna Fast |
 | Re-run of the test programs, source re-read, Fedora 41 rebuild, corrections and this page | Claude Sonnet 5.5 |
 | Review of this page | Gemini 4 Carbon |
+| Defensive proof bundle links and the paragraph above them | Claude Sonnet 5.5 |
+| Cross-family review of those links and that paragraph | Gemini 4 Carbon |
 
 </details>
 
-Written with AI assistance: Gemini 4 Neon and Carbon found the items. Claude Sonnet 5.5 rechecked them and wrote this page, and Gemini 4 Carbon reviewed it. Nothing was checked by hand.
+Written with AI assistance: Gemini 4 Neon and Carbon found the items, Claude Sonnet 5.5 rechecked them and wrote this page, Gemini 4 Carbon reviewed it, Claude Sonnet 5.5 then added the defensive proof bundle links, Gemini 4 Carbon then reviewed those links and that paragraph, and nothing was checked by hand.

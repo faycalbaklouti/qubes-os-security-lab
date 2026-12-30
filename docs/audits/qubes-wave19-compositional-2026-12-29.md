@@ -13,6 +13,36 @@ Three Windows Tools items sit in Xen Windows PV drivers and a shared Windows lib
 | qrexec, qubesdb, vchan and GUI | 7 | Five, one only on the R4.4 main branch, and one in the unshipped socket transport |
 | Dom0 desktop, i3, Salt and builder | 5 | One, the rest are opt-in or build-time |
 
+## Defensive patches for these findings
+
+Fifteen of the 26 items have a defensive patch and a test in five proof bundles of this tracker. The other 11 items, including the Whonix, Mirage client, `qubesdb` and Ansible ones, have none.
+
+| Item | What the patch changes | Proof bundle |
+|---|---|---|
+| Format string in the Windows logging library | Passes the message to `fwprintf` with an `L"%s"` format | [Windows Tools bundle][pb-b1] |
+| `xenvbd` ignores a failed grant revocation | Keeps the pages of a grant whose revocation failed | [Windows Tools bundle][pb-b1] |
+| `xenvbd` bounce pages, sub-page grants and kernel pointer ids | Zeroes bounce pages, copies short segments and puts a slot number in the request id | [Windows Tools bundle][pb-b1] |
+| Mirage NAT reply entries | Removes the paired reply entries when a client is removed | [Mirage firewall and GUI bundle][pb-b5] |
+| Anti-spoofing list with `net.fake-ip` | Lists the real address of the qube, not the fake one | [Mirage firewall and GUI bundle][pb-b5] |
+| Rule number gap in the Mirage firewall and one-family DNS names on Linux | Reads every numbered rule in key order, and keeps the other address family when a name has one record type only | [Mirage firewall and GUI bundle][pb-b5] |
+| `uuid:` target of `admin.vm.Console` | The policy reports the qube name, so both spellings use one lock | [policy, qrexec and i3 bundle][pb-b4] |
+| `+text` and `+image` paste rules for a GUI qube | Adds both arguments to the paste rule of the Salt template | [GuiVM, reconnect, installer and builder bundle][pb-b7] |
+| GUI agent reconnect | Returns to the main loop after a reconnect, keeps the old clipboard on a cut read, replays windows oldest first, and fixes the failed vchan use and the double close | [GuiVM, reconnect, installer and builder bundle][pb-b7] |
+| vchan connect wait and logger descriptor | Waits for the client, treats a failed wait as a failure and no longer writes to descriptor 0 | [policy, qrexec and i3 bundle][pb-b4] |
+| `icon-sender` truncated icons and mask stride | Sends no short frame and uses the right row length for old X icon masks | [Mirage firewall and GUI bundle][pb-b5] |
+| Policy row order in Global Config | Keeps the file order when a policy tab is saved | [policy, qrexec and i3 bundle][pb-b4] |
+| i3 floating window and `_QUBES_LABEL` | Reads the label only when it has four bytes and keeps a floating window inside the workspace | [policy, qrexec and i3 bundle][pb-b4] |
+| Arch `pacman.conf` without `SigLevel` | Requires signed packages from both Qubes repositories | [MMIO, builder, Thunderbird and purge bundle][pb-b3] |
+| `update-templates-cache` prune step | Prunes every template, not only the last one | [GuiVM, reconnect, installer and builder bundle][pb-b7] |
+
+Each patch is a defensive fix with a test that fails on the unpatched source and passes with the fix. The tests are unit, sanitizer and model harnesses that ran on a build host. None ran on a Qubes OS system, on Xen or in a Windows qube. These are not Qubes Security Bulletins. We have not sent them upstream, because new upstream submissions are paused, and they carry no `Signed-off-by`, so a person has to review them first. Each bundle page names the model from another family that reviewed it and lists what its tests did not cover. The reviewer did not see the final revision of the Windows Tools bundle and the policy bundle, and their pages say so.
+
+[pb-b1]: https://github.com/faycalbaklouti/qubes-os-security-lab/tree/30836b4cb/proofs/windows-tools-log-xenvbd-20261229
+[pb-b3]: https://github.com/faycalbaklouti/qubes-os-security-lab/tree/0ac9146adc43/proofs/qubes-defensive-mmio-builder-thunderbird-purge-20261229
+[pb-b4]: https://github.com/faycalbaklouti/qubes-os-security-lab/tree/1d812736e031/proofs/qubes-defensive-policy-qrexec-i3-20261230
+[pb-b5]: https://github.com/faycalbaklouti/qubes-os-security-lab/tree/90e2ff5393ed/proofs/qubes-defensive-mirage-firewall-gui-20261230
+[pb-b7]: https://github.com/faycalbaklouti/qubes-os-security-lab/tree/0dc1032a99e7/proofs/qubes-defensive-guivm-reconnect-anaconda-builder-20261230
+
 ## Qubes Windows Tools
 
 We read the Windows Tools sources and the Xen Windows PV drivers. We then unpacked the Windows Tools 4.2.2 and 4.3.0 packages and disassembled the shipped binaries. The logging library is byte-identical in both versions, and both `xenvbd` builds have the bugs below. We did not run a Windows qube, so every item here rests on source, installer tables, disassembly and small C models.
@@ -153,7 +183,9 @@ The commits we read, all of them full SHAs:
 | Earlier cross-family session on the Windows Tools installer | Claude Sonnet 5.5 and 5.6. A safety classifier stopped it before it wrote a verdict, and we reused only its decoded installer tables. |
 | Re-run of the test programs, source and installer re-read, corrections and this page | Claude Sonnet 5.5 |
 | Cross-family review of this page | Gemini 4 Carbon |
+| Defensive proof bundle links and the paragraph above them | Claude Sonnet 5.5 |
+| Cross-family review of those links and that paragraph | Gemini 4 Carbon |
 
 </details>
 
-Written with AI assistance: Gemini 4 Neon and Carbon found the items, Claude Sonnet 5.5 rechecked and wrote this page, Gemini 4 Carbon reviewed the text, GPT 6.3 Astra declined, nothing was checked by hand.
+Written with AI assistance: Gemini 4 Neon and Carbon found the items, Claude Sonnet 5.5 rechecked and wrote this page, Gemini 4 Carbon reviewed the text, GPT 6.3 Astra declined, Claude Sonnet 5.5 added the defensive proof bundle links in one pass afterwards, Gemini 4 Carbon then reviewed those links and that paragraph, and nothing was checked by hand.
