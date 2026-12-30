@@ -138,6 +138,22 @@ The last row is a sixth, later bundle, [`proofs/qubes-defensive-split-gpg-usb-in
 [pb-w4]: https://github.com/faycalbaklouti/qubes-os-security-lab/tree/e2bb86ee2bfb/proofs/qubes-defensive-split-gpg2-agent-rpm-u2f-salt-20261230
 [pb-w5]: https://github.com/faycalbaklouti/qubes-os-security-lab/tree/f2d57d9a94c7/proofs/linux-next-qubes-virtgpu-gntdev-defensive-20261230
 
+Audit [wave 22](docs/audits/qubes-wave22-tcb-2026-12-30.md) of 30 December 2026 read 43 more repositories at their newest upstream commits. Four tracks covered the GUI daemon and desktop tools, the Windows agents and PV drivers, the installer, Salt and builder code, and the Mirage and Whonix firewalls, vchan libraries and small apps. It found no new QSB break in default Linux Qubes OS 4.3.2. It did find 53 defensive bugs. It also found one 4-byte stack leak in `file-receiver.exe` of the optional Qubes Windows Tools. We rate that leak `sec:low` and keep it in our tracker while new upstream submissions are paused.
+
+Four more proof bundles hold 148 patch files for 32 repositories and cover 52 of the 54 findings, in whole or in part. Each test fails on the unpatched source and passes with the fix. The tests are unit, sanitizer and helper harnesses that ran on a build host, and none ran on a Qubes OS system, in a Windows qube or on Xen. We opened no upstream pull request. The patches carry no `Signed-off-by`, so a person has to review them first.
+
+| Proof bundle | Patch files | What it covers | Report |
+|---|---:|---|---|
+| [GUI daemon, desktop manager and menu bundle][pb-x1] | 46 | `qubes-gui-daemon`, `qubes-desktop-linux-manager`, `qubes-desktop-linux-menu`, `qubes-manager` | [Wave 22](docs/audits/qubes-wave22-tcb-2026-12-30.md) |
+| [Windows Tools and PV drivers bundle][pb-x2] | 20 | `qubes-core-agent-windows`, `qubes-gui-agent-windows`, `qubes-windows-utils`, `qvm-create-windows-qube`, `xeniface`, `xennet` | [Wave 22](docs/audits/qubes-wave22-tcb-2026-12-30.md) |
+| [GPG signing, builders, Salt and installer bundle][pb-x3] | 43 | `qubes-app-linux-gpg-sign`, two builders, `qubes-builderv2-github`, the Whonix add-on, the installer, four Salt and Ansible repositories | [Wave 22](docs/audits/qubes-wave22-tcb-2026-12-30.md) |
+| [Mirage, Whonix, video, vchan and stubdomain bundle][pb-x4] | 39 | `qubes-mirage-firewall`, `whonix-firewall`, `qubes-video-companion`, vchan, stubdomain, libvirt, the admin client and three small apps | [Wave 22](docs/audits/qubes-wave22-tcb-2026-12-30.md) |
+
+[pb-x1]: https://github.com/faycalbaklouti/qubes-os-security-lab/tree/5a97f47ce7c1/proofs/qubes-defensive-gui-daemon-desktop-manager-menu-20261230
+[pb-x2]: https://github.com/faycalbaklouti/qubes-os-security-lab/tree/ba20c57e0406/proofs/qubes-defensive-windows-qwt-pvdrivers-20261230
+[pb-x3]: https://github.com/faycalbaklouti/qubes-os-security-lab/tree/c427753af056/proofs/qubes-defensive-gpg-sign-builder-salt-installer-20261230
+[pb-x4]: https://github.com/faycalbaklouti/qubes-os-security-lab/tree/2c4eb591c43b/proofs/qubes-defensive-mirage-whonix-qvc-vchan-stubdom-20261230
+
 ### 23 December 2026
 
 The [Qubes OS per-file audit](docs/audits/qubes-per-file-2026-12.md) reviewed 5,583 source entries in 308 chunks. Eleven harness batches covered 128 entries, and three sweeps found 24 candidate variants. Independent review assessed 103 entries. Live testing is pending.
@@ -439,6 +455,7 @@ PYTHONDONTWRITEBYTECODE=1 python3 -B reproducers/pc-control-proofs/run_all_pc_pr
 | [Qubes OS per-file audit](docs/audits/qubes-per-file-2026-12.md) | Coverage, harness results and pending checks as of 23 December 2026. |
 | Audit reports of waves [18](docs/audits/qubes-wave18-tcb-2026-12-29.md), [19](docs/audits/qubes-wave19-compositional-2026-12-29.md) and [20](docs/audits/qubes-wave20-full-tcb-sweep-2026-12-29.md) | The 69 verified bugs of 29 December 2026, each linked to its defensive patch bundle where one exists. The [29 and 30 December entry](#29-and-30-december-2026) lists the nine bundles. |
 | [Audit report of wave 21](docs/audits/qubes-wave21-tcb-2026-12-30.md) | The 38 verified defensive bugs of 30 December 2026, each linked to its defensive patch bundle where one exists. The [29 and 30 December entry](#29-and-30-december-2026) lists the six bundles. |
+| [Audit report of wave 22](docs/audits/qubes-wave22-tcb-2026-12-30.md) | The 53 defensive bugs and the 4-byte Windows Tools stack leak of 30 December 2026, each linked to its defensive patch bundle where one exists. The [29 and 30 December entry](#29-and-30-december-2026) lists the four bundles. |
 | [Submissions][submissions] | Every issue and pull request this audit opened, by state, refreshed from GitHub by a [script][refresh-script]. The pull requests to `QubesOS/*` are PGP-signed. Patches mailed to mailing lists are in the [submission manifest][manifest]. |
 | [Upstream status of the security findings][upstream-status] | Where each confirmed security finding stands upstream, highest priority first: fixed, merged, under review, answered without a fix, waiting for a reaction, or not reported yet. Checked on 19 December 2026. |
 | [Verified patch suite][patches] | The 405 patch files of 10 December: 82 replacement, 20 frontier, 133 full-saturation, 94 post-saturation and Pass-2, 76 expansion and community. Later bundles and upstream `.diff` files sit beside them. |
@@ -1050,6 +1067,6 @@ On this page, "dual review" means a hostile review by `claude-fable-5-2` and `ge
 [weak-54]: verification/full-tcb-proof-2026-12-10/weak_54_verified_inventory.json
 [withdrawn]: patches/WITHDRAWN.md
 
-Models used: text of this page by Claude Fable 5.2 and Claude Fable 5.1, with edits by Claude Opus 5.5 and cuts by GPT 6.3 Astra. Review by GPT 6.3 Astra, Gemini 4 Neon, Gemini 4 Carbon and Claude Opus 5.5. The 29 and 30 December entry and the proof bundle links were added by Claude Sonnet 5.5, and Gemini 4 Carbon reviewed that text across model families. The wave 21 paragraph, table and index row, and the companion-bundle row and paragraph, were added by Claude Sonnet 5.5, and Gemini 4 Carbon reviewed them across model families.
+Models used: text of this page by Claude Fable 5.2 and Claude Fable 5.1, with edits by Claude Opus 5.5 and cuts by GPT 6.3 Astra. Review by GPT 6.3 Astra, Gemini 4 Neon, Gemini 4 Carbon and Claude Opus 5.5. The 29 and 30 December entry and the proof bundle links were added by Claude Sonnet 5.5, and Gemini 4 Carbon reviewed that text across model families. The wave 21 paragraph, table and index row, and the companion-bundle row and paragraph, were added by Claude Sonnet 5.5, and Gemini 4 Carbon reviewed them across model families. Claude Sonnet 5.5 added the wave 22 paragraphs, bundle table and audit index row, and Gemini 4 Carbon reviewed them across model families.
 
 Written with AI assistance.
