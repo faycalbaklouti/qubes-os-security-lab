@@ -1,0 +1,83 @@
+From 51b25fa64d90611df9b4072053b89b2612bfb7f8 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 12:02:42 +0000
+Subject: [PATCH] autologon: use the console session and set the password last
+
+The installer starts autologon.exe as SYSTEM, in session 0, and the
+program asked for the user name of its own session. Session 0 has no
+user, so the name was empty, NetUserSetInfo() failed, and the installer
+ignored the result.
+
+Ask for the user of the active console session instead and stop when it
+is empty. Also change the password after the registry and the LSA
+secret are set. When one of those failed, the user was left with a
+random password and no autologon. Wipe the password and free the
+user name on every path.
+---
+ src/autologon/autologon.c | 32 ++++++++++++++++++++++++--------
+ 1 file changed, 24 insertions(+), 8 deletions(-)
+
+diff --git a/src/autologon/autologon.c b/src/autologon/autologon.c
+index 05f7b56..ba53c32 100644
+--- a/src/autologon/autologon.c
++++ b/src/autologon/autologon.c
+@@ -171,9 +171,18 @@ int main(void)
+ {
+     wchar_t* username;
+     DWORD un_size;
++
++    // The installer runs this as SYSTEM, in session 0, where there's no user.
++    DWORD sessionId = WTSGetActiveConsoleSessionId();
++    if (sessionId == 0xFFFFFFFF)
++    {
++        LogError("no active console session");
++        return ERROR_NOT_FOUND;
++    }
++
+     if (!WTSQuerySessionInformationW(
+         WTS_CURRENT_SERVER_HANDLE, // server
+-        WTS_CURRENT_SESSION, // session id
++        sessionId, // session id
+         WTSUserName, // info type
+         &username, // buffer ptr
+         &un_size)) // returned size
+@@ -183,22 +192,29 @@ int main(void)
+     LogDebug("active user name: %s", username);
+ 
+     wchar_t password[LM20_PWLEN];
+-    DWORD status = GenerateRandomPassword(password, ARRAYSIZE(password));
+-    if (status != ERROR_SUCCESS)
+-        return status;
++    DWORD status = ERROR_NO_SUCH_USER;
++    if (username[0] == L'\0')
++    {
++        LogError("no user is logged on");
++        goto cleanup;
++    }
+ 
+-    status = SetUserPassword(username, password);
++    status = GenerateRandomPassword(password, ARRAYSIZE(password));
+     if (status != ERROR_SUCCESS)
+-        return status;
++        goto cleanup;
+ 
++    // Change the password last. If a step before it fails, the user can still log in with the old one.
+     status = SetAutologonRegistry(username);
+     if (status != ERROR_SUCCESS)
+-        return status;
++        goto cleanup;
+ 
+     status = SetAutologonPassword(password);
+     if (status != ERROR_SUCCESS)
+-        return status;
++        goto cleanup;
++
++    status = SetUserPassword(username, password);
+ 
++cleanup:
+     SecureZeroMemory(password, sizeof(password));
+ 
+     WTSFreeMemory(username);
+-- 
+2.43.0
+

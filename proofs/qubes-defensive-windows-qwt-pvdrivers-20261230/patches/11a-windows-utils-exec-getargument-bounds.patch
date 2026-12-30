@@ -1,0 +1,44 @@
+From b5bb847ca8e88061d7e210e0353b2b905d734b82 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 12:04:10 +0000
+Subject: [PATCH] exec: stop GetArgument() at the end of the command line
+
+GetArgument() skips the path of the program by searching for a space,
+or for the closing quote when the path is quoted. It did not stop at
+the end of the string. The agent quotes only paths that have spaces, so
+a program in a directory without spaces gets no quotes. Started with no
+arguments, it ran the search past the terminating NUL into whatever
+followed in memory, and returned that as the first argument. An empty
+command line did the same, as the first step of the skip moved past
+its only character.
+
+Stop at the NUL.
+---
+ src/exec.c | 10 +++++++---
+ 1 file changed, 7 insertions(+), 3 deletions(-)
+
+diff --git a/src/exec.c b/src/exec.c
+index be2c2ff..8593c37 100644
+--- a/src/exec.c
++++ b/src/exec.c
+@@ -347,10 +347,14 @@ PWSTR GetArgument(void)
+         else
+             searchChar = L' ';
+ 
+-        for (cmd++; *cmd != searchChar; cmd++)
+-            ;
++        if (*cmd != L'\0')
++        {
++            for (cmd++; *cmd != L'\0' && *cmd != searchChar; cmd++)
++                ;
+ 
+-        cmd++;
++            if (*cmd != L'\0')
++                cmd++;
++        }
+         while (*cmd == L' ') // skip remaining spaces, sometimes there's more than one
+             cmd++;
+ 
+-- 
+2.43.0
+

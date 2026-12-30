@@ -1,0 +1,34 @@
+From aa5b3c726b6d92b2951f3d0050dda53b607d3fe0 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 12:17:20 +0000
+Subject: [PATCH] Fix the case pattern for curl exit statuses in mido.sh
+
+The case arm for "some other server or network error" was
+$((error_code <= 125)), which expands to 1 or 0, so it only matched
+exit status 1. Every other status that is not listed, such as 11 or 28,
+fell through to the arm for statuses above 125 and was looked up as a
+signal. Status 11 was reported as "Curl crashed! Failed exploitation
+attempt?" and counted as fatal, which stops the download of all the
+remaining media.
+
+Use a pattern for 1 to 125.
+---
+ windows/isos/mido.sh | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/windows/isos/mido.sh b/windows/isos/mido.sh
+index 010c131..f23ca7b 100755
+--- a/windows/isos/mido.sh
++++ b/windows/isos/mido.sh
+@@ -198,7 +198,7 @@ handle_curl_error() {
+             ;;
+         # POSIX defines exit statuses 1-125 as usable by us
+         # https://pubs.opengroup.org/onlinepubs/9699919799/utilities/V3_chap02.html#tag_18_08_02
+-        $((error_code <= 125)))
++        [1-9] | [1-9][0-9] | 1[01][0-9] | 12[0-5])
+             # Must be some other server or network error (possibly with this specific request/file)
+             # This is when accounting for all possible errors in the curl manual assuming a correctly formed curl command and HTTP(S) request, using only the curl features we're using, and a sane build
+             echo_err "Miscellaneous server or network error!"
+-- 
+2.43.0
+

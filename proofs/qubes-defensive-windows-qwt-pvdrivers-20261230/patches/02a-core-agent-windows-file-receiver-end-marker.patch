@@ -1,0 +1,66 @@
+From 520a36eec062d99717c24ea0b7b74ea9ed3f7a40 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 11:58:37 +0000
+Subject: [PATCH] file-receiver: fail when the end marker is missing
+
+The sender ends a transfer with a header whose name length is 0.
+ReceiveFiles() never recorded whether it saw that header. When the
+stream stopped between two files, ReadFile() failed. It does not set
+errno, so the loop ended with errno 0, and file-receiver sent status 0
+with the CRC of a partial transfer.
+
+Track the marker as qubes-linux-utils does and report EREMOTEIO when it
+is missing. The Windows headers have no EREMOTEIO, so define it next to
+the other Linux error codes.
+---
+ src/qubes-rpc-services/common/linux.h         | 1 +
+ src/qubes-rpc-services/file-receiver/unpack.c | 7 +++++++
+ 2 files changed, 8 insertions(+)
+
+diff --git a/src/qubes-rpc-services/common/linux.h b/src/qubes-rpc-services/common/linux.h
+index 7a43a99..80244a8 100644
+--- a/src/qubes-rpc-services/common/linux.h
++++ b/src/qubes-rpc-services/common/linux.h
+@@ -27,6 +27,7 @@
+ #undef ENAMETOOLONG
+ #define ENAMETOOLONG    36      /* File name too long */
+ #define EDQUOT          122     /* Quota exceeded */
++#define EREMOTEIO       121     /* Remote I/O error */
+ 
+ 
+ #define S_IFLNK  0120000
+diff --git a/src/qubes-rpc-services/file-receiver/unpack.c b/src/qubes-rpc-services/file-receiver/unpack.c
+index a1d3f7d..fe836d5 100644
+--- a/src/qubes-rpc-services/file-receiver/unpack.c
++++ b/src/qubes-rpc-services/file-receiver/unpack.c
+@@ -423,6 +423,7 @@ void ProcessEntry(IN const WCHAR* incomingDir, IN const struct file_header *untr
+ int ReceiveFiles(IN const WCHAR* incomingDir)
+ {
+     struct file_header untrustedHeader;
++    BOOL endMarkerSeen = FALSE;
+     LogDebug("incoming dir: %s", incomingDir);
+ 
+     /* initialize checksum */
+@@ -432,6 +433,7 @@ int ReceiveFiles(IN const WCHAR* incomingDir)
+         /* check for end of transfer marker */
+         if (untrustedHeader.namelen == 0)
+         {
++            endMarkerSeen = TRUE;
+             errno = 0;
+             break;
+         }
+@@ -442,6 +444,11 @@ int ReceiveFiles(IN const WCHAR* incomingDir)
+         if (g_filesLimit && g_totalFilesReceived > g_filesLimit)
+             SendStatusAndExit(EDQUOT, g_untrustedName);
+     }
++
++    // the stream ended without the marker: the transfer is incomplete
++    if (!endMarkerSeen && !errno)
++        errno = EREMOTEIO;
++
+     SendStatusAndCrc(errno, NULL);
+     return errno;
+ }
+-- 
+2.43.0
+

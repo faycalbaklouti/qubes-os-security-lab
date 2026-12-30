@@ -1,0 +1,45 @@
+From 87754f535b3694e3526a41f64f46ce5fad489e3b Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 12:03:31 +0000
+Subject: [PATCH] pipe-server: stop when a named pipe can't be created
+
+QpsMainLoop() did not check CreateNamedPipe(). With an invalid handle
+the following ConnectNamedPipe() fails with a status that is not
+ERROR_PIPE_CONNECTED, and the loop that waits for a connection retries
+every 10 ms forever.
+
+Return the error instead, as for the other failures in the loop, and
+close the outbound pipe when the inbound one can't be created.
+---
+ src/pipe-server.c | 8 ++++++++
+ 1 file changed, 8 insertions(+)
+
+diff --git a/src/pipe-server.c b/src/pipe-server.c
+index b2c79f4..736383c 100644
+--- a/src/pipe-server.c
++++ b/src/pipe-server.c
+@@ -640,6 +640,8 @@ DWORD QpsMainLoop(
+                                     Server->PipeBufferSize,
+                                     0,
+                                     Server->SecurityAttributes);
++        if (writePipe == INVALID_HANDLE_VALUE)
++            return win_perror("CreateNamedPipe(outbound)");
+ 
+         // wait for connection
+         do
+@@ -668,6 +670,12 @@ DWORD QpsMainLoop(
+                                    Server->PipeBufferSize,
+                                    0,
+                                    Server->SecurityAttributes);
++        if (readPipe == INVALID_HANDLE_VALUE)
++        {
++            DWORD pipeStatus = win_perror("CreateNamedPipe(inbound)");
++            CloseHandle(writePipe);
++            return pipeStatus;
++        }
+ 
+         // send the name to the client
+         cbPipeName = (DWORD) (wcslen(pipeName) + 1) * sizeof(WCHAR);
+-- 
+2.43.0
+

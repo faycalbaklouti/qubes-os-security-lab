@@ -1,0 +1,42 @@
+From 9233e6e75254b13a1f9a58a690c914353dfca19f Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 12:03:15 +0000
+Subject: [PATCH] pipe-server: take the client reference under the server lock
+
+QpsGetClientRaw() looked the client up under the server lock, released
+the lock, and only then increased the reference count. On another
+thread, QpsReleaseClient() runs under the same lock. It could drop the
+last reference and free the client in that gap, and the increment and
+the log line then used freed memory.
+
+Increase the count before the lock is released.
+---
+ src/pipe-server.c | 5 +++--
+ 1 file changed, 3 insertions(+), 2 deletions(-)
+
+diff --git a/src/pipe-server.c b/src/pipe-server.c
+index beb60e5..6b7c83e 100644
+--- a/src/pipe-server.c
++++ b/src/pipe-server.c
+@@ -209,6 +209,9 @@ static PPIPE_CLIENT QpsGetClientRaw(
+         if (client->Id == ClientId)
+         {
+             returnClient = client;
++            // QpsReleaseClient() frees the client under this lock, so take the reference before releasing it
++            if (IncreaseRefcount)
++                InterlockedIncrement(&client->RefCount);
+             break;
+         }
+ 
+@@ -218,8 +221,6 @@ static PPIPE_CLIENT QpsGetClientRaw(
+ 
+     if (returnClient)
+     {
+-        if (IncreaseRefcount)
+-            InterlockedIncrement(&returnClient->RefCount);
+         LogVerbose("[%lld] (%p) refs: %ld", returnClient->Id, returnClient, returnClient->RefCount);
+     }
+     else
+-- 
+2.43.0
+

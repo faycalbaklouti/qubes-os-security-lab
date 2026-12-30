@@ -1,0 +1,38 @@
+From 891b09751db0d29d1ca7985a866da59f8aeaaec7 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 12:17:20 +0000
+Subject: [PATCH] Delete the partial file, not the ISO, after a failed curl
+
+curl writes to "$part_file" and resumes from it, but scurl_file() looked
+at "$out_file" when it cleaned up after an error. A bad resume file was
+never removed, so the next run failed with status 36 again. An ISO that
+was downloaded and verified before was deleted when a later download
+of the same name failed with status 22.
+
+Check and delete the part file.
+---
+ windows/isos/mido.sh | 6 +++---
+ 1 file changed, 3 insertions(+), 3 deletions(-)
+
+diff --git a/windows/isos/mido.sh b/windows/isos/mido.sh
+index f23ca7b..50f278a 100755
+--- a/windows/isos/mido.sh
++++ b/windows/isos/mido.sh
+@@ -247,11 +247,11 @@ scurl_file() {
+         error_action=$?
+ 
+         # Clean up and make sure future resumes don't happen from bad download resume files
+-        if [ -f "$out_file" ]; then
++        if [ -f "$part_file" ]; then
+             # If file is empty, bad HTTP code, or bad download resume file
+-            if [ ! -s "$out_file" ] || [ "$error_code" = 22 ] || [ "$error_code" = 36 ]; then
++            if [ ! -s "$part_file" ] || [ "$error_code" = 22 ] || [ "$error_code" = 36 ]; then
+                 echo_info "Deleting failed download..."
+-                rm -f "$out_file"
++                rm -f "$part_file"
+             fi
+         fi
+ 
+-- 
+2.43.0
+

@@ -1,0 +1,31 @@
+From 7ba9c401f1dc45f3a62b6867145cdd9064ce8c29 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 11:58:25 +0000
+Subject: [PATCH] file-receiver: clear the result header before sending it
+
+SendStatusAndCrc() writes the whole 16 byte result_header to stdout,
+but sets only error_code and crc32. The 4 padding bytes between them
+are never assigned, so they hold whatever was on the stack, and the
+qube that sent the files receives them.
+
+Initialize the header at its declaration.
+---
+ src/qubes-rpc-services/file-receiver/unpack.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/src/qubes-rpc-services/file-receiver/unpack.c b/src/qubes-rpc-services/file-receiver/unpack.c
+index 9768acc..a1d3f7d 100644
+--- a/src/qubes-rpc-services/file-receiver/unpack.c
++++ b/src/qubes-rpc-services/file-receiver/unpack.c
+@@ -170,7 +170,7 @@ BOOL ReadWithCrc(IN HANDLE input, OUT void *buffer, IN DWORD bufferSize)
+ 
+ void SendStatusAndCrc(IN UINT32 statusCode, IN const char *lastFileName OPTIONAL)
+ {
+-    struct result_header header;
++    struct result_header header = { 0 };
+     struct result_header_ext headerExt;
+ 
+     LogVerbose("status %lu", statusCode);
+-- 
+2.43.0
+

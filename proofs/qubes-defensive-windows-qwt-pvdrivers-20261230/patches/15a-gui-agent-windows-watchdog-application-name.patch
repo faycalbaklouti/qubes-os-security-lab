@@ -1,0 +1,35 @@
+From 0de67ad7e00328505dab9dba9f6ee3fff9c18b1a Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 12:11:50 +0000
+Subject: [PATCH] Start gui-agent.exe by its path in the watchdog
+
+The watchdog runs as SYSTEM and gave CreateProcessAsUser() the unquoted
+path of gui-agent.exe as the command line and no application name.
+With a path such as C:\Program Files\..., CreateProcess then tries
+C:\Program.exe and C:\Program Files\Invisible.exe before the real
+file, and runs the first one that exists as SYSTEM in the user's
+session.
+
+Pass the path as the application name. With no command line, Windows
+uses it as the command line as well.
+---
+ watchdog/watchdog.c | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/watchdog/watchdog.c b/watchdog/watchdog.c
+index 3253753..295d16b 100644
+--- a/watchdog/watchdog.c
++++ b/watchdog/watchdog.c
+@@ -129,7 +129,8 @@ DWORD StartTargetProcess(IN WCHAR *exePath) // non-const because it can be modif
+ 
+     // No need to set desktop here, gui agent attaches to the input desktop anyway,
+     // and hardcoding this to winlogon is wrong.
+-    if (!CreateProcessAsUser(newToken, NULL, exePath, NULL, NULL, FALSE, 0, NULL, NULL, &si, &pi))
++    // The path has spaces, so without an application name CreateProcess would also try C:\Program.exe first.
++    if (!CreateProcessAsUser(newToken, exePath, NULL, NULL, NULL, FALSE, 0, NULL, NULL, &si, &pi))
+     {
+         return win_perror("CreateProcessAsUser");
+     }
+-- 
+2.43.0
+

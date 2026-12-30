@@ -1,0 +1,105 @@
+From 38c337bb8285744bb913fcf42e23e240c95578f4 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 12:04:10 +0000
+Subject: [PATCH] qubes-io: fail QioCopyUntilEof() when reading fails
+
+QioReadUntilEof() returned the bytes read so far when ReadFile() failed,
+whatever the reason. QioCopyUntilEof() then took any read error, such
+as a failing disk, for the end of the data. It reported a truncated
+copy as successful.
+
+Set the last error in QioReadUntilEof(): success at the end of the
+data, including a closed pipe, and the error code otherwise. Make
+QioCopyUntilEof() write the data that came with an error and then
+return FALSE with that error as the last error.
+---
+ include/qubes-io.h |  6 ++++--
+ src/qubes-io.c     | 30 +++++++++++++++++++++++++-----
+ 2 files changed, 29 insertions(+), 7 deletions(-)
+
+diff --git a/include/qubes-io.h b/include/qubes-io.h
+index 39645bd..a8a61d1 100644
+--- a/include/qubes-io.h
++++ b/include/qubes-io.h
+@@ -52,11 +52,13 @@ WINDOWSUTILS_API
+ BOOL QioReadBuffer(IN HANDLE file, OUT void *buffer, IN DWORD bufferSize);
+ 
+ // Read from the file until the bufferSize bytes are read or reading fails/returns 0.
+-// Returns number of bytes read.
++// Returns number of bytes read. Sets the last error to ERROR_SUCCESS at the end of the data
++// and to the error code if reading failed for any other reason.
+ WINDOWSUTILS_API
+ DWORD QioReadUntilEof(IN HANDLE file, OUT void *buffer, IN DWORD bufferSize);
+ 
+-// Reads from input and writes to output until input read fails or returns 0.
++// Reads from input and writes to output until the end of input.
++// Returns FALSE if reading or writing failed.
+ WINDOWSUTILS_API
+ BOOL QioCopyUntilEof(IN HANDLE output, IN HANDLE input);
+ 
+diff --git a/src/qubes-io.c b/src/qubes-io.c
+index c59c389..d2e6540 100644
+--- a/src/qubes-io.c
++++ b/src/qubes-io.c
+@@ -67,33 +67,53 @@ DWORD QioReadUntilEof(IN HANDLE file, OUT void *buffer, IN DWORD bufferSize)
+ {
+     DWORD cbReadTotal = 0;
+     DWORD cbRead;
++    DWORD status = ERROR_SUCCESS;
+ 
+     while (cbReadTotal < bufferSize)
+     {
+         if (!ReadFile(file, (BYTE *)buffer + cbReadTotal, bufferSize - cbReadTotal, &cbRead, NULL))
+-            return cbReadTotal;
++        {
++            status = GetLastError();
++            break;
++        }
+ 
+         if (cbRead == 0)
+-            return cbReadTotal;
++            break;
+ 
+         cbReadTotal += cbRead;
+     }
++
++    // the other end of a pipe closing is the end of the data, not an error
++    if (status == ERROR_BROKEN_PIPE || status == ERROR_HANDLE_EOF)
++        status = ERROR_SUCCESS;
++
++    SetLastError(status);
+     return cbReadTotal;
+ }
+ 
+ BOOL QioCopyUntilEof(IN HANDLE output, IN HANDLE input)
+ {
+     DWORD cb;
++    DWORD status;
+     BYTE buffer[4096];
+ 
+     while (TRUE)
+     {
+         cb = QioReadUntilEof(input, buffer, sizeof(buffer));
+-        if (cb == 0)
+-            return TRUE;
++        status = GetLastError(); // the writing below overwrites it
+ 
+-        if (!QioWriteBuffer(output, buffer, cb))
++        // the data that was read before an error is still copied
++        if (cb > 0 && !QioWriteBuffer(output, buffer, cb))
+             return FALSE;
++
++        if (status != ERROR_SUCCESS)
++        {
++            SetLastError(status);
++            return FALSE;
++        }
++
++        if (cb == 0)
++            return TRUE;
+     }
+     return TRUE;
+ }
+-- 
+2.43.0
+

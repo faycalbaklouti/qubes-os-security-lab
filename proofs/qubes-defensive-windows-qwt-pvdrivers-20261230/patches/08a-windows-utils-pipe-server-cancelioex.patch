@@ -1,0 +1,47 @@
+From 98f73d5671113f836471afa0e65ebf6e8361cca2 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 12:03:31 +0000
+Subject: [PATCH] pipe-server: use CancelIoEx() to stop the reader and writer
+
+Disconnecting a client cancels the pending read and write with
+CancelIo(). That function only cancels operations that the calling
+thread started, and the reader and writer threads started these. The
+call did nothing, each wait timed out, and the threads were killed with
+TerminateThread(), which leaks their references to the client.
+
+Use CancelIoEx(), which cancels the operations of every thread on the
+handle, and ignore ERROR_NOT_FOUND when nothing is pending.
+---
+ src/pipe-server.c | 9 +++++----
+ 1 file changed, 5 insertions(+), 4 deletions(-)
+
+diff --git a/src/pipe-server.c b/src/pipe-server.c
+index 6b7c83e..b2c79f4 100644
+--- a/src/pipe-server.c
++++ b/src/pipe-server.c
+@@ -568,8 +568,9 @@ static void QpsDisconnectClientInternal(
+         if (WaitForSingleObject(client->WriterThread, Server->WriteTimeout) != WAIT_OBJECT_0)
+         {
+             LogWarning("[%lld] writer thread didn't terminate in time, canceling write", ClientId);
+-            if (!CancelIo(client->WritePipe)) // this will abort a blocking operation
+-                win_perror("CancelIo(write)");
++            // CancelIo() only cancels operations of the calling thread, not the blocked writer thread
++            if (!CancelIoEx(client->WritePipe, NULL) && GetLastError() != ERROR_NOT_FOUND) // this will abort a blocking operation
++                win_perror("CancelIoEx(write)");
+         }
+ 
+         // wait for the writer thread cleanup
+@@ -590,8 +591,8 @@ static void QpsDisconnectClientInternal(
+     {
+         // wait for the reader thread to exit
+         LogVerbose("[%lld] (%p) canceling read", ClientId, client);
+-        if (!CancelIo(client->ReadPipe)) // this will abort a blocking operation
+-            win_perror("CancelIo(read)");
++        if (!CancelIoEx(client->ReadPipe, NULL) && GetLastError() != ERROR_NOT_FOUND) // this will abort a blocking operation
++            win_perror("CancelIoEx(read)");
+ 
+         if (WaitForSingleObject(client->ReaderThread, 100) != WAIT_OBJECT_0)
+         {
+-- 
+2.43.0
+

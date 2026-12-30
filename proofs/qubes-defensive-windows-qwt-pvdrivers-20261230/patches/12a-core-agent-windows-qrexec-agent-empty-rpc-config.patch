@@ -1,0 +1,57 @@
+From aa519ad78739ea1c6337096ca0df279574145ada Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 11:59:39 +0000
+Subject: [PATCH] qrexec-agent: reject an RPC config file without a command
+
+InterceptRPCRequest() strips the white space at the end of the service
+config file with a loop that reads the character before the end of the
+string. A file that has only white space, such as a single line break,
+runs the loop down to a length of 0 and then reads the character at
+index 0xFFFFFFFF, which crashes the SYSTEM service.
+
+Stop at the start of the string and fail the request with
+ERROR_INVALID_DATA when nothing is left. Fail a file of 0 bytes the
+same way. It reads as the end of the data, with no error code, so the
+request would have succeeded with no command line.
+---
+ src/qrexec-agent/qrexec-agent.c | 12 +++++++++++-
+ 1 file changed, 11 insertions(+), 1 deletion(-)
+
+diff --git a/src/qrexec-agent/qrexec-agent.c b/src/qrexec-agent/qrexec-agent.c
+index 4e11418..5baba11 100644
+--- a/src/qrexec-agent/qrexec-agent.c
++++ b/src/qrexec-agent/qrexec-agent.c
+@@ -556,6 +556,9 @@ static DWORD InterceptRPCRequest(IN OUT WCHAR* commandLine, OUT WCHAR** serviceC
+     if (cbRead == 0)
+     {
+         status = win_perror("reading service config");
++        // an empty file is the end of the data, not a read error
++        if (status == ERROR_SUCCESS)
++            status = ERROR_INVALID_DATA;
+         goto end;
+     }
+ 
+@@ -570,12 +573,19 @@ static DWORD InterceptRPCRequest(IN OUT WCHAR* commandLine, OUT WCHAR** serviceC
+ 
+     // strip white chars (especially end-of-line) from string
+     DWORD pathLength = (ULONG)wcslen(rawServiceFilePath);
+-    while (iswspace(rawServiceFilePath[pathLength - 1]))
++    while (pathLength > 0 && iswspace(rawServiceFilePath[pathLength - 1]))
+     {
+         pathLength--;
+         rawServiceFilePath[pathLength] = L'\0';
+     }
+ 
++    if (pathLength == 0)
++    {
++        LogError("service config file has no command");
++        status = ERROR_INVALID_DATA;
++        goto end;
++    }
++
+     WCHAR* serviceArgs = PathGetArgs(rawServiceFilePath);
+     PathRemoveArgs(rawServiceFilePath);
+     PathUnquoteSpaces(rawServiceFilePath);
+-- 
+2.43.0
+

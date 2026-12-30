@@ -1,0 +1,88 @@
+From 46fd3c27accc5796155cac3866d5c91e810d2773 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 11:59:20 +0000
+Subject: [PATCH] file-receiver: refuse DOS device names in received paths
+
+SanitizePath() only canonicalizes the received path lexically, so a
+file called NUL, CON.txt or sub\AUX stays in the incoming directory
+by name. Win32 opens such a name as the device, not as a file, and
+CreateFile() then discards the data or writes it to the console.
+
+Reject a path that has a component with the name of a DOS device (CON,
+PRN, AUX, NUL, CONIN$, CONOUT$, CLOCK$, COM1-9 and LPT1-9), with any
+extension or trailing spaces, and report EINVAL as for other
+invalid paths.
+---
+ src/qubes-rpc-services/file-receiver/unpack.c | 49 +++++++++++++++++++
+ 1 file changed, 49 insertions(+)
+
+diff --git a/src/qubes-rpc-services/file-receiver/unpack.c b/src/qubes-rpc-services/file-receiver/unpack.c
+index fe836d5..c7ce86f 100644
+--- a/src/qubes-rpc-services/file-receiver/unpack.c
++++ b/src/qubes-rpc-services/file-receiver/unpack.c
+@@ -201,6 +201,49 @@ void SendStatusAndExit(IN UINT32 statusCode, IN const char *lastFileName)
+     exit(statusCode);
+ }
+ 
++// Win32 opens these names, with or without an extension, as devices instead of files
++static BOOL IsDosDeviceName(IN const WCHAR* name, IN size_t length)
++{
++    static const WCHAR* const devices[] = { L"CON", L"PRN", L"AUX", L"NUL", L"CONIN$", L"CONOUT$", L"CLOCK$" };
++
++    while (length > 0 && name[length - 1] == L' ')
++        length--;
++
++    for (size_t i = 0; i < ARRAYSIZE(devices); i++)
++    {
++        if (length == wcslen(devices[i]) && 0 == _wcsnicmp(name, devices[i], length))
++            return TRUE;
++    }
++
++    // COM1-COM9 and LPT1-LPT9
++    return length == 4 && name[3] >= L'1' && name[3] <= L'9' &&
++        (0 == _wcsnicmp(name, L"COM", 3) || 0 == _wcsnicmp(name, L"LPT", 3));
++}
++
++// checks every component of a path with backslashes as separators
++static BOOL ContainsDosDeviceName(IN const WCHAR* path)
++{
++    while (*path)
++    {
++        const WCHAR* end = wcschr(path, L'\\');
++        size_t componentLength = end ? (size_t)(end - path) : wcslen(path);
++        size_t stemLength = 0;
++
++        // the extension does not matter
++        while (stemLength < componentLength && path[stemLength] != L'.')
++            stemLength++;
++
++        if (IsDosDeviceName(path, stemLength))
++            return TRUE;
++
++        path += componentLength;
++        if (*path == L'\\')
++            path++;
++    }
++
++    return FALSE;
++}
++
+ // if untrustedPathUtf8 is a link target, linkPath needs to be a sanitized path of the link file
+ // returns buffer that needs to be freed by the caller
+ // sends status and exits on any failure
+@@ -220,6 +263,12 @@ WCHAR* SanitizePath(IN const WCHAR* incomingDir, IN const char* untrustedPathUtf
+ 
+     LogDebug("untrusted path: '%s'", untrustedPath);
+ 
++    if (ContainsDosDeviceName(untrustedPath))
++    {
++        LogError("path contains a DOS device name");
++        SendStatusAndExit(EINVAL, untrustedPathUtf8);
++    }
++
+     if (linkPath && !PathIsRelative(untrustedPath))
+     {
+         LogError("link target is not relative, link path: %s", linkPath);
+-- 
+2.43.0
+

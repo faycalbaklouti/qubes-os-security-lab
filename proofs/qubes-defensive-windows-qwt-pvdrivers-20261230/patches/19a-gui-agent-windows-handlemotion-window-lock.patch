@@ -1,0 +1,44 @@
+From 8b34c625202694aff86ccb02c6b321bf2e8d52d9 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 12:12:29 +0000
+Subject: [PATCH] Hold the window list lock in HandleMotion()
+
+HandleMotion() walks the list of watched windows and reads the position
+of the window it finds, without g_csWatchedWindows. The other places
+that use the list, HandleConfigure() among them, hold the lock, because
+threads of the agent add and remove windows. A window that was removed
+between the lookup and the read made it read freed memory.
+
+Take the lock for the lookup and the read.
+---
+ gui-agent/vchan-handlers.c | 9 +++++++--
+ 1 file changed, 7 insertions(+), 2 deletions(-)
+
+diff --git a/gui-agent/vchan-handlers.c b/gui-agent/vchan-handlers.c
+index 726df64..565629d 100644
+--- a/gui-agent/vchan-handlers.c
++++ b/gui-agent/vchan-handlers.c
+@@ -328,13 +328,18 @@ static DWORD HandleMotion(IN HWND window)
+ 
+     if (window)
+     {
++        // the list of watched windows is changed by other threads
++        EnterCriticalSection(&g_csWatchedWindows);
+         const WINDOW_DATA* data = FindWindowByHandle(window);
+-        if (data)
++        BOOL found = data != NULL;
++        if (found)
+         {
+             x += data->X;
+             y += data->Y;
+         }
+-        else // edge case: window might have got destroyed before we received this message
++        LeaveCriticalSection(&g_csWatchedWindows);
++
++        if (!found) // edge case: window might have got destroyed before we received this message
+         {
+             RECT rect;
+             if (GetWindowRect(window, &rect))
+-- 
+2.43.0
+

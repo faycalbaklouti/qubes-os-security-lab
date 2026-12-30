@@ -1,0 +1,294 @@
+From 75d65fda03177488ad6c53617355219e1624a962 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 13:47:21 +0000
+Subject: [PATCH] xencontrol: keep the OVERLAPPED of a pending grant alive
+
+XcGnttabPermitForeignAccess2() and XcGnttabMapForeignPages() passed an
+OVERLAPPED on their stack to DeviceIoControl(). Both IOCTLs stay
+pending in xeniface until the memory is revoked or unmapped, and the
+system writes the status of the request into the OVERLAPPED when it
+completes. That was long after the function returned, so the write
+landed on whatever the stack held at that address then.
+
+Allocate the OVERLAPPED, with an event, for each request and keep it in
+a list of the context. XcGnttabRevokeForeignAccess() and
+XcGnttabUnmapForeignPages() wait for the event and free it once the
+driver has completed the request. CloseHandle() does not cancel the
+requests, so XcClose() calls CancelIoEx() first, waits for the event of
+each request and then frees it.
+---
+ src/xencontrol/xencontrol.c         | 128 ++++++++++++++++++++++++++--
+ src/xencontrol/xencontrol_private.h |  11 +++
+ 2 files changed, 133 insertions(+), 6 deletions(-)
+
+diff --git a/src/xencontrol/xencontrol.c b/src/xencontrol/xencontrol.c
+index a68dcf6..88ed7ab 100644
+--- a/src/xencontrol/xencontrol.c
++++ b/src/xencontrol/xencontrol.c
+@@ -83,6 +83,81 @@ XcSetLogLevel(
+     Xc->LogLevel = LogLevel;
+ }
+ 
++static PXENCONTROL_PENDING
++_PendingCreate(
++    void
++    )
++{
++    PXENCONTROL_PENDING Pending = malloc(sizeof(*Pending));
++
++    if (Pending == NULL)
++        return NULL;
++
++    ZeroMemory(Pending, sizeof(*Pending));
++
++    // the wait for the completion needs an event of its own, the handle is shared by all requests
++    Pending->Overlapped.hEvent = CreateEvent(NULL, TRUE, FALSE, NULL);
++    if (Pending->Overlapped.hEvent == NULL) {
++        free(Pending);
++        return NULL;
++    }
++
++    return Pending;
++}
++
++static void
++_PendingDestroy(
++    _In_ PXENCONTROL_PENDING    Pending
++    )
++{
++    CloseHandle(Pending->Overlapped.hEvent);
++    free(Pending);
++}
++
++// The request is pending in the driver, remember it until it completes.
++static void
++_PendingAdd(
++    _In_ PXENCONTROL_CONTEXT    Xc,
++    _In_ PXENCONTROL_PENDING    Pending,
++    _In_ PVOID                  Address
++    )
++{
++    Pending->Address = Address;
++
++    EnterCriticalSection(&Xc->PendingLock);
++    Pending->Next = Xc->Pending;
++    Xc->Pending = Pending;
++    LeaveCriticalSection(&Xc->PendingLock);
++}
++
++// The driver completed the request for Address. The system signals the event
++// after it wrote the result, so wait for it before the request is freed.
++static void
++_PendingComplete(
++    _In_ PXENCONTROL_CONTEXT    Xc,
++    _In_ PVOID                  Address
++    )
++{
++    PXENCONTROL_PENDING         *Link;
++    PXENCONTROL_PENDING         Pending = NULL;
++
++    EnterCriticalSection(&Xc->PendingLock);
++    for (Link = &Xc->Pending; *Link != NULL; Link = &(*Link)->Next) {
++        if ((*Link)->Address == Address) {
++            Pending = *Link;
++            *Link = Pending->Next;
++            break;
++        }
++    }
++    LeaveCriticalSection(&Xc->PendingLock);
++
++    if (Pending == NULL)
++        return;
++
++    WaitForSingleObject(Pending->Overlapped.hEvent, INFINITE);
++    _PendingDestroy(Pending);
++}
++
+ DWORD
+ XcOpen(
+     _In_ XENCONTROL_LOGGER                          *Logger,
+@@ -162,6 +237,9 @@ XcOpen(
+     _Log(Logger, XLL_INFO, Context->LogLevel, __FUNCTION__,
+          L"XenIface handle: %p", Context->XenIface);
+ 
++    InitializeCriticalSection(&Context->PendingLock);
++    Context->Pending = NULL;
++
+     *Xc = Context;
+      Status = ERROR_SUCCESS;
+ 
+@@ -184,7 +262,21 @@ XcClose(
+     _In_ PXENCONTROL_CONTEXT    Xc
+     )
+ {
++    PXENCONTROL_PENDING         Pending;
++
++    // closing the handle does not cancel the requests that are still pending
++    CancelIoEx(Xc->XenIface, NULL);
+     CloseHandle(Xc->XenIface);
++
++    // a cancelled request completes later, and the system writes its result until it signals the event
++    while ((Pending = Xc->Pending) != NULL) {
++        Xc->Pending = Pending->Next;
++
++        WaitForSingleObject(Pending->Overlapped.hEvent, INFINITE);
++        _PendingDestroy(Pending);
++    }
++
++    DeleteCriticalSection(&Xc->PendingLock);
+     free(Xc);
+ }
+ 
+@@ -403,7 +495,7 @@ XcGnttabPermitForeignAccess2(
+     XENIFACE_GNTTAB_PERMIT_FOREIGN_ACCESS_IN_V2     In;
+     XENIFACE_GNTTAB_PERMIT_FOREIGN_ACCESS_OUT_V2    *Out;
+     DWORD                                           Returned, Size;
+-    OVERLAPPED                                      Overlapped;
++    PXENCONTROL_PENDING                             Pending = NULL;
+     BOOL                                            Success;
+     DWORD                                           Status;
+ 
+@@ -421,16 +513,19 @@ XcGnttabPermitForeignAccess2(
+     if (!Out)
+         goto end;
+ 
++    Pending = _PendingCreate();
++    if (!Pending)
++        goto end;
++
+     Log(XLL_DEBUG, L"RemoteDomain: %d, Address %p, NumberPages: %lu, NotifyOffset: 0x%x, NotifyPort: %lu, Flags: 0x%x",
+         RemoteDomain, Address, NumberPages, NotifyOffset, NotifyPort, Flags);
+ 
+-    ZeroMemory(&Overlapped, sizeof(Overlapped));
+     Success = DeviceIoControl(Xc->XenIface,
+                               IOCTL_XENIFACE_GNTTAB_PERMIT_FOREIGN_ACCESS_V2,
+                               &In, sizeof(In),
+                               Out, Size,
+                               &Returned,
+-                              &Overlapped);
++                              &Pending->Overlapped);
+ 
+     // this IOCTL is expected to be pending on success
+     if (!Success) {
+@@ -446,6 +541,10 @@ XcGnttabPermitForeignAccess2(
+         goto end;
+     }
+ 
++    // the request completes when the memory is revoked
++    _PendingAdd(Xc, Pending, Out->Address);
++    Pending = NULL;
++
+     *SharedAddress = Out->Address;
+     memcpy(References, &Out->References, NumberPages * sizeof(ULONG));
+     Log(XLL_DEBUG, L"Address: %p", Out->Address);
+@@ -455,6 +554,9 @@ XcGnttabPermitForeignAccess2(
+ #endif
+ 
+ end:
++    if (Pending)
++        _PendingDestroy(Pending);
++
+     free(Out);
+     return Status;
+ }
+@@ -483,6 +585,8 @@ XcGnttabRevokeForeignAccess(
+     if (!Success) {
+         Status = GetLastError();
+         Log(XLL_ERROR, L"IOCTL_XENIFACE_GNTTAB_REVOKE_FOREIGN_ACCESS_V2 failed: 0x%x", Status);
++    } else {
++        _PendingComplete(Xc, Address);
+     }
+ 
+     return Status;
+@@ -504,7 +608,7 @@ XcGnttabMapForeignPages(
+     XENIFACE_GNTTAB_MAP_FOREIGN_PAGES_IN_V2     *In;
+     XENIFACE_GNTTAB_MAP_FOREIGN_PAGES_OUT_V2    Out;
+     DWORD                                       Returned, Size;
+-    OVERLAPPED                                  Overlapped;
++    PXENCONTROL_PENDING                         Pending = NULL;
+     BOOL                                        Success;
+     DWORD                                       Status = ERROR_OUTOFMEMORY;
+ 
+@@ -513,6 +617,10 @@ XcGnttabMapForeignPages(
+     if (!In)
+         goto end;
+ 
++    Pending = _PendingCreate();
++    if (!Pending)
++        goto end;
++
+     In->RemoteDomain = RemoteDomain;
+     In->NumberPages = NumberPages;
+     In->NotifyOffset = NotifyOffset;
+@@ -528,13 +636,12 @@ XcGnttabMapForeignPages(
+         Log(XLL_DEBUG, L"Grant ref[%lu]: %lu", i, References[i]);
+ #endif
+ 
+-    ZeroMemory(&Overlapped, sizeof(Overlapped));
+     Success = DeviceIoControl(Xc->XenIface,
+                               IOCTL_XENIFACE_GNTTAB_MAP_FOREIGN_PAGES_V2,
+                               In, Size,
+                               &Out, sizeof(Out),
+                               &Returned,
+-                              &Overlapped);
++                              &Pending->Overlapped);
+ 
+     // this IOCTL is expected to be pending on success
+     if (!Success) {
+@@ -550,11 +657,18 @@ XcGnttabMapForeignPages(
+         goto end;
+     }
+ 
++    // the request completes when the memory is unmapped
++    _PendingAdd(Xc, Pending, Out.Address);
++    Pending = NULL;
++
+     *Address = Out.Address;
+ 
+     Log(XLL_DEBUG, L"Address: %p", *Address);
+ 
+ end:
++    if (Pending)
++        _PendingDestroy(Pending);
++
+     free(In);
+     return Status;
+ }
+@@ -584,6 +698,8 @@ XcGnttabUnmapForeignPages(
+     if (!Success) {
+         Status = GetLastError();
+         Log(XLL_ERROR, L"IOCTL_XENIFACE_GNTTAB_UNMAP_FOREIGN_PAGES_V2 failed: 0x%x", Status);
++    } else {
++        _PendingComplete(Xc, Address);
+     }
+ 
+     return Status;
+diff --git a/src/xencontrol/xencontrol_private.h b/src/xencontrol/xencontrol_private.h
+index 8a0076a..c935fcb 100644
+--- a/src/xencontrol/xencontrol_private.h
++++ b/src/xencontrol/xencontrol_private.h
+@@ -7,10 +7,21 @@
+ #define Log(level, format, ...) \
+         _Log(Xc->Logger, level, Xc->LogLevel, __FUNCTION__, format, __VA_ARGS__)
+ 
++// A grant or map request stays pending in the driver until the memory is
++// revoked or unmapped, and the system writes the result into the OVERLAPPED
++// of the request when it completes. This keeps the OVERLAPPED alive until then.
++typedef struct _XENCONTROL_PENDING {
++    struct _XENCONTROL_PENDING *Next;
++    PVOID Address;
++    OVERLAPPED Overlapped;
++} XENCONTROL_PENDING, *PXENCONTROL_PENDING;
++
+ typedef struct _XENCONTROL_CONTEXT {
+     HANDLE XenIface;
+     XENCONTROL_LOGGER *Logger;
+     XENCONTROL_LOG_LEVEL LogLevel;
++    CRITICAL_SECTION PendingLock;
++    PXENCONTROL_PENDING Pending;
+ } XENCONTROL_CONTEXT, *PXENCONTROL_CONTEXT;
+ 
+ #endif // _XENCONTROL_PRIVATE_H_
+-- 
+2.43.0
+

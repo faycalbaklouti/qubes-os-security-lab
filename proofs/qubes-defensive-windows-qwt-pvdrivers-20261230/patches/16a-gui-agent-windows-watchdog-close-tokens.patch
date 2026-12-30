@@ -1,0 +1,79 @@
+From 106c42713ac62767ce5f9fdfe9fce76f1f2244ae Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 12:11:50 +0000
+Subject: [PATCH] Close the tokens that StartTargetProcess() opens
+
+The function opens the token of the watchdog and duplicates it, and
+closed neither. The watchdog calls it every second while the agent is
+not running, so each start leaked its tokens.
+
+Close both on every path.
+---
+ watchdog/watchdog.c | 22 ++++++++++++++++------
+ 1 file changed, 16 insertions(+), 6 deletions(-)
+
+diff --git a/watchdog/watchdog.c b/watchdog/watchdog.c
+index 295d16b..c99d067 100644
+--- a/watchdog/watchdog.c
++++ b/watchdog/watchdog.c
+@@ -88,11 +88,12 @@ DWORD StartTargetProcess(IN WCHAR *exePath) // non-const because it can be modif
+ {
+     PROCESS_INFORMATION pi;
+     STARTUPINFO si;
+-    HANDLE newToken;
++    HANDLE newToken = NULL;
+     DWORD currenttSessionId, consoleSessionId;
+     DWORD size;
+-    HANDLE currentToken;
++    HANDLE currentToken = NULL;
+     HANDLE currentProcess = GetCurrentProcess();
++    DWORD status = ERROR_SUCCESS;
+ 
+     consoleSessionId = WTSGetActiveConsoleSessionId();
+     if (consoleSessionId == 0xFFFFFFFF) // disconnected or changing
+@@ -111,7 +112,8 @@ DWORD StartTargetProcess(IN WCHAR *exePath) // non-const because it can be modif
+     // We need to create a primary token for CreateProcessAsUser.
+     if (!DuplicateTokenEx(currentToken, TOKEN_ALL_ACCESS, NULL, SecurityImpersonation, TokenPrimary, &newToken))
+     {
+-        return win_perror("DuplicateTokenEx");
++        status = win_perror("DuplicateTokenEx");
++        goto cleanup;
+     }
+     CloseHandle(currentProcess);
+ 
+@@ -119,7 +121,8 @@ DWORD StartTargetProcess(IN WCHAR *exePath) // non-const because it can be modif
+     // This requires SeTcbPrivilege, but we're running as SYSTEM and have it.
+     if (!SetTokenInformation(newToken, TokenSessionId, &consoleSessionId, sizeof(consoleSessionId)))
+     {
+-        return win_perror("SetTokenInformation(TokenSessionId)");
++        status = win_perror("SetTokenInformation(TokenSessionId)");
++        goto cleanup;
+     }
+ 
+     LogInfo("Running process '%s' in session %d", exePath, consoleSessionId);
+@@ -132,13 +135,20 @@ DWORD StartTargetProcess(IN WCHAR *exePath) // non-const because it can be modif
+     // The path has spaces, so without an application name CreateProcess would also try C:\Program.exe first.
+     if (!CreateProcessAsUser(newToken, exePath, NULL, NULL, NULL, FALSE, 0, NULL, NULL, &si, &pi))
+     {
+-        return win_perror("CreateProcessAsUser");
++        status = win_perror("CreateProcessAsUser");
++        goto cleanup;
+     }
+ 
+     CloseHandle(pi.hProcess);
+     CloseHandle(pi.hThread);
+ 
+-    return ERROR_SUCCESS;
++cleanup:
++    if (newToken)
++        CloseHandle(newToken);
++    if (currentToken)
++        CloseHandle(currentToken);
++
++    return status;
+ }
+ 
+ // Restarts gui agent in active session if it's dead for too long.
+-- 
+2.43.0
+
