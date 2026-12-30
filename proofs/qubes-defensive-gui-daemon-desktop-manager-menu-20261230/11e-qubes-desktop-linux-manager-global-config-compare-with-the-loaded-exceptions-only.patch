@@ -1,0 +1,31 @@
+From fd80e6c0847890f463ee4b3506d9957a50bf375d Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 12:09:09 +0000
+Subject: [PATCH] global config: compare with the loaded exceptions only
+
+UpdateProxy.is_changed() compared the exception rules with the loaded
+rules minus the last two, which are the rules for Whonix and for
+templates. Without Whonix there is only one such rule, so a policy with
+one exception rule was reported as changed right after loading.
+
+Compare with the loaded rules that are not those two.
+---
+ qubes_config/global_config/updates_handler.py | 5 ++++-
+ 1 file changed, 4 insertions(+), 1 deletion(-)
+
+diff --git a/qubes_config/global_config/updates_handler.py b/qubes_config/global_config/updates_handler.py
+index 64678b4..98afd54 100644
+--- a/qubes_config/global_config/updates_handler.py
++++ b/qubes_config/global_config/updates_handler.py
+@@ -593,7 +593,10 @@ class UpdateProxy:
+             return True
+         if self.whonix_updatevm_model.is_changed():
+             return True
+-        if [rule.raw_rule for rule in self.current_exception_rules] != self.rules[:-2]:
++        loaded_exceptions = [r for r in self.rules if not self._rule_filter(r)]
++        if [rule.raw_rule for rule in self.current_exception_rules] != (
++            loaded_exceptions
++        ):
+             return True
+         return False
+ 

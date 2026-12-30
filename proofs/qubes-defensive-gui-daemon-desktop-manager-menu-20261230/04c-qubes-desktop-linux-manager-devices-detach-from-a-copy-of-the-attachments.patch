@@ -1,0 +1,43 @@
+From fa9f671278d6e272c9853d7c81224d43949bacaa Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 11:57:51 +0000
+Subject: [PATCH] devices: detach from a copy of the attachments
+
+Detaching a device removes the qube from the set of attachments when
+the device-detach event arrives. "Detach and attach to other qube" and
+Device.detach_from_all() looped over that set, so the next step of the
+loop failed with "Set changed size during iteration". The new qube then
+never got the device.
+
+Loop over a copy of the set.
+---
+ qui/devices/actionable_widgets.py | 2 +-
+ qui/devices/backend.py            | 2 +-
+ 2 files changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/qui/devices/actionable_widgets.py b/qui/devices/actionable_widgets.py
+index 086d85e..9863b59 100644
+--- a/qui/devices/actionable_widgets.py
++++ b/qui/devices/actionable_widgets.py
+@@ -321,7 +321,7 @@ class DetachAndAttachWidget(ActionableWidget, VMWithIcon):
+         self.device = device
+ 
+     async def widget_action(self, *_args):
+-        for vm in self.device.attachments:
++        for vm in list(self.device.attachments):
+             await asyncio.to_thread(self.device.detach_from_vm, vm, True)
+         await asyncio.to_thread(self.device.attach_to_vm, self.vm)
+ 
+diff --git a/qui/devices/backend.py b/qui/devices/backend.py
+index 57f744b..6dae06b 100644
+--- a/qui/devices/backend.py
++++ b/qui/devices/backend.py
+@@ -429,7 +429,7 @@ class Device:
+         """
+         if not exceptions:
+             exceptions = []
+-        for vm in self.attachments:
++        for vm in list(self.attachments):
+             if vm not in exceptions:
+                 self.detach_from_vm(vm, with_aux_devices)
+ 

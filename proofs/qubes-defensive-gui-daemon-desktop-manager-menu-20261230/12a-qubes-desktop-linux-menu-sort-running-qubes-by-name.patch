@@ -1,0 +1,45 @@
+From 0eb014df508d024682c3828a1247de1de5540e00 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 12:13:25 +0000
+Subject: [PATCH] Sort running qubes by name
+
+AppPage._sort_vms() built the sort key of a running qube as "0" and the
+key of any other qube as "1" followed by its name, because "+" binds
+tighter than the conditional expression. All running qubes had the same
+key and kept an arbitrary order. The function also returned a bool,
+while a Gtk.ListBoxSortFunc must return a negative number, zero or a
+positive number, so no qube ever sorted before another.
+
+Put the prefix and the name together, and return -1, 0 or 1.
+---
+ qubes_menu/application_page.py | 16 +++++++---------
+ 1 file changed, 7 insertions(+), 9 deletions(-)
+
+diff --git a/qubes_menu/application_page.py b/qubes_menu/application_page.py
+index 7c683f7..ae040e4 100644
+--- a/qubes_menu/application_page.py
++++ b/qubes_menu/application_page.py
+@@ -239,16 +239,14 @@ class AppPage(MenuPage):
+         other_sort_name = other_entry.sort_order
+         if self.sort_running:
+             my_sort_name = (
+-                "0"
+-                if (vmentry.vm_entry.power_state == "Running")
+-                else "1" + my_sort_name
+-            )
++                "0" if (vmentry.vm_entry.power_state == "Running") else "1"
++            ) + my_sort_name
+             other_sort_name = (
+-                "0"
+-                if (other_entry.vm_entry.power_state == "Running")
+-                else "1" + other_sort_name
+-            )
+-        return my_sort_name > other_sort_name
++                "0" if (other_entry.vm_entry.power_state == "Running") else "1"
++            ) + other_sort_name
++        return (my_sort_name > other_sort_name) - (
++            my_sort_name < other_sort_name
++        )
+ 
+     def set_sorting_order(self, sort_running: bool = False):
+         self.sort_running = sort_running

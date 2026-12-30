@@ -1,0 +1,46 @@
+From 990d8857eba2718b40b7f9c673304ec714aedec8 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 11:59:51 +0000
+Subject: [PATCH] devices: test the internal feature changing
+
+Set and delete the feature on a qube and check the attach targets.
+---
+ qui/tests/test_devices_tray_state.py | 28 ++++++++++++++++++++++++++++
+ 1 file changed, 28 insertions(+)
+
+diff --git a/qui/tests/test_devices_tray_state.py b/qui/tests/test_devices_tray_state.py
+index 22b2113..a1e2028 100644
+--- a/qui/tests/test_devices_tray_state.py
++++ b/qui/tests/test_devices_tray_state.py
+@@ -75,3 +75,31 @@ def test_devices_of_two_classes_added_together_get_their_attachments(tray):
+ 
+     for device in tray.devices.values():
+         assert len(device.attachments) == 1
++
++
++def test_qube_marked_internal_leaves_the_attach_targets(tray):
++    qube = mock.MagicMock()
++    qube.name = "work"
++    wrapped = backend.VM(qube)
++    tray.vms.add(wrapped)
++    tray.dispvm_templates.add(wrapped)
++
++    tray.update_internal_feature(qube, "domain-feature-set:internal", "internal", "1")
++
++    assert wrapped not in tray.vms
++    assert wrapped not in tray.dispvm_templates
++
++
++def test_qube_no_longer_internal_joins_the_attach_targets(tray):
++    qube = mock.MagicMock()
++    qube.name = "work"
++    qube.klass = "DispVM"
++    qube.template_for_dispvms = True
++    wrapped = backend.VM(qube)
++
++    tray.update_internal_feature(
++        qube, "domain-feature-delete:internal", "internal", None, "1"
++    )
++
++    assert wrapped in tray.vms
++    assert wrapped in tray.dispvm_templates

@@ -1,0 +1,77 @@
+From db725a7b78edd41e05493c6c0a1fdae6e46a2a63 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 12:03:01 +0000
+Subject: [PATCH] devices: test devices that go with a missing microphone
+
+Add a device that a qube links to the microphone, remove one, and delete
+the link, all without a microphone among the devices.
+---
+ qui/tests/test_devices_tray_state.py | 58 ++++++++++++++++++++++++++++
+ 1 file changed, 58 insertions(+)
+
+diff --git a/qui/tests/test_devices_tray_state.py b/qui/tests/test_devices_tray_state.py
+index a1e2028..5ea3897 100644
+--- a/qui/tests/test_devices_tray_state.py
++++ b/qui/tests/test_devices_tray_state.py
+@@ -103,3 +103,61 @@ def test_qube_no_longer_internal_joins_the_attach_targets(tray):
+ 
+     assert wrapped in tray.vms
+     assert wrapped in tray.dispvm_templates
++
++
++def make_usb_device(devclass="usb", port="2-1"):
++    device = mock.MagicMock()
++    device.devclass = devclass
++    device.port = port
++    device.port_id = port
++    device.device_id = "0000:0000::u030000"
++    device.description = "Test device"
++    device.interfaces = []
++    device.parent_device = None
++    device.backend_domain = mock.MagicMock()
++    device.backend_domain.name = "sys-usb"
++    device.backend_domain.__str__.return_value = "sys-usb"
++    return device
++
++
++def test_device_added_linked_to_a_missing_microphone(tray):
++    """The qube lists the device as one that goes with the microphone, but
++    the microphone is not among the devices."""
++    device = make_usb_device()
++    dev_id = backend.Device.id_from_device(device)
++    qube = mock.MagicMock()
++    qube.features = {backend.FEATURE_ATTACH_WITH_MIC: dev_id}
++    tray.emit_notification = mock.Mock()
++    tray._update_queue = mock.Mock()
++
++    tray.device_added(qube, "device-added:usb", device)
++
++    assert dev_id in tray.devices
++    assert not tray.devices[dev_id].devices_to_attach_with_me
++
++
++def test_device_removed_without_a_microphone(tray):
++    device = make_usb_device()
++    dev_id = backend.Device.id_from_device(device)
++    tray.devices[dev_id] = backend.Device(device, tray)
++    tray.emit_notification = mock.Mock()
++
++    tray.device_removed(device.backend_domain, "device-removed:usb", "2-1")
++
++    assert dev_id not in tray.devices
++
++
++def test_microphone_link_removed_without_a_microphone(tray):
++    device = make_usb_device()
++    dev_id = backend.Device.id_from_device(device)
++    tray.devices[dev_id] = backend.Device(device, tray)
++
++    tray.update_single_feature(
++        mock.Mock(),
++        "domain-feature-delete:" + backend.FEATURE_ATTACH_WITH_MIC,
++        backend.FEATURE_ATTACH_WITH_MIC,
++        None,
++        dev_id,
++    )
++
++    assert not tray.devices[dev_id].devices_to_attach_with_me

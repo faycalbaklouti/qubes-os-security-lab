@@ -1,0 +1,32 @@
+From c6c10f2f1d07122edd1fa39d84cc846729142be3 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 12:10:02 +0000
+Subject: [PATCH] global config: reload the update proxy settings after saving
+
+UpdateProxy.save() read the saved policy back, threw the rules away and
+kept the widgets of the exception list, which hold the rules from before
+saving. The rows and the two selectors were not compared with what was
+saved, so global config reported unsaved update proxy settings right
+after saving them.
+
+Load the saved rules again, as reset() does.
+---
+ qubes_config/global_config/updates_handler.py | 5 +----
+ 1 file changed, 1 insertion(+), 4 deletions(-)
+
+diff --git a/qubes_config/global_config/updates_handler.py b/qubes_config/global_config/updates_handler.py
+index 98afd54..589d672 100644
+--- a/qubes_config/global_config/updates_handler.py
++++ b/qubes_config/global_config/updates_handler.py
+@@ -655,10 +655,7 @@ class UpdateProxy:
+         self.policy_manager.save_rules(
+             self.policy_file_name, raw_rules, self.current_token
+         )
+-        _r, self.current_token = self.policy_manager.get_rules_from_filename(
+-            self.policy_file_name, ""
+-        )
+-        self.rules = self.current_exception_rules
++        self.load_rules()
+ 
+         for vm in self.qapp.domains:
+             if "service.qubes-updates-proxy" in vm.features:

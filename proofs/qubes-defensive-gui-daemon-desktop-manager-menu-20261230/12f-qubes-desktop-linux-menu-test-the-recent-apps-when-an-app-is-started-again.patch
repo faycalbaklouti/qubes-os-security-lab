@@ -1,0 +1,66 @@
+From 4d8f58a6c483812f0c3272f337b4f5201d3e1de7 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 12:14:37 +0000
+Subject: [PATCH] Test the recent apps when an app is started again
+
+---
+ qubes_menu/tests/test_recent_apps.py | 50 ++++++++++++++++++++++++++++
+ 1 file changed, 50 insertions(+)
+ create mode 100644 qubes_menu/tests/test_recent_apps.py
+
+diff --git a/qubes_menu/tests/test_recent_apps.py b/qubes_menu/tests/test_recent_apps.py
+new file mode 100644
+index 0000000..9dbc6c5
+--- /dev/null
++++ b/qubes_menu/tests/test_recent_apps.py
+@@ -0,0 +1,50 @@
++# -*- encoding: utf8 -*-
++#
++# The Qubes OS Project, http://www.qubes-os.org
++#
++# This program is free software; you can redistribute it and/or modify
++# it under the terms of the GNU Lesser General Public License as published by
++# the Free Software Foundation; either version 2.1 of the License, or
++# (at your option) any later version.
++#
++# This program is distributed in the hope that it will be useful,
++# but WITHOUT ANY WARRANTY; without even the implied warranty of
++# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++# GNU Lesser General Public License for more details.
++#
++# You should have received a copy of the GNU Lesser General Public License along
++# with this program; if not, see <http://www.gnu.org/licenses/>.
++"""Tests for the list of recently started apps"""
++
++from unittest import mock
++
++from qubesadmin.tests.mock_app import MockDispatcher
++
++from ..desktop_file_manager import DesktopFileManager
++from ..search_page import SearchPage
++from ..vm_manager import VMManager
++
++
++def test_recent_app_started_again_is_kept(
++    test_desktop_file_path, test_qapp, test_builder
++):
++    vm_manager = VMManager(test_qapp, MockDispatcher(test_qapp))
++    with mock.patch.object(
++        DesktopFileManager, "desktop_dirs", [test_desktop_file_path]
++    ):
++        desktop_file_manager = DesktopFileManager(test_qapp)
++    search_page = SearchPage(vm_manager, test_builder, desktop_file_manager)
++    manager = search_page.recent_apps_manager
++    manager.APPS_TO_KEEP = 2
++
++    for app in ("test1", "test2", "test1", "test3"):
++        manager.add_new_recent_app(None, app + ".desktop")
++
++    shown = [
++        row.app_info.entry_name
++        for row in search_page.recent_app_list.get_children()
++    ]
++    remembered = [app.app_info.entry_name for app in manager.recent_apps]
++    assert shown == ["test3.desktop", "test1.desktop"]
++    assert set(remembered) == set(shown)
++    assert len(remembered) == len(shown)

@@ -1,0 +1,41 @@
+From 28883d46fffe8fa4695f266c11edc96fd0229cd1 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 12:08:20 +0000
+Subject: [PATCH] global config: test saving values that qmemman.conf lacks
+
+---
+ qubes_config/tests/test_memory_settings.py | 25 ++++++++++++++++++++++
+ 1 file changed, 25 insertions(+)
+ create mode 100644 qubes_config/tests/test_memory_settings.py
+
+diff --git a/qubes_config/tests/test_memory_settings.py b/qubes_config/tests/test_memory_settings.py
+new file mode 100644
+index 0000000..ebd3b3a
+--- /dev/null
++++ b/qubes_config/tests/test_memory_settings.py
+@@ -0,0 +1,25 @@
++"""Tests for saving the memory settings to the qmemman configuration."""
++
++from configparser import ConfigParser
++
++from ..global_config.basics_handler import QMemManHelper
++
++
++def test_save_values_missing_from_the_global_section(tmp_path):
++    config = tmp_path / "qmemman.conf"
++    config.write_text("""# The only section in this file
++[global]
++# vm-min-mem = 200MiB
++
++cache-margin-factor = 1.3
++""")
++    helper = QMemManHelper()
++    helper.QMEMMAN_CONFIG_PATH = str(config)
++
++    helper.save_values({"vm-min-mem": 300, "dom0-mem-boost": 400})
++
++    parser = ConfigParser()
++    parser.read(config)
++    assert parser["global"]["vm-min-mem"] == "300MiB"
++    assert parser["global"]["dom0-mem-boost"] == "400MiB"
++    assert helper.get_values() == {"vm-min-mem": 300, "dom0-mem-boost": 400}

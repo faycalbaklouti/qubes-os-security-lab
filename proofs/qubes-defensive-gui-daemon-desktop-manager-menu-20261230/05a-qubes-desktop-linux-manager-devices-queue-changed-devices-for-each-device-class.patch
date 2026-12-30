@@ -1,0 +1,53 @@
+From b2bb05a70cc6893d714c0a264b3d9678b5cc6ede Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 11:58:57 +0000
+Subject: [PATCH] devices: queue changed devices for each device class
+
+A USB drive is announced as a usb and as a block device within the same
+0.3 seconds. The task for the first class took the devices of both
+classes from the shared queue and looked only at its own class, so the
+task for the second class found nothing. The device of the second class
+then showed no attachment or assignment.
+
+Keep one queue for each device class.
+---
+ qui/devices/device_widget.py | 12 ++++++------
+ 1 file changed, 6 insertions(+), 6 deletions(-)
+
+diff --git a/qui/devices/device_widget.py b/qui/devices/device_widget.py
+index efc09f2..ed71553 100644
+--- a/qui/devices/device_widget.py
++++ b/qui/devices/device_widget.py
+@@ -114,7 +114,7 @@ class DevicesTray(Gtk.Application):
+         self.cameras_to_hide = []
+         self.active_usbvms: Set[backend.VM] = set()
+         self.dormant_usbvms: Set[backend.VM] = set()
+-        self.dev_update_queue: Set = set()
++        self.dev_update_queue: Dict[str, Set] = {}
+         self.vm_update_queue: Set = set()
+         self.dev_types: List[str] = []
+ 
+@@ -226,18 +226,18 @@ class DevicesTray(Gtk.Application):
+         if vm not in self.vm_update_queue:
+             self.vm_update_queue.add(vm)
+             asyncio.create_task(self.update_parents(vm))
+-        if device not in self.dev_update_queue:
+-            self.dev_update_queue.add(device)
++        queue = self.dev_update_queue.setdefault(device_class, set())
++        if device not in queue:
++            queue.add(device)
+             asyncio.create_task(self.update_assignments(device_class))
+ 
+     async def update_assignments(self, dev_class):
+         """Scan vm list for new assignments"""
+         await asyncio.sleep(0.3)
+ 
+-        if not self.dev_update_queue:
++        devs = self.dev_update_queue.pop(dev_class, None)
++        if not devs:
+             return
+-        devs = self.dev_update_queue.copy()
+-        self.dev_update_queue.clear()
+ 
+         for domain in self.qapp.domains:
+             try:

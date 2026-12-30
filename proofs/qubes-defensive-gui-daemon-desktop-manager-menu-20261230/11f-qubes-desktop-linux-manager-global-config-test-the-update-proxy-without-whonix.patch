@@ -1,0 +1,45 @@
+From cedec70972f1d7148cccd6fe84731b927a7873cf Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 12:09:10 +0000
+Subject: [PATCH] global config: test the update proxy without Whonix
+
+---
+ qubes_config/tests/test_update_proxy_state.py | 29 +++++++++++++++++++
+ 1 file changed, 29 insertions(+)
+ create mode 100644 qubes_config/tests/test_update_proxy_state.py
+
+diff --git a/qubes_config/tests/test_update_proxy_state.py b/qubes_config/tests/test_update_proxy_state.py
+new file mode 100644
+index 0000000..1000075
+--- /dev/null
++++ b/qubes_config/tests/test_update_proxy_state.py
+@@ -0,0 +1,29 @@
++"""Tests for the update proxy settings of global config."""
++
++# pylint: disable=redefined-outer-name
++
++from unittest.mock import patch
++
++import pytest
++
++from ..global_config.updates_handler import UpdateProxy
++
++POLICY = """
++Proxy * fedora-36 @default allow target=sys-net
++Proxy * @type:TemplateVM @default allow target=sys-firewall
++"""
++
++
++@pytest.fixture
++def handler(real_builder, test_qapp, test_policy_manager):
++    test_policy_manager.policy_client.policy_replace("proxy-file", POLICY)
++    return UpdateProxy(
++        real_builder, test_qapp, test_policy_manager, "proxy-file", "Proxy"
++    )
++
++
++def test_exception_without_whonix_is_not_a_change(handler):
++    """Without Whonix the policy ends with one rule for the update proxy."""
++    assert not handler.has_whonix
++    assert len(handler.current_exception_rules) == 1
++    assert not handler.is_changed()

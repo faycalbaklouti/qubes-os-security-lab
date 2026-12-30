@@ -1,0 +1,117 @@
+From ccf9a09eff5d772a63966ce796b80400152a464f Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 11:53:15 +0000
+Subject: [PATCH] gui-daemon: test the window map of icon-receiver
+
+Load the script with stubs for xcffib and the image converter, and
+destroy a window whose remote ID was reused by a newer one.
+---
+ qubesguidaemon/tests/test_icon_receiver.py | 99 ++++++++++++++++++++++
+ 1 file changed, 99 insertions(+)
+ create mode 100644 qubesguidaemon/tests/test_icon_receiver.py
+
+diff --git a/qubesguidaemon/tests/test_icon_receiver.py b/qubesguidaemon/tests/test_icon_receiver.py
+new file mode 100644
+index 0000000..76393ee
+--- /dev/null
++++ b/qubesguidaemon/tests/test_icon_receiver.py
+@@ -0,0 +1,99 @@
++# -*- encoding: utf-8 -*-
++#
++# The Qubes OS Project, http://www.qubes-os.org
++#
++# This program is free software; you can redistribute it and/or modify
++# it under the terms of the GNU General Public License as published by
++# the Free Software Foundation; either version 2 of the License, or
++# (at your option) any later version.
++#
++# This program is distributed in the hope that it will be useful,
++# but WITHOUT ANY WARRANTY; without even the implied warranty of
++# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++# GNU General Public License for more details.
++#
++# You should have received a copy of the GNU General Public License along
++# with this program; if not, see <http://www.gnu.org/licenses/>.
++
++"""Tests for the window mapping of icon-receiver"""
++
++import importlib.machinery
++import importlib.util
++import os
++import sys
++import unittest
++from unittest import mock
++
++ICON_RECEIVER = os.path.join(
++    os.path.dirname(os.path.abspath(__file__)),
++    "..",
++    "..",
++    "window-icon-updater",
++    "icon-receiver",
++)
++
++
++class DestroyNotifyEvent:
++    def __init__(self, window):
++        self.window = window
++
++
++def load_icon_receiver():
++    """Import the script with stubs for what only dom0 has installed"""
++    xproto = mock.Mock(DestroyNotifyEvent=DestroyNotifyEvent)
++    xproto.CreateNotifyEvent = xproto.MapNotifyEvent = type("Event", (), {})
++    xproto.PropertyNotifyEvent = type("PropertyEvent", (), {})
++    modules = {
++        "numpy": mock.Mock(),
++        "qubesimgconverter": mock.Mock(),
++        "xcffib": mock.Mock(xproto=xproto),
++        "xcffib.xproto": xproto,
++    }
++    loader = importlib.machinery.SourceFileLoader(
++        "icon_receiver", ICON_RECEIVER
++    )
++    spec = importlib.util.spec_from_loader("icon_receiver", loader)
++    module = importlib.util.module_from_spec(spec)
++    with mock.patch.dict(sys.modules, modules):
++        loader.exec_module(module)
++    return module
++
++
++@unittest.skipUnless(os.path.exists(ICON_RECEIVER), "needs the source tree")
++class TestWindowMapping(unittest.TestCase):
++    @classmethod
++    def setUpClass(cls):
++        cls.icon_receiver = load_icon_receiver()
++
++    def setUp(self):
++        self.receiver = self.icon_receiver.IconReceiver.__new__(
++            self.icon_receiver.IconReceiver
++        )
++        self.receiver.icon_cache = {}
++        self.receiver.remote2local_window_map = {}
++        self.receiver.local2remote_window_map = {}
++
++    def destroy(self, window):
++        events = iter([DestroyNotifyEvent(window)])
++        self.receiver.conn = mock.Mock()
++        self.receiver.conn.poll_for_event = lambda: next(events, None)
++        self.receiver.handle_pending_events()
++
++    def test_000_destroyed_window_is_forgotten(self):
++        self.receiver.remote2local_window_map[("work", 5)] = 100
++        self.receiver.local2remote_window_map[100] = ("work", 5)
++        self.destroy(100)
++        self.assertEqual(self.receiver.remote2local_window_map, {})
++        self.assertEqual(self.receiver.local2remote_window_map, {})
++
++    def test_001_reused_remote_id_keeps_the_newer_window(self):
++        self.receiver.remote2local_window_map[("work", 5)] = 101
++        self.receiver.local2remote_window_map[100] = ("work", 5)
++        self.receiver.local2remote_window_map[101] = ("work", 5)
++        self.destroy(100)
++        self.assertEqual(
++            self.receiver.remote2local_window_map, {("work", 5): 101}
++        )
++        self.assertEqual(
++            self.receiver.local2remote_window_map, {101: ("work", 5)}
++        )

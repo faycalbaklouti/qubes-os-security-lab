@@ -1,0 +1,49 @@
+From 046900c5a39b8da1d3ef95af884b15736b2a9a17 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 12:03:45 +0000
+Subject: [PATCH] qui-domains: test the paused notification with halted qubes
+
+Pause every running qube while others stay halted.
+---
+ qui/tests/test_domains_pause.py | 32 ++++++++++++++++++++++++++++++++
+ 1 file changed, 32 insertions(+)
+ create mode 100644 qui/tests/test_domains_pause.py
+
+diff --git a/qui/tests/test_domains_pause.py b/qui/tests/test_domains_pause.py
+new file mode 100644
+index 0000000..e484f8c
+--- /dev/null
++++ b/qui/tests/test_domains_pause.py
+@@ -0,0 +1,32 @@
++"""Domains widget tests for the paused notification and the tooltip timer."""
++
++from unittest import mock
++
++import qui.tray.domains as domains_widget
++
++
++def make_qube(klass="AppVM", running=True, paused=False):
++    qube = mock.Mock(klass=klass, is_preload=False)
++    qube.name = klass + str(running) + str(paused)
++    qube.is_running.return_value = running
++    qube.is_paused.return_value = paused
++    return qube
++
++
++def all_paused(*qubes):
++    tray = mock.Mock()
++    tray.qapp.local_name = "dom0"
++    tray.qapp.domains = [make_qube("AdminVM"), *qubes]
++    return domains_widget.DomainTray.have_running_and_all_are_paused(tray)
++
++
++def test_all_running_qubes_paused_while_others_are_halted():
++    assert all_paused(make_qube(paused=True), make_qube(running=False))
++
++
++def test_running_qube_not_paused():
++    assert not all_paused(make_qube(paused=True), make_qube())
++
++
++def test_only_halted_qubes():
++    assert not all_paused(make_qube(running=False))

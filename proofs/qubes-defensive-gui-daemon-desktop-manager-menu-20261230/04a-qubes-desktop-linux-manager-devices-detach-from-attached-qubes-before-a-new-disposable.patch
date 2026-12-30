@@ -1,0 +1,29 @@
+From 288ac65f6f1b2a2e5b0bc9d80d5975276ae4c0bf Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 11:57:23 +0000
+Subject: [PATCH] devices: detach from attached qubes before a new disposable
+
+"Detach and attach to new disposable qube" detached the device from the
+disposable template that was clicked, which never has it. The qubes that
+had the device kept it, such as a second qube with the microphone, while
+a new disposable qube got it as well.
+
+Detach the device from the qubes it is attached to.
+---
+ qui/devices/actionable_widgets.py | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/qui/devices/actionable_widgets.py b/qui/devices/actionable_widgets.py
+index e074136..086d85e 100644
+--- a/qui/devices/actionable_widgets.py
++++ b/qui/devices/actionable_widgets.py
+@@ -350,7 +350,8 @@ class DetachAndAttachDisposableWidget(ActionableWidget, VMWithIcon):
+         self.device = device
+ 
+     async def widget_action(self, *_args):
+-        await asyncio.to_thread(self.device.detach_from_vm, self.vm)
++        for vm in list(self.device.attachments):
++            await asyncio.to_thread(self.device.detach_from_vm, vm, True)
+         new_dispvm = qubesadmin.vm.DispVM.from_appvm(self.vm.vm_object.app, self.vm)
+         await asyncio.to_thread(new_dispvm.start)
+ 

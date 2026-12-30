@@ -1,0 +1,32 @@
+From bc28562a6936d352a21e224c3fe6179c089fdabd Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 12:39:53 +0000
+Subject: [PATCH] xside: keep window flags when reading _NET_WM_STATE fails
+
+process_xevent_propertynotify() returned after a failed read of
+_NET_WM_STATE only when log_level was above 0. With the default log
+level it went on with an empty state and told the qube that every flag,
+such as fullscreen, was cleared.
+
+Return whatever the log level is.
+---
+ gui-daemon/xside.c | 5 ++---
+ 1 file changed, 2 insertions(+), 3 deletions(-)
+
+diff --git a/gui-daemon/xside.c b/gui-daemon/xside.c
+index 0d53170..bc7a2d2 100644
+--- a/gui-daemon/xside.c
++++ b/gui-daemon/xside.c
+@@ -2892,10 +2892,9 @@ static void process_xevent_propertynotify(Ghandles *g, const XPropertyEvent *con
+         if (ev->state == PropertyNewValue) {
+             if (!qubes_get_all_atom_properties(g->display,
+                     vm_window->local_winid, g->wm_state, &state_list, &nitems)) {
+-                if (g->log_level > 0) {
++                if (g->log_level > 0)
+                     fprintf(stderr, "Failed to get 0x%x window state details\n", (int)ev->window);
+-                    return;
+-                }
++                return;
+             }
+             flags = 0;
+             /* check if both VERT and HORZ states are set */

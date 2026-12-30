@@ -1,0 +1,42 @@
+From 11ae05c7ff44302e1cda09f43a66bb29b66594e7 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 12:08:31 +0000
+Subject: [PATCH] global config: test that saved memory settings stay saved
+
+---
+ qubes_config/tests/test_memory_settings.py | 17 ++++++++++++++++-
+ 1 file changed, 16 insertions(+), 1 deletion(-)
+
+diff --git a/qubes_config/tests/test_memory_settings.py b/qubes_config/tests/test_memory_settings.py
+index ebd3b3a..6238417 100644
+--- a/qubes_config/tests/test_memory_settings.py
++++ b/qubes_config/tests/test_memory_settings.py
+@@ -1,8 +1,9 @@
+ """Tests for saving the memory settings to the qmemman configuration."""
+ 
+ from configparser import ConfigParser
++from unittest.mock import patch
+ 
+-from ..global_config.basics_handler import QMemManHelper
++from ..global_config.basics_handler import MemoryHandler, QMemManHelper
+ 
+ 
+ def test_save_values_missing_from_the_global_section(tmp_path):
+@@ -23,3 +24,17 @@ cache-margin-factor = 1.3
+     assert parser["global"]["vm-min-mem"] == "300MiB"
+     assert parser["global"]["dom0-mem-boost"] == "400MiB"
+     assert helper.get_values() == {"vm-min-mem": 300, "dom0-mem-boost": 400}
++
++
++def test_saved_memory_settings_are_not_unsaved(test_builder, tmp_path):
++    config = tmp_path / "qmemman.conf"
++    with patch.object(QMemManHelper, "QMEMMAN_CONFIG_PATH", str(config)):
++        handler = MemoryHandler(test_builder)
++        handler.min_memory_spin.set_value(300)
++        handler.dom0_memory_spin.set_value(400)
++        assert handler.is_changed()
++
++        handler.save()
++
++    assert not handler.is_changed()
++    assert handler.get_unsaved() == ""

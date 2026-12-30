@@ -1,0 +1,31 @@
+From 759d9a3e10b0fd24c40b1e53700a6b43a37bf80e Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 11:53:15 +0000
+Subject: [PATCH] icon-receiver: keep the entry of a reused remote window ID
+
+When a qube destroys a window and creates another one with the same
+window ID before the DestroyNotify event is read, the map from remote to
+local window already points at the new window. Handling the event then
+removed that entry, and the icon of the new window was not found.
+
+Remove the entry only if it still points at the destroyed window.
+---
+ window-icon-updater/icon-receiver | 5 +++--
+ 1 file changed, 3 insertions(+), 2 deletions(-)
+
+diff --git a/window-icon-updater/icon-receiver b/window-icon-updater/icon-receiver
+index 8a26862..262d10a 100755
+--- a/window-icon-updater/icon-receiver
++++ b/window-icon-updater/icon-receiver
+@@ -271,8 +271,9 @@ class IconReceiver(object):
+         for ev in iter(self.conn.poll_for_event, None):
+             if isinstance(ev, xproto.DestroyNotifyEvent):
+                 remote_id = self.local2remote_window_map.pop(ev.window, None)
+-                if remote_id is not None:
+-                    self.remote2local_window_map.pop(remote_id, None)
++                # the remote window ID may already belong to a newer window
++                if self.remote2local_window_map.get(remote_id) == ev.window:
++                    del self.remote2local_window_map[remote_id]
+             elif self.icon_cache and (
+                 isinstance(ev, (xproto.CreateNotifyEvent, xproto.MapNotifyEvent))
+                 or (

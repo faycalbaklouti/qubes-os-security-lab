@@ -1,0 +1,49 @@
+From 5ec951bf5c270f27d5295614c380f54450c28502 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 12:19:40 +0000
+Subject: [PATCH] template install: decode output that is split in a character
+
+TemplateInstallProgressDialog.install() reads the output of qvm-template
+in chunks of 100 bytes and decoded each chunk on its own. A character
+that was split between two chunks raised UnicodeDecodeError, which ended
+the task before the dialog got its OK button, and the dialog could not
+be closed.
+
+Decode with an incremental decoder and flush it at the end of the
+output, so that a character cut off there is replaced and not dropped.
+---
+ qubesmanager/qvm_template_gui.py | 10 +++++++---
+ 1 file changed, 7 insertions(+), 3 deletions(-)
+
+diff --git a/qubesmanager/qvm_template_gui.py b/qubesmanager/qvm_template_gui.py
+index d3333f5..385691c 100644
+--- a/qubesmanager/qvm_template_gui.py
++++ b/qubesmanager/qvm_template_gui.py
+@@ -26,6 +26,7 @@
+ 
+ import abc
+ import asyncio
++import codecs
+ import collections
+ import functools
+ import subprocess
+@@ -611,13 +612,16 @@ class TemplateInstallProgressDialog(
+                 stderr=asyncio.subprocess.STDOUT,
+                 env=envs)
+             status_text = ''
++            # a character can be split between two reads
++            decoder = codecs.getincrementaldecoder('UTF-8')(errors='replace')
+             while True:
+                 line = await proc.stdout.read(100)
++                decoded = decoder.decode(line, final=line == b'')
++                if decoded:
++                    status_text = self._process_cr(status_text + decoded)
++                    self.textEdit.setPlainText(status_text)
+                 if line == b'':
+                     break
+-                line = line.decode('UTF-8')
+-                status_text = self._process_cr(status_text + line)
+-                self.textEdit.setPlainText(status_text)
+             result = await proc.wait() == 0
+             if not result:
+                 self.textEdit.setHtml(

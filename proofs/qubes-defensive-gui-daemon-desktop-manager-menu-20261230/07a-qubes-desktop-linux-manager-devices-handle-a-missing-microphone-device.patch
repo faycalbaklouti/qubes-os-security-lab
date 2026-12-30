@@ -1,0 +1,52 @@
+From 72adfe638ce698b8af2bd310af9c050b68fcba88 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 12:02:59 +0000
+Subject: [PATCH] devices: handle a missing microphone device
+
+device_added(), device_removed() and update_single_feature() used the
+microphone without checking that it exists. Without a "dom0:mic"
+device, such as in a GUI qube that does not get it, removing any device
+raised AttributeError before the device left the list. The two other
+places that use the microphone already check for None.
+
+Skip the microphone links when there is no microphone.
+---
+ qui/devices/device_widget.py | 11 +++++++----
+ 1 file changed, 7 insertions(+), 4 deletions(-)
+
+diff --git a/qui/devices/device_widget.py b/qui/devices/device_widget.py
+index 50be056..af7a586 100644
+--- a/qui/devices/device_widget.py
++++ b/qui/devices/device_widget.py
+@@ -325,8 +325,8 @@ class DevicesTray(Gtk.Application):
+ 
+         # connect with mic
+         mic_feature = vm.features.get(backend.FEATURE_ATTACH_WITH_MIC, "").split(" ")
+-        if dev_id in mic_feature:
+-            microphone = self.devices.get(MIC_ID, None)
++        microphone = self.devices.get(MIC_ID, None)
++        if dev_id in mic_feature and microphone is not None:
+             microphone.devices_to_attach_with_me.append(dev)
+             dev.devices_to_attach_with_me = [microphone]
+ 
+@@ -374,7 +374,7 @@ class DevicesTray(Gtk.Application):
+             Gio.NotificationPriority.NORMAL,
+             notification_id=dev.notification_id,
+         )
+-        if dev in microphone.devices_to_attach_with_me:
++        if microphone is not None and dev in microphone.devices_to_attach_with_me:
+             microphone.devices_to_attach_with_me.remove(dev)
+         if dev.port in self.parent_ports_to_hide:
+             self.parent_ports_to_hide.remove(dev.port)
+@@ -496,7 +496,10 @@ class DevicesTray(Gtk.Application):
+                 dev = self.devices.get(dev_name, None)
+                 if dev:
+                     dev.devices_to_attach_with_me = []
+-                    if dev in microphone.devices_to_attach_with_me:
++                    if (
++                        microphone is not None
++                        and dev in microphone.devices_to_attach_with_me
++                    ):
+                         microphone.devices_to_attach_with_me.remove(dev)
+             if feature == backend.FEATURE_HIDE_CHILDREN:
+                 dev = self.devices.get(dev_name, None)

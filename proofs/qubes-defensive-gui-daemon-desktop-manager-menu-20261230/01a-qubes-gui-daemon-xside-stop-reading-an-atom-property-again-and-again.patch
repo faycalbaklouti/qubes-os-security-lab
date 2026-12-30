@@ -1,0 +1,49 @@
+From b31fe2f4f3a0e0c25afd86e47a12a6e6a33abf80 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 11:51:22 +0000
+Subject: [PATCH] xside: stop reading an atom property again and again
+
+qubes_get_all_atom_properties() asked for 10 atoms plus what the last
+read had left over. If the property grew between two reads, the request
+size went back and forth between two values and the function never
+returned. A property of another type has bytes left and no items, so for
+it the loop never ended either. A property of type ATOM with 8 bit items
+was returned as an array of long.
+
+Ask for what was read plus what is left, and refuse a property that is
+not a list of 32 bit atoms.
+---
+ gui-daemon/xside.c | 7 +++++--
+ 1 file changed, 5 insertions(+), 2 deletions(-)
+
+diff --git a/gui-daemon/xside.c b/gui-daemon/xside.c
+index d2897d3..0d53170 100644
+--- a/gui-daemon/xside.c
++++ b/gui-daemon/xside.c
+@@ -643,21 +643,24 @@ static bool qubes_get_all_atom_properties(Display *const display,
+     assert(items && "NULL items in qubes_get_all_atom_properties");
+     *items = 0;
+     unsigned long nitems = 0, bytesleft = 0;
++    long req_longs = 10;
+     Atom act_type = None;
+     int act_fmt = 0, ret;
+ retry:
+     /* Ensure we read all of the atoms */
+     *state_list = NULL;
+     ret = XGetWindowProperty(display, window, property,
+-            0, (10 * 4 + bytesleft + 3) / 4, False, XA_ATOM, &act_type, &act_fmt,
++            0, req_longs, False, XA_ATOM, &act_type, &act_fmt,
+             &nitems, &bytesleft, (unsigned char**)state_list);
+-    if (ret != Success) {
++    if (ret != Success ||
++            (act_type != None && (act_type != XA_ATOM || act_fmt != 32))) {
+         XFree(*state_list);
+         *state_list = NULL;
+         return false;
+     }
+     if (bytesleft) {
+         XFree(*state_list);
++        req_longs = nitems + (bytesleft + 3) / 4;
+         goto retry;
+     }
+     *items = nitems;
