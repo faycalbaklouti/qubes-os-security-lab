@@ -1,0 +1,281 @@
+
+######## tools
+GNU bash, version 5.2.21(1)-release (x86_64-pc-linux-gnu)
+BusyBox v1.36.1 (Ubuntu 1:1.36.1-6ubuntu3.1) multi-call binary.
+gpg (GnuPG) 2.4.4
+git version 2.43.0
+
+######## patches
+8 patches applied with git am on 7f649a4
+tree cbcb3e0b7a9a94fbb886297534fc109687ddb52e matches trees.json
+every commit has the one author and no Co-authored-by or Signed-off-by trailer
+
+######## shell syntax after each patch
+    commit 1 of 8: ok
+    commit 2 of 8: ok
+    commit 3 of 8: ok
+    commit 4 of 8: ok
+    commit 5 of 8: ok
+    commit 6 of 8: ok
+    commit 7 of 8: ok
+    commit 8 of 8: ok
+>>> syntax: as expected
+
+######## h01_manifest.sh on the base commit (the problem must show)
+    PASS kexec-sign-config.sh signed /boot
+    PASS the signed /boot verifies
+    FAIL /boot/kexec_x/grub.cfg is not reported, the signed /boot still verifies
+    PASS top-level kexec*.txt files stay out of the tree
+    result: 1 failure(s)
+>>> h01_manifest.sh before: exit status 1, as expected (fail)
+
+######## h01_manifest.sh on the patched tree (the problem must be gone)
+    PASS kexec-sign-config.sh signed /boot
+    PASS the signed /boot verifies
+    PASS /boot/kexec_x/grub.cfg is reported as a change
+    PASS top-level kexec*.txt files stay out of the tree
+    result: 0 failure(s)
+>>> h01_manifest.sh after: exit status 0, as expected (pass)
+
+######## h02_parse_eval.sh on the base commit (the problem must show)
+    --- parser output
+    Legit|elf|kernel /vmlinuz|initrd /initrd.img|append root= ro quiet
+    Title |elf|kernel /vmlinuz|initrd /initrd.img|append console=
+    inject|elf|kernel /vmlinuz|append a b
+    Fedora|elf|kernel /vmlinuz|initrd /initrd.img|append root=/dev/sda1
+    ---
+    FAIL text of the grub_title config ran as a command
+    FAIL text of the grub_arg config ran as a command
+    FAIL text of the syslinux_quote config ran as a command
+    FAIL text of the bls_grubenv config ran as a command
+    PASS a normal GRUB entry is parsed with its variable removed
+    /mnt/harness/h02_parse_eval.sh: line 49: strip_grub_variables: command not found
+    FAIL a glob character in an entry is not expanded
+    /mnt/harness/h02_parse_eval.sh: line 51: strip_grub_variables: command not found
+    FAIL an entry that looks like echo options is printed as it is
+    PASS a normal BLS entry is parsed
+    result: 6 failure(s)
+>>> h02_parse_eval.sh before: exit status 1, as expected (fail)
+
+######## h02_parse_eval.sh on the patched tree (the problem must be gone)
+    --- parser output
+    Legit|elf|kernel /vmlinuz|initrd /initrd.img|append root= ro quiet
+    Title $(touch /tmp/ran_grub_title)|elf|kernel /vmlinuz|initrd /initrd.img|append console=$(touch /tmp/ran_grub_arg)
+     inject|elf|kernel /vmlinuz|append a"; touch /tmp/ran_syslinux_quote; echo "b
+    Fedora|elf|kernel /vmlinuz|initrd /initrd.img|append root=/dev/sda1 $(touch /tmp/ran_bls_grubenv)
+    ---
+    PASS text of the grub_title config did not run
+    PASS text of the grub_arg config did not run
+    PASS text of the syslinux_quote config did not run
+    PASS text of the bls_grubenv config did not run
+    PASS a normal GRUB entry is parsed with its variable removed
+    PASS a glob character in an entry is not expanded
+    PASS an entry that looks like echo options is printed as it is
+    PASS a normal BLS entry is parsed
+    result: 0 failure(s)
+>>> h02_parse_eval.sh after: exit status 0, as expected (pass)
+
+######## h03_kexec_boot_eval.sh on the base commit (the problem must show)
+    --- normal entry
+    kexec call
+    arg [-l]
+    arg [/boot/vmlinuz]
+    arg [--initrd=/boot/initrd.img]
+    arg [--append=x=1 root=/dev/sda1 ro]
+    kexec call
+    arg [-e]
+    PASS the normal entry reaches kexec -l and kexec -e with the same arguments as before
+    PASS the normal entry loads the kernel and the initrd
+    --- hostile entries
+    kexec call
+    arg [-l]
+    arg [/boot/vmlinuz]
+    arg [--initrd=/boot/initrd.img]
+    arg [--append=x=1 root=/dev/sda1 ]
+    kexec call
+    arg [-e]
+    kexec call
+    arg [-l]
+    arg [/boot/xen.gz]
+    arg [--command-line]
+    arg [placeholder  no-real-mode reboot=no vga=current]
+    arg [--module]
+    arg [/boot/vmlinuz x=1 root=/dev/x ]
+    arg [--module]
+    arg [/boot/initrd.img ]
+    kexec call
+    arg [-e]
+    kexec call
+    arg [-l]
+    arg [/boot/vmlinuz]
+    arg [--initrd=/boot/initrd.img]
+    arg [--append=root=live:UUID= ro iso-scan/filename=//Qubes.iso]
+    kexec call
+    arg [-e]
+    FAIL the append value ran as a command
+    FAIL the kernel_line value ran as a command
+    FAIL the module value ran as a command
+    FAIL the iso_path value ran as a command
+    FAIL the uuid value ran as a command
+    FAIL the hostile append value reaches kexec unchanged, as data
+    PASS kexec -e still runs after a hostile entry
+    result: 6 failure(s)
+>>> h03_kexec_boot_eval.sh before: exit status 1, as expected (fail)
+
+######## h03_kexec_boot_eval.sh on the patched tree (the problem must be gone)
+    --- normal entry
+    kexec call
+    arg [-l]
+    arg [/boot/vmlinuz]
+    arg [--initrd=/boot/initrd.img]
+    arg [--append=x=1 root=/dev/sda1 ro]
+    kexec call
+    arg [-e]
+    PASS the normal entry reaches kexec -l and kexec -e with the same arguments as before
+    PASS the normal entry loads the kernel and the initrd
+    --- hostile entries
+    kexec call
+    arg [-l]
+    arg [/boot/vmlinuz]
+    arg [--initrd=/boot/initrd.img]
+    arg [--append=x=1 root=/dev/sda1 $(echo>/tmp/ran_append)]
+    kexec call
+    arg [-e]
+    kexec call
+    arg [-l]
+    arg [/boot/xen.gz]
+    arg [--command-line]
+    arg [placeholder $(echo>/tmp/ran_kernel_line) no-real-mode reboot=no vga=current]
+    arg [--module]
+    arg [/boot/vmlinuz x=1 root=/dev/x $(echo>/tmp/ran_module)]
+    arg [--module]
+    arg [/boot/initrd.img ]
+    kexec call
+    arg [-e]
+    kexec call
+    arg [-l]
+    arg [/boot/vmlinuz]
+    arg [--initrd=/boot/initrd.img]
+    arg [--append=root=live:UUID=$(echo>/tmp/ran_uuid) ro iso-scan/filename=/$(echo>/tmp/ran_iso_path)/Qubes.iso]
+    kexec call
+    arg [-e]
+    PASS the append value did not run
+    PASS the kernel_line value did not run
+    PASS the module value did not run
+    PASS the iso_path value did not run
+    PASS the uuid value did not run
+    PASS the hostile append value reaches kexec unchanged, as data
+    PASS kexec -e still runs after a hostile entry
+    result: 0 failure(s)
+>>> h03_kexec_boot_eval.sh after: exit status 0, as expected (pass)
+
+######## h04_force_boot_pcr4.sh on the base commit (the problem must show)
+    --- calls of the normal boot
+    tpmr.sh extend -ix 4 -ic generic
+    kexec -l /boot/vmlinuz --initrd=/boot/initrd.img --append=root=/dev/sda1
+    tpmr.sh kexec_finalize
+    kexec -e
+    tpmr.sh extend -ix 4 -ic generic
+    PASS the normal boot extends PCR4 before kexec -e
+    --- calls of the forced boot
+    kexec -l /boot/vmlinuz --initrd=/boot/initrd.img --append=vt.default_red=0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff root=/dev/sda1
+    tpmr.sh kexec_finalize
+    kexec -e
+    FAIL the forced boot reaches kexec -e with PCR4 not extended
+    --- calls of the forced boot with a Disk Unlock Key
+    kexec -l /boot/vmlinuz --initrd=/boot/initrd.img --append=vt.default_red=0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff root=/dev/sda1
+    tpmr.sh kexec_finalize
+    kexec -e
+    FAIL the forced boot with a Disk Unlock Key reaches kexec -e with PCR4 not extended
+    result: 2 failure(s)
+>>> h04_force_boot_pcr4.sh before: exit status 1, as expected (fail)
+
+######## h04_force_boot_pcr4.sh on the patched tree (the problem must be gone)
+    --- calls of the normal boot
+    tpmr.sh extend -ix 4 -ic generic
+    kexec -l /boot/vmlinuz --initrd=/boot/initrd.img --append=root=/dev/sda1
+    tpmr.sh kexec_finalize
+    kexec -e
+    tpmr.sh extend -ix 4 -ic generic
+    PASS the normal boot extends PCR4 before kexec -e
+    --- calls of the forced boot
+    tpmr.sh extend -ix 4 -ic generic
+    kexec -l /boot/vmlinuz --initrd=/boot/initrd.img --append=vt.default_red=0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff root=/dev/sda1
+    tpmr.sh kexec_finalize
+    kexec -e
+    PASS the forced boot extends PCR4 before kexec -e
+    --- calls of the forced boot with a Disk Unlock Key
+    tpmr.sh extend -ix 4 -ic generic
+    kexec -l /boot/vmlinuz --initrd=/boot/initrd.img --append=vt.default_red=0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff root=/dev/sda1
+    tpmr.sh kexec_finalize
+    kexec -e
+    PASS the forced boot with a Disk Unlock Key extends PCR4 before kexec -e
+    result: 0 failure(s)
+>>> h04_force_boot_pcr4.sh after: exit status 0, as expected (pass)
+
+######## h05_restricted_iso.sh on the base commit (the problem must show)
+    FAIL an ISO without signature reached the boot menu under Restricted Boot
+    PASS an ISO with a valid signature boots under Restricted Boot
+    PASS an ISO without signature still reaches the prompt and the boot menu without Restricted Boot
+    result: 1 failure(s)
+>>> h05_restricted_iso.sh before: exit status 1, as expected (fail)
+
+######## h05_restricted_iso.sh on the patched tree (the problem must be gone)
+    PASS an ISO without signature is refused under Restricted Boot
+    PASS an ISO with a valid signature boots under Restricted Boot
+    PASS an ISO without signature still reaches the prompt and the boot menu without Restricted Boot
+    result: 0 failure(s)
+>>> h05_restricted_iso.sh after: exit status 0, as expected (pass)
+
+######## h06_restricted_edit.sh on the base commit (the problem must show)
+    restricted: params after the dialog: quiet init=/bin/sh
+    FAIL vi was opened on the boot entry under Restricted Boot
+    FAIL the kernel parameters were changed under Restricted Boot
+    not restricted: params after the dialog: quiet init=/bin/sh
+    PASS vi still opens without Restricted Boot
+    PASS an edit still changes the kernel parameters without Restricted Boot
+    result: 2 failure(s)
+>>> h06_restricted_edit.sh before: exit status 1, as expected (fail)
+
+######## h06_restricted_edit.sh on the patched tree (the problem must be gone)
+    restricted: params after the dialog: quiet
+    PASS vi was not opened under Restricted Boot
+    PASS the kernel parameters are the ones of the signed entry
+    not restricted: params after the dialog: quiet init=/bin/sh
+    PASS vi still opens without Restricted Boot
+    PASS an edit still changes the kernel parameters without Restricted Boot
+    result: 0 failure(s)
+>>> h06_restricted_edit.sh after: exit status 0, as expected (pass)
+
+######## h07_root_hashes.sh on the base commit (the problem must show)
+    PASS root-hashes-gui.sh -n created and signed the root hash file
+    PASS the root hash file exists
+    PASS an unchanged root passes the check
+    FAIL a changed /sbin/kexec and a new /usr/bin/kexec-helper pass the check
+    result: 1 failure(s)
+>>> h07_root_hashes.sh before: exit status 1, as expected (fail)
+
+######## h07_root_hashes.sh on the patched tree (the problem must be gone)
+    PASS root-hashes-gui.sh -n created and signed the root hash file
+    PASS the root hash file exists
+    PASS an unchanged root passes the check
+    PASS a changed /sbin/kexec and a new /usr/bin/kexec-helper fail the check
+    result: 0 failure(s)
+>>> h07_root_hashes.sh after: exit status 0, as expected (pass)
+
+######## h08_mount_boot.sh on the base commit (the problem must show)
+    PASS the signed commands run
+    FAIL text in front of the signed block ran as a command
+    PASS an unsigned literal packet did not run
+    result: 1 failure(s)
+>>> h08_mount_boot.sh before: exit status 1, as expected (fail)
+
+######## h08_mount_boot.sh on the patched tree (the problem must be gone)
+    PASS the signed commands run
+    PASS text in front of the signed block did not run
+    PASS an unsigned literal packet did not run
+    result: 0 failure(s)
+>>> h08_mount_boot.sh after: exit status 0, as expected (pass)
+
+######## summary
+all checks behaved as expected: every harness fails before and passes after

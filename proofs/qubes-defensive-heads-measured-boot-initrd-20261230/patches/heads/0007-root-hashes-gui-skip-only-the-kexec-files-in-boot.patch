@@ -1,0 +1,40 @@
+From 00d1bf76d404cc468e49497199618766eeca9051 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 22:11:48 +0000
+Subject: [PATCH 7/8] root-hashes-gui: skip only the kexec files in boot
+
+The root hash list leaves out every file with kexec in its name, in all
+of bin, boot, lib, sbin and usr. A changed /sbin/kexec or a new
+/usr/bin/kexec-helper passes CONFIG_ROOT_CHECK_AT_BOOT. The exclusion is
+there for the kexec*.txt files of a /boot folder on the root disk.
+
+Skip only top-level kexec* paths in boot.
+---
+ initrd/bin/root-hashes-gui.sh | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/initrd/bin/root-hashes-gui.sh b/initrd/bin/root-hashes-gui.sh
+index 3829993..5c99f82 100755
+--- a/initrd/bin/root-hashes-gui.sh
++++ b/initrd/bin/root-hashes-gui.sh
+@@ -55,7 +55,7 @@ update_root_checksums() {
+ 		# reliably abort on failure (enforcement depends on the first command
+ 		# type), and a cd failure would leave find running in the wrong dir.
+ 		cd "$ROOT_MOUNT" || exit 1
+-		find ${CONFIG_ROOT_DIRLIST} -type f ! -name '*kexec*' -print0 |
++		find ${CONFIG_ROOT_DIRLIST} -type f ! \( -path 'boot/kexec*' ! -path 'boot/kexec*/*' \) -print0 |
+ 			xargs -0 sha256sum || hash_pipeline_exit=$?
+ 		exit $hash_pipeline_exit
+ 	) >"${HASH_FILE}"
+@@ -121,7 +121,7 @@ check_root_checksums() {
+ 	fi
+ 
+ 	STATUS "Checking for new files in $CONFIG_ROOT_DIRLIST_PRETTY"
+-	(cd "$ROOT_MOUNT" && find ${CONFIG_ROOT_DIRLIST} -type f ! -name '*kexec*') | sort >/tmp/new_file_list
++	(cd "$ROOT_MOUNT" && find ${CONFIG_ROOT_DIRLIST} -type f ! \( -path 'boot/kexec*' ! -path 'boot/kexec*/*' \)) | sort >/tmp/new_file_list
+ 	cut -d' ' -f3- ${HASH_FILE} | sort | diff -U0 - /tmp/new_file_list >/tmp/new_file_diff || new_files_found=y
+ 	if [ "$new_files_found" == "y" ]; then
+ 		grep -E -v '^[+-]{3}|[@]{2} ' /tmp/new_file_diff >/tmp/new_file_diff2 # strip any output that's not a file
+-- 
+2.43.0
+

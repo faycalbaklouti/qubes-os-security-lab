@@ -1,0 +1,109 @@
+From 6bd3d49bab803fb6569fe1d7fa743a13deca0e5a Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 22:09:35 +0000
+Subject: [PATCH 2/8] Stop evaluating boot entries in the boot config parsers
+
+kexec-parse-boot.sh and kexec-parse-bls.sh remove unresolved GRUB
+variables by running eval on the entry text. The entry comes from the
+menuentry titles, the kernel lines and the append lines of a config on
+/boot or on a USB stick, and from kernelopts in grubenv. A title such as
+Injected $(cmd) runs cmd as root in the initramfs while the boot menu is
+built.
+
+Remove the variable references with sed and leave everything else as
+data.
+---
+ initrd/bin/kexec-iso-init.sh   | 8 ++++----
+ initrd/bin/kexec-parse-bls.sh  | 4 ++--
+ initrd/bin/kexec-parse-boot.sh | 9 ++++-----
+ initrd/etc/functions.sh        | 8 ++++++++
+ 4 files changed, 18 insertions(+), 11 deletions(-)
+
+diff --git a/initrd/bin/kexec-iso-init.sh b/initrd/bin/kexec-iso-init.sh
+index e7635ae..a275f89 100755
+--- a/initrd/bin/kexec-iso-init.sh
++++ b/initrd/bin/kexec-iso-init.sh
+@@ -789,8 +789,8 @@ _usb_fs_compat_msg() {
+ # If found with resolvable GRUB variables (${iso_path}, ${isofile}), the
+ # resolved params become the boot ADD params and step 5 (initramfs compat)
+ # is skipped entirely.  We scan the raw loopback.cfg FIRST (before calling
+-# kexec-parse-boot.sh) to catch GRUB variables before the parser's eval
+-# (line 100) expands them to empty.
++# kexec-parse-boot.sh) to catch GRUB variables before the parser strips
++# them.
+ #
+ # If no GRUB vars are found, the fast-path/probing gate below lets the
+ # user decide whether to run the expensive step 5 scan.
+@@ -860,8 +860,8 @@ for lb_cfg in "boot/grub/loopback.cfg" "boot/grub2/loopback.cfg"; do
+ 		DO_WITH_DEBUG kexec-parse-boot.sh "/boot" "/boot/$lb_cfg" >>"$option_file"
+ 
+ 		# Step C: Parser output is NOT usable for GRUB var resolution.
+-		# kexec-parse-boot.sh's eval (line 100) expands ${iso_path} and
+-		# $isofile to empty before we can inspect them.  The raw scan
++		# kexec-parse-boot.sh strips ${iso_path} and $isofile before we
++		# can inspect them.  The raw scan
+ 		# (Step A) above already caught any resolvable variables directly
+ 		# from the file content, before the parser could mangle them.
+ 		# The parser is only needed for generating boot menu entries.
+diff --git a/initrd/bin/kexec-parse-bls.sh b/initrd/bin/kexec-parse-bls.sh
+index 98b1a30..4d28ae9 100755
+--- a/initrd/bin/kexec-parse-bls.sh
++++ b/initrd/bin/kexec-parse-bls.sh
+@@ -50,13 +50,13 @@ echo_entry() {
+ 			entry="$entry|append $append"
+ 		fi
+ 
+-		echo $(eval "echo \"$entry\"")
++		strip_grub_variables "$entry"
+ 	fi
+ 	if [ "$kexectype" = "multiboot" -o "$kexectype" = "xen" ]; then
+ 		if [ -z "$kernel" ]; then return; fi
+ 
+ 		fix_path $kernel
+-		echo $(eval "echo \"$name|$kexectype|kernel $path$modules\"")
++		strip_grub_variables "$name|$kexectype|kernel $path$modules"
+ 	fi
+ }
+ 
+diff --git a/initrd/bin/kexec-parse-boot.sh b/initrd/bin/kexec-parse-boot.sh
+index bc02dab..e1aec5b 100755
+--- a/initrd/bin/kexec-parse-boot.sh
++++ b/initrd/bin/kexec-parse-boot.sh
+@@ -116,11 +116,10 @@ echo_entry() {
+ 	esac
+ 
+ 	# entry is logged at LOG level via DO_WITH_DEBUG's stdout capture.
+-	# eval expands any remaining GRUB ${} references into empty strings
+-	# before writing the entry  --  Heads does not resolve GRUB variables;
+-	# layer 2 loopback.cfg falls through to universal ADD params when
+-	# var references are present.
+-	echo $(eval "echo \"$entry\"")
++	# Remove any remaining GRUB ${} references before writing the entry
++	# --  Heads does not resolve GRUB variables; layer 2 loopback.cfg falls
++	# through to universal ADD params when var references are present.
++	strip_grub_variables "$entry"
+ }
+ 
+ search_entry() {
+diff --git a/initrd/etc/functions.sh b/initrd/etc/functions.sh
+index 0ab247e..9e055b4 100644
+--- a/initrd/etc/functions.sh
++++ b/initrd/etc/functions.sh
+@@ -2938,6 +2938,14 @@ detect_boot_device() {
+ 	return 1
+ }
+ 
++# Print a boot entry on one line without its GRUB variable references ($name
++# and ${name}).  Heads does not resolve GRUB variables.  The entry comes from a
++# boot config on disk or USB, so it is edited and never evaluated.
++strip_grub_variables() {
++	printf '%s\n' "$1" | tr '\n' ' ' | sed -E 's/\$(\{[A-Za-z_][A-Za-z0-9_]*\}|[A-Za-z_][A-Za-z0-9_]*)//g; s/[[:space:]]+$//'
++	printf '\n'
++}
++
+ scan_boot_options() {
+ 	TRACE_FUNC
+ 	local bootdir config option_file
+-- 
+2.43.0
+

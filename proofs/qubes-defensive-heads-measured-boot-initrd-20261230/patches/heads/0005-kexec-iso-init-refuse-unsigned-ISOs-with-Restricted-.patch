@@ -1,0 +1,32 @@
+From 245a48e4fb58b1eb9c62caa3a625f2f77a26862d Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 22:11:21 +0000
+Subject: [PATCH 5/8] kexec-iso-init: refuse unsigned ISOs with Restricted Boot
+
+media-scan.sh blocks a bootable USB stick without ISO files under
+CONFIG_RESTRICTED_BOOT=y. An ISO file without a .sig or .asc file still
+reaches kexec-iso-init.sh. It offers to boot the ISO unsigned and does
+not look at the restricted mode.
+
+Die before the prompt when the restricted mode is on.
+---
+ initrd/bin/kexec-iso-init.sh | 3 +++
+ 1 file changed, 3 insertions(+)
+
+diff --git a/initrd/bin/kexec-iso-init.sh b/initrd/bin/kexec-iso-init.sh
+index a275f89..04c7854 100755
+--- a/initrd/bin/kexec-iso-init.sh
++++ b/initrd/bin/kexec-iso-init.sh
+@@ -113,6 +113,9 @@ if [ -r "$ISOSIG" ]; then
+ fi
+ 
+ if [ "$skip_unsigned_warning" != "y" ]; then
++	if [ "$CONFIG_RESTRICTED_BOOT" = y ]; then
++		DIE "No signature found for ISO, unsigned USB boot is not allowed with Restricted Boot."
++	fi
+ 	# No valid signature  --  prompt user with warning
+ 	WARN "No signature found for ISO"
+ 	if [ -x /bin/whiptail ]; then
+-- 
+2.43.0
+

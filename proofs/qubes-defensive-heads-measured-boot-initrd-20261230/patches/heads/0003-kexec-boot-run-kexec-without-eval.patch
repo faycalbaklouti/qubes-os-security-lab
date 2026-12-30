@@ -1,0 +1,113 @@
+From 512b0093579aea584e3ee51027f4d40b72d742d3 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 22:11:06 +0000
+Subject: [PATCH 3/8] kexec-boot: run kexec without eval
+
+kexec-boot.sh builds one command string from the boot entry and runs it
+with eval, with the kernel path, the command line and the module lines
+inside double quotes. A $(cmd) in a kernel parameter, a boot directory
+name or a filesystem UUID runs cmd as root before the TPM is finalized
+and the flash is locked. A signed ISO in a directory named $(cmd) is
+enough, because its signature does not cover the path.
+
+Keep the arguments in the positional parameters and run kexec on them.
+---
+ initrd/bin/kexec-boot.sh | 29 ++++++++++++++---------------
+ 1 file changed, 14 insertions(+), 15 deletions(-)
+
+diff --git a/initrd/bin/kexec-boot.sh b/initrd/bin/kexec-boot.sh
+index f5f8479..0c9425b 100755
+--- a/initrd/bin/kexec-boot.sh
++++ b/initrd/bin/kexec-boot.sh
+@@ -44,7 +44,8 @@ printinitrd="n"
+ 
+ 	kexectype=$(echo $entry | cut -d\| -f2)
+ 	kexecparams=$(echo $entry | cut -d\| -f3- | tr '|' '\n')
+-	kexeccmd="kexec"
++	# The kexec arguments stay in the positional parameters: no shell parses them again.
++	set -- kexec
+ 
+ 	DEBUG "kexec-boot: entry='$entry'"
+ 	DEBUG "kexec-boot: kexectype='$kexectype'"
+@@ -85,7 +86,7 @@ adjust_cmd_line() {
+ 
+ if [ "$CONFIG_DEBUG_OUTPUT" = "y" ];then
+ 	#If expecting debug output, have kexec load (-l) output debug info
+-	kexeccmd="$kexeccmd -d"
++	set -- "$@" -d
+ fi
+ 
+ module_number="1"
+@@ -103,20 +104,18 @@ while read line; do
+ 		fix_file_path
+ 		if [ "$kexectype" = "xen" ]; then
+ 			# always use xen with custom arguments
+-			kexeccmd="$kexeccmd -l $filepath"
+-			kexeccmd="$kexeccmd --command-line \"$restval no-real-mode reboot=no vga=current\""
++			set -- "$@" -l "$filepath" --command-line "$restval no-real-mode reboot=no vga=current"
+ 		elif [ "$kexectype" = "multiboot" ]; then
+-			kexeccmd="$kexeccmd -l $filepath"
+-			kexeccmd="$kexeccmd --command-line \"$restval\""
++			set -- "$@" -l "$filepath" --command-line "$restval"
+ 		elif [ "$kexectype" = "elf" ]; then
+ 			DEBUG "kexectype= $kexectype"
+ 			DEBUG "restval= $restval"
+ 			DEBUG "filepath= $filepath"
+-			kexeccmd="$kexeccmd -l $filepath"
+-			DEBUG "kexeccmd= $kexeccmd"
++			set -- "$@" -l "$filepath"
++			DEBUG "kexec arguments= $*"
+ 		else
+ 			DEBUG "unknown kexectype"
+-			kexeccmd="$kexeccmd -l $filepath"
++			set -- "$@" -l "$filepath"
+ 		fi
+ 	fi
+ 	if [ "$key" = "module" ]; then
+@@ -136,7 +135,7 @@ while read line; do
+ 			fi
+ 		fi
+ 		module_number=$((module_number + 1))
+-		kexeccmd="$kexeccmd --module \"$filepath $cmdline\""
++		set -- "$@" --module "$filepath $cmdline"
+ 	fi
+ 	if [ "$key" = "initrd" ]; then
+ 		fix_file_path
+@@ -151,12 +150,12 @@ while read line; do
+ 		if [ -n "$firmware_initrd" ]; then
+ 			filepath="$firmware_initrd"
+ 		fi
+-		kexeccmd="$kexeccmd --initrd=$filepath"
++		set -- "$@" "--initrd=$filepath"
+ 	fi
+ 	if [ "$key" = "append" ]; then
+ 		cmdline="$firstval $restval"
+ 		adjust_cmd_line
+-		kexeccmd="$kexeccmd --append=\"$cmdline\""
++		set -- "$@" "--append=$cmdline"
+ 	fi
+ done << EOF
+ $kexecparams
+@@ -168,7 +167,7 @@ if [ "$adjusted_cmd_line" = "n" ]; then
+ 		# standalone ELF binaries (e.g. memtest86+) take no kernel
+ 		# command line and adding --append with ISO params breaks kexec.
+ 		if [ -n "$kernel_had_args" ]; then
+-			kexeccmd="$kexeccmd --append=\"$cmdadd\""
++			set -- "$@" "--append=$cmdadd"
+ 		fi
+ 	else
+ 		DIE "Failed to add required kernel commands: $cmdadd"
+@@ -191,8 +190,8 @@ if [ "$cmdline_len" -gt 2047 ]; then
+ fi
+ 
+ STATUS "Loading the new kernel"
+-DEBUG "kexec command: $kexeccmd"
+-DO_WITH_DEBUG eval "$kexeccmd" \
++DEBUG "kexec command: $*"
++DO_WITH_DEBUG "$@" \
+ || DIE "Failed to load the new kernel${cmdline_len:+ (cmdline length: $cmdline_len bytes, kernel limit typically 2047)}"
+ 
+ if [ "$CONFIG_DEBUG_OUTPUT" = "y" ];then
+-- 
+2.43.0
+

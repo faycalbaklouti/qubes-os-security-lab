@@ -1,0 +1,69 @@
+From 007c7858e4d04a6f1f091aea9b5c22ef01d63345 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 22:08:59 +0000
+Subject: [PATCH 1/8] Keep files below kexec* directories in the /boot
+ manifests
+
+The manifests kexec_hashes.txt and kexec_tree.txt skip every path that
+starts with ./kexec, so a directory such as /boot/kexec_x and all of its
+files are in neither manifest. kexec.sig signs only the top-level
+kexec*.txt files. Nothing covers /boot/kexec_x/grub.cfg, but the boot
+menu scan finds it and parses it on every boot.
+
+Skip only top-level kexec* entries and list everything below them.
+---
+ initrd/bin/kexec-sign-config.sh | 2 +-
+ initrd/bin/oem-factory-reset.sh | 2 +-
+ initrd/etc/functions.sh         | 7 +++++--
+ 3 files changed, 7 insertions(+), 4 deletions(-)
+
+diff --git a/initrd/bin/kexec-sign-config.sh b/initrd/bin/kexec-sign-config.sh
+index 96cbee9..c0039cb 100755
+--- a/initrd/bin/kexec-sign-config.sh
++++ b/initrd/bin/kexec-sign-config.sh
+@@ -59,7 +59,7 @@ if [ "$update" = "y" ]; then
+ 		TRACE_FUNC
+ 		DEBUG "update=y: Updating kexec hashes in staging dir $stagedir"
+ 		cd /boot
+-		find ./ -type f ! -path './kexec*' -print0 | xargs -0 sha256sum >"$stagedir/kexec_hashes.txt" ||
++		find ./ -type f ! \( -path './kexec*' ! -path './kexec*/*' \) -print0 | xargs -0 sha256sum >"$stagedir/kexec_hashes.txt" ||
+ 			hash_pipeline_exit=$?
+ 		#also save the file & directory structure to detect added files
+ 		print_tree >"$stagedir/kexec_tree.txt"
+diff --git a/initrd/bin/oem-factory-reset.sh b/initrd/bin/oem-factory-reset.sh
+index 59ff682..629c9f9 100755
+--- a/initrd/bin/oem-factory-reset.sh
++++ b/initrd/bin/oem-factory-reset.sh
+@@ -696,7 +696,7 @@ generate_checksums() {
+ 	(
+ 		hash_pipeline_exit=0
+ 		cd /boot
+-		find ./ -type f ! -path './kexec*' -print0 |
++		find ./ -type f ! \( -path './kexec*' ! -path './kexec*/*' \) -print0 |
+ 			xargs -0 sha256sum >/boot/kexec_hashes.txt 2>/dev/null ||
+ 			hash_pipeline_exit=$?
+ 		print_tree >/boot/kexec_tree.txt
+diff --git a/initrd/etc/functions.sh b/initrd/etc/functions.sh
+index 58953f1..0ab247e 100644
+--- a/initrd/etc/functions.sh
++++ b/initrd/etc/functions.sh
+@@ -2588,11 +2588,14 @@ print_tree() {
+ 	TRACE_FUNC
+ 	DEBUG "print_tree: CWD=$(pwd)"
+ 	local _pt_tmp
++	# Only the top-level kexec* files are skipped: they are covered by
++	# kexec.sig instead.  Files below a kexec* directory are not signed
++	# anywhere else, so they stay in the manifests.
+ 	# Keep the fallback sorted too: the tree manifest must byte-match the
+ 	# sorted regeneration done at verification time even when /tmp is
+ 	# unavailable.
+-	_pt_tmp=$(mktemp) || { find ./ ! -path './kexec*' -print0 | sort -z; return; }
+-	find ./ ! -path './kexec*' -print0 >"$_pt_tmp"
++	_pt_tmp=$(mktemp) || { find ./ ! \( -path './kexec*' ! -path './kexec*/*' \) -print0 | sort -z; return; }
++	find ./ ! \( -path './kexec*' ! -path './kexec*/*' \) -print0 >"$_pt_tmp"
+ 	sort -z <"$_pt_tmp"
+ 	rm -f "$_pt_tmp"
+ }
+-- 
+2.43.0
+

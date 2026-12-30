@@ -1,0 +1,60 @@
+From 6eb979d22e4f6dfaac9dc075de27ef83341e1119 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 22:11:17 +0000
+Subject: [PATCH 4/8] kexec-select-boot: extend PCR4 before a forced boot
+
+The forced boot (-f) selects and boots an entry before the PCR4 extend
+that follows it in the main loop, and it skips kexec-insert-key.sh,
+which is the other place that extends PCR4. The untrusted kernel then
+starts with PCR4 still at its sealed value and can unseal the TOTP and
+HOTP secret from the TPM.
+
+Move the extend above the forced boot and run it there when a forced
+boot is requested, also when a key devices file exists.
+---
+ initrd/bin/kexec-select-boot.sh | 22 ++++++++++++----------
+ 1 file changed, 12 insertions(+), 10 deletions(-)
+
+diff --git a/initrd/bin/kexec-select-boot.sh b/initrd/bin/kexec-select-boot.sh
+index e949196..b3e2378 100755
+--- a/initrd/bin/kexec-select-boot.sh
++++ b/initrd/bin/kexec-select-boot.sh
+@@ -790,6 +790,18 @@ while true; do
+ 	TMP_KEY_DEVICES="/tmp/kexec/kexec_key_devices.txt"
+ 	TMP_KEY_LVM="/tmp/kexec/kexec_key_lvm.txt"
+ 
++	if [ "$CONFIG_TPM" = "y" ]; then
++		# A forced boot skips kexec-insert-key.sh, which extends PCR4 when a
++		# Disk Unlock Key is used, so extend it here before booting anything.
++		if [ ! -r "$TMP_KEY_DEVICES" -o "$force_boot" = "y" ]; then
++			# Extend PCR4 as soon as possible
++			TRACE_FUNC
++			INFO "TPM: Extending PCR[4] with content of string 'generic' to prevent secret unsealing"
++			tpmr.sh extend -ix 4 -ic generic ||
++				DIE "Failed to extend TPM PCR[4]"
++		fi
++	fi
++
+ 	# Allow a way for users to ignore warnings and boot into their systems
+ 	# even if hashes don't match
+ 	if [ "$force_boot" = "y" ]; then
+@@ -802,16 +814,6 @@ while true; do
+ 		user_select
+ 	fi
+ 
+-	if [ "$CONFIG_TPM" = "y" ]; then
+-		if [ ! -r "$TMP_KEY_DEVICES" ]; then
+-			# Extend PCR4 as soon as possible
+-			TRACE_FUNC
+-			INFO "TPM: Extending PCR[4] with content of string 'generic' to prevent secret unsealing"
+-			tpmr.sh extend -ix 4 -ic generic ||
+-				DIE "Failed to extend TPM PCR[4]"
+-		fi
+-	fi
+-
+ 	if [ "$CONFIG_BASIC" != "y" ]; then
+ 		# Optionally enforce device file hashes
+ 		if [ -r "$TMP_HASH_FILE" ]; then
+-- 
+2.43.0
+

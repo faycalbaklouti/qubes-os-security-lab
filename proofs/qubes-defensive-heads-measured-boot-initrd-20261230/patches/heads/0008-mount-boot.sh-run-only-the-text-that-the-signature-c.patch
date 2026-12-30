@@ -1,0 +1,53 @@
+From ed6fd16667ed592f36b23ee3742b26ef9131f753 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 22:11:59 +0000
+Subject: [PATCH 8/8] mount-boot.sh: run only the text that the signature
+ covers
+
+The script checks the signature of the last disk sector with gpg verify
+and then cuts the commands out of the same file with awk, which starts
+printing at the first empty line. Text placed before the BEGIN PGP
+SIGNED MESSAGE line passes the check and runs as root.
+
+Let gpg write the signed text and run that.
+---
+ initrd/mount-boot.sh | 17 ++++++++---------
+ 1 file changed, 8 insertions(+), 9 deletions(-)
+
+diff --git a/initrd/mount-boot.sh b/initrd/mount-boot.sh
+index 18ea1da..307cb41 100755
+--- a/initrd/mount-boot.sh
++++ b/initrd/mount-boot.sh
+@@ -39,21 +39,20 @@ if ! dd if="$dev" of="$cmd_sig" bs=512 skip="`expr $dev_blocks - 1`" > /dev/null
+ fi
+ 
+ #
+-# Validate the file
++# Validate the file. Only keys of the trusted key database count, and the
++# file must carry a signature (gpg decrypt also accepts unsigned data).
+ #
+-if ! gpgv.sh --keyring /trustedkeys.gpg "$cmd_sig"; then
++if ! gpgv.sh --no-default-keyring --keyring /trustedkeys.gpg --status-fd 1 "$cmd_sig" | grep -q '^\[GNUPG:\] VALIDSIG '; then
+ 	recovery "GPG signature on boot block failed"
+ fi
+ 
+ #
+-# Strip the PGP signature off the file
+-# (too bad gpgv doesn't do this)
++# Write out only the text that the signature covers.
++# Text around the signed block is not part of the output.
+ #
+-awk < "$cmd_sig" > "$cmd" '
+-	/BEGIN PGP SIGNATURE/ { exit };
+-	do_print {print};
+-	/^$/ { do_print=1 };
+-'
++if ! gpg --batch --yes --no-default-keyring --keyring /trustedkeys.gpg --output "$cmd" --decrypt "$cmd_sig"; then
++	recovery "GPG signature on boot block failed"
++fi
+ 
+ #
+ # And execute it!
+-- 
+2.43.0
+
