@@ -1,0 +1,36 @@
+From 127bd4c3408a8dea76317f33ed4a0d2643d02f44 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 04:27:53 +0000
+Subject: [PATCH] pulse: render only as much as the vchan can take
+
+process_sink_render() passed libvchan_buffer_space() to
+pa_sink_render() without looking at it. The value is an int and the
+length is a size_t, so a failed vchan reached pa_sink_render() as
+SIZE_MAX and a full one as 0, not as a request for what fits.
+
+When there is no space, return and let the next wakeup try again,
+like write_to_vchan() does for a full vchan.
+---
+ pulse/module-vchan-sink.c | 9 +++++++--
+ 1 file changed, 7 insertions(+), 2 deletions(-)
+
+diff --git a/pulse/module-vchan-sink.c b/pulse/module-vchan-sink.c
+index 7acd5b4..d17e1b5 100644
+--- a/pulse/module-vchan-sink.c
++++ b/pulse/module-vchan-sink.c
+@@ -334,8 +334,13 @@ static int process_sink_render(struct userdata *u)
+ {
+     pa_assert(u);
+ 
+-    if (u->memchunk_sink.length <= 0)
+-        pa_sink_render(u->sink, libvchan_buffer_space(u->play_ctrl), &u->memchunk_sink);
++    if (u->memchunk_sink.length <= 0) {
++        int space = libvchan_buffer_space(u->play_ctrl);
++
++        if (space <= 0)
++            return 0;
++        pa_sink_render(u->sink, space, &u->memchunk_sink);
++    }
+ 
+     pa_assert(u->memchunk_sink.length > 0);
+ 

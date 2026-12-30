@@ -1,0 +1,50 @@
+From 7daeae58d1dd43dac52c3f924e37526524004464 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 04:27:53 +0000
+Subject: [PATCH] runuser: ignore malformed systemd environment entries
+
+An entry without '=' in the environment of the systemd user instance
+made the child exit with an error, so the GUI session did not start.
+Warn, drop that entry and merge the others.
+
+Also free the entries that were read but not merged when reading the
+reply fails half way.
+---
+ gui-agent/qubes-gui-runuser.c | 15 ++++++++++-----
+ 1 file changed, 10 insertions(+), 5 deletions(-)
+
+diff --git a/gui-agent/qubes-gui-runuser.c b/gui-agent/qubes-gui-runuser.c
+index 46d8114..f99c1d6 100644
+--- a/gui-agent/qubes-gui-runuser.c
++++ b/gui-agent/qubes-gui-runuser.c
+@@ -209,8 +209,11 @@ static void augment_pam_env_with_systemd_env(char ***out_env_ref)
+      */
+     for (env_idx = 0; env_idx < env_arr_len; env_idx++) {
+         env_eq_ptr = strstr(env_arr[env_idx], "=");
+-        if (env_eq_ptr == NULL)
+-            errx(1, "augment_pam_env_with_systemd_env: Environment variable without equals sign encountered in systemd environment!\n");
++        if (env_eq_ptr == NULL) {
++            warnx("augment_pam_env_with_systemd_env: Ignoring environment variable without equals sign in systemd environment!\n");
++            free(env_arr[env_idx]);
++            continue;
++        }
+         env_pre_eq_len = env_eq_ptr - env_arr[env_idx];
+         did_override_env_var = false;
+ 
+@@ -267,11 +270,13 @@ static void augment_pam_env_with_systemd_env(char ***out_env_ref)
+             out_env_arr[out_env_arr_len - 2] = env_arr[env_idx];
+         }
+     }
++    /* All elements of env_arr have been placed into out_env_arr or freed. */
++    env_arr_len = 0;
+ 
+ dbus_cleanup:
+-    /* Don't free the elements of env_arr, they have been placed into
+-     * out_env_arr.
+-     */
++    /* The elements of env_arr that were not merged above are still ours. */
++    for (env_idx = 0; env_idx < env_arr_len; env_idx++)
++        free(env_arr[env_idx]);
+     if (env_arr != NULL)
+         free(env_arr);
+     if (inner_iter_typesig != NULL)

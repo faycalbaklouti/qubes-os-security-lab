@@ -1,0 +1,43 @@
+From f5b176afa56353c558e9cfbde7ce49336dc1aada Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 04:13:29 +0000
+Subject: [PATCH] Fix empty and negative-space writes in write_data()
+
+write_data(vchan, NULL, 0) is how the main loop flushes the double
+buffer. double_buffer_append() passed that NULL to memcpy(), which is
+undefined even for zero bytes. Return early for an empty append.
+
+libvchan_buffer_space() returns an int. A negative value went to
+double_buffer_substract() and moved the data offset out of the buffer.
+Treat it as a vchan error, like a failed read or write.
+---
+ gui-common/double-buffer.c | 2 ++
+ gui-common/txrx-vchan.c    | 2 ++
+ 2 files changed, 4 insertions(+)
+
+diff --git a/gui-common/double-buffer.c b/gui-common/double-buffer.c
+index 1ee9a16..f4e58b5 100644
+--- a/gui-common/double-buffer.c
++++ b/gui-common/double-buffer.c
+@@ -48,6 +48,8 @@ void double_buffer_init(void)
+ 
+ void double_buffer_append(char *buf, int size)
+ {
++    if (size == 0)
++        return;
+     if (size + data_offset + data_count > buffer_size) {
+         int newsize = data_count + size + BUFFER_SIZE_MIN;
+         char *newbuf;
+diff --git a/gui-common/txrx-vchan.c b/gui-common/txrx-vchan.c
+index b16a7b5..75fc26a 100644
+--- a/gui-common/txrx-vchan.c
++++ b/gui-common/txrx-vchan.c
+@@ -63,6 +63,8 @@ int write_data(libvchan_t *vchan, char *buf, int size)
+         return write_data_exact(vchan, buf, size); // this may block
+     double_buffer_append(buf, size);
+     count = libvchan_buffer_space(vchan);
++    if (count < 0)
++        handle_vchan_error(vchan, "get buffer space");
+     if (count > double_buffer_datacount())
+         count = double_buffer_datacount();
+         // below, we write only as much data as possible without

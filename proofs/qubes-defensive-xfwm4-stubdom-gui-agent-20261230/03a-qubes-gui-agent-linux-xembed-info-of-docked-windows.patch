@@ -1,0 +1,53 @@
+From 57a542d7a80741c415685c615bf2d5366bfd7fb5 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 04:27:53 +0000
+Subject: [PATCH] vmside: handle _XEMBED_INFO changes of docked windows
+
+The handler for _XEMBED_INFO property changes returned early for
+docked windows, which are the only ones it is meant for. It also took
+a non-zero return of XGetWindowProperty(), which means failure, as
+success, so it looked at uninitialized variables when the request
+failed. For a successful request it read the 32 bit items as int, so
+on 64 bit systems it looked at the upper half of the first item
+instead of the flags in the second one.
+
+Now the handler returns early for windows that are not docked. It
+checks for Success and the 32 bit format, reads unsigned long items
+like handle_dock() does, and frees the buffer whenever there is one.
+---
+ gui-agent/vmside.c | 11 ++++++-----
+ 1 file changed, 6 insertions(+), 5 deletions(-)
+
+diff --git a/gui-agent/vmside.c b/gui-agent/vmside.c
+index c40c604..9678985 100644
+--- a/gui-agent/vmside.c
++++ b/gui-agent/vmside.c
+@@ -1622,22 +1622,23 @@ static void process_xevent_property(Ghandles * g, XID window, XPropertyEvent * e
+     else if (ev->atom == g->xembed_info) {
+         Atom act_type;
+         unsigned long nitems, bytesafter;
+-        unsigned char *data;
++        unsigned char *data = NULL;
+         int ret, act_fmt;
+ 
+-        if (wd->is_docked)
++        if (!wd->is_docked)
+             /* ignore _XEMBED_INFO change on non-docked windows */
+             return;
+         ret = XGetWindowProperty(g->display, window, g->xembed_info, 0, 2, False,
+                 g->xembed_info, &act_type, &act_fmt, &nitems, &bytesafter,
+                 &data);
+-        if (ret && act_type == g->xembed_info && nitems == 2) {
+-            if (((int*)data)[1] & XEMBED_MAPPED)
++        if (ret == Success && act_type == g->xembed_info && act_fmt == 32 &&
++                nitems == 2) {
++            if (((unsigned long*)data)[1] & XEMBED_MAPPED)
+                 XMapWindow(g->display, window);
+             else
+                 XUnmapWindow(g->display, window);
+         }
+-        if (ret == Success && nitems > 0)
++        if (data)
+             XFree(data);
+     }
+ }

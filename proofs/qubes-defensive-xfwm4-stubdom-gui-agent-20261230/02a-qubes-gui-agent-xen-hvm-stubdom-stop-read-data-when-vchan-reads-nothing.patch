@@ -1,0 +1,26 @@
+From ae277e2b38deb4bb13e13444e16a44eccb4092cd Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 04:13:19 +0000
+Subject: [PATCH] Stop read_data() when vchan reads nothing
+
+libvchan_read() returned 0 and read_data() added it to the byte count
+and called libvchan_read() again, with no way out. write_data_exact()
+already treats 0 as an error. Do the same here, so the stubdomain exits
+when the peer is gone.
+---
+ gui-common/txrx-vchan.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/gui-common/txrx-vchan.c b/gui-common/txrx-vchan.c
+index 8d53e90..b16a7b5 100644
+--- a/gui-common/txrx-vchan.c
++++ b/gui-common/txrx-vchan.c
+@@ -86,7 +86,7 @@ int read_data(libvchan_t *vchan, char *buf, int size)
+     int ret;
+     while (written < size) {
+         ret = libvchan_read(vchan, buf + written, size - written);
+-        if (ret < 0)
++        if (ret <= 0)
+             handle_vchan_error(vchan, "read data");
+         written += ret;
+     }

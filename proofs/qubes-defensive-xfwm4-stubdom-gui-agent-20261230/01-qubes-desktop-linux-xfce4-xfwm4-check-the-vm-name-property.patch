@@ -1,0 +1,187 @@
+From de1d925e007c581a8284cf8ece7f6301dff7211a Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 04:11:29 +0000
+Subject: [PATCH] Check the VM name property before showing it
+
+getQubesVmName() never freed what XGetWindowProperty() returned, read
+the property in two requests that could disagree, and did not check the
+type, format or length of the value. A failed read showed the title
+prefix of dom0 windows, and a value of the wrong type or length was
+shown as it was.
+
+Read the property in one bounded request, check type, format and
+length, free the buffer, and use the existing error prefix when the
+value is not a valid VM name. Windows without the property still get
+the dom0 prefix, or the one of the root window in a GuiVM.
+---
+ ...e-VM-name-property-before-showing-it.patch | 137 ++++++++++++++++++
+ series-debian.conf                            |   1 +
+ xfwm4.spec.in                                 |   1 +
+ 3 files changed, 139 insertions(+)
+ create mode 100644 0010-Check-the-VM-name-property-before-showing-it.patch
+
+diff --git a/0010-Check-the-VM-name-property-before-showing-it.patch b/0010-Check-the-VM-name-property-before-showing-it.patch
+new file mode 100644
+index 0000000..af0c65d
+--- /dev/null
++++ b/0010-Check-the-VM-name-property-before-showing-it.patch
+@@ -0,0 +1,137 @@
++From 2f4ab0337295cfefcdc79a1d6dd3873c18fcd93e Mon Sep 17 00:00:00 2001
++From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
++Date: Wed, 30 Dec 2026 04:11:24 +0000
++Subject: [PATCH] Check the VM name property before showing it
++
++getQubesVmName() never freed what XGetWindowProperty() returned, read
++the property in two requests that could disagree, and did not check the
++type, format or length of the value. A failed read showed the title
++prefix of dom0 windows, and a value of the wrong type or length was
++shown as it was.
++
++Read the property in one bounded request, check type, format and
++length, free the buffer, and use the existing error prefix when the
++value is not a valid VM name. Windows without the property still get
++the dom0 prefix, or the one of the root window in a GuiVM.
++---
++ src/client.c | 93 ++++++++++++++++++++++++++++------------------------
++ 1 file changed, 50 insertions(+), 43 deletions(-)
++
++diff --git a/src/client.c b/src/client.c
++index e05e64c..ad94822 100644
++--- a/src/client.c
+++++ b/src/client.c
++@@ -254,12 +254,52 @@ getQubesLabel (Client *c)
++     }
++ }
++ 
+++/*
+++ * Reads _QUBES_VMNAME of a window. Returns FALSE if the property can not be
+++ * trusted. *name stays NULL if the window has no such property.
+++ */
+++static gboolean
+++getQubesVmNameProperty (DisplayInfo *display_info, Window w, Atom atom_vmname, gchar **name)
+++{
+++    Atom actual_type = None;
+++    int actual_format = 0;
+++    unsigned long nitems = 0, bytes_left = 0;
+++    unsigned char *data = NULL;
+++    gboolean valid = FALSE;
+++
+++    *name = NULL;
+++    /* 16 * sizeof (long) is more than the longest qube name */
+++    if (XGetWindowProperty (display_info->dpy, w, atom_vmname, 0L, 16L,
+++                    FALSE, AnyPropertyType, &actual_type, &actual_format, &nitems,
+++                    &bytes_left, &data) != Success)
+++    {
+++        return FALSE;
+++    }
+++
+++    if (actual_type == None && actual_format == 0 && nitems == 0 && bytes_left == 0 && !data)
+++    {
+++        valid = TRUE;
+++    }
+++    else if (actual_type == XA_STRING && actual_format == 8 && nitems > 0 && bytes_left == 0 && data)
+++    {
+++        *name = g_strdup ((const gchar *) data);
+++        valid = TRUE;
+++    }
+++
+++    if (data)
+++    {
+++        XFree (data);
+++    }
+++    return valid;
+++}
+++
++ void
++ getQubesVmName (Client *c)
++ {
++     ScreenInfo *screen_info;
++     DisplayInfo *display_info;
++     Atom atom_vmname;
+++    gchar *name;
++ 
++     screen_info = c->screen_info;
++     display_info = screen_info->display_info;
++@@ -271,50 +311,17 @@ getQubesVmName (Client *c)
++ 
++     if (atom_vmname == 0) {
++         c->qubes_vmname = g_strdup("[dom0] ");
+++    } else if (!getQubesVmNameProperty (display_info, c->window, atom_vmname, &name)) {
+++        c->qubes_vmname = g_strdup (_("[ERROR Reading VM name?!] "));
+++    } else if (name == NULL &&
+++               /* In case of GuiVM get qubes_vmname from root window if set */
+++               !getQubesVmNameProperty (display_info, XDefaultRootWindow(display_info->dpy), atom_vmname, &name)) {
+++        c->qubes_vmname = g_strdup (_("[ERROR Reading VM name?!] "));
+++    } else if (name) {
+++        c->qubes_vmname = g_strdup_printf (_("[%s] "), name);
+++        g_free (name);
++     } else {
++-        Atom actual_type;
++-        int actual_format;
++-        unsigned long nitems = 0, bytes_left;
++-        char *data = 0;
++-
++-        if ((XGetWindowProperty (display_info->dpy, c->window, atom_vmname, 0L, 0L,
++-                        FALSE, AnyPropertyType, &actual_type, &actual_format, &nitems,
++-                        &bytes_left, (unsigned char **) &data) == Success))
++-        {
++-            if (bytes_left > 0) {
++-                if ((XGetWindowProperty (display_info->dpy, c->window, atom_vmname, 0L, bytes_left,
++-                                FALSE, AnyPropertyType, &actual_type, &actual_format, &nitems,
++-                                &bytes_left, (unsigned char **) &data) == Success))
++-                {
++-                    c->qubes_vmname = g_strdup_printf (_("[%s] "), data);
++-                } else {
++-                    c->qubes_vmname = g_strdup (_("[ERROR Reading VM name?!] "));
++-                }
++-            } else {
++-                // In case of GuiVM get qubes_vmname from root window if set
++-                if ((XGetWindowProperty (display_info->dpy, XDefaultRootWindow(display_info->dpy), atom_vmname, 0L, 0L,
++-                                FALSE, AnyPropertyType, &actual_type, &actual_format, &nitems,
++-                                &bytes_left, (unsigned char **) &data) == Success))
++-                {
++-                    if (bytes_left > 0) {
++-                        if ((XGetWindowProperty (display_info->dpy, XDefaultRootWindow(display_info->dpy), atom_vmname, 0L, bytes_left,
++-                                        FALSE, AnyPropertyType, &actual_type, &actual_format, &nitems,
++-                                        &bytes_left, (unsigned char **) &data) == Success))
++-                        {
++-                            c->qubes_vmname = g_strdup_printf (_("[%s] "), data);
++-                        } else {
++-                            c->qubes_vmname = g_strdup (_("[ERROR Reading VM name?!] "));
++-                        }
++-                    } else {
++-                        c->qubes_vmname = g_strdup("[dom0] ");
++-                    }
++-                } else {
++-                    c->qubes_vmname = g_strdup("[dom0] ");
++-                }
++-            }
++-        } else {
++-            c->qubes_vmname = g_strdup("[dom0] ");
++-        }
+++        c->qubes_vmname = g_strdup("[dom0] ");
++     }
++     TRACE ("qubes_vmname \"%s\"", c->qubes_vmname);
++ }
+diff --git a/series-debian.conf b/series-debian.conf
+index d939154..c469998 100644
+--- a/series-debian.conf
++++ b/series-debian.conf
+@@ -7,4 +7,5 @@
+ 0007-Colors-overhaul.patch
+ 0008-Fail-safe-when-displaying-colors.patch
+ 0009-Keep-state-files-only-when-SaveOnExit-is-true.patch
++0010-Check-the-VM-name-property-before-showing-it.patch
+ 0009-XXX-Reduce-error-trap-leak.patch
+diff --git a/xfwm4.spec.in b/xfwm4.spec.in
+index d71635b..b80529e 100644
+--- a/xfwm4.spec.in
++++ b/xfwm4.spec.in
+@@ -20,6 +20,7 @@ Patch5: 0006-Qubes-decoration-title-colors.patch
+ Patch6: 0007-Colors-overhaul.patch
+ Patch7: 0008-Fail-safe-when-displaying-colors.patch
+ Patch8: 0009-Keep-state-files-only-when-SaveOnExit-is-true.patch
++Patch9: 0010-Check-the-VM-name-property-before-showing-it.patch
+ 
+ BuildRequires:  make
+ BuildRequires:  gcc-c++

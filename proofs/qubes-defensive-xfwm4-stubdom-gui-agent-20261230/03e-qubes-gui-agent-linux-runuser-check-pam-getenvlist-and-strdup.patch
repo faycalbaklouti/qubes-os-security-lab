@@ -1,0 +1,38 @@
+From 76662f7c40203d796cfda9a16da09501d8367b42 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 04:27:53 +0000
+Subject: [PATCH] runuser: check pam_getenvlist() and strdup() results
+
+pam_getenvlist() returns NULL when it can't allocate the list, and the
+child dereferenced it. A failed strdup() went to putenv() as NULL.
+Exit with a message in both cases, like the other allocation failures
+in this file.
+---
+ gui-agent/qubes-gui-runuser.c | 7 ++++++-
+ 1 file changed, 6 insertions(+), 1 deletion(-)
+
+diff --git a/gui-agent/qubes-gui-runuser.c b/gui-agent/qubes-gui-runuser.c
+index e2c76d1..46d8114 100644
+--- a/gui-agent/qubes-gui-runuser.c
++++ b/gui-agent/qubes-gui-runuser.c
+@@ -489,6 +489,8 @@ static pid_t do_execute(char *user, char *path, char **argv)
+ 
+             /* This is a copy but don't care to free as we exec later anyway.  */
+             env = pam_getenvlist (pamh);
++            if (env == NULL)
++                errx(1, "pam_getenvlist failed");
+ 
+             /* Get the DBUS_SESSION_BUS_ADDRESS from the PAM environment and
+              * place it into our own environment, so that we can talk to
+@@ -497,7 +499,10 @@ static pid_t do_execute(char *user, char *path, char **argv)
+             for (env_idx = 0; env[env_idx] != NULL; env_idx++) {
+                 if (strncmp(env[env_idx], "DBUS_SESSION_BUS_ADDRESS=",
+                             strlen("DBUS_SESSION_BUS_ADDRESS=")) == 0) {
+-                    putenv(strdup(env[env_idx]));
++                    char *dbus_env = strdup(env[env_idx]);
++                    if (dbus_env == NULL)
++                        err(1, "strdup");
++                    putenv(dbus_env);
+                     break;
+                 }
+             }
