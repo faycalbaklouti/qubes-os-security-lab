@@ -1,5 +1,5 @@
 ---
-description: Read when testing Qubes changes outside CI, including installer package sources, split patch series, RPM patch queues, Linux Xen driver builds, USB and vhost socket fixtures, core-admin policy, feature events and ZFS, backup restore, dual-stack DNS, clipboard isolation, qrexec fixtures, Windows driver I/O mocks and daemon builds.
+description: Read when testing Qubes changes outside CI, especially when Salt or other test doubles, installed packages, driver builds or VM fixtures may behave differently from a source checkout.
 provenance: "agent suggestion, not a user decision"
 ---
 - qubes-core-admin CI (`checks:tests`) installs OpenZFS and runs `qubes/tests/storage_zfs.py` including `TC_10_ZFSPool` on a real pool (GitLab job 18897607741 on main, 2026-12-11). A ZFS-driver PR whose TC_10 tests were never run can turn CI red; IF7's #9855 fix was held on 2026-12-13 because its new test_031 failed in setup.
@@ -111,6 +111,14 @@ Reviews on 2026-12-27 caught regressions in two proposed patches, not in a relea
 - Distinguish VM recreation from file recovery. On Qubes 4.3.2, `--verify-only` and restore both succeeded and `qvm-check` confirmed the VM existed, but the log reported `0 to restore`. To claim that nonempty data survived, include a known file in the test backup and compare its restored contents.
 - For nested backup chunks, keep a valid nested path as a control and test symlink rejection separately for the parent directory and the final filename. `O_NOFOLLOW` on the full path protects only the last component. Check that verification and restore both leave the target unchanged. See the 2026-12-29 review suggestion in [[people/demimarie/observations.md]].
 - When testing `launch_scrypt` with `scrypt 1.3.2`, omit the output filename for stdout. Contrary to the wrapper's docstring at review time, an explicit `-` in the output position creates a file named `-`.
+
+## Salt state fixtures for qubes-mgmt-salt-dom0-qvm
+
+In the 2026-12-30 review, `qvm.template_installed` called `qvm.check` as a Salt state (`cli_mode=False`, no `__pub_fun`). That path returns `qubes_utils.Status`, an `argparse.Namespace` subclass with `.passed()`, not a mapping. Use the real object or a non-mapping double with that method. A dict mock hides the `TypeError` from wrapping the result in `Status(**result)`. Check the call mode in `qubes-mgmt-salt-base/_modules/module_utils.py` and the type in `_utils/qubes_utils.py` before changing the caller.
+
+## qubes-core-agent-linux test packaging
+
+The 2026-12-30 review found that `make install-vm` installs every `qubesagent/*.py` via `setup.py`, including new test modules. Compare the staged files with `%files` in `rpm_spec/core-agent.spec.in` before relying on a checkout-only test pass.
 
 ## qubes-core-agent-linux dual-stack DNS tests
 
