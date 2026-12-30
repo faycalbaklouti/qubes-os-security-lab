@@ -1,0 +1,96 @@
+From 3ce4a43df786a0dda08ae42c553eda303b98ac6c Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 04:13:32 +0000
+Subject: [PATCH] Validate the guest-chosen MMIO base address
+
+The guest writes the device base address to its own XenStore node, and
+it was used as is. A base close to the top of the address space made
+`addr + size` wrap around, which panics in debug builds and builds an
+inverted ioreq range in release builds. Two devices could also be given
+overlapping ranges.
+
+Reject a base whose range wraps or overlaps another device of the same
+guest before any event channel or ioeventfd is set up. If
+`setup_ioreq()` fails afterwards, deassign the ioeventfds, close the
+device and drop it from the guest instead of leaving it orphaned.
+---
+ src/device.rs   | 17 +++++++++++++++++
+ src/frontend.rs |  8 +++++++-
+ src/guest.rs    | 10 ++++++++++
+ 3 files changed, 34 insertions(+), 1 deletion(-)
+
+diff --git a/src/device.rs b/src/device.rs
+index 55611e8..18f21cf 100644
+--- a/src/device.rs
++++ b/src/device.rs
+@@ -22,6 +22,22 @@ use super::{Error, Result, XsHandle, guest::XenGuest, interrupt::XenInterrupt, m
+ 
+ pub const VIRTIO_MMIO_IO_SIZE: u64 = 0x200;
+ 
++/// Checks a guest-chosen MMIO base: its half-open range must not wrap around the address space
++/// or overlap the range of another device (`others` holds their bases).
++fn validate_mmio_base(addr: u64, others: impl IntoIterator<Item = u64>) -> Result<()> {
++    if addr.checked_add(VIRTIO_MMIO_IO_SIZE).is_none() {
++        return Err(Error::InvalidMmioAddr("base", addr));
++    }
++    // All ranges have the same size, so they overlap exactly when the bases are closer than that.
++    if others
++        .into_iter()
++        .any(|other| other.abs_diff(addr) < VIRTIO_MMIO_IO_SIZE)
++    {
++        return Err(Error::InvalidMmioAddr("overlapping base", addr));
++    }
++    Ok(())
++}
++
+ pub struct XenDevice {
+     pub gdev: Mutex<VhostUserDevice>,
+     pub mmio: Mutex<XenMmio>,
+@@ -74,6 +90,7 @@ impl XenDevice {
+         }
+ 
+         let addr = xsh.read_int64(&fe, "base")?;
++        validate_mmio_base(addr, guest.device_addrs())?;
+         let evtchn = xsh.read_int(&fe, "event-channel")? as u32;
+ 
+         let mut xec = XenEventChannel::new()?;
+diff --git a/src/frontend.rs b/src/frontend.rs
+index 36bb028..6f8acf6 100644
+--- a/src/frontend.rs
++++ b/src/frontend.rs
+@@ -68,7 +68,13 @@ impl XenFrontend {
+         let dev = self.guests.lock().unwrap().add_device(fe_domid, dev_id)?;
+ 
+         // Device is ready to accept ioreq() updates now, lets enable that.
+-        dev.setup_ioreq()?;
++        if let Err(e) = dev.setup_ioreq() {
++            // Deassign the ioeventfds and close the device, then drop it from the guest.
++            // `remove_device` doesn't wait for the guest after `exit_fast` has marked it exited.
++            dev.exit_fast();
++            self.remove_device(fe_domid, dev_id);
++            return Err(e);
++        }
+         Ok(())
+     }
+ 
+diff --git a/src/guest.rs b/src/guest.rs
+index 0c799c5..8aaa819 100644
+--- a/src/guest.rs
++++ b/src/guest.rs
+@@ -112,6 +112,16 @@ impl XenGuest {
+         Ok(dev)
+     }
+ 
++    pub fn device_addrs(&self) -> Vec<u64> {
++        self.devices
++            .lock()
++            .unwrap()
++            .0
++            .iter()
++            .map(|dev| dev.addr)
++            .collect()
++    }
++
+     pub fn remove_device(&self, dev_id: u32) {
+         let dev = self.devices.lock().unwrap().remove(dev_id);
+ 

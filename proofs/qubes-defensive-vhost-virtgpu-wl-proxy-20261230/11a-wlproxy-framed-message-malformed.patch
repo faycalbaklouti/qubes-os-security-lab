@@ -1,0 +1,43 @@
+From 3fad6c68d4c629d63f70d45bc0dceb2af6c2c165 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 04:20:31 +0000
+Subject: [PATCH] Reject framed messages whose arguments don't fit
+
+A message header can say the message is complete while its signature
+needs more bytes, or a string or array can claim to be longer than the
+message. The parser then asked for more data. The caller read from the
+socket again and parsed the same bytes again, and each pass took
+another file descriptor off the queue, so later messages received the
+wrong ones.
+
+The whole message is already buffered at that point, so report it as
+malformed and let the connection close with a protocol error.
+---
+ src/wl_proto/wire.rs | 6 ++++--
+ 1 file changed, 4 insertions(+), 2 deletions(-)
+
+diff --git a/src/wl_proto/wire.rs b/src/wl_proto/wire.rs
+index 48a8c9a..72ce922 100644
+--- a/src/wl_proto/wire.rs
++++ b/src/wl_proto/wire.rs
+@@ -170,8 +170,9 @@ pub fn parse_message<'a, F>(
+         payload: &[u8],
+     ) -> Result<(&[u8], &[u8]), MessageParseError> {
+         let len = next_multiple_of(array_len, 4);
++        // The whole message is already buffered, a longer array can only be malformed.
+         if len > payload.len() {
+-            return Err(MessageParseError::MissingData);
++            return Err(MessageParseError::Malformed);
+         }
+         Ok((&payload[..array_len], &payload[len..]))
+     }
+@@ -245,7 +246,8 @@ pub fn parse_message<'a, F>(
+                 payload = tail;
+                 arg
+             } else {
+-                Err(MessageParseError::MissingData)
++                // The whole message is already buffered, so a missing argument is malformed.
++                Err(MessageParseError::Malformed)
+             }
+         })
+         .collect::<Result<SmallVec<_>, MessageParseError>>()?;

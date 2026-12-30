@@ -1,0 +1,54 @@
+From b2be5e024726b5ea22f2991fbb69d430dc8e8669 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 04:20:46 +0000
+Subject: [PATCH] Test parsing messages that are framed but truncated
+
+Cover a missing argument, and an array or string longer than the
+message. Both are malformed. Also cover a message that has not been
+fully read yet, which still asks for more data.
+---
+ src/wl_proto/wire.rs | 33 +++++++++++++++++++++++++++++++++
+ 1 file changed, 33 insertions(+)
+
+diff --git a/src/wl_proto/wire.rs b/src/wl_proto/wire.rs
+index 72ce922..57ca0fe 100644
+--- a/src/wl_proto/wire.rs
++++ b/src/wl_proto/wire.rs
+@@ -316,4 +316,37 @@ mod tests {
+         .unwrap();
+         assert_eq!(rebuilt, msg);
+     }
++
++    fn raw_message(len: u32, payload: &[u8]) -> Vec<u8> {
++        let mut raw = 42u32.to_ne_bytes().to_vec();
++        raw.extend_from_slice(&((len << 16) | 7).to_ne_bytes());
++        raw.extend_from_slice(payload);
++        raw
++    }
++
++    #[test]
++    fn missing_argument_in_framed_message_is_malformed() {
++        let raw = raw_message(8, &[]);
++        let mut fds = VecDeque::new();
++        let res = parse_message::<RawFd>(&raw, &[ArgumentType::Uint], &mut fds);
++        assert!(matches!(res, Err(MessageParseError::Malformed)));
++    }
++
++    #[test]
++    fn overlong_array_in_framed_message_is_malformed() {
++        let raw = raw_message(12, &100u32.to_ne_bytes());
++        let mut fds = VecDeque::new();
++        let res = parse_message::<RawFd>(&raw, &[ArgumentType::Array], &mut fds);
++        assert!(matches!(res, Err(MessageParseError::Malformed)));
++        let res = parse_message::<RawFd>(&raw, &[ArgumentType::Str(AllowNull::No)], &mut fds);
++        assert!(matches!(res, Err(MessageParseError::Malformed)));
++    }
++
++    #[test]
++    fn message_longer_than_buffered_still_needs_more_data() {
++        let raw = raw_message(16, &[0; 4]);
++        let mut fds = VecDeque::new();
++        let res = parse_message::<RawFd>(&raw, &[ArgumentType::Uint], &mut fds);
++        assert!(matches!(res, Err(MessageParseError::MissingData)));
++    }
+ }

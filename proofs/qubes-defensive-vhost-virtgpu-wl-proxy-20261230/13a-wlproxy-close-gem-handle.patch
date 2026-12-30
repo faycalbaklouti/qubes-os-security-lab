@@ -1,0 +1,35 @@
+From 629896c97a6daaf2c90c5e1b7d98b6eab746f6ee Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 04:22:22 +0000
+Subject: [PATCH] Close the GEM handle when inspecting a udmabuf fails
+
+`import_memfd_via_udmabuf()` imported the buffer as a GEM handle and
+then returned without closing it when `get_resource_info()` failed, so
+every failed shm pool import leaked a handle in the DRM device.
+---
+ src/source/channel/wayland.rs | 12 +++++++++---
+ 1 file changed, 9 insertions(+), 3 deletions(-)
+
+diff --git a/src/source/channel/wayland.rs b/src/source/channel/wayland.rs
+index 7ef8c87..5284a3f 100644
+--- a/src/source/channel/wayland.rs
++++ b/src/source/channel/wayland.rs
+@@ -415,9 +415,15 @@ impl ProtocolState {
+         let bo = drm
+             .prime_fd_to_buffer(dma_fd.as_fd())
+             .context("Could not import udmabuf")?;
+-        let info = drm
+-            .get_resource_info(bo)
+-            .context("Could not inspect udmabuf")?;
++        let info = match drm.get_resource_info(bo) {
++            Ok(info) => info,
++            Err(e) => {
++                if let Err(close_err) = drm.close_buffer(bo) {
++                    error!("Unable to close bo handle: {close_err}");
++                }
++                return Err(e).context("Could not inspect udmabuf");
++            }
++        };
+ 
+         let identifier = Identifier {
+             type_: CROSS_DOMAIN_ID_TYPE_VIRTGPU_BLOB,

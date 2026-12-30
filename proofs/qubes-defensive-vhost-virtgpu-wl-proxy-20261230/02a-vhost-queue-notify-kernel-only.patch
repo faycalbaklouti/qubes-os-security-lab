@@ -1,0 +1,74 @@
+From 2d78f9159877a72e0143502eb4f4cdbff9eddccd Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 04:13:53 +0000
+Subject: [PATCH] Only skip the ioreqs that a kernel ioeventfd takes
+
+The vcpu of a guest blocked when it read the QUEUE_NOTIFY register or
+wrote it with another width than 4 bytes. Nothing answered that access,
+because it was skipped as if the kernel ioeventfd took it. The ioeventfd
+takes only a 4-byte write whose low 16 bits are a queue index, as in
+ioeventfd_interrupt() in drivers/xen/privcmd.c. Skip exactly those
+writes and answer everything else like any other register access.
+---
+ src/guest.rs |  7 +++----
+ src/mmio.rs  | 15 +++++++++++++++
+ 2 files changed, 18 insertions(+), 4 deletions(-)
+
+diff --git a/src/guest.rs b/src/guest.rs
+index 8aaa819..b3b9e7d 100644
+--- a/src/guest.rs
++++ b/src/guest.rs
+@@ -9,7 +9,6 @@ use std::{
+     thread::{Builder, JoinHandle},
+ };
+ 
+-use virtio_bindings::virtio_mmio::VIRTIO_MMIO_QUEUE_NOTIFY;
+ use vmm_sys_util::eventfd::{EFD_NONBLOCK, EventFd};
+ use xen_bindings::bindings::{
+     IOREQ_TYPE_COPY, IOREQ_TYPE_INVALIDATE, STATE_IOREQ_INPROCESS, STATE_IOREQ_READY,
+@@ -160,9 +159,9 @@ impl XenGuest {
+ 
+         // Don't even *take* notifications that have kernel ioeventfds, avoid completion race
+         if ioreq.type_ as u32 == IOREQ_TYPE_COPY {
+-            let devices = self.devices.lock().unwrap();
+-            if let Some(dev) = devices.find(ioreq.addr)
+-                && ioreq.addr - dev.addr == VIRTIO_MMIO_QUEUE_NOTIFY as u64
++            let dev = self.devices.lock().unwrap().find(ioreq.addr);
++            if let Some(dev) = dev
++                && dev.mmio.lock().unwrap().notified_by_kernel(ioreq)
+             {
+                 return Ok(());
+             }
+diff --git a/src/mmio.rs b/src/mmio.rs
+index 53edc92..ad17f65 100644
+--- a/src/mmio.rs
++++ b/src/mmio.rs
+@@ -92,6 +92,17 @@ pub struct XenMmio {
+     pool_registered: bool,
+ }
+ 
++/// Whether the Linux ioeventfd registered by `XenMmio::new()` takes this access: a 4-byte write
++/// to `QUEUE_NOTIFY` whose low 16 bits are a queue index. This is the match of
++/// `ioeventfd_interrupt()` in `drivers/xen/privcmd.c`, which ignores the upper bits of the data
++/// (`QUEUE_NOTIFY_VQ_MASK`) and `data_is_ptr`. Anything else must be handled here.
++fn is_kernel_notify(ioreq: &ioreq, addr: u64, queues_count: usize) -> bool {
++    ioreq.addr == addr + VIRTIO_MMIO_QUEUE_NOTIFY as u64
++        && ioreq.dir() as u32 == IOREQ_WRITE
++        && ioreq.size == 4
++        && (ioreq.data & 0xffff) < queues_count as u64
++}
++
+ const VIRTIO_MMIO_POOL_BASE_LOW: u32 = 0x0d0;
+ const VIRTIO_MMIO_POOL_BASE_HIGH: u32 = 0x0d4;
+ const VIRTIO_MMIO_POOL_LEN_LOW: u32 = 0x0d8;
+@@ -163,6 +174,10 @@ impl XenMmio {
+         Ok(mmio)
+     }
+ 
++    pub fn notified_by_kernel(&self, ioreq: &ioreq) -> bool {
++        is_kernel_notify(ioreq, self.addr, self.queues_count)
++    }
++
+     pub fn clone_kicks(&self) -> Vec<EventFd> {
+         self.vq
+             .iter()

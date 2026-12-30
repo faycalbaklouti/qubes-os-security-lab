@@ -1,0 +1,221 @@
+From a1f540840596beb53f1d5b34a02d0bc683de11b7 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 04:14:41 +0000
+Subject: [PATCH] Don't panic or leak ioeventfds when device setup fails
+
+`XenInterrupt::new()` and the event fd creation in `XenDevice::setup()`
+unwrapped their results while the global guest list is locked, so one
+failing ioctl or an exhausted fd table poisoned that lock for every
+guest. A failure there, in `XenMmio::new()` after an ioeventfd was
+registered, or in `epoll.add()` also left the ioeventfds of the
+half-built device registered in the kernel.
+
+Return the errors and deassign the ioeventfds on those paths.
+`setup()` deassigns them from the device it owns, without duplicating
+the event fds, and `clone_kicks()` returns an error instead of
+panicking when the fd table is full. `clear_ioeventfds()` now tries
+every queue instead of stopping at the first error and returns that
+first error.
+---
+ src/device.rs    | 19 +++++++++++---
+ src/guest.rs     |  5 +++-
+ src/interrupt.rs | 12 ++++-----
+ src/mmio.rs      | 65 +++++++++++++++++++++++++++++++++---------------
+ 4 files changed, 70 insertions(+), 31 deletions(-)
+
+diff --git a/src/device.rs b/src/device.rs
+index 3fa0352..9361a6c 100644
+--- a/src/device.rs
++++ b/src/device.rs
+@@ -113,19 +113,28 @@ impl XenDevice {
+             socket
+         );
+ 
+-        let dead_evt = EventFd::new(EFD_NONBLOCK).unwrap();
++        let dead_evt = EventFd::new(EFD_NONBLOCK)?;
+         let gdev = VhostUserDevice::new(
+             &socket,
+             dev.num_queues,
+             dev.queue_size,
+-            dead_evt.try_clone().unwrap(),
++            dead_evt.try_clone()?,
+             dev.id,
+             dev.name,
+         )?;
+ 
+         let mmio = XenMmio::new(&gdev, guest.clone(), addr)?;
+ 
+-        let interrupt = XenInterrupt::new(&mut xec, local_evtch);
++        let interrupt = match XenInterrupt::new(&mut xec, local_evtch) {
++            Ok(interrupt) => interrupt,
++            Err(e) => {
++                // Don't leave the ioeventfds registered by `XenMmio::new()` behind.
++                if let Err(e) = XenMmio::clear_ioeventfds(&guest, addr, mmio.kicks()) {
++                    log::error!("failed to clear ioeventfds for device {dev_id}: {e}");
++                }
++                return Err(e);
++            }
++        };
+ 
+         let dev = Arc::new(Self {
+             gdev: Mutex::new(gdev),
+@@ -170,7 +179,9 @@ impl XenDevice {
+     fn clear_ioeventfds(&self) {
+         // Clone kicks under mmio lock, then drop it before locking xfm/xec/xdm.
+         let kicks = self.mmio.lock().unwrap().clone_kicks();
+-        if let Err(e) = XenMmio::clear_ioeventfds(&self.guest, self.addr, &kicks) {
++        let result =
++            kicks.and_then(|kicks| XenMmio::clear_ioeventfds(&self.guest, self.addr, &kicks));
++        if let Err(e) = result {
+             log::error!(
+                 "failed to clear ioeventfds for device {} / {}: {e}",
+                 self.guest.fe_domid,
+diff --git a/src/guest.rs b/src/guest.rs
+index b3b9e7d..bbcdf4d 100644
+--- a/src/guest.rs
++++ b/src/guest.rs
+@@ -104,7 +104,10 @@ impl XenGuest {
+ 
+     pub fn add_device(self: Arc<Self>, dev_id: u32) -> Result<Arc<XenDevice>> {
+         let dev = XenDevice::new(dev_id, self.clone())?;
+-        self.epoll.add(dev.dead_evt.as_raw_fd())?;
++        if let Err(e) = self.epoll.add(dev.dead_evt.as_raw_fd()) {
++            dev.exit_fast();
++            return Err(e);
++        }
+         self.devices.lock().unwrap().push(dev.clone());
+ 
+         log::info!("Created device {} / {}", self.fe_domid, dev_id);
+diff --git a/src/interrupt.rs b/src/interrupt.rs
+index 9cbdb9f..6d28ed7 100644
+--- a/src/interrupt.rs
++++ b/src/interrupt.rs
+@@ -7,7 +7,7 @@ use std::sync::Arc;
+ 
+ use vmm_sys_util::eventfd::EventFd;
+ 
+-use crate::xec::XenEventChannel;
++use crate::{Result, xec::XenEventChannel};
+ 
+ pub struct XenInterrupt {
+     // Single EventFd is enough for any number of queues as there is a single underlying interrupt
+@@ -16,16 +16,16 @@ pub struct XenInterrupt {
+ }
+ 
+ impl XenInterrupt {
+-    pub fn new(chan: &mut XenEventChannel, port: u32) -> Arc<Self> {
+-        let call = EventFd::new(0).unwrap();
++    pub fn new(chan: &mut XenEventChannel, port: u32) -> Result<Arc<Self>> {
++        let call = EventFd::new(0)?;
+ 
+         let xen_int = Arc::new(XenInterrupt {
+-            call: call.try_clone().unwrap(),
++            call: call.try_clone()?,
+         });
+ 
+-        chan.assign_eventfd(port, &call).unwrap();
++        chan.assign_eventfd(port, &call)?;
+ 
+-        xen_int
++        Ok(xen_int)
+     }
+ 
+     pub fn notifier(&self) -> EventFd {
+diff --git a/src/mmio.rs b/src/mmio.rs
+index 2005642..fa145e5 100644
+--- a/src/mmio.rs
++++ b/src/mmio.rs
+@@ -143,19 +143,32 @@ impl XenMmio {
+         let xdm = guest.xdm.lock().unwrap();
+ 
+         for (index, size) in sizes.iter().enumerate() {
+-            let kick = EventFd::new(EFD_NONBLOCK)?;
+-
+-            if let Err(e) = xdm.set_ioeventfd(&kick, ioreq, xec.ports(), addr, index as u32, true) {
+-                // Roll back already-registered queues.
+-                for (done, vq) in mmio.vq.iter().enumerate() {
+-                    if let Err(e) =
+-                        xdm.set_ioeventfd(&vq.kick, ioreq, xec.ports(), addr, done as u32, false)
+-                    {
+-                        log::error!("failed to roll back ioeventfd {done}: {e}");
++            let registered = EventFd::new(EFD_NONBLOCK)
++                .map_err(Error::from)
++                .and_then(|kick| {
++                    xdm.set_ioeventfd(&kick, ioreq, xec.ports(), addr, index as u32, true)?;
++                    Ok(kick)
++                });
++
++            let kick = match registered {
++                Ok(kick) => kick,
++                Err(e) => {
++                    // Roll back already-registered queues.
++                    for (done, vq) in mmio.vq.iter().enumerate() {
++                        if let Err(e) = xdm.set_ioeventfd(
++                            &vq.kick,
++                            ioreq,
++                            xec.ports(),
++                            addr,
++                            done as u32,
++                            false,
++                        ) {
++                            log::error!("failed to roll back ioeventfd {done}: {e}");
++                        }
+                     }
++                    return Err(e);
+                 }
+-                return Err(e);
+-            }
++            };
+ 
+             mmio.vq.push(VirtQueue {
+                 ready: 0,
+@@ -178,16 +191,24 @@ impl XenMmio {
+         is_kernel_notify(ioreq, self.addr, self.queues_count)
+     }
+ 
+-    pub fn clone_kicks(&self) -> Vec<EventFd> {
+-        self.vq
+-            .iter()
+-            .map(|vq| vq.kick.try_clone().expect("clone kick eventfd"))
++    pub fn kicks(&self) -> impl Iterator<Item = &EventFd> {
++        self.vq.iter().map(|vq| &vq.kick)
++    }
++
++    pub fn clone_kicks(&self) -> Result<Vec<EventFd>> {
++        self.kicks()
++            .map(|kick| kick.try_clone().map_err(Error::from))
+             .collect()
+     }
+ 
+     // Caller must not hold the mmio lock (lock order: xec -> xfm -> mmio).
+-    pub fn clear_ioeventfds(guest: &XenGuest, addr: u64, kicks: &[EventFd]) -> Result<()> {
+-        if kicks.is_empty() {
++    pub fn clear_ioeventfds<'a>(
++        guest: &XenGuest,
++        addr: u64,
++        kicks: impl IntoIterator<Item = &'a EventFd>,
++    ) -> Result<()> {
++        let mut kicks = kicks.into_iter().peekable();
++        if kicks.peek().is_none() {
+             return Ok(());
+         }
+ 
+@@ -196,11 +217,15 @@ impl XenMmio {
+         let xec = guest.xec.lock().unwrap();
+         let xdm = guest.xdm.lock().unwrap();
+ 
+-        for (index, kick) in kicks.iter().enumerate() {
+-            xdm.set_ioeventfd(kick, ioreq, xec.ports(), addr, index as u32, false)?;
++        // Deassign all of them, even if one fails, and report the first error.
++        let mut result = Ok(());
++        for (index, kick) in kicks.enumerate() {
++            if let Err(e) = xdm.set_ioeventfd(kick, ioreq, xec.ports(), addr, index as u32, false) {
++                result = result.and(Err(e));
++            }
+         }
+ 
+-        Ok(())
++        result
+     }
+ 
+     fn config_read(

@@ -1,0 +1,105 @@
+From 1e61437f5484d11083c4f88dda5a3d1d06df2a7b Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 04:19:35 +0000
+Subject: [PATCH] wl-secproxy: don't queue every positioner request
+
+A client could send endless `xdg_positioner.set_anchor_rect` and
+`set_parent_size` requests before the positioner is used, and each one
+was queued and kept until then. Only the latest value of each request
+matters, as in the protocol state, so keep just that.
+---
+ wl-secproxy/src/xdg.rs | 46 ++++++++++++++++++------------------------
+ 1 file changed, 20 insertions(+), 26 deletions(-)
+
+diff --git a/wl-secproxy/src/xdg.rs b/wl-secproxy/src/xdg.rs
+index 0a55fc1..3500ec8 100644
+--- a/wl-secproxy/src/xdg.rs
++++ b/wl-secproxy/src/xdg.rs
+@@ -1328,15 +1328,13 @@ fn ext_update(
+     commit_deco(root, &ext, toplevel_deco.to_deco_surface_local(bounds))
+ }
+ 
+-enum PositionerOp {
+-    SetAnchorRect(Bounds),
+-    SetParentSize(i32, i32),
+-}
+-
+ struct ClientXdgPositioner {
+     parent_deco: Option<Rc<Deco>>,
+     assigned: bool,
+-    op_queue: Vec<PositionerOp>,
++    // Requests received before the parent is known; like the protocol state they
++    // replace, only the latest of each is kept.
++    anchor_rect: Option<Bounds>,
++    parent_size: Option<(i32, i32)>,
+ }
+ 
+ impl ClientXdgPositioner {
+@@ -1344,29 +1342,26 @@ impl ClientXdgPositioner {
+         ClientXdgPositioner {
+             parent_deco: None,
+             assigned: false,
+-            op_queue: Vec::with_capacity(4),
++            anchor_rect: None,
++            parent_size: None,
+         }
+     }
+ 
+     fn parent_assigned(&mut self, slf: &Rc<XdgPositioner>, deco: Option<&Rc<Deco>>) {
+         self.assigned = true;
+         self.parent_deco = deco.cloned();
+-        for op in self.op_queue.drain(..) {
+-            match op {
+-                PositionerOp::SetAnchorRect(bounds) => {
+-                    let (x, y) = match deco {
+-                        Some(d) => d.transform_anchor(bounds.x, bounds.y),
+-                        None => (bounds.x, bounds.y),
+-                    };
+-                    slf.send_set_anchor_rect(x, y, bounds.width, bounds.height);
+-                }
+-                PositionerOp::SetParentSize(mut width, mut height) => {
+-                    if let Some(d) = deco {
+-                        (width, height) = d.transform_size(width, height);
+-                    }
+-                    slf.send_set_parent_size(width, height);
+-                }
++        if let Some(bounds) = self.anchor_rect.take() {
++            let (x, y) = match deco {
++                Some(d) => d.transform_anchor(bounds.x, bounds.y),
++                None => (bounds.x, bounds.y),
++            };
++            slf.send_set_anchor_rect(x, y, bounds.width, bounds.height);
++        }
++        if let Some((mut width, mut height)) = self.parent_size.take() {
++            if let Some(d) = deco {
++                (width, height) = d.transform_size(width, height);
+             }
++            slf.send_set_parent_size(width, height);
+         }
+     }
+ }
+@@ -1386,12 +1381,12 @@ impl XdgPositionerHandler for ClientXdgPositioner {
+             }
+             slf.send_set_anchor_rect(x, y, width, height);
+         } else {
+-            self.op_queue.push(PositionerOp::SetAnchorRect(Bounds {
++            self.anchor_rect = Some(Bounds {
+                 x,
+                 y,
+                 width,
+                 height,
+-            }));
++            });
+         }
+     }
+ 
+@@ -1407,8 +1402,7 @@ impl XdgPositionerHandler for ClientXdgPositioner {
+             }
+             slf.send_set_parent_size(parent_width, parent_height);
+         } else {
+-            self.op_queue
+-                .push(PositionerOp::SetParentSize(parent_width, parent_height));
++            self.parent_size = Some((parent_width, parent_height));
+         }
+     }
+ }

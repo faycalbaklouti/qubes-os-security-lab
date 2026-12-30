@@ -1,0 +1,45 @@
+From ed24fb35348668fa644024e232ac05ee8bfceef2 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 04:18:27 +0000
+Subject: [PATCH] Check the whole CMD_SUBMIT_3D size before allocating it
+
+The command buffer size was only compared with the bytes left in the
+descriptor chain, without the in-fence ids that precede it, and could
+ask for gigabytes. Count the fences in the check and refuse command
+buffers over 16 MiB.
+---
+ vhost-device-gpu/src/protocol.rs | 11 ++++++++---
+ 1 file changed, 8 insertions(+), 3 deletions(-)
+
+diff --git a/vhost-device-gpu/src/protocol.rs b/vhost-device-gpu/src/protocol.rs
+index 23ba58e..e6be564 100644
+--- a/vhost-device-gpu/src/protocol.rs
++++ b/vhost-device-gpu/src/protocol.rs
+@@ -85,6 +85,9 @@ pub const VIRTIO_GPU_BIND_RENDER_TARGET: u32 = 2;
+ 
+ pub const VIRTIO_GPU_MAX_SCANOUTS: u32 = 16;
+ 
++/// The largest command buffer accepted in a `CMD_SUBMIT_3D`.
++const MAX_SUBMIT_3D_SIZE: usize = 16 << 20;
++
+ pub const VIRTIO_GPU_CMD_RESOURCE_READ_BLOB: u32 = 0x01f0;
+ pub const VIRTIO_GPU_RESP_OK_BLOB_DATA: u32 = 0x11f0;
+ 
+@@ -910,12 +913,14 @@ impl GpuCommand {
+                 let size = <Le32 as Into<u32>>::into(info.size) as usize;
+                 let fence_count = <Le32 as Into<u32>>::into(info.num_in_fences) as usize;
+ 
+-                if size > reader.available_bytes() {
+-                    return Err(TooBig("CMD_SUBMIT_3D size", size));
+-                }
+                 if fence_count > 1024 {
+                     return Err(TooBig("CMD_SUBMIT_3D num_in_fences", fence_count));
+                 }
++                if size > MAX_SUBMIT_3D_SIZE
++                    || size + fence_count * size_of::<u64>() > reader.available_bytes()
++                {
++                    return Err(TooBig("CMD_SUBMIT_3D size", size));
++                }
+ 
+                 let mut cmd_data = vec![0; size];
+                 let mut fence_ids: Vec<u64> = Vec::with_capacity(fence_count);

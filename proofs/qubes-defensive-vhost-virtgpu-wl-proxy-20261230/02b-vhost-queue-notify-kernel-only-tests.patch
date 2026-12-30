@@ -1,0 +1,81 @@
+From 6e1949a0a0163543cdb47c8c0c40f84e1f961620 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 04:14:34 +0000
+Subject: [PATCH] Test which QUEUE_NOTIFY accesses the kernel handles
+
+Cover the 4-byte write of a valid queue index, which the ioeventfd
+takes even with non-zero upper bits in the data. Also cover reads,
+narrower writes, out-of-range queue indexes and other registers, which
+this code has to answer.
+---
+ src/mmio.rs | 60 +++++++++++++++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 60 insertions(+)
+
+diff --git a/src/mmio.rs b/src/mmio.rs
+index ad17f65..2005642 100644
+--- a/src/mmio.rs
++++ b/src/mmio.rs
+@@ -554,3 +554,63 @@ impl XenMmio {
+         }
+     }
+ }
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    use xen_bindings::bindings::{IOREQ_TYPE_COPY, STATE_IOREQ_READY};
++
++    const BASE: u64 = 0x2000_0000;
++
++    fn ioreq_at(addr: u64, dir: u32, size: u32, data_is_ptr: u8, data: u64) -> ioreq {
++        ioreq {
++            addr,
++            data,
++            count: 1,
++            size,
++            vp_eport: 0,
++            _pad0: 0,
++            _bitfield_align_1: [],
++            _bitfield_1: ioreq::new_bitfield_1(
++                STATE_IOREQ_READY as u8,
++                data_is_ptr,
++                dir as u8,
++                0,
++                0,
++            ),
++            type_: IOREQ_TYPE_COPY as u8,
++        }
++    }
++
++    fn notify(dir: u32, size: u32, data_is_ptr: u8, data: u64) -> bool {
++        let addr = BASE + VIRTIO_MMIO_QUEUE_NOTIFY as u64;
++        is_kernel_notify(&ioreq_at(addr, dir, size, data_is_ptr, data), BASE, 2)
++    }
++
++    #[test]
++    fn queue_index_write_is_taken_by_the_kernel() {
++        assert!(notify(IOREQ_WRITE, 4, 0, 0));
++        assert!(notify(IOREQ_WRITE, 4, 0, 1));
++    }
++
++    #[test]
++    fn upper_bits_of_the_data_are_ignored_like_in_the_kernel() {
++        assert!(notify(IOREQ_WRITE, 4, 0, 0x0001_0000));
++        assert!(notify(IOREQ_WRITE, 4, 1, 1));
++        assert!(!notify(IOREQ_WRITE, 4, 0, 0x0001_0002));
++    }
++
++    #[test]
++    fn other_accesses_to_queue_notify_are_handled_here() {
++        assert!(!notify(IOREQ_READ, 4, 0, 0));
++        assert!(!notify(IOREQ_WRITE, 2, 0, 0));
++        assert!(!notify(IOREQ_WRITE, 4, 0, 2));
++    }
++
++    #[test]
++    fn other_registers_are_handled_here() {
++        let addr = BASE + VIRTIO_MMIO_QUEUE_SEL as u64;
++        let ioreq = ioreq_at(addr, IOREQ_WRITE, 4, 0, 0);
++        assert!(!is_kernel_notify(&ioreq, BASE, 2));
++    }
++}

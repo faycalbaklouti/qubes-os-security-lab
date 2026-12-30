@@ -1,0 +1,47 @@
+From a60faff32c15b41c675d00264c1d1587c0c4a3c9 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 04:13:46 +0000
+Subject: [PATCH] Test the MMIO base address validation
+
+Cover a base whose range wraps around the address space, bases that
+overlap another device and bases right next to one.
+---
+ src/device.rs | 28 ++++++++++++++++++++++++++++
+ 1 file changed, 28 insertions(+)
+
+diff --git a/src/device.rs b/src/device.rs
+index 18f21cf..3fa0352 100644
+--- a/src/device.rs
++++ b/src/device.rs
+@@ -237,3 +237,31 @@ impl XenDevice {
+         }
+     }
+ }
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn mmio_base_wrapping_the_address_space_is_rejected() {
++        let top = u64::MAX - VIRTIO_MMIO_IO_SIZE + 1;
++        assert!(validate_mmio_base(top, []).is_err());
++        assert!(validate_mmio_base(0xffff_ffff_ffff_fe01, []).is_err());
++        assert!(validate_mmio_base(top - 1, []).is_ok());
++    }
++
++    #[test]
++    fn mmio_base_overlapping_another_device_is_rejected() {
++        let other = 0x2000_0000;
++        assert!(validate_mmio_base(other, [other]).is_err());
++        assert!(validate_mmio_base(other + 0x1ff, [other]).is_err());
++        assert!(validate_mmio_base(other - 0x1ff, [other]).is_err());
++    }
++
++    #[test]
++    fn mmio_base_adjacent_to_another_device_is_accepted() {
++        let other = 0x2000_0000;
++        assert!(validate_mmio_base(other + VIRTIO_MMIO_IO_SIZE, [other]).is_ok());
++        assert!(validate_mmio_base(other - VIRTIO_MMIO_IO_SIZE, [other]).is_ok());
++    }
++}

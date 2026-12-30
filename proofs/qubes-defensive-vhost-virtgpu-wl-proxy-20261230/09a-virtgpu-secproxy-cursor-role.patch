@@ -1,0 +1,43 @@
+From ed6523887fd929a02d6df6214440c7b441bcf65e Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 04:19:21 +0000
+Subject: [PATCH] wl-secproxy: keep the size limit of a cursor surface
+
+A surface already used as the pointer cursor could be passed to
+`wl_data_device.start_drag` as the drag icon. That replaced its role, so
+its commits were checked against the 256 pixel DND icon limit instead of
+the 64 pixel cursor limit, even when the drag itself was refused later.
+Refuse a surface that already has the other role.
+---
+ wl-secproxy/src/xdg.rs | 13 ++++++++++---
+ 1 file changed, 10 insertions(+), 3 deletions(-)
+
+diff --git a/wl-secproxy/src/xdg.rs b/wl-secproxy/src/xdg.rs
+index 646f0d1..0a55fc1 100644
+--- a/wl-secproxy/src/xdg.rs
++++ b/wl-secproxy/src/xdg.rs
+@@ -142,14 +142,21 @@ impl ClientWlSurface {
+ 
+ /// Marks a surface the guest wants to use as a cursor or DND icon so its
+ /// commits stay size-checked. Returns false when the surface is untracked,
+-/// has subsurfaces or another role, or exceeds the role's size limit;
+-/// callers swallow the request in that case.
++/// has subsurfaces or another role (including the other one of cursor and
++/// DND icon, which has a different size limit), or exceeds the role's size
++/// limit; callers swallow the request in that case.
+ pub fn check_cursor_or_icon(surface: &Rc<WlSurface>, role: CursorOrIcon) -> bool {
+     let Ok(h) = surface.try_get_handler_ref::<ClientWlSurface>() else {
+         log::warn!("refusing {role:?} role for untracked surface {surface:?}");
+         return false;
+     };
+-    if h.parent.is_some() || !h.children.borrow().is_empty() || h.xdg_surface.is_some() {
++    if h.parent.is_some()
++        || !h.children.borrow().is_empty()
++        || h.xdg_surface.is_some()
++        || h.cursor_or_icon
++            .get()
++            .is_some_and(|current| current != role)
++    {
+         log::debug!("refusing {role:?} role for surface {surface:?} that already has a role");
+         return false;
+     }

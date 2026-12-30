@@ -1,0 +1,53 @@
+From 43e8623dfb5f23cc7180e0c447b7aec34068104b Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 04:18:17 +0000
+Subject: [PATCH] Bound and validate QUBES_BLOB_READ requests
+
+The guest could make the host allocate as much as the writable part of
+its response descriptor chain, which can be gigabytes, for a single
+read. Return at most 4 MiB, the guest already reads larger blobs in
+several steps. Also refuse blobs the host does not map readable and
+blobs that are not shared memory, as `resource_map_blob()` does for its
+handle types, before reading from them.
+---
+ vhost-device-gpu/src/renderer.rs | 13 ++++++++++++-
+ 1 file changed, 12 insertions(+), 1 deletion(-)
+
+diff --git a/vhost-device-gpu/src/renderer.rs b/vhost-device-gpu/src/renderer.rs
+index 8760853..c45a98e 100644
+--- a/vhost-device-gpu/src/renderer.rs
++++ b/vhost-device-gpu/src/renderer.rs
+@@ -178,6 +178,9 @@ pub fn rutabaga_paths(gpu_config: &GpuConfig) -> Vec<RutabagaPath> {
+     rutabaga_paths
+ }
+ 
++/// The most a single `QUBES_BLOB_READ` returns, the guest reads larger blobs in several requests.
++const MAX_BLOB_READ: u64 = 4 << 20;
++
+ impl Renderer {
+     pub fn new(
+         queue_ctl: &VringRwLock,
+@@ -568,14 +571,22 @@ impl Renderer {
+             min(size, remaining)
+         };
+         let max_size = u64::try_from(max_size).map_err(|_| ErrInvalidParameter)?;
+-        let len = min(requested, max_size);
++        let len = min(min(requested, max_size), MAX_BLOB_READ);
+ 
+         if len == 0 {
+             return Ok(OkBlobData(Vec::new()));
+         }
+ 
++        let map_info = self.rutabaga.map_info(resource_id).map_err(|_| ErrUnspec)?;
++        if map_info & RUTABAGA_MAP_ACCESS_READ == 0 {
++            return Err(ErrInvalidParameter);
++        }
++
+         let len = usize::try_from(len).map_err(|_| ErrInvalidParameter)?;
+         let handle = self.rutabaga.export_blob(resource_id)?;
++        if handle.handle_type != RUTABAGA_HANDLE_TYPE_MEM_SHM {
++            return Err(ErrInvalidParameter);
++        }
+         let mut data = vec![0; len];
+         let read =
+             rustix::io::pread(&handle.os_handle, &mut data, offset).map_err(|_| ErrUnspec)?;

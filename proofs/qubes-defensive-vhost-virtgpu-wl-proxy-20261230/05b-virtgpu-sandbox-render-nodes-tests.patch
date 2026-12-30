@@ -1,0 +1,47 @@
+From 0b9e8255cdd7bef475e5830cf71f85d01ab7d03d Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 04:17:24 +0000
+Subject: [PATCH] Test collecting the DRM render nodes
+
+---
+ vhost-device-gpu/src/sandbox.rs | 30 ++++++++++++++++++++++++++++++
+ 1 file changed, 30 insertions(+)
+
+diff --git a/vhost-device-gpu/src/sandbox.rs b/vhost-device-gpu/src/sandbox.rs
+index 401b849..8369359 100644
+--- a/vhost-device-gpu/src/sandbox.rs
++++ b/vhost-device-gpu/src/sandbox.rs
+@@ -136,3 +136,33 @@ fn add_path_rule(
+     let rule = PathBeneath::new(file, access);
+     Ok(ruleset.add_rule(rule)?)
+ }
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn render_nodes_skips_primary_nodes() {
++        let dir = tempfile::tempdir().unwrap();
++        for name in ["card0", "renderD128", "renderD129"] {
++            std::fs::write(dir.path().join(name), "").unwrap();
++        }
++        std::fs::create_dir(dir.path().join("by-path")).unwrap();
++
++        let mut nodes = render_nodes(dir.path()).unwrap();
++        nodes.sort();
++        assert_eq!(
++            nodes,
++            [dir.path().join("renderD128"), dir.path().join("renderD129")]
++        );
++    }
++
++    #[test]
++    fn render_nodes_of_missing_dir_is_an_error() {
++        let dir = tempfile::tempdir().unwrap();
++        assert!(matches!(
++            render_nodes(&dir.path().join("dri")),
++            Err(SandboxError::OpenPath(..))
++        ));
++    }
++}

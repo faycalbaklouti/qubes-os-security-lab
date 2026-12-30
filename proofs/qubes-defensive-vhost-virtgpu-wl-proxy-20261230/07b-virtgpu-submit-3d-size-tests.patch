@@ -1,0 +1,95 @@
+From 7431a5176fdcd2e717d28d40b0178f2409f72de4 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 04:18:40 +0000
+Subject: [PATCH] Test the CMD_SUBMIT_3D size checks
+
+Cover a command buffer that fits only without its in-fence ids, one
+over 16 MiB, and a well-formed command with fences.
+---
+ vhost-device-gpu/src/protocol.rs | 66 +++++++++++++++++++++++++++++++-
+ 1 file changed, 65 insertions(+), 1 deletion(-)
+
+diff --git a/vhost-device-gpu/src/protocol.rs b/vhost-device-gpu/src/protocol.rs
+index e6be564..e4837d4 100644
+--- a/vhost-device-gpu/src/protocol.rs
++++ b/vhost-device-gpu/src/protocol.rs
+@@ -1301,7 +1301,7 @@ mod tests {
+         desc::{split::Descriptor as SplitDescriptor, RawDescriptor},
+         mock::MockSplitQueue,
+     };
+-    use vm_memory::GuestMemoryMmap;
++    use vm_memory::{Bytes, GuestMemoryMmap};
+ 
+     use super::*;
+ 
+@@ -1495,6 +1495,70 @@ mod tests {
+         );
+     }
+ 
++    fn decode_with_data(
++        mem_size: usize,
++        data: &[u8],
++    ) -> Result<(virtio_gpu_ctrl_hdr, GpuCommand), GpuCommandDecodeError> {
++        let mem = GuestMemoryMmap::<()>::from_ranges(&[(GuestAddress(0), mem_size)]).unwrap();
++        mem.write_slice(data, GuestAddress(0x1000)).unwrap();
++
++        let vq = MockSplitQueue::new(&mem, 8);
++        let desc_chain = vq
++            .build_desc_chain(&[RawDescriptor::from(SplitDescriptor::new(
++                0x1000,
++                data.len() as u32,
++                0,
++                0,
++            ))])
++            .unwrap();
++        let mut reader = desc_chain.reader(&mem).unwrap();
++
++        GpuCommand::decode(&mut reader)
++    }
++
++    fn submit_3d(size: u32, num_in_fences: u32, payload: usize) -> Vec<u8> {
++        let hdr = virtio_gpu_ctrl_hdr {
++            type_: VIRTIO_GPU_CMD_SUBMIT_3D.into(),
++            ..Default::default()
++        };
++        let mut data = hdr.as_slice().to_vec();
++        data.extend_from_slice(size.to_le_bytes().as_slice());
++        data.extend_from_slice(num_in_fences.to_le_bytes().as_slice());
++        data.resize(data.len() + payload, 0);
++        data
++    }
++
++    #[test]
++    fn test_submit_3d_counts_in_fences_in_size_check() {
++        // 16 bytes of command buffer are announced after two fence ids, but only 16 bytes follow.
++        let data = submit_3d(16, 2, 16);
++        assert!(matches!(
++            decode_with_data(0x10000, &data),
++            Err(TooBig("CMD_SUBMIT_3D size", 16))
++        ));
++    }
++
++    #[test]
++    fn test_submit_3d_rejects_huge_command_buffer() {
++        let size = (16 << 20) + 1;
++        let data = submit_3d(size as u32, 0, size);
++        assert!(matches!(
++            decode_with_data(size + 0x2000, &data),
++            Err(TooBig("CMD_SUBMIT_3D size", _))
++        ));
++    }
++
++    #[test]
++    fn test_submit_3d_accepts_fences_and_command_buffer() {
++        let data = submit_3d(16, 2, 32);
++        let (_, cmd) = decode_with_data(0x10000, &data).unwrap();
++        assert!(matches!(
++            cmd,
++            GpuCommand::CmdSubmit3d { ref cmd_data, ref fence_ids }
++                if cmd_data.len() == 16 && fence_ids.len() == 2
++        ));
++    }
++
+     #[test]
+     fn test_gpu_response_encode() {
+         let mem = GuestMemoryMmap::<()>::from_ranges(&[(GuestAddress(0), 16384)]).unwrap();

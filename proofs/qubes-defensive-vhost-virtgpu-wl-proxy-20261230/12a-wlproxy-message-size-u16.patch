@@ -1,0 +1,32 @@
+From dcd8bf41adf743bfaab43e42dba915cc505006e8 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 04:21:44 +0000
+Subject: [PATCH] Don't truncate message sizes above 65535 bytes
+
+The size field of a Wayland message header has 16 bits. A longer
+message was written with its size cut to the low bits, so the receiver
+would parse it as a shorter message followed by garbage. Fail the
+write instead.
+---
+ src/wl_proto/wire.rs | 6 ++++--
+ 1 file changed, 4 insertions(+), 2 deletions(-)
+
+diff --git a/src/wl_proto/wire.rs b/src/wl_proto/wire.rs
+index 57ca0fe..a41d5d1 100644
+--- a/src/wl_proto/wire.rs
++++ b/src/wl_proto/wire.rs
+@@ -144,10 +144,12 @@ pub fn write_to_buffers<F: TryClone>(
+         };
+     }
+ 
+-    let wrote_size = free_size - payload.len();
++    // The message size is a 16-bit field of the header.
++    let wrote_size =
++        u16::try_from(free_size - payload.len()).map_err(|_| MessageWriteError::BufferTooSmall)?;
+     header[..4].copy_from_slice(&msg.sender_id.to_ne_bytes());
+     header[4..]
+-        .copy_from_slice(&(((wrote_size as u32) << 16) | u32::from(msg.opcode)).to_ne_bytes());
++        .copy_from_slice(&((u32::from(wrote_size) << 16) | u32::from(msg.opcode)).to_ne_bytes());
+     Ok(orig_payload_len - payload.len())
+ }
+ 

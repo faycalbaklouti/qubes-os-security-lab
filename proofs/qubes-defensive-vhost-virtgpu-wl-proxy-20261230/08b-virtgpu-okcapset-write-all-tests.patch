@@ -1,0 +1,39 @@
+From 9b17fa97bbf16600adc6febb5340976763835492 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 04:18:51 +0000
+Subject: [PATCH] Test that OkCapset fails when the descriptor is too short
+
+---
+ vhost-device-gpu/src/protocol.rs | 19 +++++++++++++++++++
+ 1 file changed, 19 insertions(+)
+
+diff --git a/vhost-device-gpu/src/protocol.rs b/vhost-device-gpu/src/protocol.rs
+index 88c08f8..683c850 100644
+--- a/vhost-device-gpu/src/protocol.rs
++++ b/vhost-device-gpu/src/protocol.rs
+@@ -1559,6 +1559,25 @@ mod tests {
+         ));
+     }
+ 
++    #[test]
++    fn test_gpu_response_encode_capset_too_long_for_descriptor() {
++        let mem = GuestMemoryMmap::<()>::from_ranges(&[(GuestAddress(0), 16384)]).unwrap();
++        let vq = MockSplitQueue::new(&mem, 8);
++        // Room for the 24-byte header and only 8 of the 16 data bytes.
++        let desc_chain = vq
++            .build_desc_chain(&[RawDescriptor::from(SplitDescriptor::new(
++                0x1000,
++                32,
++                VRING_DESC_F_WRITE as u16,
++                0,
++            ))])
++            .unwrap();
++        let mut writer = desc_chain.writer(&mem).unwrap();
++
++        let resp = GpuResponse::OkCapset(vec![0; 16]);
++        assert!(GpuResponse::encode(&resp, 0, 0, 0, 0, &mut writer).is_err());
++    }
++
+     #[test]
+     fn test_gpu_response_encode() {
+         let mem = GuestMemoryMmap::<()>::from_ranges(&[(GuestAddress(0), 16384)]).unwrap();
