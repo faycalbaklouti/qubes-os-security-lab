@@ -1,0 +1,37 @@
+From 3b8eb60d74ae383fa139f2a88c9f3d0039472bfe Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 21:16:04 +0000
+Subject: [PATCH] wipe-ram: report a missing init_on_free=1
+
+wipe-ram.sh only syncs and drops the page cache, and reported that the
+RAM wipe pass completed. The pass erases memory only when the kernel
+runs with init_on_free=1. Without it the message was wrong.
+
+Report the pass as completed only with init_on_free=1. Otherwise say
+that freed memory is not erased and wait five seconds, as for mounted
+encrypted disks.
+---
+ usr/lib/dracut/modules.d/40ram-wipe/wipe-ram.sh | 10 +++++++++-
+ 1 file changed, 9 insertions(+), 1 deletion(-)
+
+diff --git a/usr/lib/dracut/modules.d/40ram-wipe/wipe-ram.sh b/usr/lib/dracut/modules.d/40ram-wipe/wipe-ram.sh
+index a1e5a5c..402a167 100755
+--- a/usr/lib/dracut/modules.d/40ram-wipe/wipe-ram.sh
++++ b/usr/lib/dracut/modules.d/40ram-wipe/wipe-ram.sh
+@@ -35,7 +35,15 @@ ram_wipe() {
+ 
+    drop_caches
+ 
+-   force_echo "wipe-ram.sh: RAM wipe pass completed, OK."
++   ## The pass only drops the page cache. The kernel erases the dropped pages
++   ## and all other freed memory only with init_on_free=1.
++   if [ "$(getarg init_on_free)" = "1" ]; then
++      force_echo "wipe-ram.sh: RAM wipe pass completed, OK."
++   else
++      force_echo "wipe-ram.sh: Kernel parameter init_on_free=1 is missing! Freed memory is not erased! RAM wipe incomplete!"
++      ## How else could the user be informed that something is wrong?
++      sleep 5
++   fi
+ 
+    ## In theory might be better to check this beforehand, but the test is
+    ## really fast.

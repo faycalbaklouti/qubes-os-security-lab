@@ -1,0 +1,36 @@
+From 031b3b10cebe3c1a7c1ffc87ea034789a41c1cc5 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 21:15:04 +0000
+Subject: [PATCH] pam-namespace-init: write only to new instance directories
+
+pam_namespace runs the init script as root every time a session opens,
+also for an instance directory that the user has changed since. The
+user owns that directory, so it can put a symlink named .X11-unix in it
+that points at any directory. The install command follows the symlink
+and makes the target world writable with the sticky bit.
+
+pam_namespace passes 1 as the third argument for a new instance
+directory. Do nothing for an old one, which has its folders already.
+---
+ .../security-misc/pam-namespace-init#security-misc-shared   | 6 +++++-
+ 1 file changed, 5 insertions(+), 1 deletion(-)
+
+diff --git a/usr/libexec/security-misc/pam-namespace-init#security-misc-shared b/usr/libexec/security-misc/pam-namespace-init#security-misc-shared
+index 7479fd0..dec379d 100755
+--- a/usr/libexec/security-misc/pam-namespace-init#security-misc-shared
++++ b/usr/libexec/security-misc/pam-namespace-init#security-misc-shared
+@@ -17,9 +17,13 @@ shopt -s shift_verbose
+ export LC_ALL=C
+ 
+ polydir="${1:-}"
++## pam_namespace passes 1 for a new instance directory and 0 for an old one.
++## The user owns the instance directory and can change it between sessions, so
++## only a new one is safe to write to as root.
++newdir="${3:-}"
+ 
+ ## style-ok: R-170 - "/tmp" must be where these dirs are located.
+-if [ "${polydir}" = "/tmp" ]; then
++if [ "${polydir}" = "/tmp" ] && [ "${newdir}" = '1' ]; then
+    for x11_dirname in '.X11-unix' '.ICE-unix' '.XIM-unix' '.font-unix'; do
+       install --directory --mode=1777 -- "${polydir}/${x11_dirname}"
+    done

@@ -1,0 +1,29 @@
+From 91b514728bc756ec76f4ac565e07b47df2579046 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 21:06:32 +0000
+Subject: [PATCH 1/2] Close the flow on a short exit status message
+
+A peer that sends a MSG_DATA_EXIT_CODE message with fewer than four
+bytes made Client_flow.read raise Invalid_argument. Notification.connect
+reads the flow in Lwt.async without a handler, so the exception reached
+the async exception hook and ended the unikernel.
+
+Treat the message like any other unexpected one: log it, close the
+connection and return `Eof.
+---
+ lib/rExec.ml | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/lib/rExec.ml b/lib/rExec.ml
+index b201f28..99d4d0c 100644
+--- a/lib/rExec.ml
++++ b/lib/rExec.ml
+@@ -160,7 +160,7 @@ module Client_flow = struct
+     | `Ok (`Data_stderr, data) ->
+       t.stderr_buf <- t.stderr_buf ^ data;
+       Lwt.return (`Ok t)
+-    | `Ok (`Data_exit_code, data) ->
++    | `Ok (`Data_exit_code, data) when String.length data = sizeof_exit_status ->
+       Lwt.return (`Exit_code (Formats.Qrexec.get_exit_status_return_code data))
+     | `Ok (ty, _) ->
+       Log.err Formats.Qrexec.(fun f -> f "unexpected message of type %ld (%s) received; \

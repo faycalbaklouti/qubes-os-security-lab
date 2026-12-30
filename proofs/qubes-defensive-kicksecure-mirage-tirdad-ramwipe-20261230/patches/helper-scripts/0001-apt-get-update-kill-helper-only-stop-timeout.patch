@@ -1,0 +1,29 @@
+From f6cf25ece31b81461935bfcc1168c7a52f365f48 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 21:09:57 +0000
+Subject: [PATCH 1/4] apt-get-update-kill-helper: only stop timeout
+
+apt-get-update leaves its pidfile behind after the run. When another
+program later gets the same pid, the kill helper stops that program as
+root, because the pidfile alone does not say what runs under the pid.
+
+Pass the executable that apt-get-update starts, /usr/bin/timeout, so
+that only a timeout process is stopped. Let start-stop-daemon remove
+the pidfile.
+---
+ usr/libexec/helper-scripts/apt-get-update-kill-helper | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/usr/libexec/helper-scripts/apt-get-update-kill-helper b/usr/libexec/helper-scripts/apt-get-update-kill-helper
+index 6388a01..99751b2 100755
+--- a/usr/libexec/helper-scripts/apt-get-update-kill-helper
++++ b/usr/libexec/helper-scripts/apt-get-update-kill-helper
+@@ -22,7 +22,7 @@ if ! test -f "${pidfile}" ; then
+   exit 0
+ fi
+ 
+-if start-stop-daemon --stop --quiet --retry=TERM/5/KILL/5 --pidfile "${pidfile}" &>/dev/null ; then
++if start-stop-daemon --stop --quiet --retry=TERM/5/KILL/5 --exec /usr/bin/timeout --remove-pidfile --pidfile "${pidfile}" &>/dev/null ; then
+   printf "%s\n" "$0: INFO: apt-get update pid killed, ok."
+ else
+   printf "%s\n" "$0: INFO: apt-get update pid was no longer running, ok"
