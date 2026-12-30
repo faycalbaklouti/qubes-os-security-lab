@@ -97,7 +97,9 @@ provenance: "agent suggestion, not a user decision"
 - [2026-12-27] When the test log names an unsigned commit, keep that ID as the tested revision. Identify the signed head separately and verify the two Git tree IDs match before claiming the same content. Link earlier test jobs to their original proof page, not a new bundle that lacks their logs. Matching trees do not expand review scope. See [[reference/omo-orchestration-facts.md]].
   - [2026-12-29] When live testing covers the fix commit and the next commit adds tests, compare the production file’s blob across both commits. If unchanged, report that the live run covered the same production code, not that the final tree ran in the lab. Record the final tree’s review separately.
 
-- [2026-12-29] For batch style checks, match each expected input to its own `result:` line in the current log. A directory listing showing `style-check.log` and a writer transcript with zero errors establish no style result. Count warnings separately: one rebase had zero failures in all four checks but warnings in three.
+- Prose checks (2026-12-28 to 2026-12-30): Verify style and rendering separately on the final text. Check each tool’s exit status and output. Report missing results as unverified and rerun before review. A leak scan, log filename or clean writer transcript proves neither check passed.
+  - 2026-12-28: I called a revision clean on `NO_LOGS`. `grep … 2>/dev/null || echo NO_LOGS` hides missing or unreadable logs as well as empty matches.
+  - 2026-12-29 to 2026-12-30: Match each batch input to its own `result:` line in the current style log. Read failure and warning counts separately. Searching for `FAIL` rejected a `WARN test-ratio` explanation of the threshold despite zero failures.
 
 - [2026-12-29] A code review completed before a PR rewrite cannot cover the new title and body. Check for cross-family review of that exact text before posting, even when `style-check` reports zero failures.
 

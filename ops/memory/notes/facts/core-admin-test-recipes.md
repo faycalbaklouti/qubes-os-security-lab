@@ -1,5 +1,5 @@
 ---
-description: Read when testing Qubes changes outside CI, including installer package sources, split patch series, RPM patch queues, Linux Xen driver builds, USB fixtures, core-admin policy, feature events and ZFS, backup restore, clipboard isolation, qrexec fixtures, Windows driver I/O mocks and daemon builds.
+description: Read when testing Qubes changes outside CI, including installer package sources, split patch series, RPM patch queues, Linux Xen driver builds, USB fixtures, core-admin policy, feature events and ZFS, backup restore, dual-stack DNS, clipboard isolation, qrexec fixtures, Windows driver I/O mocks and daemon builds.
 provenance: "agent suggestion, not a user decision"
 ---
 - qubes-core-admin CI (`checks:tests`) installs OpenZFS and runs `qubes/tests/storage_zfs.py` including `TC_10_ZFSPool` on a real pool (GitLab job 18897607741 on main, 2026-12-11). A ZFS-driver PR whose TC_10 tests were never run can turn CI red; IF7's #9855 fix was held on 2026-12-13 because its new test_031 failed in setup.
@@ -95,6 +95,10 @@ Reviews on 2026-12-27 caught regressions in two proposed patches, not in a relea
 - Distinguish VM recreation from file recovery. On Qubes 4.3.2, `--verify-only` and restore both succeeded and `qvm-check` confirmed the VM existed, but the log reported `0 to restore`. To claim that nonempty data survived, include a known file in the test backup and compare its restored contents.
 - For nested backup chunks, keep a valid nested path as a control and test symlink rejection separately for the parent directory and the final filename. `O_NOFOLLOW` on the full path protects only the last component. Check that verification and restore both leave the target unchanged. See the 2026-12-29 review suggestion in [[people/demimarie/observations.md]].
 - When testing `launch_scrypt` with `scrypt 1.3.2`, omit the output filename for stdout. Contrary to the wrapper's docstring at review time, an explicit `-` in the output position creates a file named `-`.
+
+## qubes-core-agent-linux dual-stack DNS tests
+
+For `qubesagent/firewall.py`’s `resolve_dns()`, test a CNAME pointing to an IPv4-only host. The 2026-12-30 review reported that `getaddrinfo(..., AF_INET6)` can return `EAI_NONAME` on glibc and musl. A fixture that only raises `EAI_NODATA` misses this case. Check that the successful IPv4 answer survives the IPv6 lookup failure, and test failure of both families separately.
 
 ## qubes-core-qrexec policy tests
 
