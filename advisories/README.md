@@ -16,11 +16,11 @@ Install the [official Qubes updates][readme-1a] first, then [check your system a
 | [`04` Community projects][adv-04] | 11 reports: security findings in community projects that run on Qubes OS, rated under each project's own trust model |
 | [Retracted reports][adv-retracted] | 7 former advisories |
 
-Counts as of 18 December 2026.
+Counts as of 30 December 2026.
 
 ### Folder 01: Qubes threat-model reports
 
-See the [ranked overview][ranked], ranks 1 to 5 and 7 to 10, for evidence and fixes.
+See the [ranked overview][ranked], rank 1 and ranks 4 to 11, for evidence and fixes.
 
 | Report | What was shown live |
 |---|---|
@@ -40,7 +40,7 @@ The [pre-fix Qubes 4.3.2 traces][traces] list the package versions tested. The f
 
 This folder holds hardening bugs outside the Qubes threat model, and issues inside it whose evidence or impact falls short of folder `01`. Some reports passed all three checks for folder `01` but stayed here after review. The [precedent mapping][readme-map] explains why. Placement reflects this repository's criteria, not Qubes' assessment: QSB-127 covers [04-MEDIUM][a2-04]. Examples are the [QubesDB header leak from dom0 userspace][a2-18], the [firewall lag of preloaded disposables][a2-01], the [app-icon path traversal][a2-21], and memory-safety bugs in the GUI, audio, `qrexec` and kernel code. The [Xen IO-APIC crash][a2-45] lets a compromised HVM qube stop the whole computer, is rated HIGH as an upstream Xen denial of service, and was shown only in an isolated nested-Xen test machine.
 
-Five reports were added on 15 December: [67-LOW][a2-67-low], [67-MEDIUM-OPTIN][a2-67-medium], [69-LOW-OPTIN][a2-69], [75-LOW][a2-75] and [76-MEDIUM-OPTIN][a2-76]. Sixteen more were added on 16 December: [66-MEDIUM][a2-66], [77-LOW][a2-77], [78-LOW][a2-78], [79-LOW-UPSTREAM][a2-79], [80-HIGH-UPSTREAM][a2-80], [81-HIGH-UPSTREAM][a2-81], [82-LOW-OPTIN-UPSTREAM][a2-82], [83-MEDIUM][a2-83], [84-LOW-OPTIN][a2-84], [85-MEDIUM][a2-85], [86-LOW][a2-86], [87-LOW][a2-87-low], [87-MEDIUM-OPTIN][a2-87-medium], [88-LOW-OPTIN][a2-88], [89-LOW-OPTIN][a2-89] and [90-MEDIUM-OPTIN][a2-90]. [91-MEDIUM][a2-91] followed on 17 December and [92-LOW-OPTIN][a2-92] on 18 December. The [folder index][adv-02] describes each.
+The [folder index][adv-02] lists every report with its date and state.
 
 Each report's proof section distinguishes live tests, harness runs and source review. For bugs within one qube, note that `%qubes` members already have passwordless root for all commands in a default dom0 and qubes with passwordless root (`NOPASSWD: ALL` in `/etc/sudoers.d/qubes`).
 
@@ -109,7 +109,7 @@ Read [WITHDRAWN.md][withdrawn] before you test any diff. Check the [maintainer t
 
 ## Official Qubes bulletins that match these reports
 
-The Qubes Security Team has published QSB-001 to QSB-132 in `qubes-secpack`, whose main branch was at `32b11ee` on 18 December 2026. Seven bulletins match these reports:
+The Qubes Security Team has published QSB-001 to QSB-133 in `qubes-secpack`. Eight bulletins match these reports:
 
 | Bulletin | What it matches here |
 |---|---|
@@ -120,6 +120,7 @@ The Qubes Security Team has published QSB-001 to QSB-132 in `qubes-secpack`, who
 | [QSB-130][qsb-130] | XSA-537 and XSA-538, found by the Xen Project and described in [80-HIGH-UPSTREAM][a2-80] and [81-HIGH-UPSTREAM][a2-81]. |
 | [QSB-131][qsb-131] | XSA-552, the race on the vCPU time area that patch `11327-02` fixes ([retracted 00c][ar-00c]). |
 | [QSB-132][qsb-132] | The title-bar and frame cover of `#11351` ([08-MEDIUM][a1-08]), fixed in `qubes-gui-daemon` 4.3.21. |
+| [QSB-133][qsb-133] | XSA-553, a NULL put-FPU hook call that crashes Xen. The [x87 page-table proof](../proofs/xenproject__xen__ptwr-x87-null-put-fpu/README.md) reproduced the crash before the XSA, and this audit claims no credit. |
 
 Other close precedents include:
 
@@ -139,7 +140,7 @@ The [submissions page][submissions] tracks every issue and pull request this aud
 <details>
 <summary>4 and 5 December 2026: Xen XSA-543, the GUI daemon update 4.3.20, a Whonix fix</summary>
 
-Xen: XSA-543 / [QSB-126][qsb-126] of 4 December fixes the grant-unmap check that this repository tracked as `11327-01`. Xen `4.19.6-7` adds only XSA-543, and it was then in R4.3 `security-testing`. See [workarounds §0E][w-0e] for the other Xen bugs.
+Xen: XSA-543 / [QSB-126][qsb-126] of 4 December fixes the grant-unmap check that this repository tracked as `11327-01`. Xen `4.19.6-7` adds only XSA-543, and it was then in R4.3 `security-testing`. See [workarounds section 0E][w-0e] for the other Xen bugs.
 
 GUI daemon: `qubes-gui-daemon` `4.3.20` of 5 December has the upstream fix for the `#11316` border bypass ([QSB-128][qsb-128]) and 9 clipboard fixes ([QSB-127][qsb-127], "Global clipboard injection", see [04-MEDIUM][a2-04]). It was then in `current-testing` and `security-testing`, while `current` had `4.3.18`, as it still did on 15 December. It does **not** fix [08-MEDIUM][a1-08] (shown live with the 4.3.20 binary in Trace 42), the `_NET_WORKAREA` exit in [Advisory 47][a2-47], or [27-LOW-LOCAL][a2-27].
 
@@ -174,7 +175,7 @@ On `main` this supersedes the limit checks in the first `s5b` commit for [42-MED
 
 The title-bar report moved to the threat-model folder as [08-MEDIUM][a1-08]. The grounds: live, lab-assisted [Trace 42][t42] on the stock `qubes-gui-daemon` 4.3.18 and 4.3.20 binaries (5 of 5 faulty on each, 0 of 5 with the fix and with the workaround), and placement reviews by `claude-fable-5-2` and `gemini-4-carbon` (both "promote, MEDIUM"). The `_NET_WORKAREA` exit stays in [Advisory 47][a2-47] with no security impact demonstrated.
 
-Rebased and re-authored: the `qubes-core-admin` `s5b` and P6 `main` files onto `73933dd1f5`; the `qubes-manager` `frontiers` and `s4` `main` files onto `55a87fe7ae`, together with their re-authored `release4.3` twins; and two new `qubes-core-qubesdb` files for `release4.3` `v4.3.4` (`qubes-core-qubesdb-r43-v434.patch`, `qubes-core-qubesdb-pass2-r43-v434.patch`). All six Dec-08 rebased files and both `release4.3` twins passed `claude-fable-5-2` ([`fable-5-2-dec08-rebases-review.md`](../verification/verified-patches/post-saturation/reviews/fable-5-2-dec08-rebases-review.md) R1 to R2 / [`fable-5-2-p7-pass2-and-rebases-review.md`](../verification/verified-patches/post-saturation/reviews/fable-5-2-p7-pass2-and-rebases-review.md) R7 to R8) and `gemini-4-carbon` ([`gemini-4-carbon-post-saturation-cross-signoff-review.md`](../verification/verified-patches/post-saturation/reviews/gemini-4-carbon-post-saturation-cross-signoff-review.md) R8 to R9). Builds and tests ran in containers, not live.
+Rebased and re-authored: the `qubes-core-admin` `s5b` and P6 `main` files onto `73933dd1f5`, the `qubes-manager` `frontiers` and `s4` `main` files onto `55a87fe7ae`, together with their re-authored `release4.3` twins, and two new `qubes-core-qubesdb` files for `release4.3` `v4.3.4` (`qubes-core-qubesdb-r43-v434.patch`, `qubes-core-qubesdb-pass2-r43-v434.patch`). All six Dec-08 rebased files and both `release4.3` twins passed `claude-fable-5-2` ([`fable-5-2-dec08-rebases-review.md`](../verification/verified-patches/post-saturation/reviews/fable-5-2-dec08-rebases-review.md) R1 to R2 / [`fable-5-2-p7-pass2-and-rebases-review.md`](../verification/verified-patches/post-saturation/reviews/fable-5-2-p7-pass2-and-rebases-review.md) R7 to R8) and `gemini-4-carbon` ([`gemini-4-carbon-post-saturation-cross-signoff-review.md`](../verification/verified-patches/post-saturation/reviews/gemini-4-carbon-post-saturation-cross-signoff-review.md) R8 to R9). Builds and tests ran in containers, not live.
 
 Qubes `stable-6.18` moved to 6.18.66 on 5 December 2026. The published kernel patches target 6.18.65. On 6.18.66, `11331c`, `s3/0004` and `p2/0006` no longer apply (an apply-only check), and 6.18.66 has the upstream fix for the `gntdev` deadlock that `p2/0006` fixes ([48-MEDIUM][a2-48]).
 
@@ -302,29 +303,8 @@ Bare-metal [Trace 66][t66] checks six open upstream pull requests live, with [`q
 [a2-63]: 02-outside-threat-model-worth-fixing/63-MEDIUM-qubes-builderv2-iso-template-sigcheck-and-qvm-create-windows-qube.md
 [a2-64]: 02-outside-threat-model-worth-fixing/64-HIGH-COMMUNITY-qwt-ng-arkenoi-qubes-os-helper-and-liteqube.md
 [a2-65]: 02-outside-threat-model-worth-fixing/65-MEDIUM-whonix-installer-kicksecure-remaining-trenchboot-grub-trousers-and-c-qa.md
-[a2-66]: 02-outside-threat-model-worth-fixing/66-MEDIUM-dom0-initramfs-sd-card-booted-as-dom0-root.md
-[a2-67-low]: 02-outside-threat-model-worth-fixing/67-LOW-qubes-core-admin-1013-sriov-pool-from-paranoid-restore.md
-[a2-67-medium]: 02-outside-threat-model-worth-fixing/67-MEDIUM-OPTIN-xenvbd-live-sector-size-change-leaks-windows-qube-memory.md
-[a2-69]: 02-outside-threat-model-worth-fixing/69-LOW-OPTIN-linux-igb-vf-mac-filter-takeover-and-reset-leak.md
-[a2-75]: 02-outside-threat-model-worth-fixing/75-LOW-openqa-trigger-api-repo-artifact-symlinks.md
-[a2-76]: 02-outside-threat-model-worth-fixing/76-MEDIUM-OPTIN-zfs-dom0-zpool-import-mounts-qube-pools.md
-[a2-77]: 02-outside-threat-model-worth-fixing/77-LOW-xen-r43-lazy-fpu-avx-activity-between-qubes.md
-[a2-78]: 02-outside-threat-model-worth-fixing/78-LOW-qubesd-net-qube-keeps-old-firewall-rules.md
-[a2-79]: 02-outside-threat-model-worth-fixing/79-LOW-UPSTREAM-xen-422-fred-page-fault-address-leak.md
 [a2-80]: 02-outside-threat-model-worth-fixing/80-HIGH-UPSTREAM-xen-xsa-537-iommu-flush-pci-qubes.md
 [a2-81]: 02-outside-threat-model-worth-fixing/81-HIGH-UPSTREAM-xen-xsa-538-amd-npt-gfn-truncation.md
-[a2-82]: 02-outside-threat-model-worth-fixing/82-LOW-OPTIN-UPSTREAM-xen-xsa-534-and-xsa-540-non-default-hosts.md
-[a2-83]: 02-outside-threat-model-worth-fixing/83-MEDIUM-qubes-manager-qube-text-images-decoded-in-dom0.md
-[a2-84]: 02-outside-threat-model-worth-fixing/84-LOW-OPTIN-sys-gui-keeps-global-admin-write-access.md
-[a2-85]: 02-outside-threat-model-worth-fixing/85-MEDIUM-xen-msix-descriptor-race-crashes-host.md
-[a2-86]: 02-outside-threat-model-worth-fixing/86-LOW-xen-msix-stale-entry-after-forced-pci-detach.md
-[a2-87-low]: 02-outside-threat-model-worth-fixing/87-LOW-xen-msi-enable-leaves-next-qube-without-msix.md
-[a2-87-medium]: 02-outside-threat-model-worth-fixing/87-MEDIUM-OPTIN-qubes-ansible-restored-disp-mgmt-qube-gets-root.md
-[a2-88]: 02-outside-threat-model-worth-fixing/88-LOW-OPTIN-qubes-ansible-collections-split-gpg-import-without-prompt.md
-[a2-89]: 02-outside-threat-model-worth-fixing/89-LOW-OPTIN-limited-gui-domain-sees-names-and-activity-of-other-qubes.md
-[a2-90]: 02-outside-threat-model-worth-fixing/90-MEDIUM-OPTIN-kde-plasma-dom0-qube-popup-hides-focused-qrexec-prompt.md
-[a2-91]: 02-outside-threat-model-worth-fixing/91-MEDIUM-qube-popup-hides-focused-qrexec-prompt.md
-[a2-92]: 02-outside-threat-model-worth-fixing/92-LOW-OPTIN-limited-gui-domain-can-assign-dom0-pci-devices.md
 [a3-03]: 03-community-vpn-guides-leaks/03-MEDIUM-user-created-vpn-qube-upstream-forwarding.md
 [a1-00a]: 01-in-qubes-threat-model-qsb/00a-HIGH-xen-ioreq-p2m-host-page-uaf.md
 [a1-05h]: 01-in-qubes-threat-model-qsb/05-HIGH-pacat-simple-vchan-mic-detach-eavesdropping.md
@@ -383,6 +363,7 @@ Bare-metal [Trace 66][t66] checks six open upstream pull requests live, with [`q
 [qsb-129]: https://github.com/QubesOS/qubes-secpack/blob/main/QSBs/qsb-129-2026.txt
 [qsb-130]: https://github.com/QubesOS/qubes-secpack/blob/main/QSBs/qsb-130-2026.txt
 [qsb-131]: https://github.com/QubesOS/qubes-secpack/blob/main/QSBs/qsb-131-2026.txt
+[qsb-133]: https://github.com/QubesOS/qubes-secpack/blob/30d049f/QSBs/qsb-133-2026.txt
 [qsb-132]: https://github.com/QubesOS/qubes-secpack/blob/main/QSBs/qsb-132-2026.txt
 
 <!-- Patches -->
@@ -435,6 +416,15 @@ Bare-metal [Trace 66][t66] checks six open upstream pull requests live, with [`q
 [xen-recheck]: ../verification/xen-recheck-2026-12-12/README.md
 [xen-mapping]: ../verification/xen-recheck-2026-12-12/xsa-542-551-mapping.md
 
-Models used: text of this page by Claude Fable 5.2 and Claude Fable 5.1, with edits by Claude Opus 5.5 and cuts by GPT 6.3 Astra. Review by GPT 6.3 Astra, Gemini 4 Neon, Gemini 4 Carbon and Claude Opus 5.5.
+<details>
+<summary>Models used</summary>
 
-Written with AI assistance.
+| Step | Models |
+|---|---|
+| Earlier text of this page | Claude Fable models, edits by Claude Opus 5.5, cuts by GPT 6.3 Astra |
+| Review of that text | GPT 6.3 Astra, Gemini 4 Neon, Gemini 4 Carbon and Claude Opus 5.5 |
+| This revision | Claude Sonnet 5.5, checked with scripts for links, tables and style, and reviewed by Gemini 4 Carbon |
+
+</details>
+
+Written with AI assistance: Claude Sonnet 5.5 rewrote this page and Gemini 4 Carbon reviewed it for a second model family.

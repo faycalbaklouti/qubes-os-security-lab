@@ -2,7 +2,7 @@
 
 This audit publishes its verified findings, traces, patches and retractions here. None of it is confidential, and none of it is official. Qubes Security Bulletins always take precedence over this repository, so install the [official Qubes updates](README.md#1a-official-qubes-updates-for-issues-listed-here) first.
 
-> **Confidentiality:** This audit ran on commercial and third-party AI model APIs. All vulnerability information, source analysis, reproduction details and patches in this repository have likely already been exposed to OpenRouter and its downstream inference providers, DeepSeek, Google, OpenAI and Anthropic.
+> **Confidentiality:** This audit ran on commercial and third-party AI model APIs. All vulnerability information, source analysis, reproduction details and patches in this repository have likely already been exposed to the providers of those models and to the inference services behind them.
 
 ## Where to start
 
@@ -10,7 +10,7 @@ This audit publishes its verified findings, traces, patches and retractions here
 |---|---|
 | See the most important findings | [Ranked overview](README.md) |
 | Check your system and apply a workaround | [Tested self-checks and workarounds](advisories/WORKAROUNDS.md) |
-| Apply a verified patch | [Verified patch suite](patches/verified/README.md): the 405 patch files of 10 December, and later bundles beside them |
+| Apply a verified patch | [Verified patch suite](patches/verified/README.md): the 405 patch files of 10 December, and later bundles beside them. The end-to-end proofs and defensive patch bundles are in [`proofs/`](proofs). |
 | Read the recorded test output | [Traces](traces/README.md) |
 | Reproduce a finding | [Reproducers](reproducers/README.md). One of them crashes an isolated net qube on purpose, so read its safety conditions first. |
 | See what was sent upstream | [Submissions](docs/submissions.md) |
@@ -56,7 +56,7 @@ This audit contacts the Qubes security team only when an issue is demonstrated e
 
 ## Official Qubes bulletins
 
-Seven Qubes Security Bulletins cover issues that this repository also describes.
+Eight Qubes Security Bulletins cover issues that this repository also describes.
 
 | Bulletin | What it covers, and the fixed version |
 |---|---|
@@ -67,11 +67,21 @@ Seven Qubes Security Bulletins cover issues that this repository also describes.
 | [QSB-130](https://github.com/QubesOS/qubes-secpack/blob/main/QSBs/qsb-130-2026.txt)<br> 15 December 2026 | XSA-537 and XSA-538, found by the Xen Project and described in [80-HIGH-UPSTREAM](advisories/02-outside-threat-model-worth-fixing/80-HIGH-UPSTREAM-xen-xsa-537-iommu-flush-pci-qubes.md) and [81-HIGH-UPSTREAM](advisories/02-outside-threat-model-worth-fixing/81-HIGH-UPSTREAM-xen-xsa-538-amd-npt-gfn-truncation.md). Fixed in Xen `4.19.6-8`. |
 | [QSB-131](https://github.com/QubesOS/qubes-secpack/blob/main/QSBs/qsb-131-2026.txt)<br> 15 December 2026 | XSA-552, the race on the vCPU time area that the `11327-02` patch of this repository fixes. XSA-552 credits an automated scan run by AMD. The audit's claim about the race stays [retracted](advisories/retracted/RETRACTED-00c-CRITICAL-xen-hvm-grant-p2m-type-safety-and-vcpu-time-uaf.md). Fixed in Xen `4.19.6-9`. |
 | [QSB-132](https://github.com/QubesOS/qubes-secpack/blob/main/QSBs/qsb-132-2026.txt)<br> 17 December 2026 | The title-bar and frame cover of `#11351`, which this audit reported. The bulletin names no reporter. Fixed in `qubes-gui-daemon` `4.3.21`. |
+| [QSB-133](https://github.com/QubesOS/qubes-secpack/blob/30d049f/QSBs/qsb-133-2026.txt)<br> 29 December 2026 | XSA-553, a PV guest kernel making Xen call a NULL put-FPU hook, which crashes the host. The [x87 page-table proof](proofs/xenproject__xen__ptwr-x87-null-put-fpu/README.md) of 21 December reproduced the crash before the XSA. XSA-553 credits an automated scan by AMD, so this audit claims no credit. Fixed in Xen `4.19.6-10`. |
 
 ## Credentials
 
 This repository never holds credentials, API keys, SSH private keys or private host access material in readable form. One encrypted archive, `ops/secrets/resume-secrets.tar.gpg`, holds such material so that the work can continue on a new workstation. It is encrypted with GnuPG (AES-256), and its passphrase is not in this repository, as [its documentation](ops/secrets/README.md) explains.
 
-Models used: text of this page by Claude Fable 5.2 and Claude Fable 5.1, with edits by Claude Opus 5.5 and cuts by Gemini 4 Neon. Review by GPT 6.3 Astra, Gemini 4 Neon, Gemini 4 Carbon and Claude Opus 5.5.
+<details>
+<summary>Models used</summary>
 
-Written with AI assistance.
+| Step | Models |
+|---|---|
+| Earlier text of this page | Claude Fable models, edits by Claude Opus 5.5, cuts by Gemini 4 Neon |
+| Review of that text | GPT 6.3 Astra, Gemini 4 Neon, Gemini 4 Carbon and Claude Opus 5.5 |
+| This revision | Claude Sonnet 5.5, checked with scripts for links, tables and style, and reviewed by Gemini 4 Carbon |
+
+</details>
+
+Written with AI assistance: Claude Sonnet 5.5 rewrote this page and Gemini 4 Carbon reviewed it for a second model family.
