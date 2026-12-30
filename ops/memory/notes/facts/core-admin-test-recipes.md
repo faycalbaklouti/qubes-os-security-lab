@@ -52,6 +52,10 @@ If the base already has type errors, compare the full diagnostics from the same 
 
 Read the overall review verdict before reporting approval. On 2026-12-30 the reviewer approved the production changes (`production_code_verdict: SHIP`) but blocked the series (`verdict: CHANGES_NEEDED`). The test commits had fixture bugs that style checks missed.
 
+## Temporary files in before-and-after tests
+
+Pytest’s `--basetemp` controls `tmp_path`, not application calls to `tempfile.mkdtemp()`. In the 2026-12-30 `qubes-core-admin-linux` review, the expected failure on unpatched `QubeConnection.transfer_agent()` left archive directories in the caller’s temp directory even though `verify.sh` exited zero. Set `TMPDIR` to a private directory the harness cleans up for that pytest subprocess only. A global override can make unrelated Unix socket paths too long. Run the harness with a fresh caller `TMPDIR` and check that it’s empty afterward.
+
 ## qubes-vhost-frontend socket fixtures
 
 Run the mock backend test with a long `TMPDIR` and check cleanup after a failed assertion. The 2026-12-30 review found that joining a PID-based socket name to `std::env::temp_dir()` could exceed the Unix socket path limit. Use a short, private temporary directory independent of `TMPDIR`. Keep its cleanup guard alive through the test so unwinding removes the socket too.
@@ -73,6 +77,8 @@ Distinguish the caller from the target when describing protected tags. In the re
 Check derived state, not just the global preference. In the 2026-12-28 test of `qubes-core-dom0` 4.3.51-1, `qubes-prefs --default` restored `default_audiovm` and `default_guivm` to dom0, but an inheriting qube retained the previous service tags and audio domain ID. Check its `audiovm-*` and `guivm-*` tags and QubesDB `/qubes-audio-domain-xid` immediately after reset. For dom0 the expected tags are `audiovm-dom0` and `guivm-dom0`, with audio ID `0`. Include a second qube with explicit overrides and verify its tags stay unchanged.
 
 ## qubes-core-admin feature events
+
+Keep a finite negative `preload-dispvm-delay` as a valid control when testing rejection of `nan`, `inf` and `-inf`. In the core-admin tree reviewed on 2026-12-30, a negative delay defers replenishment until the preloaded disposable pool is empty (`qubes/vm/dispvm.py`, `qubes/tests/integ/dispvm_perf.py`).
 
 When adding module-level helpers to `qubes/tests/__init__.py`, place them after the entire `TestEmitter` class. On 2026-12-30 a helper inserted between methods silently turned `fire_event_async` into a nested function. Check `'fire_event_async' in qubes.tests.TestEmitter.__dict__` on base and head, then await the method and check that the emitter records the event in `fired_events`.
 
