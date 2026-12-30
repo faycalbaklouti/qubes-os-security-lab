@@ -1,0 +1,64 @@
+From 3ef24b49a3885f0d0731421d0ad9b2ead5cc497f Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 05:23:44 +0000
+Subject: [PATCH 2/6] tests: firewall expiry timer is replaced and cancelled
+
+---
+ qubes/tests/firewall.py   | 22 ++++++++++++++++++++++
+ qubes/tests/vm/mix/net.py |  6 ++++++
+ 2 files changed, 28 insertions(+)
+
+diff --git a/qubes/tests/firewall.py b/qubes/tests/firewall.py
+index 22fe3c0a..12c57ebc 100644
+--- a/qubes/tests/firewall.py
++++ b/qubes/tests/firewall.py
+@@ -24,6 +24,7 @@ import os
+ import asyncio
+ import lxml.etree
+ import unittest
++from unittest import mock
+ 
+ import qubes.exc
+ import qubes.firewall
+@@ -617,3 +618,24 @@ class TC_10_Firewall(qubes.tests.QubesTestCase):
+             f.write(xml_txt)
+         with self.assertRaises(ValueError):
+             qubes.firewall.Firewall(self.vm)
++
++    def test_008_save_replaces_expire_timer(self):
++        self.vm.app.vmm.offline_mode = False
++        fw = qubes.firewall.Firewall(self.vm, True)
++        timers = [mock.Mock(), mock.Mock()]
++        with mock.patch("asyncio.get_event_loop") as get_loop:
++            call_later = get_loop.return_value.call_later
++            call_later.side_effect = timers
++            fw.rules = [
++                qubes.firewall.Rule(None, action="accept", expire=2583292452)
++            ]
++            fw.save()
++            fw.save()
++            timers[0].cancel.assert_called_once_with()
++            timers[1].cancel.assert_not_called()
++
++            # no rule left that can expire
++            fw.rules = [qubes.firewall.Rule(None, action="accept")]
++            fw.save()
++        timers[1].cancel.assert_called_once_with()
++        self.assertEqual(call_later.call_count, 2)
+diff --git a/qubes/tests/vm/mix/net.py b/qubes/tests/vm/mix/net.py
+index 9b1f8916..ad8f3898 100644
+--- a/qubes/tests/vm/mix/net.py
++++ b/qubes/tests/vm/mix/net.py
+@@ -383,6 +383,12 @@ class TC_00_NetVMMixin(
+         self.assertPropertyValue(vm2, "netvm", "", None, "")
+         self.assertPropertyValue(vm, "provides_network", False, False, "False")
+ 
++    def test_175_remove_from_disk_cancels_firewall_timer(self):
++        vm = self.get_vm()
++        vm.firewall.cancel_expire_timer = mock.Mock()
++        vm.fire_event("domain-remove-from-disk")
++        vm.firewall.cancel_expire_timer.assert_called_once_with()
++
+     @patch("qubes.vm.qubesvm.QubesVM.libvirt_domain")
+     @patch("qubes.vm.qubesvm.QubesVM.is_halted", return_value=False)
+     def test_180_shutdown(self, mock_halted, mock_shutdown):

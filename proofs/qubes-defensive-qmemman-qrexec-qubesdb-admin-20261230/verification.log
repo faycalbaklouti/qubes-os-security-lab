@@ -1,0 +1,150 @@
+
+######## versions
+gcc (Ubuntu 13.3.0-6ubuntu2~24.04.2) 13.3.0
+Python 3.12.3
+git version 2.43.0
+
+######## 1. qubes-linux-utils: meminfo-writer parse()
+$ meminfo harness against the original meminfo-writer.c
+<work>/qubes-linux-utils-base/qmemman/meminfo-writer.c:49:7: runtime error: load of misaligned address 0x51100000005c for type 'long long unsigned int', which requires 8 byte alignment
+0x51100000005c: note: pointer points here
+  20 6b 42 0a 4d 65 6d 46  72 65 65 3a 20 20 20 20  20 20 20 20 20 31 30 30  30 30 30 30 20 6b 42 0a
+              ^ 
+-> failed as expected (exit 1)
+$ meminfo harness against the patched meminfo-writer.c
+ok: parse() handles every meminfo text
+-> passed
+
+######## 2. qubes-core-qrexec: stdin buffer, agent slots, policy daemon
+$ qrexec_process_io harness against the original libqrexec
+2026-12-30 06:34:53.736 qrexec[2355662]: <work>/qubes-core-qrexec-base/libqrexec/remote.c:81:handle_remote_data_v2: service sent MSG_DATA_STDIN
+FAIL: qrexec_process_io() still running after the vchan was closed (killed by signal 14)
+-> failed as expected (exit 1)
+$ qrexec_process_io harness against the patched libqrexec
+2026-12-30 06:34:55.018 qrexec[2355691]: <work>/qubes-core-qrexec-fix/libqrexec/remote.c:81:handle_remote_data_v2: service sent MSG_DATA_STDIN
+2026-12-30 06:34:55.019 qrexec[2355692]: <work>/qubes-core-qrexec-fix/libqrexec/process_io.c:254:qrexec_process_io: vchan connection closed early (fds: -1 -1 -1, status: -1 -1)
+ok: qrexec_process_io() returned and released the stdin buffer
+-> passed
+$ agent socket tests against the original qrexec-agent
+----------------------------- Captured stderr call -----------------------------
+2026-12-30 06:35:08.013 qrexec-agent[2357093]: qrexec-agent.c:541:register_vchan_connection: No free slot for child -1 (connection to 43:1025)
+2026-12-30 06:35:08.015 qrexec-agent[2357093]: qrexec-agent.c:367:handle_vchan_error: Error while vchan send (MSG_CONNECTION_TERMINATED), exiting
+=========================== short test summary info ============================
+FAILED qrexec/tests/socket/agent.py::TestAgent::test_exec_no_free_slot - Time...
+FAILED qrexec/tests/socket/agent.py::TestAgent::test_service_connect_invalid_socket
+FAILED qrexec/tests/socket/agent.py::TestAgent::test_service_connect_no_free_slot
+3 failed, 80 deselected in 4.67s
+-> failed as expected (exit 1)
+$ agent socket tests against the patched qrexec-agent
+...                                                                      [100%]
+3 passed, 80 deselected in 0.60s
+-> passed
+$ whole qrexec/tests/socket directory, original code: 5 failing tests
+$ whole qrexec/tests/socket directory, patched code: 5 failing tests
+    FAILED qrexec/tests/socket/agent.py::TestAgentExecQubesRpc::test_service_close_stdout_stderr_early
+    FAILED qrexec/tests/socket/agent.py::TestAgentStreams::test_buffer_stdin
+    FAILED qrexec/tests/socket/agent.py::TestAgentStreams::test_close_stdin_early
+    FAILED qrexec/tests/socket/agent.py::TestAgentStreams::test_close_stdout_stderr_early
+    FAILED qrexec/tests/socket/agent.py::TestAgentStreams::test_exit_before_closing_streams
+-> the same tests fail with and without the patches
+$ policy daemon tests against the original qrexec_policy_daemon.py
+=========================== short test summary info ============================
+FAILED qrexec/tests/tools/qrexec_policy_daemon.py::TestPolicyDaemon::test_malformed_line[source\n]
+FAILED qrexec/tests/tools/qrexec_policy_daemon.py::TestPolicyDaemon::test_malformed_line[source=\xff\n]
+2 failed, 39 passed in 0.18s
+-> failed as expected (exit 1)
+$ policy daemon tests against the patched qrexec_policy_daemon.py
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+.........................................                                [100%]
+41 passed in 0.15s
+-> passed
+$ the fuzz targets of qrexec build with the patched libqrexec
+-> passed
+$ black -l80 on qrexec
+All done!   
+43 files would be left unchanged.
+-> passed
+$ pylint on the policy daemon
++===========+============+
+
+
+
+
+--------------------------------------------------------------------
+Your code has been rated at 10.00/10 (previous run: 10.00/10, +0.00)
+
+-> passed
+
+######## 3. qubes-core-qubesdb: order of watch events
+$ watch order harness against the original qdb-client.c
+FAIL: expected watch event /first, got /third
+-> failed as expected (exit 1)
+$ watch order harness against the patched qdb-client.c
+ok: watch events are returned in the order they were received
+-> passed
+
+######## 4. qubes-core-admin: firewall timer, qmemman, preloaded disposables
+$ new core-admin tests against the original code
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED qubes/tests/firewall.py::TC_10_Firewall::test_008_save_replaces_expire_timer
+FAILED qubes/tests/vm/mix/net.py::TC_00_NetVMMixin::test_175_remove_from_disk_cancels_firewall_timer
+FAILED qubes/tests/qmemman.py::TC_01_Qmemman_systemstate::test_000_save_mem
+FAILED qubes/tests/qmemman.py::TC_01_Qmemman_systemstate::test_010_release_unclaimed_mem
+FAILED qubes/tests/vm/dispvm.py::TC_00_DispVM::test_003_from_appvm_preload_discarded_while_created
+5 failed, 1 passed, 112 deselected, 1 warning in 0.63s
+-> failed as expected (exit 1)
+$ new core-admin tests against the patched code
+......                                                                   [100%]
+=============================== warnings summary ===============================
+qubes/tests/firewall.py::TC_10_Firewall::test_008_save_replaces_expire_timer
+  <work>/qubes-core-admin-fix/qubes/tests/__init__.py:520: DeprecationWarning: There is no current event loop
+    self.loop = asyncio.get_event_loop()
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+6 passed, 112 deselected, 1 warning in 0.58s
+-> passed
+$ touched core-admin test modules, patched code
+.............................................................            [100%]
+=============================== warnings summary ===============================
+qubes/tests/firewall.py::TC_00_RuleChoice::test_000_accept_allowed
+  <work>/qubes-core-admin-fix/qubes/tests/__init__.py:520: DeprecationWarning: There is no current event loop
+    self.loop = asyncio.get_event_loop()
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+130 passed, 1 skipped, 2 xfailed, 1 warning in 12.98s
+-> passed
+$ black -l80 on qubes
+All done!   
+134 files would be left unchanged.
+-> passed
+$ pylint on the changed core-admin modules
++===========+============+
+
+
+
+
+------------------------------------
+Your code has been rated at 10.00/10
+
+-> passed
+
+######## 5. patches replay on a clean base
+qubes-linux-utils: 1 commits, tree 75a5e4be4aa3a895724112b691c5e404c698c6c9, recorded 75a5e4be4aa3a895724112b691c5e404c698c6c9
+qubes-core-qrexec: 5 commits, tree 7b48b89bfe844c357fce82ead2e888781c7f9ea3, recorded 7b48b89bfe844c357fce82ead2e888781c7f9ea3
+qubes-core-qubesdb: 1 commits, tree e380f38445a1c66c4a36627ad5c275e50a7d8f7b, recorded e380f38445a1c66c4a36627ad5c275e50a7d8f7b
+qubes-core-admin: 6 commits, tree 762b04c17b6d828be96d1d3abd115a66e6b4adf0, recorded 762b04c17b6d828be96d1d3abd115a66e6b4adf0
+-> every replayed tree equals the recorded one
+
+######## 6. qubes-core-admin-linux: not changed
+$ a killed Pool worker leaves its task unfinished and Pool.join() blocked
+task of the killed worker finished: False
+a later task finished: done
+error callback calls: 0
+Pool.join() returned: False
+-> passed
+
+######## result
+all checks behaved as expected
+EXIT=0

@@ -1,0 +1,35 @@
+From 3b4de324a75e1af489118d3976fc67e43a0cd3f8 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 05:08:25 +0000
+Subject: [PATCH 5/5] tests: qrexec-policy-daemon request with a malformed line
+
+---
+ qrexec/tests/tools/qrexec_policy_daemon.py | 15 +++++++++++++++
+ 1 file changed, 15 insertions(+)
+
+diff --git a/qrexec/tests/tools/qrexec_policy_daemon.py b/qrexec/tests/tools/qrexec_policy_daemon.py
+index f598314..545b147 100644
+--- a/qrexec/tests/tools/qrexec_policy_daemon.py
++++ b/qrexec/tests/tools/qrexec_policy_daemon.py
+@@ -244,6 +244,21 @@ class TestPolicyDaemon:
+ 
+         mock_request.assert_not_called()
+ 
++    @pytest.mark.asyncio
++    @pytest.mark.parametrize("data", [b"source\n", b"source=\xff\n"])
++    async def test_malformed_line(self, mock_request, data):
++        reader = asyncio.StreamReader()
++        reader.feed_data(data)
++        reader.feed_eof()
++        writer = Mock()
++
++        await qrexec_policy_daemon.handle_client_connection(
++            log, Mock(), reader, writer
++        )
++
++        mock_request.assert_not_called()
++        writer.close.assert_called_once_with()
++
+     @pytest.mark.asyncio
+     @pytest.mark.parametrize("server_type", server_types)
+     async def test_simple_qrexec_request_succeeds(

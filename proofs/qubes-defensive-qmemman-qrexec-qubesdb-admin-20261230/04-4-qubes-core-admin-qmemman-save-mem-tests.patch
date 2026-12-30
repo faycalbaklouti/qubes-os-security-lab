@@ -1,0 +1,67 @@
+From da3e53a32df7d66506bbad30dc5815c94a05cbc8 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 05:26:40 +0000
+Subject: [PATCH 4/6] tests: qmemman saves and releases the memory of a domain
+
+---
+ qubes/tests/qmemman.py | 43 ++++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 43 insertions(+)
+
+diff --git a/qubes/tests/qmemman.py b/qubes/tests/qmemman.py
+index b520227c..b0141d8b 100644
+--- a/qubes/tests/qmemman.py
++++ b/qubes/tests/qmemman.py
+@@ -16,6 +16,8 @@
+ #
+ # You should have received a copy of the GNU General Public
+ # License along with this library; if not, see <https://www.gnu.org/licenses/>.
++import importlib
++import time
+ import unittest.mock
+ 
+ import qubes.qmemman.domainstate
+@@ -315,3 +317,44 @@ class TC_00_Qmemman_algo(qubes.tests.QubesTestCase):
+                 ("5", 697932185),
+             ],
+         )
++
++
++class TC_01_Qmemman_systemstate(qubes.tests.QubesTestCase):
++    def setUp(self):
++        super().setUp()
++        # xen.lowlevel is available only in dom0
++        patcher = unittest.mock.patch.dict(
++            "sys.modules",
++            {"xen": unittest.mock.Mock(), "xen.lowlevel": unittest.mock.Mock()},
++        )
++        patcher.start()
++        self.addCleanup(patcher.stop)
++        systemstate = importlib.import_module("qubes.qmemman.systemstate")
++        self.state = systemstate.SystemState()
++        self.state.xc = unittest.mock.Mock()
++        self.state.dom_dict["5"] = qubes.qmemman.domainstate.DomainState("5")
++
++    def test_000_save_mem(self):
++        self.state.xc.domain_getinfo.return_value = [
++            {"domid": 5, "maxmem_kb": 2048}
++        ]
++        # qmemman passes the domain ID as it received it, a string
++        self.assertTrue(self.state.save_mem("5"))
++        self.state.xc.domain_getinfo.assert_called_once_with(5, 1)
++        dom = self.state.dom_dict["5"]
++        self.assertTrue(dom.reserved)
++        self.assertEqual(dom.mem_max, 2048 * 1024)
++
++    def test_001_save_mem_domain_removed(self):
++        # asking for a domain that is gone returns the next one
++        self.state.xc.domain_getinfo.return_value = [
++            {"domid": 6, "maxmem_kb": 2048}
++        ]
++        self.assertFalse(self.state.save_mem("5"))
++        self.assertFalse(self.state.dom_dict["5"].reserved)
++
++    def test_010_release_unclaimed_mem(self):
++        self.state.dom_dict["5"].reserved = time.monotonic() - 3600
++        with self.assertLogs("qmemman.systemstate", "DEBUG"):
++            self.state.release_unclaimed_mem()
++        self.assertNotIn("5", self.state.dom_dict)

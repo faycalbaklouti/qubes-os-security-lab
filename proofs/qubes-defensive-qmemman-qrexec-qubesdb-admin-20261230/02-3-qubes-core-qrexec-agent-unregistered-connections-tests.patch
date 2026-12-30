@@ -1,0 +1,129 @@
+From eb1c318ff98ee6dda3e13825e48c4a1b531e02e3 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 05:08:25 +0000
+Subject: [PATCH 3/5] tests: qrexec-agent reports connections it cannot
+ register
+
+Check that MSG_CONNECTION_TERMINATED is sent for an invalid socket and
+when all connection slots are in use, and that the client socket is
+closed and nothing is started in that case.
+---
+ qrexec/tests/socket/agent.py  | 85 +++++++++++++++++++++++++++++++++++
+ qrexec/tests/socket/qrexec.py |  1 +
+ 2 files changed, 86 insertions(+)
+
+diff --git a/qrexec/tests/socket/agent.py b/qrexec/tests/socket/agent.py
+index 039461c..6f61a54 100644
+--- a/qrexec/tests/socket/agent.py
++++ b/qrexec/tests/socket/agent.py
+@@ -454,6 +454,73 @@ exit 1
+         data = client.recvall(8)
+         self.assertEqual(data, b"")
+ 
++    def test_service_connect_invalid_socket(self):
++        self.start_agent()
++        dom0 = self.connect_dom0()
++        dom0.conn.settimeout(2)
++
++        dom0.send_message(
++            qrexec.MSG_SERVICE_CONNECT,
++            struct.pack(
++                "<LL32s", self.target_domain, self.target_port, b"SOCKET9999"
++            ),
++        )
++
++        self.check_dom0(dom0)
++
++    def test_service_connect_no_free_slot(self):
++        self.start_agent()
++        dom0 = self.connect_dom0()
++        dom0.conn.settimeout(2)
++        self.fill_connection_slots(dom0)
++
++        client = self.connect_client()
++        client.conn.settimeout(2)
++        ident = self.trigger_service(
++            dom0, client, b"target_domain", b"qubes.ServiceName"
++        )
++        dom0.send_message(
++            qrexec.MSG_SERVICE_CONNECT,
++            struct.pack(
++                "<LL32s", self.target_domain, self.target_port + 1, ident
++            ),
++        )
++
++        # The agent cannot track the connection, so it refuses it.
++        self.assertEqual(client.recvall(8), b"")
++        self.assertEqual(
++            dom0.recv_message(),
++            (
++                qrexec.MSG_CONNECTION_TERMINATED,
++                struct.pack("<LL", self.target_domain, self.target_port + 1),
++            ),
++        )
++
++    def test_exec_no_free_slot(self):
++        self.start_agent()
++        dom0 = self.connect_dom0()
++        dom0.conn.settimeout(2)
++        self.fill_connection_slots(dom0)
++
++        user = getpass.getuser().encode("ascii")
++        dom0.send_message(
++            qrexec.MSG_JUST_EXEC,
++            struct.pack("<LL", self.target_domain, self.target_port + 1)
++            + user
++            + b":true\0",
++        )
++
++        # The agent does not start what it cannot track. Without the fix it
++        # starts a process that waits for the target for minutes.
++        self.addCleanup(self.kill_agent_children)
++        self.assertEqual(
++            dom0.recv_message(),
++            (
++                qrexec.MSG_CONNECTION_TERMINATED,
++                struct.pack("<LL", self.target_domain, self.target_port + 1),
++            ),
++        )
++
+     def test_max_size_trigger_service(self):
+         self.start_agent()
+         dom0 = self.connect_dom0()
+@@ -504,6 +571,24 @@ exit 1
+ 
+         return ident
+ 
++    def kill_agent_children(self):
++        for child in psutil.Process(self.agent.pid).children(recursive=True):
++            child.kill()
++
++    def fill_connection_slots(self, dom0):
++        for _ in range(qrexec.MAX_FDS):
++            client = self.connect_client()
++            ident = self.trigger_service(
++                dom0, client, b"target_domain", b"qubes.ServiceName"
++            )
++            dom0.send_message(
++                qrexec.MSG_SERVICE_CONNECT,
++                struct.pack(
++                    "<LL32s", self.target_domain, self.target_port, ident
++                ),
++            )
++            client.recvall(8)
++
+ 
+ @unittest.skipIf(os.environ.get("SKIP_SOCKET_TESTS"), "socket tests not set up")
+ class TestAgentExecQubesRpc(TestAgentBase):
+diff --git a/qrexec/tests/socket/qrexec.py b/qrexec/tests/socket/qrexec.py
+index 20c195a..0252583 100644
+--- a/qrexec/tests/socket/qrexec.py
++++ b/qrexec/tests/socket/qrexec.py
+@@ -43,6 +43,7 @@ QREXEC_EXIT_PROBLEM = 125
+ QREXEC_EXIT_REQUEST_REFUSED = 126
+ QREXEC_EXIT_SERVICE_NOT_FOUND = 127
+ MAX_SERVICE_NAME_LEN = 65000
++MAX_FDS = 256
+ 
+ 
+ class QrexecClient:

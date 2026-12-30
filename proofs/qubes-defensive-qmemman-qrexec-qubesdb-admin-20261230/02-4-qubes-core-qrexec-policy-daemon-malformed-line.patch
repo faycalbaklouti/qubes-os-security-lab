@@ -1,0 +1,39 @@
+From b164711ffce5c2a9a2daeb72f5c7f09b360bd496 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 05:08:25 +0000
+Subject: [PATCH 4/5] policy-daemon: ignore a malformed request line
+
+A line without "=" or with a byte that is not ASCII raised an
+exception inside the connection handler, which asyncio logged as an
+unhandled exception. Log it like the other request parsing errors and
+close the connection instead.
+---
+ qrexec/tools/qrexec_policy_daemon.py | 13 +++++++++----
+ 1 file changed, 9 insertions(+), 4 deletions(-)
+
+diff --git a/qrexec/tools/qrexec_policy_daemon.py b/qrexec/tools/qrexec_policy_daemon.py
+index a76cd4f..34c1da2 100644
+--- a/qrexec/tools/qrexec_policy_daemon.py
++++ b/qrexec/tools/qrexec_policy_daemon.py
+@@ -88,12 +88,17 @@ async def handle_client_connection(log, policy_cache, reader, writer):
+     try:
+         while True:
+             line = await reader.readline()
+-            line = line.decode("ascii").rstrip("\n")
++            try:
++                line = line.decode("ascii").rstrip("\n")
+ 
+-            if not line:
+-                break
++                if not line:
++                    break
++
++                argument, value = line.split("=", 1)
++            except ValueError:
++                log.error("error parsing policy request: malformed line")
++                return
+ 
+-            argument, value = line.split("=", 1)
+             if argument in args:
+                 log.error(
+                     "error parsing policy request: "

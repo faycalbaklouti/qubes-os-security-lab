@@ -1,0 +1,44 @@
+From 208230916bf17a3250b0a1ce188ed01d8ad50cab Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 05:26:40 +0000
+Subject: [PATCH 3/6] qmemman: compare domain IDs as strings in save_mem()
+
+qmemman receives the domain ID as a string and keeps it as a string in
+dom_dict, but save_mem() compared it with the integer that Xen reports
+for the domain. The comparison was never equal, so a request to save
+the memory of a domain was always answered with a failure. The
+maximum memory was also read from the list that domain_getinfo()
+returns instead of from its first entry.
+
+The debug message in release_unclaimed_mem() formatted the string ID
+with %d, which raises an exception when debug logging is enabled.
+---
+ qubes/qmemman/systemstate.py | 6 +++---
+ 1 file changed, 3 insertions(+), 3 deletions(-)
+
+diff --git a/qubes/qmemman/systemstate.py b/qubes/qmemman/systemstate.py
+index 769f55e8..ca87663f 100644
+--- a/qubes/qmemman/systemstate.py
++++ b/qubes/qmemman/systemstate.py
+@@ -96,10 +96,10 @@ class SystemState:
+     def save_mem(self, domid) -> bool:
+         self.log.debug("save_mem(domid={!r})".format(domid))
+         info = self.xc.domain_getinfo(int(domid), 1)
+-        if not info or info[0]["domid"] != domid:
++        if not info or str(info[0]["domid"]) != domid:
+             self.log.warning("domain was removed before saving memory")
+             return False
+-        mem_size = info["maxmem_kb"] * 1024
++        mem_size = info[0]["maxmem_kb"] * 1024
+         self.log.info("domain {!r} holds {:,})".format(domid, mem_size))
+         dom = self.dom_dict[domid]
+         dom.reserved = time.monotonic()
+@@ -135,7 +135,7 @@ class SystemState:
+             if not dom.reserved:
+                 continue
+             if now - dom.reserved >= UNCLAIMED_EXPIRATION_S:
+-                self.log.debug("releasing reserved domain %d", dom.domid)
++                self.log.debug("releasing reserved domain %s", dom.domid)
+                 dom.reserved = 0.0
+                 self.del_domain(dom.domid)
+ 

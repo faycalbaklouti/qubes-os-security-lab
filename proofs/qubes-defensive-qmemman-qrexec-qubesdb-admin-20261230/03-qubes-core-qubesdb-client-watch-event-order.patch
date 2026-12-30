@@ -1,0 +1,39 @@
+From 0e0a15600e1e48b7ec05eff7a027bc496b89e3af Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 05:15:51 +0000
+Subject: [PATCH] client: return watch events in the order they arrived
+
+A watch event that arrives while the library waits for the response
+to another command is queued, and qdb_read_watch() returns the queue
+first. The queue was filled at its head, so such events came out in
+reverse order. Append them instead.
+---
+ client/qdb-client.c | 8 ++++++--
+ 1 file changed, 6 insertions(+), 2 deletions(-)
+
+diff --git a/client/qdb-client.c b/client/qdb-client.c
+index ec8d94c..6849fab 100644
+--- a/client/qdb-client.c
++++ b/client/qdb-client.c
+@@ -321,6 +321,7 @@ void qdb_close(qdb_handle_t h) {
+ static int get_response(qdb_handle_t h, struct qdb_hdr *hdr) {
+     rw_ret_t len;
+     struct path_list *w;
++    struct path_list **tail;
+ 
+     do {
+ #ifdef _WIN32
+@@ -353,8 +354,11 @@ static int get_response(qdb_handle_t h, struct qdb_hdr *hdr) {
+             if (!w)
+                 return 0;
+             w->path = strdup(hdr->path);
+-            w->next = h->watch_list;
+-            h->watch_list = w;
++            w->next = NULL;
++            /* keep the order in which events were received */
++            for (tail = &h->watch_list; *tail; tail = &(*tail)->next)
++                ;
++            *tail = w;
+         }
+     } while (hdr->type == QDB_RESP_WATCH);
+     return 1;

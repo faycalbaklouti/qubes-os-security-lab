@@ -1,0 +1,71 @@
+From e3e01fb4297daad78bab0ac8118b6e06e7fe64d5 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 05:23:44 +0000
+Subject: [PATCH 1/6] firewall: stop the expiry timer of a removed qube
+
+Firewall.save() scheduled a timer for the next rule expiry on every
+call and never cancelled one. The timer of a removed qube still fired.
+Saving the rules failed with an exception in qubesd, or, if a qube
+with the same name had been created in the meantime, overwrote its
+firewall.xml.
+
+Keep a single timer per Firewall, replace it on save and cancel it
+when the files of the qube are removed.
+---
+ qubes/firewall.py   | 12 +++++++++++-
+ qubes/vm/mix/net.py |  6 ++++++
+ 2 files changed, 17 insertions(+), 1 deletion(-)
+
+diff --git a/qubes/firewall.py b/qubes/firewall.py
+index 69954276..d464bbc9 100644
+--- a/qubes/firewall.py
++++ b/qubes/firewall.py
+@@ -448,6 +448,7 @@ class Firewall:
+         self.vm = vm
+         #: firewall rules
+         self.rules = []
++        self._expire_timer = None
+ 
+         if load:
+             self.load()
+@@ -551,13 +552,22 @@ class Firewall:
+ 
+         self.vm.fire_event("firewall-changed")
+ 
++        self.cancel_expire_timer()
+         if nearest_expire and not self.vm.app.vmm.offline_mode:
+             loop = asyncio.get_event_loop()
+             # by documentation call_at use loop.time() clock, which not
+             # necessary must be the same as time module; calculate delay and
+             # use call_later instead
+             expire_when = nearest_expire - datetime.datetime.now()
+-            loop.call_later(expire_when.total_seconds(), self._expire_rules)
++            self._expire_timer = loop.call_later(
++                expire_when.total_seconds(), self._expire_rules
++            )
++
++    def cancel_expire_timer(self):
++        """Cancel the pending reload of expired rules, if any"""
++        if self._expire_timer is not None:
++            self._expire_timer.cancel()
++            self._expire_timer = None
+ 
+     def qdb_entries(self, addr_family=None):
+         """Return firewall settings serialized for QubesDB entries
+diff --git a/qubes/vm/mix/net.py b/qubes/vm/mix/net.py
+index 8fabb070..ad906dc6 100644
+--- a/qubes/vm/mix/net.py
++++ b/qubes/vm/mix/net.py
+@@ -771,6 +771,12 @@ class NetVMMixin(qubes.events.Emitter):
+             self.netvm.set_mapped_ip_info_for_vm(self)
+             self.netvm.reload_firewall_for_vm(self)  # pylint: disable=no-member
+ 
++    @qubes.events.handler("domain-remove-from-disk")
++    def on_remove_from_disk_firewall(self, event, **kwargs):
++        # pylint: disable=unused-argument
++        if self._firewall is not None:
++            self._firewall.cancel_expire_timer()
++
+     # CORE2: swallowed get_firewall_conf, write_firewall_conf,
+     # get_firewall_defaults
+     @property

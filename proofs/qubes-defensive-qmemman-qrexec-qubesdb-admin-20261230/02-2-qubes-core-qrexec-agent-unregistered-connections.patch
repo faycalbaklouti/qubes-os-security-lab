@@ -1,0 +1,120 @@
+From 4bde599ac552abdcf46f49334dd11504c7d71d06 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 05:03:21 +0000
+Subject: [PATCH 2/5] qrexec-agent: report connections it cannot register
+
+qrexec-agent keeps up to MAX_FDS connections in connection_info and
+sends MSG_CONNECTION_TERMINATED to qrexec-daemon when one ends.
+Without a free slot it started the connection anyway and never
+reported its end, and it kept the socket of a qrexec-client-vm
+request open. The same message was missing when
+MSG_SERVICE_CONNECT named an invalid socket. In both cases
+qrexec-daemon kept the vchan port reserved.
+
+Look for a free slot before starting or answering anything. Without
+one, close the client socket, if there is one, and send
+MSG_CONNECTION_TERMINATED. Send it for an invalid socket too.
+---
+ agent/qrexec-agent.c | 48 +++++++++++++++++++++++++-------------------
+ 1 file changed, 27 insertions(+), 21 deletions(-)
+
+diff --git a/agent/qrexec-agent.c b/agent/qrexec-agent.c
+index 94fa05c..0ffb5ee 100644
+--- a/agent/qrexec-agent.c
++++ b/agent/qrexec-agent.c
+@@ -98,6 +98,7 @@ static void handle_server_exec_request_do(int type,
+                                           struct qrexec_parsed_command *cmd,
+                                           struct exec_params *params);
+ static void terminate_connection(uint32_t domain, uint32_t port);
++static int find_connection(int pid);
+ 
+ const bool qrexec_is_fork_server = false;
+ 
+@@ -524,21 +525,13 @@ fail:
+ }
+ 
+ 
+-static void register_vchan_connection(pid_t pid, int fd, int domain, int port)
++static void register_vchan_connection(int id, pid_t pid, int fd, int domain,
++                                      int port)
+ {
+-    int i;
+-
+-    for (i = 0; i < MAX_FDS; i++) {
+-        if (connection_info[i].pid == 0) {
+-            connection_info[i].pid = pid;
+-            connection_info[i].fd = fd;
+-            connection_info[i].connect_domain = domain;
+-            connection_info[i].connect_port = port;
+-            return;
+-        }
+-    }
+-
+-    LOG(ERROR, "No free slot for child %d (connection to %d:%d)", pid, domain, port);
++    connection_info[id].pid = pid;
++    connection_info[id].fd = fd;
++    connection_info[id].connect_domain = domain;
++    connection_info[id].connect_port = port;
+ }
+ 
+ /* Check if requested command/service require GUI session and if so, initiate
+@@ -662,10 +655,21 @@ static void handle_server_exec_request_do(int type,
+     const char *cmdline = params->cmdline;
+     size_t cmdline_len = strlen(cmdline) + 1; // size of cmdline, including \0 at the end
+ 
+-    if (type == MSG_SERVICE_CONNECT) {
+-        if (sscanf(cmdline, "SOCKET%d", &client_fd) != 1)
+-            goto bad_ident;
++    if (type == MSG_SERVICE_CONNECT && sscanf(cmdline, "SOCKET%d", &client_fd) != 1)
++        goto bad_ident;
+ 
++    /* Find a free slot first: only a registered connection is reported
++     * with MSG_CONNECTION_TERMINATED once it ends. */
++    int id = find_connection(0);
++    if (id < 0) {
++        LOG(ERROR, "No free slot for connection to %d:%d",
++            params->connect_domain, params->connect_port);
++        if (type == MSG_SERVICE_CONNECT)
++            close(client_fd);
++        goto terminate;
++    }
++
++    if (type == MSG_SERVICE_CONNECT) {
+         /* FIXME: Maybe add some check if client_fd is really FD to some
+          * qrexec-client-vm process; but this data comes from qrexec-daemon
+          * (which sends back what it got from us earlier), so it isn't critical.
+@@ -682,7 +686,7 @@ static void handle_server_exec_request_do(int type,
+          * qrexec-client-vm. This way the mainloop will clean the things up
+          * (close socket, send MSG_CONNECTION_TERMINATED) when qrexec-client-vm
+          * will close the socket (terminate itself). */
+-        register_vchan_connection(-1, client_fd,
++        register_vchan_connection(id, -1, client_fd,
+                 params->connect_domain, params->connect_port);
+         return;
+     }
+@@ -694,7 +698,7 @@ static void handle_server_exec_request_do(int type,
+                 params->connect_domain, params->connect_port,
+                 cmdline, cmdline_len, cmd->username);
+         if (child_socket >= 0) {
+-            register_vchan_connection(-1, child_socket,
++            register_vchan_connection(id, -1, child_socket,
+                     params->connect_domain, params->connect_port);
+             return;
+         }
+@@ -705,12 +709,14 @@ static void handle_server_exec_request_do(int type,
+             params->connect_domain, params->connect_port,
+             cmd, cmdline);
+ 
+-    register_vchan_connection(child_agent, -1,
++    register_vchan_connection(id, child_agent, -1,
+             params->connect_domain, params->connect_port);
+     return;
+ bad_ident:
+-    LOG(ERROR, "Got MSG_SERVICE_CONNECT from qrexec-daemon with invalid ident (%s), ignoring",
++    LOG(ERROR, "Got MSG_SERVICE_CONNECT from qrexec-daemon with invalid ident (%s)",
+             cmdline);
++terminate:
++    terminate_connection(params->connect_domain, params->connect_port);
+ }
+ 
+ static void handle_service_refused(struct msg_header *hdr)

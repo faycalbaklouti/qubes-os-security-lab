@@ -1,0 +1,82 @@
+From cda63584b5c0914881a65335654499e08edcae49 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 04:27:18 +0000
+Subject: [PATCH] meminfo-writer: do not read past the end of the buffer
+
+parse() looped while nitems was not complete or the buffer was
+exhausted, where it must stop on either. If /proc/meminfo has no
+SwapFree line, or ends right after it, parse() read past the end of
+the buffer.
+
+A line that does not end in "kB", for example "HugePages_Total: 0",
+left "len" unset, and the next line was entered in the middle. Skip
+such a line up to its newline. Compare the keys with strncmp() instead
+of reading unaligned 64-bit words.
+---
+ qmemman/meminfo-writer.c | 27 ++++++++++++++++-----------
+ 1 file changed, 16 insertions(+), 11 deletions(-)
+
+diff --git a/qmemman/meminfo-writer.c b/qmemman/meminfo-writer.c
+index 06a5be4..c5d12c5 100644
+--- a/qmemman/meminfo-writer.c
++++ b/qmemman/meminfo-writer.c
+@@ -23,6 +23,8 @@ typedef struct {
+     char *swap;
+ } UsedMem;
+ 
++#define HAS_KEY(line, key) (!strncmp(line, key, sizeof(key) - 1))
++
+ UsedMem *parse(const char *meminfo_buf, const char* dom_current_buf)
+ {
+ 	const char *ptr = meminfo_buf;
+@@ -33,36 +35,39 @@ UsedMem *parse(const char *meminfo_buf, const char* dom_current_buf)
+ 	int ret;
+ 	long long MemTotal = 0, MemFree = 0, Buffers = 0, Cached = 0, SwapTotal =
+ 	    0, SwapFree = 0;
+-	unsigned long long key;
+ 	long long used_mem, used_mem_diff;
+ 	long long used_swap, used_swap_diff;
+ 	char *ret_mem = NULL, *ret_swap = NULL;
+ 	int nitems = 0;
+ 	UsedMem *data = malloc(sizeof(*data));
+ 
+-	while (nitems != (1<<6)-1 || !*ptr) {
++	while (nitems != (1<<6)-1 && *ptr) {
++		len = 0;
+ 		ret = sscanf(ptr, "%*s %lld kB\n%n", &val, &len);
+-		if (ret < 1 || len < (int)sizeof (unsigned long long)) {
+-			ptr += len;
++		if (ret < 1 || len == 0) {
++			/* not a "key: value kB" line, skip it */
++			ptr = strchr(ptr, '\n');
++			if (!ptr)
++				break;
++			ptr++;
+ 			continue;
+ 		}
+-		key = *(unsigned long long *) ptr;
+-		if (key == *(unsigned long long *) "MemTotal:") {
++		if (HAS_KEY(ptr, "MemTotal:")) {
+ 			MemTotal = val;
+ 			nitems |= 1;
+-		} else if (key == *(unsigned long long *) "MemFree:") {
++		} else if (HAS_KEY(ptr, "MemFree:")) {
+ 			MemFree = val;
+ 			nitems |= 2;
+-		} else if (key == *(unsigned long long *) "Buffers:") {
++		} else if (HAS_KEY(ptr, "Buffers:")) {
+ 			Buffers = val;
+ 			nitems |= 4;
+-		} else if (key == *(unsigned long long *) "Cached:  ") {
++		} else if (HAS_KEY(ptr, "Cached:")) {
+ 			Cached = val;
+ 			nitems |= 8;
+-		} else if (key == *(unsigned long long *) "SwapTotal:") {
++		} else if (HAS_KEY(ptr, "SwapTotal:")) {
+ 			SwapTotal = val;
+ 			nitems |= 16;
+-		} else if (key == *(unsigned long long *) "SwapFree:") {
++		} else if (HAS_KEY(ptr, "SwapFree:")) {
+ 			SwapFree = val;
+ 			nitems |= 32;
+ 		}

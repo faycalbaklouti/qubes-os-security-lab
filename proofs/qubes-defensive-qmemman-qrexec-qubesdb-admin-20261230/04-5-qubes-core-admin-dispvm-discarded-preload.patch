@@ -1,0 +1,31 @@
+From 88d23306df3f7faa6c98eb6647e930ef3102a524 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 05:42:04 +0000
+Subject: [PATCH 5/6] dispvm: skip starting a preload discarded during creation
+
+gen_disposable() adds a new preloaded disposable to the preload list
+before it creates the qube on disk. If the list is emptied meanwhile,
+for example when the maximum is lowered, gen_disposable() still
+started the qube. It then ran unpaused, no longer counted as a
+preload, until the cleanup that was scheduled for it removed it.
+
+Do not start it.
+---
+ qubes/vm/dispvm.py | 4 +++-
+ 1 file changed, 3 insertions(+), 1 deletion(-)
+
+diff --git a/qubes/vm/dispvm.py b/qubes/vm/dispvm.py
+index c8a3f9d9..50500617 100644
+--- a/qubes/vm/dispvm.py
++++ b/qubes/vm/dispvm.py
+@@ -1038,7 +1038,9 @@ class DispVM(qubes.vm.qubesvm.QubesVM):
+         await dispvm.create_on_disk()
+         # Save before a possible unclean shutdown.
+         app.save()
+-        if preload:
++        if preload and not dispvm.is_preload:
++            dispvm.log.info("Preloaded qube was discarded, not starting it")
++        elif preload:
+             await dispvm.start()
+             # Start method saves the qubes.xml.
+         return dispvm

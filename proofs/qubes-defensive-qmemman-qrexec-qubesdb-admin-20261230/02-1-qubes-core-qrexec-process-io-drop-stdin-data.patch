@@ -1,0 +1,29 @@
+From 1daf4dc7f0face1f686a0f6e8e0ad919c11e288f Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 05:01:20 +0000
+Subject: [PATCH 1/5] libqrexec: drop unwritten stdin data when stdin is closed
+
+qrexec_process_io() stops once the vchan is closed and no data is left
+to write to stdin. After close_stdin() buffered data can never be
+written, but it stayed in stdin_buf. If the other side then
+disconnected, the loop kept polling the closed vchan and did not end.
+
+Free the buffer in close_stdin().
+---
+ libqrexec/process_io.c | 3 +++
+ 1 file changed, 3 insertions(+)
+
+diff --git a/libqrexec/process_io.c b/libqrexec/process_io.c
+index 1ad99ea..2749dec 100644
+--- a/libqrexec/process_io.c
++++ b/libqrexec/process_io.c
+@@ -170,6 +170,9 @@ int qrexec_process_io(const struct process_io_request *req,
+ 
+     /* Convenience macros that eliminate a ton of error-prone boilerplate */
+ #define close_stdin() do {                                      \
++    /* Nothing can be written to stdin anymore, so drop what is \
++     * still waiting for it. */                                 \
++    buffer_free(stdin_buf);                                     \
+     if (exit_on_stdin_eof) {                                    \
+         /* If stdout is still open, send EOF */                 \
+         if (stdout_fd != -1) {                                  \
