@@ -52,6 +52,10 @@ If the base already has type errors, compare the full diagnostics from the same 
 
 Read the overall review verdict before reporting approval. On 2026-12-30 the reviewer approved the production changes (`production_code_verdict: SHIP`) but blocked the series (`verdict: CHANGES_NEEDED`). The test commits had fixture bugs that style checks missed.
 
+## GLib error assertions
+
+For a boolean GLib call with a `GError **` output, start with `GError *error = NULL` and assert both the expected return value and the error state: no error on success, a populated error on failure. The 2026-12-30 `qubes-libdnf` harness passed despite a non-Debian fixture without `VERSION_ID` returning `FALSE` with no error. It checked only the return value.
+
 ## Temporary files in before-and-after tests
 
 Pytest’s `--basetemp` controls `tmp_path`, not application calls to `tempfile.mkdtemp()`. In the 2026-12-30 `qubes-core-admin-linux` review, the expected failure on unpatched `QubeConnection.transfer_agent()` left archive directories in the caller’s temp directory even though `verify.sh` exited zero. Set `TMPDIR` to a private directory the harness cleans up for that pytest subprocess only. A global override can make unrelated Unix socket paths too long. Run the harness with a fresh caller `TMPDIR` and check that it’s empty afterward.
