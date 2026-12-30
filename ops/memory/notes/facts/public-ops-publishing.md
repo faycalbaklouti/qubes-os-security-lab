@@ -61,6 +61,8 @@ provenance: "agent suggestion, not a user decision"
 
 - [2026-12-27] Compare the runner’s actual numbered patch filenames with the README’s `git am` command and Files list before transfer. A guessed second patch name broke the copy. On 2026-12-28 the current and first-round qrexec exports had identical filenames in separate directories. Stage from the reviewed directory by explicit path, not the first recursive match. Compare the staged files’ hashes with the reviewed exports. Check plain-text filenames as well as links against the assembled directory. If the README names a log without its internal `-clean` suffix, map the reviewed scrubbed file to that public name and verify its hash. Don’t substitute the raw log just because its name matches.
 
+- [2026-12-30] If a combined privacy check fails and its output is clipped, an IP-only rerun cannot clear the other checks. Inspect the full token privately: one apparent IPv4 address was the last four fields of a deliberately invalid five-field test input. Preserve verified test data. Check paths separately, including temporary paths embedded in assertion messages. Confirm the full scan result for the same files before reporting what passed.
+
 - [2026-12-27] A tracker push succeeded despite a warning that the current Git remote contained credentials. The warning did not show a secret or establish that one was published. Keep `git remote -v` and raw Git configuration out of diagnostics and transcripts. Use `git remote` for names only. A clean scan of the committed tree says nothing about local remote settings.
 
 - [2026-12-27 to 2026-12-29] Label the three runs in “Checking a split patch series” in [[notes/facts/core-admin-test-recipes.md]] separately in the PR and proof README. If the quoted results disagree with the code review, verify what ran rather than just changing the counts.
@@ -117,6 +119,7 @@ provenance: "agent suggestion, not a user decision"
 - Prose checks (2026-12-28 to 2026-12-30): Verify style and rendering separately on the final text. Check each tool’s exit status and output. Report missing results as unverified and rerun before review. A leak scan, log filename or clean writer transcript proves neither check passed.
   - 2026-12-28: I called a revision clean on `NO_LOGS`. `grep … 2>/dev/null || echo NO_LOGS` hides missing or unreadable logs as well as empty matches.
   - 2026-12-29 to 2026-12-30: Match each batch input to its own `result:` line in the current style log. Read failure and warning counts separately. Searching for `FAIL` rejected a `WARN test-ratio` explanation of the threshold despite zero failures.
+  - 2026-12-30: When a report requires zero warnings, check for `result: 0 failures, 0 warnings` before launching another review. I launched the reviewer in the same call that printed one warning. The reviewer accepted the corrected credits but held the report again for `WARN S6 long_sentence` in the closing disclosure. Read the file’s `WARN` lines, not just the log header. Check an existing README against its own baseline.
 
 - [2026-12-29] A code review completed before a PR rewrite cannot cover the new title and body. Check for cross-family review of that exact text before posting, even when `style-check` reports zero failures.
 
