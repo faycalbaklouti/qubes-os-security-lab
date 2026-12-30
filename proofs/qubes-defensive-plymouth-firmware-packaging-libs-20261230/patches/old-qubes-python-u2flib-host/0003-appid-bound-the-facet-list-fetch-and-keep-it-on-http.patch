@@ -1,0 +1,67 @@
+From ad94376ea22d78cf0b353706d1636e8aab86ebbb Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 20:02:55 +0000
+Subject: [PATCH 03/10] appid: bound the facet list fetch and keep it on https
+
+fetch_json() followed a redirect to an http URL as readily as one to
+https, and followed redirects without a limit, so a redirect loop never
+ended. Neither it nor get_suffixes() gave requests.get() a timeout, so
+a server that stopped answering blocked the client forever.
+
+Refuse a redirect that does not go to https, stop after five redirects
+and use a timeout of ten seconds for every request.
+---
+ u2flib_host/appid.py | 12 +++++++++---
+ 1 file changed, 9 insertions(+), 3 deletions(-)
+
+diff --git a/u2flib_host/appid.py b/u2flib_host/appid.py
+index 0fffe85..6938423 100644
+--- a/u2flib_host/appid.py
++++ b/u2flib_host/appid.py
+@@ -32,6 +32,8 @@ except ImportError:
+     from urllib.parse import urlparse
+ 
+ SUFFIX_URL = 'https://publicsuffix.org/list/effective_tld_names.dat'
++TIMEOUT = 10
++MAX_REDIRECTS = 5
+ 
+ 
+ class AppIDVerifier(object):
+@@ -45,7 +47,7 @@ class AppIDVerifier(object):
+             # https://publicsuffix.org/list/effective_tld_names.dat (the client
+             # may cache such data), or equivalent functionality as available on
+             # the platform
+-            resp = requests.get(SUFFIX_URL, verify=True)
++            resp = requests.get(SUFFIX_URL, verify=True, timeout=TIMEOUT)
+             self._suffixes = []
+             for line in resp.text.splitlines():
+                 if not line.startswith('//') and line:
+@@ -59,8 +61,9 @@ class AppIDVerifier(object):
+ 
+     def fetch_json(self, app_id):
+         target = app_id
+-        while True:
+-            resp = requests.get(target, allow_redirects=False, verify=True)
++        for _ in range(MAX_REDIRECTS + 1):
++            resp = requests.get(target, allow_redirects=False, verify=True,
++                                timeout=TIMEOUT)
+ 
+             # If the server returns an HTTP redirect (status code 3xx) the
+             # server must also send the header "FIDO-AppID-Redirect-Authorized:
+@@ -74,6 +77,8 @@ class AppIDVerifier(object):
+                     raise ValueError('Redirect must set '
+                                      'FIDO-AppID-Redirect-Authorized: true')
+                 target = resp.headers['location']
++                if urlparse(target).scheme != 'https':
++                    raise ValueError('Redirect must go to an https URL')
+             else:
+                 # The response must set a MIME Content-Type of
+                 # "application/fido.trusted-apps+json"
+@@ -82,6 +87,7 @@ class AppIDVerifier(object):
+                     raise ValueError('Response must have Content-Type: '
+                                      'application/fido.trusted-apps+json')
+                 return resp.json()
++        raise ValueError('Too many redirects')
+ 
+     def least_specific(self, url):
+         # The least-specific private label is the portion of the host portion

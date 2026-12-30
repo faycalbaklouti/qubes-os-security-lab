@@ -1,0 +1,58 @@
+From 0e11d01aac15c175f472aeeda0b3975d72eebe36 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 18:28:13 +0000
+Subject: [PATCH 2/6] Test that Cache::object accepts only digests
+
+Check that a cached object is returned, that a missing one is an
+error, and that a path in place of a digest leaves the named file
+alone.
+---
+ src/download.rs | 38 ++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 38 insertions(+)
+
+diff --git a/src/download.rs b/src/download.rs
+index 5efcd40..2715c5f 100644
+--- a/src/download.rs
++++ b/src/download.rs
+@@ -68,3 +68,41 @@ impl Cache {
+         }
+     }
+ }
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    fn digest_of(data: &[u8]) -> String {
++        Sha384::new(data).unwrap().to_base32()
++    }
++
++    #[test]
++    fn object_returns_the_cached_data() {
++        let dir = tempfile::tempdir().unwrap();
++        let cache = Cache::new(dir.path().join("cache"), None).unwrap();
++        let digest = digest_of(b"manifest");
++        fs::write(dir.path().join("cache").join(&digest), b"manifest").unwrap();
++        assert_eq!(cache.object(&digest).unwrap(), b"manifest");
++    }
++
++    #[test]
++    fn object_fails_for_a_digest_that_is_not_cached() {
++        let dir = tempfile::tempdir().unwrap();
++        let cache = Cache::new(dir.path().join("cache"), None).unwrap();
++        assert!(cache.object(&digest_of(b"missing")).is_err());
++    }
++
++    #[test]
++    fn object_leaves_files_outside_the_cache_alone() {
++        let dir = tempfile::tempdir().unwrap();
++        let cache = Cache::new(dir.path().join("cache"), None).unwrap();
++        let outside = dir.path().join("outside");
++        fs::write(&outside, b"not a cache object").unwrap();
++
++        for digest in [outside.to_str().unwrap(), "../outside", "./../outside", ""] {
++            assert!(cache.object(digest).is_err(), "{:?}", digest);
++        }
++        assert!(outside.exists());
++    }
++}

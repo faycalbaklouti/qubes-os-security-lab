@@ -1,0 +1,68 @@
+From f220d833b25eb220900c2e84450fa5eb7bae9f9f Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 18:29:22 +0000
+Subject: [PATCH 5/6] Unmap the sideband and read inside its bounds
+
+Every call that asks for the model variant of a gaze15 maps 16 MiB of
+/dev/mem and never unmaps it, so the long-running daemon leaks one
+mapping per call. Unmap it when the Sideband goes out of scope.
+
+The bounds check also let a 4-byte read start in the last three bytes
+of the mapping and end outside of it. Allow only offsets that leave
+room for the whole word.
+---
+ src/sideband.rs | 18 +++++++++++++++---
+ 1 file changed, 15 insertions(+), 3 deletions(-)
+
+diff --git a/src/sideband.rs b/src/sideband.rs
+index 2abe9a2..34fced3 100644
+--- a/src/sideband.rs
++++ b/src/sideband.rs
+@@ -1,5 +1,5 @@
+ use libc::{
+-    c_int, c_void, close, mmap, open, MAP_FAILED, MAP_SHARED, O_RDWR, PROT_READ, PROT_WRITE,
++    c_int, c_void, close, mmap, munmap, open, MAP_FAILED, MAP_SHARED, O_RDWR, PROT_READ, PROT_WRITE,
+ };
+ 
+ use std::{ffi::CString, io, ptr};
+@@ -10,10 +10,21 @@ const P2SB_PORTID_SHIFT: u32 = 16;
+ // GPIO sideband registers.
+ const REG_PCH_GPIO_PADBAR: u32 = 0xc;
+ 
++// Size of the mapping, which is also the size of the sideband address space.
++const SIZE: u64 = 1 << 24;
++
+ pub struct Sideband {
+     pub addr: u64,
+ }
+ 
++impl Drop for Sideband {
++    fn drop(&mut self) {
++        unsafe {
++            munmap(self.addr as *mut c_void, SIZE as usize);
++        }
++    }
++}
++
+ impl Sideband {
+     pub unsafe fn new(sbreg_phys: usize) -> Result<Sideband, String> {
+         let mem_str = CString::new("/dev/mem").unwrap();
+@@ -27,7 +38,7 @@ impl Sideband {
+ 
+         let sbreg_virt = mmap(
+             sbreg_phys as *mut c_void,
+-            1 << 24,
++            SIZE as usize,
+             PROT_READ | PROT_WRITE,
+             MAP_SHARED,
+             memfd,
+@@ -50,7 +61,8 @@ impl Sideband {
+ 
+     pub unsafe fn read(&self, port: u8, reg: u32) -> u32 {
+         let offset = (u64::from(port) << P2SB_PORTID_SHIFT) + u64::from(reg);
+-        if offset < 1 << 24 {
++        // The offset is the start of a 4-byte read, which must end inside the mapping
++        if offset <= SIZE - 4 {
+             let addr = self.addr + offset;
+             ptr::read(addr as *mut u32)
+         } else {

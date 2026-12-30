@@ -1,0 +1,112 @@
+From 7db8176b7ce653f75843c57519d0ab494b95b54c Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 18:29:00 +0000
+Subject: [PATCH 3/6] Check the digest to schedule against the signed tail
+
+Schedule and ThelioIoUpdate loaded any manifest that was still in the
+cache, so a caller in the adm group could schedule an older firmware
+than the one that Download had just verified. Compare the digest with
+the signed tail that Download cached, and refuse any other one.
+
+The firmware and the Thelio I/O downloads also cached their tail in
+the same file and overwrote each other. Give each project its own.
+---
+ src/lib.rs       | 32 ++++++++++++++++++++++++++++++--
+ src/thelio_io.rs |  6 ++++--
+ 2 files changed, 34 insertions(+), 4 deletions(-)
+
+diff --git a/src/lib.rs b/src/lib.rs
+index 87fa7a1..47e835a 100644
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -4,7 +4,7 @@ extern crate anyhow;
+ use anyhow::Context;
+ use buildchain::{Block, Downloader, Manifest};
+ use std::fs;
+-use std::path::Path;
++use std::path::{Path, PathBuf};
+ 
+ pub mod config;
+ pub mod download;
+@@ -211,7 +211,7 @@ pub fn download(transition_kind: TransitionKind) -> Result<(String, String), Str
+ }
+ 
+ pub fn download_firmware_id(firmware_id: &str) -> Result<(String, String), String> {
+-    let tail_path = Path::new(config::CACHE).join("tail");
++    let tail_path = tail_cache_path(config::PROJECT);
+ 
+     util::retry(
+         || download_firmware_id_(&tail_path, firmware_id),
+@@ -275,6 +275,32 @@ fn download_firmware_id_(tail_cache: &Path, firmware_id: &str) -> Result<(String
+     Ok((tail.digest, changelog))
+ }
+ 
++/// The cached tail of a project, which has its own file in the cache.
++fn tail_cache_path(project: &str) -> PathBuf {
++    Path::new(config::CACHE).join(format!("tail-{}", project))
++}
++
++/// Fails unless `digest` is the manifest of the signed tail that was cached at `tail_cache`.
++fn verify_tail_digest(tail_cache: &Path, digest: &str) -> Result<(), String> {
++    let file = fs::File::open(tail_cache).map_err(|err| {
++        format!(
++            "failed to read cached tail {}: {}",
++            tail_cache.display(),
++            err
++        )
++    })?;
++    let tail: Block = bincode::deserialize_from(file).map_err(err_str)?;
++
++    if tail.digest == digest {
++        Ok(())
++    } else {
++        Err(format!(
++            "{} is not the digest of the downloaded firmware",
++            digest
++        ))
++    }
++}
++
+ /// Retrieves a `Block` from the cached path if it exists and the modified time is recent.
+ ///
+ /// - If the modified time is older than one day, the cache will be updated.
+@@ -355,6 +381,8 @@ pub fn schedule_firmware_id(digest: &str, efi_dir: &str, firmware_id: &str) -> R
+         return Err("must be run using UEFI boot".to_string());
+     }
+ 
++    verify_tail_digest(&tail_cache_path(config::PROJECT), digest)?;
++
+     let updater_file = "system76-firmware-update.tar.xz";
+     let firmware_file = format!("{}.tar.xz", firmware_id);
+     let updater_dir = Path::new(efi_dir).join("system76-firmware-update");
+diff --git a/src/thelio_io.rs b/src/thelio_io.rs
+index 00da5c8..f76fdcb 100644
+--- a/src/thelio_io.rs
++++ b/src/thelio_io.rs
+@@ -6,7 +6,7 @@ use std::io::Write;
+ use std::path::{Path, PathBuf};
+ use std::{fs, io, process, thread, time};
+ 
+-use crate::{config, download, err_str};
++use crate::{config, download, err_str, tail_cache_path, verify_tail_digest};
+ 
+ fn read_file<P: AsRef<Path>>(path: P) -> io::Result<String> {
+     fs::read_to_string(path).map(|x| x.trim().to_string())
+@@ -168,7 +168,7 @@ impl ThelioIo {
+ }
+ 
+ pub fn thelio_io_download() -> Result<(String, String), String> {
+-    let tail_cache = Path::new(config::CACHE).join("tail");
++    let tail_cache = tail_cache_path(config::THELIO_IO_PROJECT);
+ 
+     crate::util::retry(
+         || thelio_io_download_(&tail_cache),
+@@ -241,6 +241,8 @@ pub fn thelio_io_list() -> Result<HashMap<String, String>, String> {
+ }
+ 
+ pub fn thelio_io_update(digest: &str) -> Result<(), String> {
++    verify_tail_digest(&tail_cache_path(config::THELIO_IO_PROJECT), digest)?;
++
+     let cache = download::Cache::new(config::CACHE, None)?;
+ 
+     let manifest_json = cache.object(digest)?;

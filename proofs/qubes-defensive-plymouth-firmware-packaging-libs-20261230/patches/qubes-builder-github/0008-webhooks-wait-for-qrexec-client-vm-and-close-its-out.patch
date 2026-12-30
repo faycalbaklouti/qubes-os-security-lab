@@ -1,0 +1,84 @@
+From 21e056d92e415bce7cb486b3349b8424e4fb1913 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 18:56:18 +0000
+Subject: [PATCH 08/13] webhooks: wait for qrexec-client-vm and close its
+ output
+
+trigger_build never waited for the qrexec-client-vm that it started,
+so every event left a zombie process until the next one. Both
+services also opened /dev/null for each call. Use subprocess.run with
+DEVNULL and a timeout.
+---
+ webhooks/services/process_comment.py | 15 +++++++++++----
+ webhooks/services/trigger_build.py   | 18 +++++++++++-------
+ 2 files changed, 22 insertions(+), 11 deletions(-)
+
+diff --git a/webhooks/services/process_comment.py b/webhooks/services/process_comment.py
+index d581eb3..bd13828 100644
+--- a/webhooks/services/process_comment.py
++++ b/webhooks/services/process_comment.py
+@@ -25,6 +25,8 @@ import sys
+ import subprocess
+ import os
+ 
++QREXEC_TIMEOUT = 60
++
+ 
+ class Service:
+     def __init__(self):
+@@ -35,10 +37,15 @@ class Service:
+             'build-vms.list')
+ 
+     def qrexec(self, vm, service, input_data=None):
+-        p = subprocess.Popen(['/usr/bin/qrexec-client-vm', vm, service],
+-                             stdin=subprocess.PIPE,
+-                             stdout=open(os.devnull, 'w'))
+-        p.communicate(input_data.encode())
++        try:
++            subprocess.run(['/usr/bin/qrexec-client-vm', vm, service],
++                           input=input_data.encode(),
++                           stdout=subprocess.DEVNULL,
++                           timeout=QREXEC_TIMEOUT,
++                           check=False)
++        except subprocess.TimeoutExpired:
++            print('Timeout calling {} in {}'.format(service, vm),
++                  file=sys.stderr)
+ 
+     def handle(self, obj):
+         try:
+diff --git a/webhooks/services/trigger_build.py b/webhooks/services/trigger_build.py
+index 8f55ef6..0eceb76 100644
+--- a/webhooks/services/trigger_build.py
++++ b/webhooks/services/trigger_build.py
+@@ -25,6 +25,8 @@ import subprocess
+ import os
+ import re
+ 
++QREXEC_TIMEOUT = 60
++
+ 
+ class Service:
+     def __init__(self):
+@@ -35,13 +37,15 @@ class Service:
+             'build-vms.list')
+ 
+     def qrexec(self, vm, service, input_data=None):
+-        p = subprocess.Popen(['/usr/bin/qrexec-client-vm', vm, service],
+-                             stdin=subprocess.PIPE,
+-                             stdout=open(os.devnull, 'w'))
+-        if input_data is not None:
+-            p.communicate(input_data)
+-        else:
+-            p.stdin.close()
++        try:
++            subprocess.run(['/usr/bin/qrexec-client-vm', vm, service],
++                           input=input_data or b'',
++                           stdout=subprocess.DEVNULL,
++                           timeout=QREXEC_TIMEOUT,
++                           check=False)
++        except subprocess.TimeoutExpired:
++            print('Timeout calling {} in {}'.format(service, vm),
++                  file=sys.stderr)
+ 
+     def handle(self, payload):
+         try:

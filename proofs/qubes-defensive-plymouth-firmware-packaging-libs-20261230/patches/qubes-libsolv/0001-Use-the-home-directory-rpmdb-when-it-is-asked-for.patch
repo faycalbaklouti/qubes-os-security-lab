@@ -1,0 +1,205 @@
+From b471445123a8cf0ea128a59140bbbb8dd3baaa9d Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 19:29:46 +0000
+Subject: [PATCH] Use the home directory rpmdb when it is asked for
+
+The flag that selects the database in the home directory was never set,
+so rpm_state_create_real(), RPMDB_USE_HOMEDIR and rpmdb2solv -H always
+read the system database. The path also started with the root directory,
+which the callers add again, and the string was never freed. Test
+use_homedir in detect_dbpath(), keep the path below the root directory
+and free it with the state. A missing database in the home directory
+still falls back to the system one.
+---
+ ...-repo_rpmdb-handle-dbpath-in-homedir.patch | 96 ++++++++-----------
+ 1 file changed, 38 insertions(+), 58 deletions(-)
+
+diff --git a/debian-pkg/debian/patches/0001-repo_rpmdb-handle-dbpath-in-homedir.patch b/debian-pkg/debian/patches/0001-repo_rpmdb-handle-dbpath-in-homedir.patch
+index 28539e7..70e8bea 100644
+--- a/debian-pkg/debian/patches/0001-repo_rpmdb-handle-dbpath-in-homedir.patch
++++ b/debian-pkg/debian/patches/0001-repo_rpmdb-handle-dbpath-in-homedir.patch
+@@ -26,11 +26,11 @@ Original description:
+     application.
+ ---
+  ext/libsolvext.ver      |  1 +
+- ext/repo_rpmdb.c        | 63 +++++++++++++++++++++++++++++++++++++++++
+- ext/repo_rpmdb.h        |  9 +++++-
+- ext/repo_rpmdb_bdb.h    | 26 +++++++++++++++--
+- ext/repo_rpmdb_librpm.h | 21 ++++++++++++++
+- 5 files changed, 117 insertions(+), 3 deletions(-)
++ ext/repo_rpmdb.c        | 62 +++++++++++++++++++++++++++++++++++++++++++++++++
++ ext/repo_rpmdb.h        |  9 ++++++-
++ ext/repo_rpmdb_bdb.h    | 17 ++++++++++++++
++ ext/repo_rpmdb_librpm.h | 17 ++++++++++++++
++ 5 files changed, 105 insertions(+), 1 deletion(-)
+ 
+ diff --git a/ext/libsolvext.ver b/ext/libsolvext.ver
+ index 64238378..bc5905d7 100644
+@@ -45,7 +45,7 @@ index 64238378..bc5905d7 100644
+  		solv_verify_sig;
+  		solv_xfopen;
+ diff --git a/ext/repo_rpmdb.c b/ext/repo_rpmdb.c
+-index ed986281..fb2eb821 100644
++index ed986281..8f09e232 100644
+ --- a/ext/repo_rpmdb.c
+ +++ b/ext/repo_rpmdb.c
+ @@ -23,6 +23,7 @@
+@@ -116,12 +116,18 @@ index ed986281..fb2eb821 100644
+  
+    RpmHead *rpmhead;	/* header storage space */
+    unsigned int rpmheadsize;
+-+  int use_homedir;	/* force usage of private rpmdb in home dir */
+-+  int open_home_rpmdb;	/* internal; tracks rpmdb in homedir usage */
+++  int use_homedir;	/* prefer the rpmdb in the home directory */
+++  char *home_dbpath;	/* path of that rpmdb, set by detect_dbpath() */
+  };
+  
+  #endif
+-@@ -1354,12 +1406,20 @@ freestate(struct rpmdbstate *state)
++@@ -1349,17 +1401,25 @@ freestate(struct rpmdbstate *state)
++ #endif
++   if (state->rootdir)
++     solv_free(state->rootdir);
+++  solv_free(state->home_dbpath);
++   headfree(state->rpmhead);
++ }
+  
+  void *
+  rpm_state_create(Pool *pool, const char *rootdir)
+@@ -138,16 +144,14 @@ index ed986281..fb2eb821 100644
+    if (rootdir)
+      state->rootdir = solv_strdup(rootdir);
+ +  state->use_homedir = !!use_homedir;
+-+  state->open_home_rpmdb = 0;
+    return state;
+  }
+  
+-@@ -1602,6 +1662,9 @@ repo_add_rpmdb(Repo *repo, Repo *ref, int flags)
++@@ -1602,6 +1662,8 @@ repo_add_rpmdb(Repo *repo, Repo *ref, int flags)
+    if (flags & REPO_USE_ROOTDIR)
+      state.rootdir = solv_strdup(pool_get_rootdir(pool));
+  
+ +  state.use_homedir = flags & RPMDB_USE_HOMEDIR;
+-+  state.open_home_rpmdb = 0;
+ +
+    data = repo_add_repodata(repo, flags);
+  
+@@ -181,96 +185,72 @@ index 22aab886..5a21447d 100644
+  
+  /* return all matching rpmdbids */
+ diff --git a/ext/repo_rpmdb_bdb.h b/ext/repo_rpmdb_bdb.h
+-index 1c833171..9c4fac35 100644
++index 1c833171..74a7777d 100644
+ --- a/ext/repo_rpmdb_bdb.h
+ +++ b/ext/repo_rpmdb_bdb.h
+ @@ -44,6 +44,8 @@ struct rpmdbstate {
+  
+    RpmHead *rpmhead;	/* header storage space */
+    unsigned int rpmheadsize;
+-+  int use_homedir;	/* force usage of private rpmdb in home dir */
+-+  int open_home_rpmdb;	/* internal; tracks rpmdb in homedir usage */
+++  int use_homedir;	/* prefer the rpmdb in the home directory */
+++  char *home_dbpath;	/* path of that rpmdb, set by detect_dbpath() */
+  
+    int dbenvopened;	/* database environment opened */
+    int pkgdbopened;	/* package database openend */
+-@@ -72,9 +74,28 @@ access_rootdir(struct rpmdbstate *state, const char *dir, int mode)
+- static void
+- detect_dbpath(struct rpmdbstate *state)
+- {
+-+
+-+  char *dbpath_prefix = solv_dupjoin(state->rootdir, "/", 0);
+-+
++@@ -75,6 +77,21 @@ detect_dbpath(struct rpmdbstate *state)
+    state->dbpath = access_rootdir(state, "/var/lib/rpm", W_OK) == -1
+--                  && access_rootdir(state, "/usr/share/rpm/Packages", R_OK) == 0
+--                  ? "/usr/share/rpm" : "/var/lib/rpm";
+-+                    && access_rootdir(state, "/usr/share/rpm/Packages", R_OK) == 0
+-+                    ? "/usr/share/rpm" : "/var/lib/rpm";
+-+
+-+  if (state->open_home_rpmdb)
++                   && access_rootdir(state, "/usr/share/rpm/Packages", R_OK) == 0
++                   ? "/usr/share/rpm" : "/var/lib/rpm";
+++  if (state->use_homedir)
+ +    {
+ +      char *home_dir = get_homedir();
+ +
+ +      if (home_dir)
+ +        {
+-+          state->dbpath = solv_dupjoin(dbpath_prefix, home_dir, "/.rpmdb/");
+++          char *home_dbpath = solv_dupjoin(home_dir, "/.rpmdb", 0);
+ +
+ +          solv_free(home_dir);
+-+          home_dir = NULL;
+++          if (access_rootdir(state, home_dbpath, R_OK) == 0)
+++            state->dbpath = state->home_dbpath = home_dbpath;
+++          else
+++            solv_free(home_dbpath);
+ +        }
+ +    }
+-+
+-+  solv_free(dbpath_prefix);
+-+  dbpath_prefix = NULL;
+  }
+  
+  static int
+-@@ -84,6 +105,7 @@ stat_database_name(struct rpmdbstate *state, char *dbname, struct stat *statbuf,
+-   if (!state->dbpath)
+-     detect_dbpath(state);
+-   dbpath = solv_dupjoin(state->rootdir, state->dbpath, dbname);
+-+
+-   if (stat(dbpath, statbuf))
+-     {
+-       if (seterror)
+ diff --git a/ext/repo_rpmdb_librpm.h b/ext/repo_rpmdb_librpm.h
+-index 35a46fac..66fc118e 100644
++index 35a46fac..dfde4ae0 100644
+ --- a/ext/repo_rpmdb_librpm.h
+ +++ b/ext/repo_rpmdb_librpm.h
+ @@ -21,6 +21,8 @@ struct rpmdbstate {
+  
+    RpmHead *rpmhead;	/* header storage space */
+    unsigned int rpmheadsize;
+-+  int use_homedir;	/* force usage of private rpmdb in home dir */
+-+  int open_home_rpmdb;	/* internal; tracks rpmdb in homedir usage */
+++  int use_homedir;	/* prefer the rpmdb in the home directory */
+++  char *home_dbpath;	/* path of that rpmdb, set by detect_dbpath() */
+  
+    int dbenvopened;	/* database environment opened */
+    const char *dbpath;	/* path to the database */
+-@@ -45,9 +47,28 @@ access_rootdir(struct rpmdbstate *state, const char *dir, int mode)
+- static void
+- detect_dbpath(struct rpmdbstate *state)
+- {
+-+
+-+  char *dbpath_prefix = solv_dupjoin(state->rootdir, "/", 0);
+-+
++@@ -48,6 +50,21 @@ detect_dbpath(struct rpmdbstate *state)
+    state->dbpath = access_rootdir(state, "/var/lib/rpm", W_OK) == -1
+                    && (access_rootdir(state, "/usr/share/rpm/Packages", R_OK) == 0 || access_rootdir(state, "/usr/share/rpm/rpmdb.sqlite", R_OK) == 0)
+                    ? "/usr/share/rpm" : "/var/lib/rpm";
+-+
+-+  if (state->open_home_rpmdb)
+++  if (state->use_homedir)
+ +    {
+ +      char *home_dir = get_homedir();
+ +
+ +      if (home_dir)
+ +        {
+-+          state->dbpath = solv_dupjoin(dbpath_prefix, home_dir, "/.rpmdb/");
+++          char *home_dbpath = solv_dupjoin(home_dir, "/.rpmdb", 0);
+ +
+ +          solv_free(home_dir);
+-+          home_dir = NULL;
+++          if (access_rootdir(state, home_dbpath, R_OK) == 0)
+++            state->dbpath = state->home_dbpath = home_dbpath;
+++          else
+++            solv_free(home_dbpath);
+ +        }
+ +    }
+-+
+-+  solv_free(dbpath_prefix);
+-+  dbpath_prefix = NULL;
+  }
+  
+  static int

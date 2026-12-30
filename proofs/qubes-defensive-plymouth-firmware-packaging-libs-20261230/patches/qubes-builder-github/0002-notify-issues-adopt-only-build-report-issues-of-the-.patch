@@ -1,0 +1,49 @@
+From 9686ddec4adefb6b22f838e1a2719990de77c1e6 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 18:50:27 +0000
+Subject: [PATCH 02/13] notify-issues: adopt only build report issues of the
+ bots
+
+The search for the report of a component took the first number of the
+response, for any issue or pull request that mentions the title and
+whoever wrote it. The script then cached that issue and put its
+labels on it. Search issue titles only, and take an issue whose title
+is the same and that qubesos-bot or qubesos-secondary-bot opened.
+---
+ notify-issues | 13 ++++++++++---
+ 1 file changed, 10 insertions(+), 3 deletions(-)
+
+diff --git a/notify-issues b/notify-issues
+index 772a8ef..e078bcc 100755
+--- a/notify-issues
++++ b/notify-issues
+@@ -41,6 +41,8 @@ issue_re = re.compile(r"QubesOS/Qubes-issues(#|/issues/)[0-9]+",
+ cleanup_re = re.compile(r"[^ ]+[#/]")
+ release_name_re = re.compile("r[0-9.]+")
+ number_re = re.compile("\"number\": *([0-9]+)")
++# accounts that create the build report issues
++trusted_issue_authors = ("qubesos-bot", "qubesos-secondary-bot")
+ 
+ auth_headers = {}
+ 
+@@ -122,12 +124,17 @@ def search_or_create_issue(github_repo, release, component,
+     )
+     issue_no = None
+     search_url = 'https://api.github.com/search/issues?' \
+-                 'q=repo:{github_repo}+"{issue_title}"&sort=created'.format(
++                 'q=repo:{github_repo}+is:issue+in:title+"{issue_title}"' \
++                 '&sort=created'.format(
+                     github_repo=github_repo,
+                     issue_title=issue_title)
+     resp = requests.get(search_url, headers=auth_headers)
+-    if resp.ok and issue_title in resp.content.decode('ascii', errors='replace'):
+-        issue_no = get_issue_no_from_http_resp(resp)
++    if resp.ok:
++        for item in resp.json().get('items', []):
++            if item['title'] == issue_title and \
++                    item['user']['login'] in trusted_issue_authors:
++                issue_no = item['number']
++                break
+ 
+     # if still nothing, create new issue
+     if issue_no is None:

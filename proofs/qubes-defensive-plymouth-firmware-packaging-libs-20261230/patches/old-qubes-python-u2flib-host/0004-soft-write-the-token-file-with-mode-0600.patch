@@ -1,0 +1,29 @@
+From e9c774257b20b1054f81f9bcb82e6a521764388c Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 20:03:13 +0000
+Subject: [PATCH 04/10] soft: write the token file with mode 0600
+
+The token file holds private keys, but it was opened with open(), so it
+got mode 0644 under the usual umask 022 and every user of the machine
+could read the keys. Create it with mode 0600 and set the same mode on a
+file that exists already.
+---
+ u2flib_host/soft.py | 5 ++++-
+ 1 file changed, 4 insertions(+), 1 deletion(-)
+
+diff --git a/u2flib_host/soft.py b/u2flib_host/soft.py
+index 99e0a1f..4ab04a0 100644
+--- a/u2flib_host/soft.py
++++ b/u2flib_host/soft.py
+@@ -91,7 +91,10 @@ class SoftU2FDevice(U2FDevice):
+             self.data = {'counter': 0, 'keys': {}}
+ 
+     def _persist(self):
+-        with open(self.filename, 'w') as fp:
++        fd = os.open(self.filename,
++                     os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
++        with os.fdopen(fd, 'w') as fp:
++            os.fchmod(fd, 0o600)
+             json.dump(self.data, fp)
+ 
+     def get_supported_versions(self):

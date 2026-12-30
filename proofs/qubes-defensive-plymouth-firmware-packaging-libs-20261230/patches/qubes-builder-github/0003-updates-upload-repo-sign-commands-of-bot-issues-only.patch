@@ -1,0 +1,48 @@
+From d2ef1020747a97dd3a5bdaa599034296830313b9 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 18:50:45 +0000
+Subject: [PATCH 03/13] updates-upload-repo: sign commands of bot issues only
+
+The script signed the Upload command of every open issue in
+updates-status, and anybody can open an issue. Skip the issues that
+qubesos-bot and qubesos-secondary-bot did not open.
+---
+ utils/updates-upload-repo | 11 +++++++++++
+ 1 file changed, 11 insertions(+)
+
+diff --git a/utils/updates-upload-repo b/utils/updates-upload-repo
+index b149c4c..4a95017 100755
+--- a/utils/updates-upload-repo
++++ b/utils/updates-upload-repo
+@@ -13,6 +13,9 @@ q_template="""query {{
+                         createdAt
+                         title
+                         id
++                        author {{
++                            login
++                        }}
+                         labels(first:100) {{
+                             nodes {{
+                                 name
+@@ -47,6 +50,9 @@ import argparse
+ import subprocess
+ import datetime
+ 
++# accounts that create the issues with the upload commands
++trusted_issue_authors = ("qubesos-bot", "qubesos-secondary-bot")
++
+ parser = argparse.ArgumentParser("updates-upload-repo")
+ 
+ parser.add_argument('--verbose', action='store_true')
+@@ -107,6 +113,11 @@ def main():
+ 
+     for issue in issues_and_commands:
+         issue_no = issue['number']
++        # anybody can open an issue, and the commands get signed
++        if (issue['author'] or {}).get('login') not in trusted_issue_authors:
++            if args.verbose:
++                print("Warning: issue {} not opened by a build bot".format(issue_no))
++            continue
+         labels = [l['name'] for l in issue['labels']['nodes']]
+         reactions = [r['content'] for r in issue['reactions']['nodes']]
+         match = re.search(r"`Upload [a-z0-9. -]* {}(?: vm-[a-z0-9+-]*)? repo`".format(args.repo_name), issue['body'])

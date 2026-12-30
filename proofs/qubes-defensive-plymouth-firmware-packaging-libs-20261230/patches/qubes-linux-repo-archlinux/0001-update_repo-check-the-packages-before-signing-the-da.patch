@@ -1,0 +1,43 @@
+From 33c335f9eca8899ddbb2bdb96b8165c7de7edd08 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 19:19:55 +0000
+Subject: [PATCH 1/5] update_repo: check the packages before signing the
+ database
+
+The script signed the package database first and then looked for a
+signature file next to each package. A repository with an unsigned
+package ended with an error, but the signed database was already
+there. Check the packages first.
+---
+ update_repo.sh | 14 +++++++-------
+ 1 file changed, 7 insertions(+), 7 deletions(-)
+
+diff --git a/update_repo.sh b/update_repo.sh
+index 384b9f5..d7122c2 100755
+--- a/update_repo.sh
++++ b/update_repo.sh
+@@ -16,6 +16,13 @@ package_directory=$archlinux_directory/pkgs
+ db=qubes-${repo_version}-${repo_type}.db
+ chroot_dir="$localdir/../../chroot-$name/"
+ 
++for filename in "$package_directory"/qubes*.pkg.tar.zst ; do
++    if ! [ -f "$filename.sig" ] ; then
++        echo "ERROR: unsigned package found: $filename"
++        exit 1
++    fi
++done
++
+ sudo mkdir -p "$chroot_dir/tmp/qubes-archlinux"
+ sudo systemd-nspawn --directory="$chroot_dir" \
+     --bind="$archlinux_directory":"/tmp/qubes-archlinux" \
+@@ -31,10 +38,3 @@ cp $package_directory/$db.tar.gz $package_directory/$db
+ 
+ # Sign the package database
+ ${GNUPG:-gpg} --yes --local-user "${ARCHLINUX_SIGN_KEY}" --detach-sign -o "$package_directory/$db.sig" "$package_directory/$db"
+-
+-for filename in "$package_directory"/qubes*.pkg.tar.zst ; do
+-    if ! [ -f "$filename.sig" ] ; then
+-        echo "ERROR: unsigned package found: $filename"
+-		exit 1
+-    fi
+-done

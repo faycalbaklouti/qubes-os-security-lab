@@ -1,0 +1,39 @@
+From d34cb25419860eb698f4e951defaefa71cdc7c29 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 20:00:47 +0000
+Subject: [PATCH 01/10] appid: match a public suffix only at a label boundary
+
+least_specific() returned on the first suffix of the list that the host
+ends with. The list has "uk" before "co.uk", so evil.co.uk and
+bank.co.uk both got the label "co.uk", and the facets of bank.co.uk
+passed for an AppID on evil.co.uk. A suffix such as "co.uk" also
+matched the end of "myco.uk", which is a different name.
+
+Match a suffix only when it is the whole host or follows a dot, and use
+the longest one that matches.
+---
+ u2flib_host/appid.py | 11 ++++++-----
+ 1 file changed, 6 insertions(+), 5 deletions(-)
+
+diff --git a/u2flib_host/appid.py b/u2flib_host/appid.py
+index a8358e6..bd45648 100644
+--- a/u2flib_host/appid.py
++++ b/u2flib_host/appid.py
+@@ -88,11 +88,12 @@ class AppIDVerifier(object):
+         # of the AppID URL that matches a public suffix plus one additional
+         # label to the left
+         host = urlparse(url).hostname
+-        for suffix in self.get_suffixes():
+-            if host.endswith(suffix):
+-                n_parts = len(suffix.split('.')) + 1
+-                return '.'.join(host.split('.')[-n_parts:]).lower()
+-        raise ValueError('Hostname doesn\'t end with a public suffix')
++        suffixes = [s for s in self.get_suffixes()
++                    if host == s or host.endswith('.' + s)]
++        if not suffixes:
++            raise ValueError('Hostname doesn\'t end with a public suffix')
++        n_parts = len(max(suffixes, key=len).split('.')) + 1
++        return '.'.join(host.split('.')[-n_parts:]).lower()
+ 
+     def valid_facets(self, app_id, facets):
+         app_id_ls = self.least_specific(app_id)

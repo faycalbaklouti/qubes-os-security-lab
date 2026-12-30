@@ -1,0 +1,100 @@
+From 37407e8ba4604888328e5caa6d719803d96417c1 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 18:31:57 +0000
+Subject: [PATCH 6/6] Test the bounds of Sideband::read and its unmapping
+
+Map anonymous memory of the sideband size with an unreadable page
+behind it, and check the last word, a read that would cross the end,
+and that dropping the Sideband unmaps its memory.
+---
+ src/sideband.rs | 80 +++++++++++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 80 insertions(+)
+
+diff --git a/src/sideband.rs b/src/sideband.rs
+index 34fced3..9889605 100644
+--- a/src/sideband.rs
++++ b/src/sideband.rs
+@@ -79,3 +79,83 @@ impl Sideband {
+         u64::from(dw0) | u64::from(dw1) << 32
+     }
+ }
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    use libc::{
++        _exit, fork, mincore, mprotect, munmap, waitpid, MAP_ANONYMOUS, MAP_PRIVATE, PROT_NONE,
++        WEXITSTATUS, WIFEXITED,
++    };
++
++    const PAGE: usize = 4096;
++    const MAP_SIZE: usize = 1 << 24;
++
++    /// An anonymous mapping of the sideband size, followed by a page that cannot be read
++    fn map_sideband() -> Sideband {
++        unsafe {
++            let addr = mmap(
++                ptr::null_mut(),
++                MAP_SIZE + PAGE,
++                PROT_READ | PROT_WRITE,
++                MAP_PRIVATE | MAP_ANONYMOUS,
++                -1,
++                0,
++            );
++            assert_ne!(addr, MAP_FAILED);
++            let guard = (addr as *mut u8).add(MAP_SIZE) as *mut c_void;
++            assert_eq!(mprotect(guard, PAGE, PROT_NONE), 0);
++            Sideband { addr: addr as u64 }
++        }
++    }
++
++    fn unmap_guard(sideband: &Sideband) {
++        unsafe {
++            munmap((sideband.addr + MAP_SIZE as u64) as *mut c_void, PAGE);
++        }
++    }
++
++    #[test]
++    fn read_returns_the_last_word_of_the_mapping() {
++        let sideband = map_sideband();
++        unsafe {
++            ptr::write(
++                (sideband.addr + MAP_SIZE as u64 - 4) as *mut u32,
++                0x1234_5678,
++            );
++            assert_eq!(sideband.read(0xff, 0xfffc), 0x1234_5678);
++        }
++        unmap_guard(&sideband);
++    }
++
++    #[test]
++    fn read_ignores_words_that_end_outside_the_mapping() {
++        let sideband = map_sideband();
++        for reg in [0xfffd, 0xfffe, 0xffff] {
++            assert_eq!(unsafe { sideband.read(0xff, reg) }, 0);
++        }
++        unmap_guard(&sideband);
++    }
++
++    #[test]
++    fn dropping_the_sideband_unmaps_it() {
++        // Other tests map memory too and could reuse the range, so the check
++        // runs in a forked process that has no other thread.
++        let pid = unsafe { fork() };
++        assert!(pid >= 0);
++        if pid == 0 {
++            let sideband = map_sideband();
++            let addr = sideband.addr as *mut c_void;
++            unmap_guard(&sideband);
++            drop(sideband);
++            // mincore fails with ENOMEM for a range that is not mapped
++            let mut vec = [0u8; 1];
++            let unmapped = unsafe { mincore(addr, PAGE, vec.as_mut_ptr()) } == -1;
++            unsafe { _exit(if unmapped { 0 } else { 1 }) };
++        }
++        let mut status = 0;
++        assert_eq!(unsafe { waitpid(pid, &mut status, 0) }, pid);
++        assert!(WIFEXITED(status));
++        assert_eq!(WEXITSTATUS(status), 0, "the mapping is still there");
++    }
++}

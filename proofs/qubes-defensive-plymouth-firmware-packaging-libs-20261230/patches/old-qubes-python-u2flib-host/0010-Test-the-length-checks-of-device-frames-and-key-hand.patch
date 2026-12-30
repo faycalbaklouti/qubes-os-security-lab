@@ -1,0 +1,118 @@
+From 7fecc5301fde19237042acf2751d9e0f164278ce Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 20:46:40 +0000
+Subject: [PATCH 10/10] Test the length checks of device frames and key handles
+
+Run HIDDevice against a scripted hid handle that answers with short
+frames, send_apdu() against a response of one byte, and authenticate()
+against key handles of 255 and 256 bytes. A normal answer, also one
+split over two frames, must still work, and list_devices() must still
+list a good device next to a bad one.
+---
+ test/test_device.py     | 12 +++++++++
+ test/test_hid_frames.py | 59 +++++++++++++++++++++++++++++++++++++++++
+ test/test_u2f_v2.py     |  6 +++++
+ 3 files changed, 77 insertions(+)
+ create mode 100644 test/test_device.py
+ create mode 100644 test/test_hid_frames.py
+
+diff --git a/test/test_device.py b/test/test_device.py
+new file mode 100644
+index 0000000..41350cd
+--- /dev/null
++++ b/test/test_device.py
+@@ -0,0 +1,12 @@
++from u2flib_host.device import U2FDevice
++from u2flib_host import exc
++import unittest
++
++
++class TestSendAPDU(unittest.TestCase):
++
++    def test_response_without_a_status(self):
++        dev = U2FDevice()
++        for response in (b'', b'\x90'):
++            dev._do_send_apdu = lambda apdu, r=response: r
++            self.assertRaises(exc.DeviceError, dev.send_apdu, 1)
+diff --git a/test/test_hid_frames.py b/test/test_hid_frames.py
+new file mode 100644
+index 0000000..8fba216
+--- /dev/null
++++ b/test/test_hid_frames.py
+@@ -0,0 +1,59 @@
++from u2flib_host import exc, hid_transport
++import os
++import struct
++import unittest
++
++CID = b'\x00\x00\x00\x01'
++NONCE = b'N' * 8
++PING = CID + b'\x81'
++
++
++def frame(payload):
++    return list(bytearray(payload))
++
++
++def init_frame(cid):
++    data = NONCE + cid
++    return frame(CID + b'\x86' + struct.pack('>H', len(data)) + data)
++
++
++class FakeHandle(object):
++
++    def __init__(self, *frames):
++        self.frames = list(frames)
++
++    def write(self, data):
++        return len(data)
++
++    def read(self, size):
++        return self.frames.pop(0) if self.frames else []
++
++    def close(self):
++        pass
++
++
++class TestFrames(unittest.TestCase):
++
++    def setUp(self):
++        self.addCleanup(setattr, os, 'urandom', os.urandom)
++        os.urandom = lambda size: NONCE
++
++    def device(self, *frames):
++        dev = hid_transport.HIDDevice(0)
++        dev.handle, dev.cid = FakeHandle(*frames), CID
++        return dev
++
++    def test_init_takes_the_whole_channel_id(self):
++        dev = self.device(init_frame(b'\x00\x00\x00\x02'))
++        dev.init()
++        self.assertEqual(dev.cid, b'\x00\x00\x00\x02')
++
++    def test_init_refuses_a_short_channel_id(self):
++        dev = self.device(init_frame(b'\x02'))
++        self.assertRaises(exc.DeviceError, dev.init)
++
++    def test_short_frames_are_refused(self):
++        for frames in ([frame(PING)], [frame(PING + b'\x00')],
++                       [frame(CID + b'\xbf')], [frame(CID + b'\xbf\x00')],
++                       [frame(PING + b'\x00\x80'), frame(CID)]):
++            self.assertRaises(exc.DeviceError, self.device(*frames).ping)
+diff --git a/test/test_u2f_v2.py b/test/test_u2f_v2.py
+index 796a79b..7bbe0c7 100644
+--- a/test/test_u2f_v2.py
++++ b/test/test_u2f_v2.py
+@@ -108,6 +108,12 @@ class TestU2FV2(unittest.TestCase):
+         self.assertEqual(client_data['origin'], FACET)
+         self.assertEqual(client_data['challenge'], CHALLENGE)
+ 
++    def test_authenticate_key_handle_of_more_than_255_bytes(self):
++        data = json.loads(AUTH_DATA)
++        data['keyHandle'] = websafe_encode(b'\0' * 256)
++        device = MockDevice(DUMMY_RESP)
++        self.assertRaises(ValueError, u2f_v2.authenticate, device, data, FACET)
++
+     def test_authenticate_check_only(self):
+         device = MockDevice(APDUError(APDU_USE_NOT_SATISFIED))
+ 

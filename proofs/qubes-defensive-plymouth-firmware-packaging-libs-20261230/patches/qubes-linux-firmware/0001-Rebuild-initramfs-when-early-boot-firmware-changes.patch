@@ -1,0 +1,71 @@
+From 2dea5f36ffcbd5e44da67aef6295a74d1d259109 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 18:16:08 +0000
+Subject: [PATCH] Rebuild initramfs when early boot firmware changes
+
+Only linux-firmware itself rebuilds /boot/initramfs-*.img. On
+Fedora 41 it merely recommends amd-ucode-firmware and the GPU
+firmware packages, so updating one of them alone, for example a
+microcode fix, left the old firmware in the initramfs.
+
+Run the same rebuild in %posttrans of amd-ucode-firmware,
+amd-gpu-firmware, intel-gpu-firmware and nvidia-gpu-firmware.
+Keep the script in one macro that linux-firmware also uses.
+---
+ linux-firmware.spec.in | 40 ++++++++++++++++++++++++++++++----------
+ 1 file changed, 30 insertions(+), 10 deletions(-)
+
+diff --git a/linux-firmware.spec.in b/linux-firmware.spec.in
+index 4528637..467cc16 100644
+--- a/linux-firmware.spec.in
++++ b/linux-firmware.spec.in
+@@ -849,19 +849,39 @@ end
+ %{_firmwarepath}/v4l-cx2*
+ 
+ # BEGIN QUBES SPECIFIC PART
+-%post
+ # Update initramfs only if was already generated; skip generating it
+ # during system installation (will be done later anyway).
+-if [ -f /boot/initramfs-$(uname -r).img ]; then
+-    for initrd in /boot/initramfs-*.img; do
+-      kver=$(basename "$initrd" .img)
+-      kver=${kver#initramfs-}
+-      dracut -f --kver "$kver" "/boot/initramfs-$kver.img"
+-      if [ -f "/boot/efi/EFI/qubes/initramfs-$kver".img ]; then
+-          cp "/boot/initramfs-$kver.img" /boot/efi/EFI/qubes/
+-      fi
+-    done
++%global qubes_rebuild_initramfs \
++if [ -f /boot/initramfs-$(uname -r).img ]; then \
++    for initrd in /boot/initramfs-*.img; do \
++      kver=$(basename "$initrd" .img) \
++      kver=${kver#initramfs-} \
++      dracut -f --kver "$kver" "/boot/initramfs-$kver.img" \
++      if [ -f "/boot/efi/EFI/qubes/initramfs-$kver".img ]; then \
++          cp "/boot/initramfs-$kver.img" /boot/efi/EFI/qubes/ \
++      fi \
++    done \
+ fi
++
++# On Fedora > 36 the firmware subpackages are only recommended by
++# linux-firmware, so nothing orders their installation before its %post.
++# They rebuild the initramfs when the transaction is done.
++%post
++%{qubes_rebuild_initramfs}
++
++%if 0%{?fedora} > 36
++%posttrans -n amd-ucode-firmware
++%{qubes_rebuild_initramfs}
++
++%posttrans -n amd-gpu-firmware
++%{qubes_rebuild_initramfs}
++
++%posttrans -n intel-gpu-firmware
++%{qubes_rebuild_initramfs}
++
++%posttrans -n nvidia-gpu-firmware
++%{qubes_rebuild_initramfs}
++%endif
+ # END QUBES SPECIFIC PART
+ 
+ %changelog

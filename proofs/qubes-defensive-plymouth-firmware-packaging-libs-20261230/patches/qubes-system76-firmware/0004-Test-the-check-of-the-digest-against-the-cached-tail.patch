@@ -1,0 +1,68 @@
+From 31f1baab6c087fc85e603e678efdfb5cfa2511e6 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 18:29:09 +0000
+Subject: [PATCH 4/6] Test the check of the digest against the cached tail
+
+Check that the digest of the cached tail is accepted, that an older
+digest or a missing tail is refused, and that the two projects cache
+their tail in different files.
+---
+ src/lib.rs | 48 ++++++++++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 48 insertions(+)
+
+diff --git a/src/lib.rs b/src/lib.rs
+index 47e835a..4eb0aea 100644
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -472,3 +472,51 @@ mod timestamp {
+         current == 0 || last > current || current - last > limit
+     }
+ }
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    fn cache_tail(path: &Path, digest: &str) {
++        let block = Block {
++            signature: String::new(),
++            public_key: String::new(),
++            previous_signature: String::new(),
++            counter: 1,
++            timestamp: 1,
++            digest: digest.to_string(),
++        };
++        let file = fs::File::create(path).unwrap();
++        bincode::serialize_into(file, &block).unwrap();
++    }
++
++    #[test]
++    fn digest_of_the_cached_tail_is_accepted() {
++        let dir = tempfile::tempdir().unwrap();
++        let tail = dir.path().join("tail");
++        cache_tail(&tail, "NEW");
++        assert!(verify_tail_digest(&tail, "NEW").is_ok());
++    }
++
++    #[test]
++    fn digest_of_an_older_manifest_is_refused() {
++        let dir = tempfile::tempdir().unwrap();
++        let tail = dir.path().join("tail");
++        cache_tail(&tail, "NEW");
++        assert!(verify_tail_digest(&tail, "OLD").is_err());
++    }
++
++    #[test]
++    fn digest_is_refused_without_a_cached_tail() {
++        let dir = tempfile::tempdir().unwrap();
++        assert!(verify_tail_digest(&dir.path().join("tail"), "NEW").is_err());
++    }
++
++    #[test]
++    fn projects_do_not_share_a_cached_tail() {
++        assert_ne!(
++            tail_cache_path(config::PROJECT),
++            tail_cache_path(config::THELIO_IO_PROJECT)
++        );
++    }
++}

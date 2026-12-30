@@ -1,0 +1,36 @@
+From f1b4b19c4f9199d8a59887b86a05d35f9023aa94 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 19:00:13 +0000
+Subject: [PATCH 11/13] lib: accept exactly one signer fingerprint of a command
+
+The function that reads a command ran the output of grep through eval.
+A command that two trusted keys signed gave two VALIDSIG lines, and
+eval ran the second fingerprint as a command. Accept one valid
+signature and assign only a fingerprint.
+---
+ lib/functions.sh | 11 +++++++++--
+ 1 file changed, 9 insertions(+), 2 deletions(-)
+
+diff --git a/lib/functions.sh b/lib/functions.sh
+index 873ebf6..82a4d83 100644
+--- a/lib/functions.sh
++++ b/lib/functions.sh
+@@ -103,9 +103,16 @@ read_stdin_command_and_verify_signature() {
+ 
+     # extract signer fingerprint
+     if [ -n "$local_signer" ]; then
+-        eval "$local_signer"="$(grep -Po \
++        local_fpr=$(grep -Po \
+             '^\[GNUPG:\] VALIDSIG (([0-9A-F-]+ ){9}|)\K([0-9A-F]*)' \
+-            "$tmpdir/gpg-status")"
++            "$tmpdir/gpg-status")
++        # one signature, and nothing but a fingerprint to assign
++        if [ "$(printf '%s\n' "$local_fpr" | wc -l)" -ne 1 ] || \
++                ! printf '%s\n' "$local_fpr" | grep -qx '[0-9A-F]\{40\}'; then
++            echo "Expected exactly one valid signature" >&2
++            exit 1
++        fi
++        eval "$local_signer=\$local_fpr"
+     fi
+     rm -f "$tmpdir/gpg-status"
+ 

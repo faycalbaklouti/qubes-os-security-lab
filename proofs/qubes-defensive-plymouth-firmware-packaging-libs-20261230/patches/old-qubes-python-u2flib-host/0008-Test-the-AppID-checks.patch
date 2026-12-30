@@ -1,0 +1,78 @@
+From 20011cfa4d0eff5be2ec31b5baab15d29c338cdb Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 20:46:40 +0000
+Subject: [PATCH 08/10] Test the AppID checks
+
+Cover the label boundary and the longest suffix of least_specific(),
+the scheme of a facet in capitals, and the redirects and timeouts of
+the fetch of the facet list. A redirect that is authorized and goes to
+https is still followed.
+---
+ test/test_appid.py | 58 ++++++++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 58 insertions(+)
+ create mode 100644 test/test_appid.py
+
+diff --git a/test/test_appid.py b/test/test_appid.py
+new file mode 100644
+index 0000000..b92c39d
+--- /dev/null
++++ b/test/test_appid.py
+@@ -0,0 +1,58 @@
++from u2flib_host import appid
++import unittest
++
++APP_ID = 'https://example.com/appid.json'
++
++
++class Reply(object):
++
++    def __init__(self, location=None):
++        self.status_code = 302 if location else 200
++        self.headers = {'Content-Type': 'application/fido.trusted-apps+json',
++                        'FIDO-AppID-Redirect-Authorized': 'true',
++                        'location': location}
++
++    def json(self):
++        return {}
++
++
++def verifier(*suffixes):
++    result = appid.AppIDVerifier()
++    result._suffixes = list(suffixes)
++    return result
++
++
++class TestAppID(unittest.TestCase):
++
++    def fetch(self, *replies):
++        calls = []
++
++        def get(url, **kwargs):
++            calls.append(kwargs)
++            self.assertLess(len(calls), 50, 'redirects without a limit')
++            self.assertTrue(kwargs.get('timeout'))
++            return replies[min(len(calls), len(replies)) - 1]
++        self.addCleanup(setattr, appid.requests, 'get', appid.requests.get)
++        appid.requests.get = get
++        return verifier().fetch_json(APP_ID)
++
++    def test_least_specific_uses_the_longest_suffix_at_a_label(self):
++        v = verifier('com', 'uk', 'co.uk')
++        self.assertEqual(v.least_specific('https://evil.co.uk'), 'evil.co.uk')
++        self.assertEqual(v.least_specific('https://a.myco.uk'), 'myco.uk')
++        self.assertRaises(ValueError, v.least_specific, 'https://examplecom')
++
++    def test_facet_scheme_in_capitals(self):
++        valid = verifier('com').facet_is_valid
++        self.assertFalse(valid('example.com', 'HTTPS://evil.com'))
++        self.assertFalse(valid('example.com', 'HTTP://example.com'))
++        self.assertTrue(valid('example.com', 'HTTPS://Example.COM'))
++
++    def test_https_redirect_is_followed(self):
++        self.assertEqual(self.fetch(Reply('https://example.com/a'), Reply()), {})
++
++    def test_redirect_must_go_to_https(self):
++        self.assertRaises(ValueError, self.fetch, Reply('http://example.com/a'))
++
++    def test_redirects_have_a_limit(self):
++        self.assertRaises(ValueError, self.fetch, Reply('https://example.com/a'))
