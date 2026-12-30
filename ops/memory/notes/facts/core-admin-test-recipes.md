@@ -118,7 +118,9 @@ In the 2026-12-30 review, `qvm.template_installed` called `qvm.check` as a Salt 
 
 ## qubes-core-agent-linux test packaging
 
-The 2026-12-30 review found that `make install-vm` installs every `qubesagent/*.py` via `setup.py`, including new test modules. Compare the staged files with `%files` in `rpm_spec/core-agent.spec.in` before relying on a checkout-only test pass.
+The 2026-12-30 review found that `make install-vm` installs every `qubesagent/*.py` via `setup.py`, including new test modules. Compare the staged files with `%files` in `rpm_spec/core-agent.spec.in`. The reviewed series added `%{python3_sitelib}/qubesagent/test_<name>.py*` in the same commit as each module. Where pending patches edit the same list, check `git am` in both orders.
+
+For tests that need files outside `qubesagent/`, guard the class with `unittest.skipUnless` on the required path. Run the tests in the checkout and again with only `qubesagent/` copied outside it. Verify that the tests actually run in the checkout and skip in the isolated copy. Both runs can exit zero.
 
 ## qubes-core-agent-linux dual-stack DNS tests
 
