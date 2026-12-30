@@ -1,0 +1,101 @@
+From 7ecdf16c0e57b99b3ddca48c08fd71b0da149cf0 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 02:54:44 +0000
+Subject: [PATCH] Add tests for the refresh output and tty read errors
+
+---
+ ...k-the-refresh-output-and-tty-read-er.patch | 69 +++++++++++++++++++
+ fwupd.spec.in                                 |  1 +
+ 2 files changed, 70 insertions(+)
+ create mode 100644 0014-qubes-tests-check-the-refresh-output-and-tty-read-er.patch
+
+diff --git a/0014-qubes-tests-check-the-refresh-output-and-tty-read-er.patch b/0014-qubes-tests-check-the-refresh-output-and-tty-read-er.patch
+new file mode 100644
+index 0000000..63e44c0
+--- /dev/null
++++ b/0014-qubes-tests-check-the-refresh-output-and-tty-read-er.patch
+@@ -0,0 +1,69 @@
++From 17448c7dc916b621defb4e6ec8bb9b4563aa3996 Mon Sep 17 00:00:00 2001
++From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
++Date: Wed, 30 Dec 2026 02:54:20 +0000
++Subject: [PATCH] qubes tests: check the refresh output and tty read errors
++
++Check that refresh_metadata() raises when "fwupdmgr refresh" prints
++something other than the success message, and runs it with LC_ALL=C.
++Check that _get_dom0_updates() ends on EIO and raises other read
++errors.
++---
++ contrib/qubes/test/test_qubes_fwupdmgr.py | 28 ++++++++++++++++++++++-
++ 1 file changed, 27 insertions(+), 1 deletion(-)
++
++diff --git a/contrib/qubes/test/test_qubes_fwupdmgr.py b/contrib/qubes/test/test_qubes_fwupdmgr.py
++index 908097b..ecfb5b7 100755
++--- a/contrib/qubes/test/test_qubes_fwupdmgr.py
+++++ b/contrib/qubes/test/test_qubes_fwupdmgr.py
++@@ -7,6 +7,7 @@
++ # SPDX-License-Identifier: LGPL-2.1-or-later
++ #
++ 
+++import errno
++ import json
++ import unittest
++ import os
++@@ -19,7 +20,7 @@ import tempfile
++ from packaging.version import Version
++ from .fwupd_logs import UPDATE_INFO, GET_DEVICES, DMI_DECODE
++ from .fwupd_logs import GET_DEVICES_NO_VERSION
++-from unittest.mock import patch
+++from unittest.mock import Mock, patch
++ 
++ 
++ QUBES_FWUPDMGR_REPO = "./src/qubes_fwupdmgr.py"
++@@ -172,6 +173,31 @@ class TestQubesFwupdmgr(unittest.TestCase):
++             msg="Metadata refresh failed.",
++         )
++ 
+++    def _refresh_with_output(self, output):
+++        proc = Mock(returncode=0)
+++        proc.communicate.return_value = (output, None)
+++        self.q._download_metadata = Mock()
+++        with patch.object(qfwupd.subprocess, "Popen", return_value=proc) as popen:
+++            self.q.refresh_metadata(remote_name="lvfs", metadata_url=CUSTOM_METADATA)
+++        return popen
+++
+++    def test_refresh_metadata_checks_output(self):
+++        popen = self._refresh_with_output(
+++            b"Successfully refreshed metadata manually\n"
+++        )
+++        self.assertEqual(popen.call_args.kwargs["env"]["LC_ALL"], "C")
+++        with self.assertRaises(Exception):
+++            self._refresh_with_output(b"Failed to refresh metadata\n")
+++
+++    def test_get_dom0_updates_read_error(self):
+++        with patch.object(qfwupd.subprocess, "Popen", return_value=Mock(returncode=0)):
+++            with patch.object(qfwupd.os, "read", side_effect=OSError(errno.EIO, "")):
+++                self.q._get_dom0_updates()
+++            self.assertEqual(self.q.dom0_updates_info, "")
+++            with patch.object(qfwupd.os, "read", side_effect=OSError(errno.EBADF, "")):
+++                with self.assertRaises(OSError):
+++                    self.q._get_dom0_updates()
+++
++     @unittest.skipUnless("qubes" in platform.release(), "Requires Qubes OS")
++     def test_get_dom0_updates(self):
++         self.q._get_dom0_updates()
++-- 
++2.43.0
++
+diff --git a/fwupd.spec.in b/fwupd.spec.in
+index 9465d3f..072b41c 100644
+--- a/fwupd.spec.in
++++ b/fwupd.spec.in
+@@ -18,6 +18,7 @@ Patch10: 0010-qubes-tests-fix-metadata-signature-timestamp-skew.patch
+ Patch11: 0011-qubes-replace-PGP-with-PKCS-7-verification.patch
+ Patch12: 0012-qubes-download-the-Heads-update-over-Tor-with-whonix.patch
+ Patch13: 0013-qubes-fix-the-refresh-success-check-and-read-errors.patch
++Patch14: 0014-qubes-tests-check-the-refresh-output-and-tty-read-er.patch
+ BuildArch: noarch
+ 
+ BuildRequires: meson
+-- 
+2.43.0
+

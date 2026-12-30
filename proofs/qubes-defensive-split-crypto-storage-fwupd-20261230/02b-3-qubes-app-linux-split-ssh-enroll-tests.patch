@@ -1,0 +1,47 @@
+From 8a18ee605a7cb4f4d037825576fc70b993e64b43 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 02:47:55 +0000
+Subject: [PATCH] Test that enroll keeps the ssh-add options
+
+---
+ tests/splitssh/tests.py | 24 ++++++++++++++++++++++++
+ 1 file changed, 24 insertions(+)
+
+diff --git a/tests/splitssh/tests.py b/tests/splitssh/tests.py
+index 0b9a7ba..6ce898e 100644
+--- a/tests/splitssh/tests.py
++++ b/tests/splitssh/tests.py
+@@ -231,6 +231,30 @@ class TC_00_Direct(SplitSSHBase):
+         self.assertIn("dummy-test", out)
+         self.assertIn(self.key_comment, out)
+ 
++    def test_065_cli_enroll_keeps_add_options(self):
++        p = self.backend.run(
++            "ssh-keygen -q -t ed25519 -N '' -C enroll-test "
++            "-f /tmp/enroll-key && "
++            "echo -c > /tmp/enroll-key.ssh-add-option && "
++            "echo n | split-ssh enroll enrolled /tmp/enroll-key",
++            passio_popen=True,
++            passio_stderr=True,
++        )
++        stdout, stderr = p.communicate()
++        self.assertEqual(
++            p.returncode,
++            0,
++            "split-ssh enroll failed: {}{}".format(
++                stdout.decode(), stderr.decode()
++            ),
++        )
++        ret = self.backend.run(
++            "cmp /tmp/enroll-key.ssh-add-option "
++            "$HOME/.ssh/identities.d/enrolled/enroll-key.ssh-add-option",
++            wait=True,
++        )
++        self.assertEqual(ret, 0, "split-ssh enroll dropped the option file")
++
+     def test_070_cli_rejects_bad_agent(self):
+         ret = self.backend.run("split-ssh list ../etc", wait=True)
+         self.assertNotEqual(ret, 0, "invalid agent name was not rejected")
+-- 
+2.43.0
+

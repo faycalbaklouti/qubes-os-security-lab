@@ -1,0 +1,48 @@
+From 4de16c3be63c2f5b3813685bc22829c9f64f4d7f Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 02:49:30 +0000
+Subject: [PATCH] tests: check ephemeral-storage of a preloaded disposable
+
+---
+ qubes/tests/vm/dispvm.py | 25 +++++++++++++++++++++++++
+ 1 file changed, 25 insertions(+)
+
+diff --git a/qubes/tests/vm/dispvm.py b/qubes/tests/vm/dispvm.py
+index d3d1b0c0..d0c91e8c 100644
+--- a/qubes/tests/vm/dispvm.py
++++ b/qubes/tests/vm/dispvm.py
+@@ -1203,6 +1203,31 @@ class TC_00_DispVM(qubes.tests.QubesTestCase):
+                 sorted(["netvm", "dns", "visible_netmask"]),
+             )
+ 
++    @mock.patch("os.symlink")
++    @mock.patch("os.makedirs")
++    def test_034_is_preload_outdated_ephemeral_storage(
++        self, _mock_makedirs, _mock_symlink
++    ):
++        """The feature on the template of the disposable template counts"""
++        self.appvm.template_for_dispvms = True
++        self.loop.run_until_complete(self.template.create_on_disk())
++        self.loop.run_until_complete(self.appvm.create_on_disk())
++        self.template.features["supported-feature.ephemeral-storage"] = True
++        dispvm = self._create_dispvm()
++        dispvm.preload_requested = True
++
++        with mock.patch.object(
++            qubes.tests.vm.appvm.TestVolume, "is_outdated", return_value=False
++        ):
++            self.assertFalse(dispvm.is_preload_outdated())
++            self.template.features["ephemeral-storage"] = True
++            self.assertEqual(
++                dispvm.is_preload_outdated(),
++                {"features": ["ephemeral-storage"]},
++            )
++            self.loop.run_until_complete(dispvm._update_ephemeral_storage())
++            self.assertFalse(dispvm.is_preload_outdated())
++
+     def test_030_set_disposable_template(self):
+         self.appvm.template_for_dispvms = True
+         self.appvm_alt.template_for_dispvms = False
+-- 
+2.43.0
+

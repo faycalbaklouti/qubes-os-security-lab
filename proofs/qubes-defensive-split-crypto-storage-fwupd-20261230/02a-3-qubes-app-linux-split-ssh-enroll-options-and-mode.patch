@@ -1,0 +1,36 @@
+From 24a736bcf755b1ff302229315eb0938ecc9b00ef Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 02:47:22 +0000
+Subject: [PATCH] Keep ssh-add options and mode 0700 in split-ssh enroll
+
+split-ssh enroll copied only the private key into the agent's
+directory. A <key>.ssh-add-option file next to it, such as "-c" to ask
+before each use, stayed behind, so the agent loaded the key without
+the restriction. Copy the file along with the key.
+
+Create the directory as 0700, as start-agent does, instead of with
+the mode the umask gives.
+---
+ src/split-ssh | 5 ++++-
+ 1 file changed, 4 insertions(+), 1 deletion(-)
+
+diff --git a/src/split-ssh b/src/split-ssh
+index 30afe90..f7a759f 100755
+--- a/src/split-ssh
++++ b/src/split-ssh
+@@ -49,8 +49,11 @@ create_agent_from_key() {
+     echo "file '$key' doesn't exist or isn't a valid ssh private key."
+     exit 1
+   }
+-  mkdir -p "$keydir"
++  install -d -m 0700 "$keydir"
+   cp "$key" "$keydir"
++  if [ -e "${key}.ssh-add-option" ]; then
++    cp -- "${key}.ssh-add-option" "$keydir"
++  fi
+   sudo systemctl start split-ssh-agent@"${agent}".service
+   i=0
+   while [ ! -S "$sock" ] && [ $i -lt 20 ]; do
+-- 
+2.43.0
+

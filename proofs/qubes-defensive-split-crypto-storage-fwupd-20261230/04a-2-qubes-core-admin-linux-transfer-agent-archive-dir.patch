@@ -1,0 +1,72 @@
+From 8094a629bb911f09cc07b64071552ca677440fa2 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 02:57:56 +0000
+Subject: [PATCH] vmupdate: remove the dom0 archive directory after use
+
+transfer_agent() made a directory with mkdtemp(), put the agent's
+archive in it, and never removed either. Every update run left one
+behind in /tmp of dom0, also when the transfer failed. Use
+TemporaryDirectory() to remove it on every return.
+---
+ vmupdate/qube_connection.py | 42 ++++++++++++++++++-------------------
+ 1 file changed, 21 insertions(+), 21 deletions(-)
+
+diff --git a/vmupdate/qube_connection.py b/vmupdate/qube_connection.py
+index fa8d580..5871c3c 100644
+--- a/vmupdate/qube_connection.py
++++ b/vmupdate/qube_connection.py
+@@ -153,30 +153,30 @@ class QubeConnection:
+ 
+         arch_format = ".tar.gz"
+ 
+-        arch_dir = tempfile.mkdtemp()
+-        root_dir = os.path.dirname(src_dir)
+-        base_dir = os.path.basename(src_dir.strip(os.sep))
+-        src_arch = join(arch_dir, base_dir + arch_format)
+-        dest_arch = join(self.dest_dir, base_dir + arch_format)
+-        shutil.make_archive(
+-            base_name=join(arch_dir, base_dir),
+-            format="gztar",
+-            root_dir=root_dir,
+-            base_dir=base_dir,
+-        )
++        with tempfile.TemporaryDirectory() as arch_dir:
++            root_dir = os.path.dirname(src_dir)
++            base_dir = os.path.basename(src_dir.strip(os.sep))
++            src_arch = join(arch_dir, base_dir + arch_format)
++            dest_arch = join(self.dest_dir, base_dir + arch_format)
++            shutil.make_archive(
++                base_name=join(arch_dir, base_dir),
++                format="gztar",
++                root_dir=root_dir,
++                base_dir=base_dir,
++            )
+ 
+-        command = ["mkdir", "-p", self.dest_dir]
+-        result = self._run_shell_command_in_qube(self.qube, command)
+-        if result:
+-            return result
++            command = ["mkdir", "-p", self.dest_dir]
++            result = self._run_shell_command_in_qube(self.qube, command)
++            if result:
++                return result
+ 
+-        result += self._copy_file_from_dom0(src_arch, dest_arch)
+-        if result:
+-            return result
++            result += self._copy_file_from_dom0(src_arch, dest_arch)
++            if result:
++                return result
+ 
+-        command = ["tar", "-xzf", dest_arch, "-C", self.dest_dir]
+-        result += self._run_shell_command_in_qube(self.qube, command)
+-        return result
++            command = ["tar", "-xzf", dest_arch, "-C", self.dest_dir]
++            result += self._run_shell_command_in_qube(self.qube, command)
++            return result
+ 
+     def _copy_file_from_dom0(self, src: str, dest: str) -> ProcessResult:
+         write_dest = ["cat", ">", dest]
+-- 
+2.43.0
+

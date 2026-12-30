@@ -1,0 +1,31 @@
+From 2d8d8c57f4920e552d786c831e388728d5b03e08 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 02:50:50 +0000
+Subject: [PATCH] Compare the volume group in ThinVolume.import_volume()
+
+import_volume() snapshots the source when both pools have a thin pool
+of the same name. The check ignored the volume group, so two volume
+groups that each have a "vm-pool" were taken for one pool. lvcreate
+can't make a snapshot across volume groups, and the import failed
+instead of copying the data.
+
+Also require the same volume group.
+---
+ qubes/storage/lvm.py | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/qubes/storage/lvm.py b/qubes/storage/lvm.py
+index 0418c616..899a69a7 100644
+--- a/qubes/storage/lvm.py
++++ b/qubes/storage/lvm.py
+@@ -591,6 +591,7 @@ class ThinVolume(qubes.storage.Volume):
+         if (
+             hasattr(src_volume.pool, "thin_pool")
+             and src_volume.pool.thin_pool == self.pool.thin_pool
++            and src_volume.pool.volume_group == self.pool.volume_group
+         ):  # NOQA
+             # pylint: disable=protected-access
+             await self._commit(src_volume._vid_current, keep=True)
+-- 
+2.43.0
+

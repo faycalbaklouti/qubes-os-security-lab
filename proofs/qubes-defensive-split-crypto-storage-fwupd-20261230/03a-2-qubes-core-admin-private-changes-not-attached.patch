@@ -1,0 +1,41 @@
+From af124df73f69db829cba44f6c0d27097b5a0123f Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 02:50:19 +0000
+Subject: [PATCH] Don't list private-changes as an attached block device
+
+A disposable with ephemeral-storage gets its private-changes volume
+as xvde. The list of system disks stopped at xvdd, so qvm-block and
+the Admin API listed that volume as a block device attached by the
+user.
+
+Treat xvde as a system disk when the qube has a private-changes
+volume. Without one, xvde can still be a user's device.
+---
+ qubes/ext/block.py | 4 ++++
+ 1 file changed, 4 insertions(+)
+
+diff --git a/qubes/ext/block.py b/qubes/ext/block.py
+index e807b18d..34d36f7c 100644
+--- a/qubes/ext/block.py
++++ b/qubes/ext/block.py
+@@ -48,6 +48,8 @@ mode_re = re.compile(r"\A[rw]\Z")
+ SYSTEM_DISKS = ("xvda", "xvdb", "xvdc")
+ # xvdd is considered system disk only if vm.kernel is set
+ SYSTEM_DISKS_DOM0_KERNEL = SYSTEM_DISKS + ("xvdd",)
++# xvde is considered system disk only if vm has the private-changes volume
++SYSTEM_DISK_PRIVATE_CHANGES = "xvde"
+ 
+ 
+ class BlockDevice(qubes.device_protocol.DeviceInfo):
+@@ -452,6 +454,8 @@ class BlockDeviceExtension(qubes.ext.Extension):
+         system_disks = SYSTEM_DISKS
+         if getattr(vm, "kernel", None):
+             system_disks = SYSTEM_DISKS_DOM0_KERNEL
++        if "private-changes" in getattr(vm, "volumes", ()):
++            system_disks += (SYSTEM_DISK_PRIVATE_CHANGES,)
+         xml_desc = lxml.etree.fromstring(vm.libvirt_domain.XMLDesc())
+ 
+         for disk in xml_desc.findall(
+-- 
+2.43.0
+

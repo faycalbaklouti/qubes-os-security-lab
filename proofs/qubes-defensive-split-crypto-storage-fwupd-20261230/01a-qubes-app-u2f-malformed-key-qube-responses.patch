@@ -1,0 +1,100 @@
+From 49d113271da661b07fb416d30d51c77480cd4b10 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 02:39:09 +0000
+Subject: [PATCH] Don't crash on malformed responses from the key qube
+
+qctap-proxy raised an exception, and the browser waited for its own
+timeout, when sys-usb answered in one of four ways:
+
+- a U2F reply shorter than the two status bytes,
+- a failed GetInfo reply while ctap.ClientPin is denied,
+- a GetInfo reply without the optional PIN protocols field,
+- a reply longer than a CTAPHID message can carry.
+
+Answer the first with the "use not satisfied" status, leave the failed
+GetInfo reply untouched, skip the missing field, and answer the
+oversized reply with a CTAPHID invalid length error.
+
+When ClientPin is denied, the PIN protocols were also removed from the
+parsed GetInfo reply only. The reply was sent with its original bytes,
+so the browser still saw them. Drop the cached bytes with the change.
+---
+ qubesctap/client/hidemu.py      | 8 +++++++-
+ qubesctap/client/qctap_proxy.py | 9 ++++++---
+ qubesctap/protocol.py           | 4 ++++
+ 3 files changed, 17 insertions(+), 4 deletions(-)
+
+diff --git a/qubesctap/client/hidemu.py b/qubesctap/client/hidemu.py
+index 5271066..46c3305 100644
+--- a/qubesctap/client/hidemu.py
++++ b/qubesctap/client/hidemu.py
+@@ -231,7 +231,13 @@ class CTAPHIDDevice(uhid.UHIDDevice):
+         :param CTAPHID cmd: command
+         :param bytes data: payload
+         """
+-        assert len(data) <= const.MAX_MSG_SIZE
++        if len(data) > const.MAX_MSG_SIZE:
++            self.log.getChild('ctaphid').error(
++                'response of %d bytes does not fit in a CTAPHID message',
++                len(data))
++            await self.write_ctap_error(
++                cid, CtapError(CtapError.ERR.INVALID_LENGTH))
++            return
+ 
+         packet = qubesctap.client.hid_data.CTAPHIDPacket(cid=cid)
+         self.log.getChild('ctaphid').debug(
+diff --git a/qubesctap/client/qctap_proxy.py b/qubesctap/client/qctap_proxy.py
+index a2bfd0f..da9e1d0 100644
+--- a/qubesctap/client/qctap_proxy.py
++++ b/qubesctap/client/qctap_proxy.py
+@@ -31,6 +31,7 @@ import platform
+ from types import FrameType
+ from typing import Optional, Callable
+ 
++from fido2.ctap import CtapError
+ from fido2.ctap1 import APDU, ApduError, RegistrationData, SignatureData
+ from fido2.ctap2 import AssertionResponse, AttestationResponse
+ from fido2.ctap2.pin import ClientPin
+@@ -99,7 +100,8 @@ class CTAPHIDQrexecDevice(hidemu.CTAPHIDDevice):
+             cbor, rpcname='ctap.GetInfo')
+         wrapped_resp = CborResponseWrapper.from_bytes(
+             response, expected_type=ctap2.Info)
+-        if not await self._pin_allowed():
++        if not isinstance(wrapped_resp.data, CtapError) \
++                and not await self._pin_allowed():
+             self._modify_info(wrapped_resp)
+         return wrapped_resp
+ 
+@@ -140,11 +142,12 @@ class CTAPHIDQrexecDevice(hidemu.CTAPHIDDevice):
+         # copy values of immutable Info object
+         resp_dict = {key: wrapped_resp.data[key] for key in wrapped_resp.data}
+         # do a job
+-        del resp_dict[0x06]
++        resp_dict.pop(0x06, None)
+         # construct new immutable Info object
+         _data = ctap2.Info.from_dict(resp_dict)
+-        # replace data in wrapper
++        # replace data in wrapper, and drop the cached bytes of the original
+         wrapped_resp.data = _data
++        wrapped_resp._raw_ok = None  # pylint: disable=protected-access
+ 
+ 
+     async def handle_fido2_client_pin(self, cbor):
+diff --git a/qubesctap/protocol.py b/qubesctap/protocol.py
+index cf6012c..b1e0b26 100644
+--- a/qubesctap/protocol.py
++++ b/qubesctap/protocol.py
+@@ -299,6 +299,10 @@ class ApduResponseWrapper(ResponseWrapper, ABC):
+         """
+         logging.debug('ApduResponseWrapper.from_buffer(untrusted_data=%r)',
+                       untrusted_data)
++        if len(untrusted_data) < 2:
++            logging.getLogger('ctap').error(
++                "APDU response too short: %d bytes", len(untrusted_data))
++            return ApduResponseWrapper(ApduError(APDU.USE_NOT_SATISFIED))
+         status = struct.unpack(">H", untrusted_data[-2:])[0]
+         data = untrusted_data[:-2]
+         if status != APDU.OK:
+-- 
+2.43.0
+

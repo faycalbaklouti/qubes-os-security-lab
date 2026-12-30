@@ -1,0 +1,86 @@
+From 21ecd323398d7ad468be0f8e41817da597a98dbe Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 02:54:44 +0000
+Subject: [PATCH] Fix the refresh success check and read errors
+
+refresh_metadata() never checked the output of "fwupdmgr refresh":
+the test was the reverse of what it meant. _get_dom0_updates() went on
+after a tty read error other than EIO with data that was never read.
+Fix both, and run fwupdmgr with LC_ALL=C because it translates the
+success message.
+---
+ ...efresh-success-check-and-read-errors.patch | 49 +++++++++++++++++++
+ fwupd.spec.in                                 |  1 +
+ 2 files changed, 50 insertions(+)
+ create mode 100644 0013-qubes-fix-the-refresh-success-check-and-read-errors.patch
+
+diff --git a/0013-qubes-fix-the-refresh-success-check-and-read-errors.patch b/0013-qubes-fix-the-refresh-success-check-and-read-errors.patch
+new file mode 100644
+index 0000000..da3fefa
+--- /dev/null
++++ b/0013-qubes-fix-the-refresh-success-check-and-read-errors.patch
+@@ -0,0 +1,49 @@
++From 67dd6faa5e5dabfcebd33ddcb802e2b943d88e3c Mon Sep 17 00:00:00 2001
++From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
++Date: Wed, 30 Dec 2026 02:54:05 +0000
++Subject: [PATCH] qubes: fix the refresh success check and read errors
++
++refresh_metadata() raised only when the output of "fwupdmgr refresh"
++was exactly the success message, the reverse of what it meant, so it
++never checked anything. Raise when the output is something else, and
++run fwupdmgr with LC_ALL=C because the message is translated.
++
++_get_dom0_updates() ended the loop that reads the tty on any OSError.
++Only EIO means that fwupdmgr has exited. Any other error went on with
++a chunk that was never read, or with the previous one again. Raise it.
++---
++ contrib/qubes/src/qubes_fwupdmgr.py | 7 +++++--
++ 1 file changed, 5 insertions(+), 2 deletions(-)
++
++diff --git a/contrib/qubes/src/qubes_fwupdmgr.py b/contrib/qubes/src/qubes_fwupdmgr.py
++index 7b275d6..f953f96 100755
++--- a/contrib/qubes/src/qubes_fwupdmgr.py
+++++ b/contrib/qubes/src/qubes_fwupdmgr.py
++@@ -160,12 +160,14 @@ class QubesFwupdmgr(FwupdHeads, FwupdUpdate, FwupdReceiveUpdates):
++             self.metadata_file_jcat,
++             remote_name,
++         ]
++-        p = subprocess.Popen(cmd_refresh, stdout=subprocess.PIPE)
+++        environ = os.environ.copy()
+++        environ["LC_ALL"] = "C"
+++        p = subprocess.Popen(cmd_refresh, stdout=subprocess.PIPE, env=environ)
++         output = p.communicate()[0].decode()
++         print(output)
++         if p.returncode != 0:
++             raise Exception("fwupd-qubes: Refresh failed")
++-        if not output != "Successfully refreshed metadata manually":
+++        if output.strip() != "Successfully refreshed metadata manually":
++             raise Exception("Manual metadata refresh failed!!!")
++ 
++     def refresh_metadata_all(self, whonix=False):
++@@ -197,6 +199,7 @@ class QubesFwupdmgr(FwupdHeads, FwupdUpdate, FwupdReceiveUpdates):
++                 if e.errno == errno.EIO:
++                     # process exited
++                     break
+++                raise
++             if not new_data:
++                 break
++             data += new_data
++-- 
++2.43.0
++
+diff --git a/fwupd.spec.in b/fwupd.spec.in
+index 9a14b72..9465d3f 100644
+--- a/fwupd.spec.in
++++ b/fwupd.spec.in
+@@ -17,6 +17,7 @@ Patch9: 0009-qubes-use-Locations-0-field-of-update-instead-of-Uri.patch
+ Patch10: 0010-qubes-tests-fix-metadata-signature-timestamp-skew.patch
+ Patch11: 0011-qubes-replace-PGP-with-PKCS-7-verification.patch
+ Patch12: 0012-qubes-download-the-Heads-update-over-Tor-with-whonix.patch
++Patch13: 0013-qubes-fix-the-refresh-success-check-and-read-errors.patch
+ BuildArch: noarch
+ 
+ BuildRequires: meson
+-- 
+2.43.0
+

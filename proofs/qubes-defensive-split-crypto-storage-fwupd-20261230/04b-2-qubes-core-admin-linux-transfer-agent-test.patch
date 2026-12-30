@@ -1,0 +1,66 @@
+From fb7684b7d7898a12f5b4dee14847f6081dbecab2 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 02:58:10 +0000
+Subject: [PATCH] vmupdate: test that transfer_agent() removes its directory
+
+---
+ vmupdate/tests/test_qube_connection.py | 37 ++++++++++++++++++++++++++
+ 1 file changed, 37 insertions(+)
+
+diff --git a/vmupdate/tests/test_qube_connection.py b/vmupdate/tests/test_qube_connection.py
+index 5513214..6aebe2e 100644
+--- a/vmupdate/tests/test_qube_connection.py
++++ b/vmupdate/tests/test_qube_connection.py
+@@ -19,8 +19,13 @@
+ # Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301,
+ # USA.
+ import io
++import os
++import shutil
+ from unittest.mock import Mock, patch
+ 
++import pytest
++
++from vmupdate.agent.source.common.process_result import ProcessResult
+ from vmupdate.qube_connection import QubeConnection
+ 
+ 
+@@ -120,3 +125,35 @@ def test_read_limited():
+         == b"abcd\n" + QubeConnection.TRUNCATED_LINE
+     )
+     assert stream.read() == b""
++
++
++@pytest.mark.parametrize("failing_step", ["mkdir", "copy", None])
++def test_transfer_agent_removes_archive_directory(tmp_path, failing_step):
++    src_dir = tmp_path / "agent"
++    src_dir.mkdir()
++    (src_dir / "entrypoint.py").write_text("pass\n")
++    conn = QubeConnection(
++        Mock(),
++        "/tmp/qubes-update",
++        cleanup=False,
++        logger=Mock(),
++        show_progress=False,
++        status_notifier=Mock(),
++    )
++    conn.__enter__()
++    with patch(
++        "vmupdate.qube_connection.shutil.make_archive",
++        wraps=shutil.make_archive,
++    ) as make_archive, patch.object(
++        conn,
++        "_run_shell_command_in_qube",
++        return_value=ProcessResult(1 if failing_step == "mkdir" else 0),
++    ), patch.object(
++        conn,
++        "_copy_file_from_dom0",
++        return_value=ProcessResult(1 if failing_step == "copy" else 0),
++    ):
++        conn.transfer_agent(str(src_dir))
++
++    arch_dir = os.path.dirname(make_archive.call_args.kwargs["base_name"])
++    assert not os.path.exists(arch_dir)
+-- 
+2.43.0
+

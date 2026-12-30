@@ -1,0 +1,41 @@
+From 2f774c2dcbbd0dbc2cd8104c484acad0823bb1e7 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 02:51:02 +0000
+Subject: [PATCH] tests: check import_volume() across volume groups
+
+---
+ qubes/tests/storage_lvm.py | 21 +++++++++++++++++++++
+ 1 file changed, 21 insertions(+)
+
+diff --git a/qubes/tests/storage_lvm.py b/qubes/tests/storage_lvm.py
+index 2fa30f7e..fb125e64 100644
+--- a/qubes/tests/storage_lvm.py
++++ b/qubes/tests/storage_lvm.py
+@@ -1876,3 +1876,24 @@ class TC_04_FakeLvm(qubes.tests.QubesTestCase):
+         self._import_volume(volume, source, "export failed")
+         self.assertImportGone(volume)
+         self.assertEqual(self.lvs, {"vg/pool", self.VID})
++
++    def test_023_import_volume_other_volume_group(self):
++        """A thin pool of the same name in another group is copied from."""
++        volume, source = self._failed_import_setup()
++        source.pool.thin_pool = "pool"
++        source.pool.volume_group = "other-vg"
++        self.dd_returncode = 1
++        self._import_volume(volume, source, "dd exit code: 1")
++        self.assertImportGone(volume)
++
++    def test_024_import_volume_same_pool(self):
++        """A source in the same thin pool is snapshotted, not copied."""
++        volume, source = self._failed_import_setup()
++        source.pool.thin_pool = "pool"
++        source.pool.volume_group = "vg"
++        source._vid_current = "vg/vm-source-private"
++        self.lvs.add(source._vid_current)
++        self.dd_returncode = 1
++        self.loop.run_until_complete(volume.import_volume(source))
++        self.assertIn(self.VID, self.lvs)
++        source.export.assert_not_called()
+-- 
+2.43.0
+

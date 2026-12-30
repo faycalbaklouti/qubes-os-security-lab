@@ -1,0 +1,41 @@
+From 553397d82e61625444187169fcd1ca22d54c75d1 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 02:44:03 +0000
+Subject: [PATCH] tests: check that the TOFU trust models are refused
+
+---
+ tests/splitgpg/tests.py | 18 ++++++++++++++++++
+ 1 file changed, 18 insertions(+)
+
+diff --git a/tests/splitgpg/tests.py b/tests/splitgpg/tests.py
+index 546cbf7..1695d3f 100644
+--- a/tests/splitgpg/tests.py
++++ b/tests/splitgpg/tests.py
+@@ -593,6 +593,24 @@ Expire-Date: 0
+         )
+         assert p.wait() == 1, "wrong exit code"
+ 
++    def test_082_trust_model_tofu_denied(self):
++        """TOFU trust models make gpg write tofu.db in the backend"""
++        for model in ("tofu", "TOFU", "tofu+pgp"):
++            p = self.frontend.run(
++                "QUBES_GPG_DOMAIN=bogus qubes-gpg-client "
++                "--trust-model {} --list-keys".format(model),
++                passio_popen=True,
++                passio_stderr=True,
++            )
++            stdout, stderr = p.communicate()
++            self.assertEqual(stdout, b"", "nothing should appear on stdout")
++            self.assertEqual(
++                stderr,
++                "Forbidden trust model: {}\n".format(model).encode(),
++                "TOFU trust model {} not rejected".format(model),
++            )
++            self.assertEqual(p.returncode, 1, "wrong exit code")
++
+     # TODO:
+     #  - encrypt/decrypt
+     #  - large file (bigger than pipe/qrexec buffers)
+-- 
+2.43.0
+

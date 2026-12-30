@@ -1,0 +1,112 @@
+From a96ce862ff7c6f96cf5f07257004f546089e22af Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 02:39:30 +0000
+Subject: [PATCH] Test malformed responses from the key qube
+
+Feed qctap-proxy a short U2F reply, a failed GetInfo reply while
+ctap.ClientPin is denied, a GetInfo reply without the PIN protocols
+field and a reply longer than one CTAPHID message.
+---
+ qubesctap/tests/test_hidemu.py      | 19 ++++++++++++++++
+ qubesctap/tests/test_protocol.py    |  9 ++++++++
+ qubesctap/tests/test_qctap_proxy.py | 34 +++++++++++++++++++++++++++++
+ 3 files changed, 62 insertions(+)
+
+diff --git a/qubesctap/tests/test_hidemu.py b/qubesctap/tests/test_hidemu.py
+index f4c62a2..17f502a 100644
+--- a/qubesctap/tests/test_hidemu.py
++++ b/qubesctap/tests/test_hidemu.py
+@@ -137,6 +137,25 @@ async def test_handle_hid_output_invalid_command_schedules_error(monkeypatch):
+     dev.write_ctap_error.assert_awaited()
+ 
+ 
++@pytest.mark.asyncio
++async def test_write_ctaphid_response_too_long_sends_error():
++    dev = hidemu.CTAPHIDDevice()
++    dev.write_uhid_req = AsyncMock()
++    cid = 0x01020304
++
++    await dev.write_ctaphid_response(
++        cid, hidemu.CTAPHID.CBOR, bytes(const.MAX_MSG_SIZE + 1))
++    sent = [call.kwargs["data"] for call in dev.write_uhid_req.await_args_list]
++
++    dev.write_uhid_req.reset_mock()
++    await dev.write_ctaphid_response(
++        cid, hidemu.CTAPHID.ERROR, bytes((CtapError.ERR.INVALID_LENGTH,)))
++    expected = [call.kwargs["data"] for call in dev.write_uhid_req.await_args_list]
++
++    assert len(sent) == 1
++    assert sent == expected
++
++
+ def test_create_new_channel_unique(monkeypatch):
+     dev = hidemu.CTAPHIDDevice()
+ 
+diff --git a/qubesctap/tests/test_protocol.py b/qubesctap/tests/test_protocol.py
+index d287f81..1157532 100644
+--- a/qubesctap/tests/test_protocol.py
++++ b/qubesctap/tests/test_protocol.py
+@@ -52,6 +52,15 @@ def test_apdu_response_wrapper_fail(action):
+     assert actual == b'i\x85'
+ 
+ 
++@pytest.mark.parametrize("action", ("Register", "Authenticate",))
++@pytest.mark.parametrize("untrusted_data", (b"", b"\x00"))
++def test_apdu_response_wrapper_too_short(action, untrusted_data):
++    response = ApduResponseWrapper.from_bytes(
++        untrusted_data, expected_type=get_response_class(action))
++    assert not response.is_ok
++    assert bytes(response) == b'i\x85'
++
++
+ @pytest.mark.parametrize(
+     "action", ("GetInfo", "GetAssertion", "MakeCredential", "ClientPIN"))
+ def test_cbor_response_wrapper(action):
+diff --git a/qubesctap/tests/test_qctap_proxy.py b/qubesctap/tests/test_qctap_proxy.py
+index 401bcbb..313633d 100644
+--- a/qubesctap/tests/test_qctap_proxy.py
++++ b/qubesctap/tests/test_qctap_proxy.py
+@@ -138,6 +138,40 @@ async def test_handle_fido2_get_info_modifies_info_when_pin_disabled(monkeypatch
+     assert 0x06 not in resp.data
+     assert resp.data[0x01] == "x"
+ 
++@pytest.mark.asyncio
++@pytest.mark.parametrize("pin_protocols", (None, [1]))
++async def test_modify_info_without_pin_protocols(pin_protocols):
++    dev = qctap_proxy.CTAPHIDQrexecDevice("some-vm", name="x")
++    info = {0x01: ["FIDO_2_0"], 0x03: bytes(16)}
++    if pin_protocols:
++        info[0x06] = pin_protocols
++    wrapped = CborResponseWrapper.from_bytes(
++        b"\x00" + cbor.encode(info), expected_type=qctap_proxy.ctap2.Info)
++
++    dev._modify_info(wrapped)
++
++    assert wrapped.data.versions == ["FIDO_2_0"]
++    assert wrapped.data.pin_uv_protocols is None
++    assert 0x06 not in cbor.decode(bytes(wrapped)[1:])
++
++@pytest.mark.asyncio
++async def test_handle_fido2_get_info_error_reply_when_pin_disabled(monkeypatch):
++    dev = qctap_proxy.CTAPHIDQrexecDevice("some-vm", name="x")
++
++    async def fake_qrexec(_req, rpcname: str):
++        assert rpcname == "ctap.GetInfo"
++        return b"\x01"
++
++    monkeypatch.setattr(dev, "qrexec_transaction", fake_qrexec)
++    monkeypatch.setattr(dev, "_pin_allowed", AsyncMock(return_value=False))
++
++    req = RequestWrapper.from_bytes(
++        chr(Ctap2.CMD.GET_INFO).encode())
++    resp = await dev.handle_fido2_get_info(req)
++
++    assert not resp.is_ok
++    assert bytes(resp) == b"\x01"
++
+ @pytest.mark.asyncio
+ async def test_handle_fido2_get_assertion_retries(monkeypatch):
+     dev = qctap_proxy.CTAPHIDQrexecDevice("some-vm", name="x")
+-- 
+2.43.0
+

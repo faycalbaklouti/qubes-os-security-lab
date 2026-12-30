@@ -1,0 +1,46 @@
+From 31e3f7bae22ef019864ce444ae6f68c3256f0633 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 02:42:31 +0000
+Subject: [PATCH] Reject the TOFU trust models in the option filter
+
+gpg-server passed the tofu and tofu+pgp trust models on to gpg. gpg
+then creates and updates tofu.db in the keyring of the key qube on
+behalf of the calling qube, so a client could change the state that
+later requests from other qubes depend on. The default pgp model does
+not use tofu.db.
+
+Refuse a trust model that starts with "tofu", without regard to case,
+as gpg compares the name.
+---
+ src/gpg-common.c | 8 ++++++++
+ 1 file changed, 8 insertions(+)
+
+diff --git a/src/gpg-common.c b/src/gpg-common.c
+index 9b440db..4eaac29 100644
+--- a/src/gpg-common.c
++++ b/src/gpg-common.c
+@@ -30,6 +30,7 @@
+ #include <sys/ioctl.h>
+ #include <assert.h>
+ #include <string.h>
++#include <strings.h>
+ #include <errno.h>
+ 
+ 
+@@ -425,6 +426,13 @@ int parse_options(int argc, char *untrusted_argv[], int *input_fds,
+                 fprintf(stderr, "Only '-' argument supported for --output option\n");
+                 exit(1);
+             }
++        } else if (opt == opt_trust_model) {
++            // gpg compares the name without regard to case.  The TOFU models
++            // make gpg write tofu.db in the keyring of the key qube.
++            if (!strncasecmp(optarg, "tofu", 4)) {
++                fprintf(stderr, "Forbidden trust model: %s\n", optarg);
++                exit(1);
++            }
+         } else if (opt == opt_list_options) {
+             sanitize_option_list(allowed_list_options, "list");
+         } else if (opt == opt_verify_options) {
+-- 
+2.43.0
+
