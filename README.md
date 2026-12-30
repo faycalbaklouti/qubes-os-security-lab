@@ -189,6 +189,8 @@ Waves 14 to 17 filed reports (section 1). From wave 18 on, no finding broke a Qu
 |  |  | [fwupd kernel psu tpm xenguest](proofs/qubes-defensive-fwupd-kernel-psu-tpm-xenguest-20261230) | 23 | `qubes-fwupd`, kernel modules, Xen guest, TPM |
 |  |  | [splitssh openssh hid qwtcross](proofs/qubes-defensive-splitssh-openssh-hid-qwtcross-20261230) | 27 | split-SSH, OpenSSH, HID libraries, Windows cross builds |
 | [Wave 24](docs/audits/qubes-wave24-tcb-2026-12-30.md) | Last 24 `QubesOS/*` repositories, completing 203 of 203 in the organization. 18 defensive bugs in 11 repositories, no QSB break. 13 repositories clean. | [plymouth firmware packaging libs](proofs/qubes-defensive-plymouth-firmware-packaging-libs-20261230) | 46 | Plymouth passphrase clearing, early boot firmware initramfs rebuilds, System76 firmware digests, `qubes-builder-github`, Arch repo signing |
+| [Wave 25](docs/audits/qubes-wave25-ecosystem-2026-12-30.md) | 11 Whonix, Kicksecure and MirageOS repositories. 24 defensive bugs, all with patches, no QSB break. | [whonix oniongrater tor proxy](proofs/qubes-defensive-whonix-oniongrater-tor-proxy-20261230) | 33 | `onion-grater` NUL byte `ADD_ONION` bypass (opt-in profile only, kept here), `uwt`, `qubes-whonix` |
+|  |  | [kicksecure mirage tirdad ramwipe](proofs/qubes-defensive-kicksecure-mirage-tirdad-ramwipe-20261230) | 10 | `security-misc` PAM namespace, `helper-scripts`, `ram-wipe`, `tirdad`, `mirage-qubes`, `mirage-xen` |
 
 The [Qubes OS per-file audit](docs/audits/qubes-per-file-2026-12.md) reviewed 5,583 source entries in 308 chunks, and the [coverage ledger](docs/coverage-ledger-2026-12-12.md) lists every component shipped in R4.3.
 
