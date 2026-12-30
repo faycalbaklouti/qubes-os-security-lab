@@ -1,0 +1,49 @@
+From 8ca7bc516e762374359aff3f6c4200dbfaa4dfb4 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 22:22:36 +0000
+Subject: [PATCH] vm-boot-protect: clear chattr +i below the mount point
+
+The boot script runs before /rw is mounted, so clearing the immutable
+flag on the private paths matched nothing. A directory that an earlier
+compromise made immutable stayed in place, and moving it away failed
+without an error. Clear the flag on the paths below the temporary mount
+point. Divert the start as a bad volume when a directory is still in
+place after the move.
+---
+ vm-boot-protect.sh | 12 ++++++++++--
+ 1 file changed, 10 insertions(+), 2 deletions(-)
+
+diff --git a/vm-boot-protect.sh b/vm-boot-protect.sh
+index de861b5..c8dfc3e 100755
+--- a/vm-boot-protect.sh
++++ b/vm-boot-protect.sh
+@@ -198,9 +198,14 @@ if qsvc vm-boot-protect-root && [ $rwonly_pers = 1 ]; then
+ 
+     remount_rw
+ 
+-    # Files mutable for del/copy operations
++    # Files mutable for del/copy operations. The private volume is mounted at
++    # $rw now and /rw doesn't exist yet, so point the /rw paths at $rw.
++    privpaths=""
++    for dir in $privdirs $privdirs_add; do
++        privpaths="$privpaths $rw/${dir#/rw/}"
++    done
+     cd $rw/home/user
+-    chattr -R -f -i $chfiles $chfiles_add $chdirs $chdirs_add $privdirs $privdirs_add \
++    chattr -R -f -i $chfiles $chfiles_add $chdirs $chdirs_add $privpaths \
+                     $rwbak/BAK-*
+     cd /root
+ 
+@@ -220,6 +225,9 @@ if qsvc vm-boot-protect-root && [ $rwonly_pers = 1 ]; then
+             rm -rf "$bakdir"
+         fi
+         mv "$rw/$subdir" "$bakdir"
++        if [ -e "$rw/$subdir" ]; then
++            abort_startup RELOCATE "Unable to move $dir out of the way!"
++        fi
+         mkdir -p "$rw/$subdir"
+ 
+         # Populate /home/user w skel files if it was in privdirs
+-- 
+2.43.0
+

@@ -1,0 +1,53 @@
+From 0d90b265741813c22b53247abfba944d8476ea52 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 22:22:36 +0000
+Subject: [PATCH 2/2] validate: read the key fingerprint from colon output
+
+The check searched the human readable output of `gpg2 --show-keys` for
+six spaces and the fingerprint. A user ID can contain the same text, so
+a key with such a user ID passed for any configured fingerprint. Parse
+`--with-colons` output and compare with the fingerprint that follows the
+`sec` record.
+---
+ securedrop_manage/validate.py | 14 ++++++++++----
+ 1 file changed, 10 insertions(+), 4 deletions(-)
+
+diff --git a/securedrop_manage/validate.py b/securedrop_manage/validate.py
+index cca883f..d3f463b 100644
+--- a/securedrop_manage/validate.py
++++ b/securedrop_manage/validate.py
+@@ -6,7 +6,6 @@ from __future__ import annotations
+ 
+ import json
+ import os
+-import re
+ import subprocess
+ import sys
+ import tempfile
+@@ -99,13 +98,20 @@ class JournalistConfigValidator:
+ 
+     def confirm_submission_privkey_fingerprint(self) -> None:
+         """Cross-check the configured fingerprint against the on-disk key file."""
+-        gpg_cmd = ["gpg2", "--show-keys", self.secret_key_filepath]
++        gpg_cmd = ["gpg2", "--with-colons", "--show-keys", self.secret_key_filepath]
+         try:
+             out = subprocess.check_output(gpg_cmd, stderr=subprocess.STDOUT).decode(
+                 sys.stdout.encoding
+             )
+-            match = f"      {self.config.submission_key_fpr}"
+-            if not re.search(match, out):
++            # The fingerprint of a primary key follows its "sec" record. User IDs are also
++            # printed, so look at the record type, not at any text that looks like a fingerprint.
++            lines = out.splitlines()
++            fingerprints = [
++                line.split(":")[9]
++                for previous, line in zip(lines, lines[1:])
++                if previous.startswith("sec:") and line.startswith("fpr:")
++            ]
++            if self.config.submission_key_fpr.upper() not in fingerprints:
+                 raise ValidationError("Configured fingerprint does not match key!")
+ 
+         except subprocess.CalledProcessError as e:
+-- 
+2.43.0
+

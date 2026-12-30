@@ -1,0 +1,39 @@
+From e1101327ac2b34dbdf70df2048bf7d12dbcfa809 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 22:22:36 +0000
+Subject: [PATCH 6/7] proxy: match the X-Request-ID header in any case
+
+extract_request_id() looked up the lower case name in a map that keeps
+the case the client sent. `X-Request-ID` counted as missing and the
+header went to the server unchecked. Compare the names without case and
+reject two spellings of the header.
+---
+ proxy/src/main.rs | 10 ++++++++--
+ 1 file changed, 8 insertions(+), 2 deletions(-)
+
+diff --git a/proxy/src/main.rs b/proxy/src/main.rs
+index 40a532d..efae49b 100644
+--- a/proxy/src/main.rs
++++ b/proxy/src/main.rs
+@@ -117,10 +117,16 @@ enum RequestId {
+ /// is not an error — the header is optional — and the request proceeds
+ /// without one.
+ fn extract_request_id(headers: &mut HashMap<String, String>) -> RequestId {
+-    let Some(value) = headers.get(REQUEST_ID_HEADER) else {
++    // Header names are case-insensitive, so the client may spell it any way.
++    let mut values = headers
++        .iter()
++        .filter(|(name, _)| name.eq_ignore_ascii_case(REQUEST_ID_HEADER))
++        .map(|(_, value)| value);
++    let Some(value) = values.next() else {
+         return RequestId::Missing;
+     };
+-    if valid_request_id(value) {
++    // Two spellings of the header would send one of them unchecked
++    if valid_request_id(value) && values.next().is_none() {
+         RequestId::Valid(value.clone())
+     } else {
+         RequestId::Invalid(value.clone())
+-- 
+2.43.0
+

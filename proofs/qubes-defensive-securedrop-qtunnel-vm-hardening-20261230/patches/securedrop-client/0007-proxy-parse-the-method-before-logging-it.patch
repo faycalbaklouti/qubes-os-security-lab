@@ -1,0 +1,42 @@
+From 8dd67d78b21d30f6f4a7e9ed50eb5eb545c7aa3d Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 22:22:36 +0000
+Subject: [PATCH 7/7] proxy: parse the method before logging it
+
+The proxy wrote the method of a request to syslog as received and parsed
+it afterwards. A method with a newline added a line to the log. Parse
+the method first and log the parsed value.
+---
+ proxy/src/main.rs | 8 ++++----
+ 1 file changed, 4 insertions(+), 4 deletions(-)
+
+diff --git a/proxy/src/main.rs b/proxy/src/main.rs
+index efae49b..41e3be3 100644
+--- a/proxy/src/main.rs
++++ b/proxy/src/main.rs
+@@ -271,9 +271,10 @@ async fn proxy() -> Result<()> {
+         // Apache-style placeholder in the log lines below
+         RequestId::Missing => "-".to_string(),
+     };
++    // Parse the method before logging it, so it can't inject anything into the logs
++    let method = Method::from_str(&incoming_request.method)?;
+     syslog.info(&format!(
+-        "{request_id} request: method={} body_size={}",
+-        incoming_request.method,
++        "{request_id} request: method={method} body_size={}",
+         incoming_request.body.as_deref().map_or(0, str::len)
+     ));
+     // We construct the URL by first parsing the origin and then appending the
+@@ -302,8 +303,7 @@ async fn proxy() -> Result<()> {
+     }
+     let client = builder.build()?;
+ 
+-    let mut req =
+-        client.request(Method::from_str(&incoming_request.method)?, url);
++    let mut req = client.request(method, url);
+     let header_map = HeaderMap::try_from(&incoming_request.headers)?;
+     req = req
+         .headers(header_map)
+-- 
+2.43.0
+

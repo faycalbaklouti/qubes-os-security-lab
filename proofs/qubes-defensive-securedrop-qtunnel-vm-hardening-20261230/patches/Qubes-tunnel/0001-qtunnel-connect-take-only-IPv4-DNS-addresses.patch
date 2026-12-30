@@ -1,0 +1,35 @@
+From 669f0ad48724968d911db5efdce0b4d163a4a349 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 22:22:36 +0000
+Subject: [PATCH 1/2] qtunnel-connect: take only IPv4 DNS addresses
+
+A dhcp-option line pushed by the VPN server went into an array without
+quoting, so a glob in the value expanded to file names. The address then
+reached iptables and sed as it was. Split with read, which does not
+expand globs, and keep only a dotted quad.
+---
+ qtunnel-connect | 8 ++++++--
+ 1 file changed, 6 insertions(+), 2 deletions(-)
+
+diff --git a/qtunnel-connect b/qtunnel-connect
+index 1f19715..6f7a90a 100755
+--- a/qtunnel-connect
++++ b/qtunnel-connect
+@@ -23,8 +23,12 @@ up|test-up)
+         # Parses DHCP option variables to set DNS address translation:
+         for optionname in ${!foreign_option_*} ; do
+             option="${!optionname}"
+-            unset fops; fops=($option)
+-            if [ ${fops[1]} == "DNS" ] ; then tunnel_dns="${fops[2]} $tunnel_dns" ; fi
++            # read -a doesn't expand globs the way an unquoted array assignment does
++            read -r -a fops <<<"$option"
++            # Only accept an IPv4 address, since the value ends up in firewall rules
++            if [ "${fops[1]}" == "DNS" ] && [[ "${fops[2]}" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]] ; then
++                tunnel_dns="${fops[2]} $tunnel_dns"
++            fi
+         done
+     fi
+ 
+-- 
+2.43.0
+

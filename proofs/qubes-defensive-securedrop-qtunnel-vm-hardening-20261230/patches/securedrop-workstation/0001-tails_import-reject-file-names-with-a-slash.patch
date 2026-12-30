@@ -1,0 +1,32 @@
+From 36c3379955b5220ee61eb89f6eba7576d3b9380f Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 22:22:36 +0000
+Subject: [PATCH 1/2] tails_import: reject file names with a slash
+
+copy_admin_config() builds the path in sd-admin from the file names that
+vault prints for `find`. A compromised vault can print `../../.bashrc`
+and so write a file outside the staging directory. A file name never has
+a slash, so refuse any name that has one, and `.` and `..`.
+---
+ securedrop_manage/tails_import.py | 5 +++++
+ 1 file changed, 5 insertions(+)
+
+diff --git a/securedrop_manage/tails_import.py b/securedrop_manage/tails_import.py
+index 3a29c12..927a8d5 100644
+--- a/securedrop_manage/tails_import.py
++++ b/securedrop_manage/tails_import.py
+@@ -423,6 +423,11 @@ def copy_admin_config() -> list[str]:
+     except subprocess.CalledProcessError:
+         raise ManageException("Error listing securedrop-admin configuration in vault")
+ 
++    for name in names:
++        # Names come from vault, so they must stay inside the configuration directory
++        if name in ("", ".", "..") or "/" in name:
++            raise ManageException(f"Unexpected file name in vault: {name!r}")
++
+     try:
+         if not _check_in_qube(
+             SD_ADMIN_VM, f"{cleanup} && mkdir -m 700 {staging} && mkdir -m 700 {staging_config}"
+-- 
+2.43.0
+
