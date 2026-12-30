@@ -1,0 +1,135 @@
+From c05d654fc7232b18414b49d92ffebc3c50e665df Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 00:10:41 +0000
+Subject: [PATCH] tests: check dsthost rules for names with one address family
+
+Look up names with a fake getaddrinfo() that has only an A or only an
+AAAA record, and check the rules for both families. A CNAME to a
+single-family target fails with EAI_NONAME or EAI_ADDRFAMILY in the
+empty family, and must be skipped like EAI_NODATA. A transient error
+such as EAI_AGAIN and a name that does not exist must still be a
+RuleParseError.
+---
+ qubesagent/test_firewall.py | 102 ++++++++++++++++++++++++++++++++++++
+ 1 file changed, 102 insertions(+)
+
+diff --git a/qubesagent/test_firewall.py b/qubesagent/test_firewall.py
+index a1a8dfe..e8ae8be 100644
+--- a/qubesagent/test_firewall.py
++++ b/qubesagent/test_firewall.py
+@@ -1,6 +1,7 @@
+ import logging
+ import operator
+ import re
++import socket
+ import subprocess
+ from io import BytesIO
+ from unittest import TestCase
+@@ -492,6 +493,107 @@ class TestNftablesWorker(TestCase, WorkerCommon):
+              '--proto', 'icmpv6', '--icmpv6-type', '128'],
+         ])
+ 
++    @staticmethod
++    def fake_getaddrinfo(records, empty_errno=socket.EAI_NODATA):
++        """getaddrinfo() for names whose records are given per family
++
++        A known name without records in the asked family fails with
++        empty_errno: glibc gives EAI_NODATA for an empty answer and
++        EAI_NONAME for a CNAME to a single-family target.
++        """
++        def getaddrinfo(host, port, family=0, *args, **kwargs):
++            # pylint: disable=unused-argument
++            if host not in records:
++                raise socket.gaierror(socket.EAI_NONAME, 'Name not known')
++            addrs = records[host].get(family, [])
++            if not addrs:
++                raise socket.gaierror(
++                    empty_errno, 'No address associated with hostname')
++            return [(family, socket.SOCK_STREAM, 6, '', (addr, 0))
++                    for addr in addrs]
++        return getaddrinfo
++
++    def test_014_prepare_rules_name_with_one_family(self):
++        records = {
++            'v4only.example': {socket.AF_INET: ['192.0.2.1']},
++            'v6only.example': {socket.AF_INET6: ['2001:db8::1']},
++        }
++        rules = [
++            {'action': 'accept', 'dsthost': 'v4only.example'},
++            {'action': 'accept', 'dsthost': 'v6only.example'},
++            {'action': 'accept', 'dst4': '198.51.100.0/24'},
++            {'action': 'accept', 'dst6': '2001:db8:1::/48'},
++            {'action': 'drop'},
++        ]
++        with patch('socket.getaddrinfo', self.fake_getaddrinfo(records)):
++            nft4, dns4 = self.obj.prepare_rules('chain', rules[:3] + rules[4:], 4)
++            nft6, dns6 = self.obj.prepare_rules('chain', rules[:2] + rules[3:], 6)
++        self.assertIn('    ip daddr { 192.0.2.1/32 } accept\n', nft4)
++        self.assertIn('    ip daddr 198.51.100.0/24 accept\n', nft4)
++        self.assertNotIn('2001:db8', nft4)
++        self.assertEqual(dns4, {'v4only.example': {'192.0.2.1/32'},
++                                'v6only.example': set()})
++        self.assertIn('    ip6 daddr { 2001:db8::1/128 } accept\n', nft6)
++        self.assertIn('    ip6 daddr 2001:db8:1::/48 accept\n', nft6)
++        self.assertNotIn('192.0.2', nft6)
++        self.assertEqual(dns6, {'v4only.example': set(),
++                                'v6only.example': {'2001:db8::1/128'}})
++
++    def test_015_apply_rules_name_with_one_family(self):
++        self.obj.conntrack_get_connections = Mock(return_value=[])
++        records = {'v4only.example': {socket.AF_INET: ['192.0.2.1']}}
++        rules = [
++            {'action': 'accept', 'dsthost': 'v4only.example'},
++            {'action': 'accept', 'dst6': '2001:db8:1::/48'},
++            {'action': 'drop'},
++        ]
++        with patch('socket.getaddrinfo', self.fake_getaddrinfo(records)):
++            self.obj.apply_rules('2000::a', rules)
++        self.assertIn('    ip6 daddr 2001:db8:1::/48 accept\n',
++                      self.obj.loaded_rules[-1])
++
++    def test_016_prepare_rules_cname_with_one_family(self):
++        records = {'cname.example': {socket.AF_INET: ['192.0.2.1']}}
++        rules = [
++            {'action': 'accept', 'dsthost': 'cname.example'},
++            {'action': 'drop'},
++        ]
++        for errno in (socket.EAI_NONAME,
++                      getattr(socket, 'EAI_ADDRFAMILY', socket.EAI_NONAME)):
++            with self.subTest(errno=errno):
++                with patch('socket.getaddrinfo',
++                           self.fake_getaddrinfo(records, errno)):
++                    nft4, dns4 = self.obj.prepare_rules('chain', rules, 4)
++                    nft6, dns6 = self.obj.prepare_rules('chain', rules, 6)
++                self.assertIn('    ip daddr { 192.0.2.1/32 } accept\n', nft4)
++                self.assertEqual(dns4, {'cname.example': {'192.0.2.1/32'}})
++                self.assertNotIn('daddr', nft6)
++                self.assertEqual(dns6, {'cname.example': set()})
++
++    def test_017_prepare_rules_transient_error_is_not_skipped(self):
++        records = {'cname.example': {socket.AF_INET: ['192.0.2.1']}}
++        for errno in (socket.EAI_AGAIN, socket.EAI_FAIL):
++            with self.subTest(errno=errno):
++                with patch('socket.getaddrinfo',
++                           self.fake_getaddrinfo(records, errno)):
++                    with self.assertRaises(
++                            qubesagent.firewall.RuleParseError):
++                        self.obj.prepare_rules(
++                            'chain',
++                            [{'action': 'accept', 'dsthost': 'cname.example'}],
++                            6)
++
++    def test_018_prepare_rules_unresolvable_name(self):
++        for family in (4, 6):
++            with self.subTest(family=family):
++                with patch('socket.getaddrinfo', self.fake_getaddrinfo({})):
++                    with self.assertRaises(
++                            qubesagent.firewall.RuleParseError):
++                        self.obj.prepare_rules(
++                            'chain',
++                            [{'action': 'accept', 'dsthost': 'none.example'}],
++                            family)
++
+ class TestFirewallWorker(TestCase):
+     def setUp(self):
+         self.obj = FirewallWorker()

@@ -1,0 +1,34 @@
+From 11cf8d38e22655e3b3a8df825ce3dc0581d9c8ac Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 00:03:34 +0000
+Subject: [PATCH] Remove the reply entries in remove_connections
+
+remove_connections deletes the entries a client opened towards the
+outside, but it left the paired reply entries in the table. A host that
+the client had already contacted could keep sending TCP, UDP and ICMP
+to the client after its connections were removed.
+
+The reply entry of a mapping names the client in the second address of
+its value. Match that address as well, so both halves of a mapping go.
+---
+ lib/mirage_nat_lru.ml | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/lib/mirage_nat_lru.ml b/lib/mirage_nat_lru.ml
+index a68054a..004cdf6 100644
+--- a/lib/mirage_nat_lru.ml
++++ b/lib/mirage_nat_lru.ml
+@@ -113,11 +113,11 @@ module Storage = struct
+     let rec remove pop_lru add f t_old t freed_ports =
+       match pop_lru t_old with
+       | None -> t, freed_ports
+-      | Some ((((src, _, _) as k), ((src', _, data) as v)), t_old) ->
++      | Some ((((src, _, _) as k), ((src', dst', data) as v)), t_old) ->
+         let t, freed_ports =
+           if ip = src then
+             t, f data :: freed_ports
+-          else if ip = src' then
++          else if ip = src' || ip = dst' then
+             t, freed_ports
+           else
+             add k v t, freed_ports

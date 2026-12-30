@@ -1,0 +1,162 @@
+# Output of verify.sh, run on 2026-12-30
+
+===== 1a mirage-nat: remove_connections also removes the reply entries =====
+tree after the patches matches trees.json: cfe3c93991b928b9a33267188b7c83633dec43ec
+$ new tests on the original code (mirage-nat d73729355c327d4f43ddf75eed005344a4182c75)
+[WARNING] Running as root is not recommended
+> [FAIL]        remove_connections          0   remove_connections drops UDP ...
+  [FAIL]        remove_connections          1   remove_connections drops TCP ...
+  [FAIL]        remove_connections          2   remove_connections drops ICMP...
+│ [FAIL]        remove_connections          0   remove_connections drops U...  │
+FAIL the reply is gone
+Logs saved to `/tmp/tmp.dMpYqch7b9/_build/default/lib_test/_build/_tests/Mirage_nat.Nat_rewrite/remove_connections.000.output'.
+3 failures! in 0.066s. 28 tests run.
+-> failed as expected (exit 1)
+
+$ new tests on the patched code
+[WARNING] Running as root is not recommended
+  [OK]          remove_connections          0   remove_connections drops UDP ...
+  [OK]          remove_connections          1   remove_connections drops TCP ...
+  [OK]          remove_connections          2   remove_connections drops ICMP...
+Test Successful in 0.065s. 28 tests run.
+-> passed
+
+===== 1b qubes-mirage-firewall: rule numbers with gaps =====
+tree after the patches matches trees.json: 70e864b90f4ab643a43ce4e841137cfc1b75e11f
+$ test_dao_rule_gap.ml on the original dao.ml
+[WARNING] Running as root is not recommended
+[PASS] no gap: rules 0 1 2 are read
+[FAIL] gap at 0000: rule 1 is kept, not replaced by deny-all
+[FAIL] gap at 0001: rules 0 and 2 are read in order
+[PASS] rules of 10.137.0.20 are not read for 10.137.0.2
+[PASS] a rule that does not parse still gives a single deny-all
+[PASS] no rules gives no rules
+2 check(s) failed
+-> failed as expected (exit 1)
+
+$ test_dao_rule_gap.ml on the patched dao.ml
+[WARNING] Running as root is not recommended
+[PASS] no gap: rules 0 1 2 are read
+[PASS] gap at 0000: rule 1 is kept, not replaced by deny-all
+[PASS] gap at 0001: rules 0 and 2 are read in order
+[PASS] rules of 10.137.0.20 are not read for 10.137.0.2
+[PASS] a rule that does not parse still gives a single deny-all
+[PASS] no rules gives no rules
+all checks passed
+-> passed
+
+===== 2 qubes-core-admin: /connected-ips has the real address =====
+tree after the patches matches trees.json: 09aac28bd7b6f1e07b8cb76ca6a177758bac51e1
+$ new test on the original code (qubes-core-admin 8e45f31d198d5e70a991e77ab38395ea60424ada)
+E       AssertionError: '10.137.0.1' not found in ['10.137.0.4', '192.168.1.128']
+
+qubes/tests/vm/mix/net.py:417: AssertionError
+=============================== warnings summary ===============================
+qubes/tests/vm/mix/net.py::TC_00_NetVMMixin::test_141_netvm_invalid
+  <work>/qubes-core-admin-ca-test/qubes/tests/__init__.py:520: DeprecationWarning: There is no current event loop
+    self.loop = asyncio.get_event_loop()
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED qubes/tests/vm/mix/net.py::TC_00_NetVMMixin::test_190_connected_ips_use_real_ip
+1 failed, 13 passed, 1 skipped, 1 warning in 0.82s
+-> failed as expected (exit 1)
+
+$ new test on the patched code
+s..............                                                          [100%]
+=============================== warnings summary ===============================
+qubes/tests/vm/mix/net.py::TC_00_NetVMMixin::test_141_netvm_invalid
+  <work>/qubes-core-admin-ca-fix/qubes/tests/__init__.py:520: DeprecationWarning: There is no current event loop
+    self.loop = asyncio.get_event_loop()
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+14 passed, 1 skipped, 1 warning in 1.17s
+-> passed
+
+$ wider regression run on the patched code
+.......................................s..s.......s....s....sss......... [ 36%]
+.....................................................x.....x............ [ 73%]
+.....................................s..............                     [100%]
+=============================== warnings summary ===============================
+qubes/tests/vm/qubesvm.py::TC_00_setters::test_000_setter_qid
+  <work>/qubes-core-admin-ca-fix/qubes/tests/__init__.py:520: DeprecationWarning: There is no current event loop
+    self.loop = asyncio.get_event_loop()
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+186 passed, 8 skipped, 2 xfailed, 1 warning in 25.86s
+-> passed
+
+===== 3 qubes-core-agent-linux: names with only A or only AAAA records =====
+tree after the patches matches trees.json: a0a98929022d5e8901503c17bfc12dfe38f0fed0
+$ qubesagent.test_firewall with the new tests on the original code (qubes-core-agent-linux b7b82087aaf33042bae818978a7606c12079c11d)
+ERROR: test_014_prepare_rules_name_with_one_family (qubesagent.test_firewall.TestNftablesWorker.test_014_prepare_rules_name_with_one_family)
+qubesagent.firewall.RuleParseError: Failed to resolve v6only.example: [Errno -5] No address associated with hostname
+ERROR: test_015_apply_rules_name_with_one_family (qubesagent.test_firewall.TestNftablesWorker.test_015_apply_rules_name_with_one_family)
+qubesagent.firewall.RuleParseError: Failed to resolve v4only.example: [Errno -5] No address associated with hostname
+ERROR: test_016_prepare_rules_cname_with_one_family (qubesagent.test_firewall.TestNftablesWorker.test_016_prepare_rules_cname_with_one_family) (errno=-2)
+qubesagent.firewall.RuleParseError: Failed to resolve cname.example: [Errno -2] No address associated with hostname
+ERROR: test_016_prepare_rules_cname_with_one_family (qubesagent.test_firewall.TestNftablesWorker.test_016_prepare_rules_cname_with_one_family) (errno=-9)
+qubesagent.firewall.RuleParseError: Failed to resolve cname.example: [Errno -9] No address associated with hostname
+Ran 35 tests in 0.022s
+FAILED (errors=4)
+-> failed as expected (exit 1)
+
+$ qubesagent.test_firewall on the patched code
+Ran 35 tests in 0.021s
+OK
+-> passed
+
+===== 4 qubes-gui-agent-linux: icon-sender =====
+tree after the patches matches trees.json: a9a8438f939bf3102b68c85df422d4f9f2fb8624
+$ test_icon_sender.py on the original icon-sender (qubes-gui-agent-linux da90c4ff73e9db5f6a25971af29737cce039d149)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<dir>/test_icon_sender.py", line 145, in test_only_empty_icon_sends_no_frame
+    self.assertIsNone(self.describe([0, 0]))
+AssertionError: b'8193\n0 0\n' is not None
+
+======================================================================
+FAIL: test_truncated_icon_after_a_complete_one (__main__.NetWmIconTest.test_truncated_icon_after_a_complete_one)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<dir>/test_icon_sender.py", line 131, in test_truncated_icon_after_a_complete_one
+    _, size, pixels, rest = read_frame(payload)
+                            ^^^^^^^^^^^^^^^^^^^
+  File "<dir>/test_icon_sender.py", line 105, in read_frame
+    assert len(rest) >= length, (
+           ^^^^^^^^^^^^^^^^^^^
+AssertionError: frame for 64x64 has 8 of 16384 pixel bytes: the receiver would read into the next frame
+
+======================================================================
+FAIL: test_truncated_icon_sends_no_frame (__main__.NetWmIconTest.test_truncated_icon_sends_no_frame)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<dir>/test_icon_sender.py", line 127, in test_truncated_icon_sends_no_frame
+    self.assertIsNone(self.describe([64, 64, 1, 2, 3, 4]))
+AssertionError: b'8193\n64 64\n\x00\x00\x01\x00\x00\x00\x02\x00\x00\x00\x03\x00\x00\x00\x04\x00' is not None
+
+----------------------------------------------------------------------
+Ran 10 tests in 0.043s
+
+FAILED (failures=5, errors=3)
+-> failed as expected (exit 1)
+
+$ test_icon_sender.py on the patched icon-sender
+test_eight_bit_mask (__main__.LegacyIconTest.test_eight_bit_mask) ... ok
+test_mask_of_another_size_is_ignored (__main__.LegacyIconTest.test_mask_of_another_size_is_ignored) ... ok
+test_one_bit_mask_of_a_tall_icon (__main__.LegacyIconTest.test_one_bit_mask_of_a_tall_icon) ... ok
+test_one_bit_mask_of_a_wide_icon (__main__.LegacyIconTest.test_one_bit_mask_of_a_wide_icon) ... ok
+test_complete_icon (__main__.NetWmIconTest.test_complete_icon) ... ok
+test_empty_icon_is_skipped (__main__.NetWmIconTest.test_empty_icon_is_skipped) ... ok
+test_only_empty_icon_sends_no_frame (__main__.NetWmIconTest.test_only_empty_icon_sends_no_frame) ... ok
+test_single_word_after_a_complete_icon (__main__.NetWmIconTest.test_single_word_after_a_complete_icon) ... ok
+test_truncated_icon_after_a_complete_one (__main__.NetWmIconTest.test_truncated_icon_after_a_complete_one) ... ok
+test_truncated_icon_sends_no_frame (__main__.NetWmIconTest.test_truncated_icon_sends_no_frame) ... ok
+
+----------------------------------------------------------------------
+Ran 10 tests in 0.002s
+
+OK
+-> passed
+
+ALL CHECKS BEHAVED AS EXPECTED

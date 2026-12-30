@@ -1,0 +1,44 @@
+From 27bf4dec8b7ae95e0a59c10f712d3d6160121c54 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 00:11:21 +0000
+Subject: [PATCH] icon-sender: ignore truncated and empty _NET_WM_ICON entries
+
+describe_icon() writes the width and the height of an icon, followed by
+width * height pixels, and icon-receiver reads that many pixels from the
+stream. When _NET_WM_ICON ended before the last pixel of the icon, the
+frame was shorter than its header says. The receiver then took the start
+of the next frame for pixels and misread every frame after it. A single
+odd word at the end of the property also raised an IndexError.
+
+Stop at the first entry that does not fit in the property, and skip an
+entry with a zero width or height.
+---
+ window-icon-updater/icon-sender | 14 +++++++++-----
+ 1 file changed, 9 insertions(+), 5 deletions(-)
+
+diff --git a/window-icon-updater/icon-sender b/window-icon-updater/icon-sender
+index 6330023..f02b136 100755
+--- a/window-icon-updater/icon-sender
++++ b/window-icon-updater/icon-sender
+@@ -244,12 +244,16 @@ class IconRetriever(object):
+         icons = {}
+         index = 0
+         # split the array into icons
+-        while index < len(icon_data):
++        while index + 2 <= len(icon_data):
+             size = (icon_data[index], icon_data[index + 1])
+-            if size[0] <= ICON_MAX_SIZE and size[1] <= ICON_MAX_SIZE:
+-                icons[size] = icon_data[index + 2:
+-                                        index + 2 + (size[0] * size[1])]
+-            index += 2 + (size[0] * size[1])
++            end = index + 2 + (size[0] * size[1])
++            if end > len(icon_data):
++                # truncated icon, there is nothing valid after it
++                break
++            if (0 < size[0] <= ICON_MAX_SIZE
++                    and 0 < size[1] <= ICON_MAX_SIZE):
++                icons[size] = icon_data[index + 2:end]
++            index = end
+         if len(icons.keys()) == 0:
+             # no icon with acceptable size
+             raise NoIconError()

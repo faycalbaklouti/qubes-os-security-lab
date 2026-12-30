@@ -1,0 +1,34 @@
+From b1b2e6ab5fa1fcaa2ea121f5eefc2647631aede3 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 00:09:02 +0000
+Subject: [PATCH] tests: check that /connected-ips has the real qube address
+
+Give a qube a net.fake-ip and expect reload_connected_ips() to write
+its real address and not the fake one.
+---
+ qubes/tests/vm/mix/net.py | 12 ++++++++++++
+ 1 file changed, 12 insertions(+)
+
+diff --git a/qubes/tests/vm/mix/net.py b/qubes/tests/vm/mix/net.py
+index 9b1f8916..6e992a86 100644
+--- a/qubes/tests/vm/mix/net.py
++++ b/qubes/tests/vm/mix/net.py
+@@ -405,6 +405,18 @@ class TC_00_NetVMMixin(
+                 mock_vmm.is_xen = True
+                 self.loop.run_until_complete(vm.netvm.shutdown())
+ 
++    @patch("qubes.vm.qubesvm.QubesVM.untrusted_qdb")
++    def test_190_connected_ips_use_real_ip(self, mock_qdb):
++        vm = self.get_vm()
++        self.setup_netvms(vm)
++        vm.features["net.fake-ip"] = "192.168.1.128"
++        self.assertEqual(vm.visible_ip, "192.168.1.128")
++        self.netvm1.reload_connected_ips()
++        written = dict(call.args for call in mock_qdb.write.call_args_list)
++        connected_ips = written["/connected-ips"].split()
++        self.assertIn(str(vm.ip), connected_ips)
++        self.assertNotIn("192.168.1.128", connected_ips)
++
+     def test_200_vmid_to_ipv4(self):
+         testcases = (
+             (1, "0.1"),

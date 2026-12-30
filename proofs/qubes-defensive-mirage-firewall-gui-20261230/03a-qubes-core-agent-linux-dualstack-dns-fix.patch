@@ -1,0 +1,81 @@
+From 1ffc5a6560fc050c41318e6227a19ecd6b67474f Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 00:10:41 +0000
+Subject: [PATCH] firewall: skip a name that has no address in a family
+
+A dsthost rule is turned into nft rules once for the IPv4 address of a
+qube and once for its IPv6 address. A name with only an A record, or
+only an AAAA record, made the lookup for the other family fail. glibc
+returns EAI_NODATA for that, or EAI_NONAME when the name is a CNAME to
+a single-family target. musl returns EAI_NONAME. The failure raised
+RuleParseError, and the whole rule set of that address was replaced by
+a drop of everything.
+
+When the lookup for one family fails with one of these errors but the
+name resolves in the other family, return no addresses. The rule can
+match nothing in this family, so it is left out of the nft rules, and
+the remaining rules still apply. A name that does not resolve in either
+family is still an error, and so is any other failure such as EAI_AGAIN.
+---
+ qubesagent/firewall.py | 28 ++++++++++++++++++++++++----
+ 1 file changed, 24 insertions(+), 4 deletions(-)
+
+diff --git a/qubesagent/firewall.py b/qubesagent/firewall.py
+index aaf26ca..04ede63 100755
+--- a/qubesagent/firewall.py
++++ b/qubesagent/firewall.py
+@@ -34,6 +34,15 @@ import sys
+ 
+ import signal
+ 
++# getaddrinfo() errors for a name that exists but has no address in the asked
++# family: glibc returns EAI_NODATA for an empty answer and EAI_NONAME when the
++# answer is only a CNAME, musl returns EAI_NONAME, POSIX has EAI_ADDRFAMILY
++_NO_FAMILY_ADDR_ERRNOS = {
++    socket.EAI_NODATA,
++    socket.EAI_NONAME,
++    getattr(socket, 'EAI_ADDRFAMILY', socket.EAI_NODATA),
++}
++
+ 
+ class RuleParseError(Exception):
+     pass
+@@ -139,13 +148,21 @@ class FirewallWorker(object):
+         Resolve the given FQDN via DNS.
+         :param fqdn: FQDN
+         :param family: 4 or 6 for IPv4 or IPv6
+-        :return: see socket.getaddrinfo()
++        :return: see socket.getaddrinfo(), empty if the name has addresses
++            only in the other family
+         :raises: RuleParseError
+         """
++        families = {4: socket.AF_INET, 6: socket.AF_INET6}
+         try:
+-            addrinfo = socket.getaddrinfo(fqdn, None,
+-                (socket.AF_INET6 if family == 6 else socket.AF_INET))
++            addrinfo = socket.getaddrinfo(fqdn, None, families[family])
+         except socket.gaierror as e:
++            if e.errno in _NO_FAMILY_ADDR_ERRNOS:
++                try:
++                    socket.getaddrinfo(
++                        fqdn, None, families[6 if family == 4 else 4])
++                    return []
++                except socket.gaierror:
++                    pass
+             raise RuleParseError('Failed to resolve {}: {}'.format(
+                 fqdn, str(e)))
+         except UnicodeError as e:
+@@ -579,9 +596,12 @@ class NftablesWorker(FirewallWorker):
+             elif 'dsthost' in rule:
+                 addrinfo = self.resolve_dns(rule['dsthost'], family)
+                 dsthosts = set(item[4][0] + fullmask for item in addrinfo)
++                ret_dns[rule['dsthost']] = dsthosts
++                if not dsthosts:
++                    # no address in this family, so the rule matches nothing
++                    continue
+                 nft_rule += ' {} daddr {{ {} }}'.format(ip_match,
+                     ', '.join(dsthosts))
+-                ret_dns[rule['dsthost']] = dsthosts
+ 
+             if 'dstports' in rule:
+                 dstports = rule['dstports']

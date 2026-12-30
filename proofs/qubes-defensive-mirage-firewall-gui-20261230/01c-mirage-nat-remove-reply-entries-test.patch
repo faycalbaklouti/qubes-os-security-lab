@@ -1,0 +1,74 @@
+From 0452c7f40d0ff657caa6c94c5002085d8b34b138 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 00:03:43 +0000
+Subject: [PATCH] Test that remove_connections drops the replies
+
+Add a UDP, a TCP and an ICMP test. Each one adds a NAT entry for a
+client, removes the connections of that client, and expects both the
+request and the reply to be untranslated.
+---
+ lib_test/test_rewrite.ml | 37 +++++++++++++++++++++++++++++++++++++
+ 1 file changed, 37 insertions(+)
+
+diff --git a/lib_test/test_rewrite.ml b/lib_test/test_rewrite.ml
+index acc425c..75cf22f 100644
+--- a/lib_test/test_rewrite.ml
++++ b/lib_test/test_rewrite.ml
+@@ -599,6 +599,36 @@ let test_free_port () =
+                      ~dst_port:nat_external_port))
+ 
+ 
++let test_remove_connections_drops_replies proto () =
++  let open Default_values in
++  let request = Constructors.full_packet ~payload ~proto ~ttl:52 ~src ~dst ~src_port ~dst_port in
++  let reply = Constructors.full_packet ~payload ~proto ~ttl:52 ~src:dst ~dst:xl
++      ~src_port:dst_port ~dst_port:xlport in
++  let table = Constructors.make_table_with_nat request ~xl ~xlport_gen:(fun () -> Some xlport) in
++  Alcotest.(check bool) "the reply is translated before the removal" true
++    (Result.is_ok (Rewriter.translate table reply));
++  let _ = Rewriter.remove_connections table src in
++  Alcotest.check translate_result "the request is gone" (Error `Untranslated)
++    (Rewriter.translate table request);
++  Alcotest.check translate_result "the reply is gone" (Error `Untranslated)
++    (Rewriter.translate table reply)
++
++let test_remove_connections_drops_icmp_replies () =
++  let payload = Cstruct.create 0 in
++  let client = ipv4_of_str "192.168.1.5" in
++  let request = Constructors.make_icmp ~src:"192.168.1.5" ~dst:"8.8.8.8" (`Echo_request (5, 9, payload)) ~ttl:64 in
++  let reply = Constructors.make_icmp ~dst:"82.1.1.8" ~src:"8.8.8.8" (`Echo_reply (81, 9, payload)) ~ttl:64 in
++  let t = Rewriter.empty ~tcp_size:10 ~udp_size:10 ~icmp_size:10 in
++  let r = Rewriter.add t request (ipv4_of_str "82.1.1.8") (fun () -> Some 81) `NAT in
++  Alcotest.check add_result "Add ICMP rule" (Ok ()) r;
++  Alcotest.(check bool) "the reply is translated before the removal" true
++    (Result.is_ok (Rewriter.translate t reply));
++  let _ = Rewriter.remove_connections t client in
++  Alcotest.check translate_result "the request is gone" (Error `Untranslated)
++    (Rewriter.translate t request);
++  Alcotest.check translate_result "the reply is gone" (Error `Untranslated)
++    (Rewriter.translate t reply)
++
+ let correct_mappings = [
+   "IPv4 UDP NAT rewrites", `Quick, test_nat_ipv4 `UDP ;
+   "IPv4 TCP NAT rewrites", `Quick, test_nat_ipv4 `TCP ;
+@@ -724,6 +754,12 @@ let test_into_cstruct_sets_more_fragments () =
+     Alcotest.(check int) "the first fragment sits at offset zero"
+       0 (off land 0x1fff)
+ 
++let remove_connections = [
++  "remove_connections drops UDP replies", `Quick, test_remove_connections_drops_replies `UDP ;
++  "remove_connections drops TCP replies", `Quick, test_remove_connections_drops_replies `TCP ;
++  "remove_connections drops ICMP replies", `Quick, test_remove_connections_drops_icmp_replies ;
++]
++
+ let free_port = [
+   "there is a free port", `Quick, test_free_port ;
+ ]
+@@ -744,6 +780,7 @@ let () =
+     "many_entries", many_entries;
+     "fragmentation", fragmentation;
+     "empty payload", empty_payload;
++    "remove_connections", remove_connections;
+     "free port", free_port;
+     "don't fragment", dont_fragment;
+   ]

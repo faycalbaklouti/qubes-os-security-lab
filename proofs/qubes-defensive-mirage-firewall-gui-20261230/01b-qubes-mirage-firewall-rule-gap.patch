@@ -1,0 +1,77 @@
+From 42a6ee705ed3f8373c0dbe7cbb02f3d334fa2d43 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 00:05:18 +0000
+Subject: [PATCH] Read the firewall rules even if their numbers have gaps
+
+qubesd numbers the rules before it drops the ones it does not send
+for IPv4, so the numbers of the rules a qube gets can have gaps. The
+firewall stopped at the first number that was missing. If rule 0000 was
+missing, it saw no rule and dropped everything. If a middle rule was
+missing, it ignored the rules after it.
+
+Read every numbered rule under the client address, in the order of its
+key, and skip the keys that are not numbers, such as policy.
+---
+ dao.ml | 48 +++++++++++++++++++++++++++++-------------------
+ 1 file changed, 29 insertions(+), 19 deletions(-)
+
+diff --git a/dao.ml b/dao.ml
+index 9219fa6..080ed8e 100644
+--- a/dao.ml
++++ b/dao.ml
+@@ -35,26 +35,36 @@ let directory ~handle dir =
+ let db_root client_ip = "/qubes-firewall/" ^ Ipaddr.V4.to_string client_ip
+ 
+ let read_rules rules client_ip =
+-  let root = db_root client_ip in
+-  let rec get_rule n l : (Pf_qubes.Parse_qubes.rule list, string) result =
+-    let pattern = root ^ "/" ^ Printf.sprintf "%04d" n in
+-    Log.debug (fun f -> f "reading %s" pattern);
+-    match Qubes.DB.KeyMap.find_opt pattern rules with
+-    | None ->
+-        Log.debug (fun f -> f "rule %d does not exist; won't look for more" n);
+-        Ok (List.rev l)
+-    | Some rule -> (
+-        Log.debug (fun f -> f "rule %d: %s" n rule);
+-        match Pf_qubes.Parse_qubes.parse_qubes ~number:n rule with
+-        | Error e ->
+-            Log.warn (fun f -> f "Error parsing rule %d: %s" n e);
+-            Error e
+-        | Ok rule ->
+-            Log.debug (fun f ->
+-                f "parsed rule: %a" Pf_qubes.Parse_qubes.pp_rule rule);
+-            get_rule (n + 1) (rule :: l))
++  let prefix = db_root client_ip ^ "/" in
++  (* qubesd keeps the number of a rule it does not send for IPv4, so the
++     numbers can have gaps. Read every numbered rule, in the order of its key. *)
++  let rule_number key =
++    let n = String.length prefix in
++    let suffix = String.sub key n (String.length key - n) in
++    if
++      String.length suffix = 4
++      && String.for_all (function '0' .. '9' -> true | _ -> false) suffix
++    then Some (int_of_string suffix)
++    else None
+   in
+-  match get_rule 0 [] with
++  let rec get_rules seq l : (Pf_qubes.Parse_qubes.rule list, string) result =
++    match seq () with
++    | Seq.Cons ((key, rule), seq) when String.starts_with ~prefix key -> (
++        match rule_number key with
++        | None -> get_rules seq l
++        | Some n -> (
++            Log.debug (fun f -> f "rule %d: %s" n rule);
++            match Pf_qubes.Parse_qubes.parse_qubes ~number:n rule with
++            | Error e ->
++                Log.warn (fun f -> f "Error parsing rule %d: %s" n e);
++                Error e
++            | Ok rule ->
++                Log.debug (fun f ->
++                    f "parsed rule: %a" Pf_qubes.Parse_qubes.pp_rule rule);
++                get_rules seq (rule :: l)))
++    | _ -> Ok (List.rev l)
++  in
++  match get_rules (Qubes.DB.KeyMap.to_seq_from prefix rules) [] with
+   | Ok l -> l
+   | Error e ->
+       Log.warn (fun f ->

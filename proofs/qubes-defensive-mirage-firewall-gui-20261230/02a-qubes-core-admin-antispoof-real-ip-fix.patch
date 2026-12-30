@@ -1,0 +1,34 @@
+From cb93d61332466c7d641187087deca1370b9046ec Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 00:09:02 +0000
+Subject: [PATCH] Put the real qube address in /connected-ips
+
+qubes-firewall uses /connected-ips for its anti-spoofing rules. The
+netvm sees the real address of a qube (vm.ip), because the
+vif-qubes-nat.sh script rewrites the address of a qube that has
+net.fake-ip. reload_connected_ips() wrote the fake address (visible_ip)
+instead.
+
+With net.fake-ip set, the real address of that qube was not protected,
+and the fake address was blocked for every other qube in the netvm.
+Write vm.ip, which is the same as visible_ip when there is no fake
+address.
+---
+ qubes/vm/mix/net.py | 4 +---
+ 1 file changed, 1 insertion(+), 3 deletions(-)
+
+diff --git a/qubes/vm/mix/net.py b/qubes/vm/mix/net.py
+index 8fabb070..e42391f4 100644
+--- a/qubes/vm/mix/net.py
++++ b/qubes/vm/mix/net.py
+@@ -547,9 +547,7 @@ class NetVMMixin(qubes.events.Emitter):
+         This is used by qubes-firewall to implement anti-spoofing.
+         """
+         connected_ips = [
+-            str(vm.visible_ip)
+-            for vm in self.connected_vms
+-            if vm.visible_ip is not None
++            str(vm.ip) for vm in self.connected_vms if vm.ip is not None
+         ]
+         connected_ips6 = [
+             str(vm.visible_ip6)
