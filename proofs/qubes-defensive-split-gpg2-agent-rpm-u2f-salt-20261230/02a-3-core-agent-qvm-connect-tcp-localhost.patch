@@ -1,0 +1,36 @@
+From 21162b6193b299345aab42d29e38754e6a31d880 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 04:45:57 +0000
+Subject: [PATCH] qvm-connect-tcp: listen on localhost and default the target
+
+The tool printed that it binds to localhost, but socat listened on all
+addresses. Add bind=127.0.0.1 to match the message.
+
+When the VM name was left out, the tool printed @default but passed an
+empty name to qrexec-client-vm. Set the target to @default instead.
+
+diff --git a/network/qvm-connect-tcp b/network/qvm-connect-tcp
+index 8ac589d..d341424 100755
+--- a/network/qvm-connect-tcp
++++ b/network/qvm-connect-tcp
+@@ -26,17 +26,13 @@ fi
+ [[ -z "$LOCALPORT" ]] && LOCALPORT="$PORT"
+ 
+ if check_port "$PORT" && check_port "$LOCALPORT"; then
+-    if [ -n "$DOMAIN" ]; then
+-        msg="Binding TCP '$DOMAIN:$PORT' to 'localhost:$LOCALPORT'..."
+-    else
+-        msg="Binding TCP '@default:$PORT' to 'localhost:$LOCALPORT'..."
+-    fi
+-    echo "$msg"
++    [[ -z "$DOMAIN" ]] && DOMAIN="@default"
++    echo "Binding TCP '$DOMAIN:$PORT' to 'localhost:$LOCALPORT'..."
+     su=""
+     if test "$LOCALPORT" -le 1023; then
+         su="sudo"
+     fi
+-    ${su} socat TCP-LISTEN:"$LOCALPORT",reuseaddr,fork EXEC:"qrexec-client-vm \'$DOMAIN\' qubes.ConnectTCP+$PORT" &
++    ${su} socat TCP-LISTEN:"$LOCALPORT",bind=127.0.0.1,reuseaddr,fork EXEC:"qrexec-client-vm \'$DOMAIN\' qubes.ConnectTCP+$PORT" &
+ else
+     echo "Invalid port provided"
+     print_usage

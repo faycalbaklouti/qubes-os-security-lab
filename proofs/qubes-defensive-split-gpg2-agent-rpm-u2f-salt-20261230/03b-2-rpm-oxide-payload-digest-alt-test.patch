@@ -1,0 +1,75 @@
+From 98075a1da96dd009e7215962796d8f386fa7f4f0 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 04:56:29 +0000
+Subject: [PATCH] tests: check the alternative payload digest checks
+
+Build a main header with a SHA-256 payload digest and an alternative
+digest of a wrong length, and check that it is rejected. Do the same
+for an alternative digest without a payload digest or without a
+payload digest algorithm.
+
+diff --git a/rpm-writer/tests/payload_digest_alt.rs b/rpm-writer/tests/payload_digest_alt.rs
+new file mode 100644
+index 0000000..e6cc39d
+--- /dev/null
++++ b/rpm-writer/tests/payload_digest_alt.rs
+@@ -0,0 +1,59 @@
++extern crate rpm_crypto;
++extern crate rpm_parser;
++extern crate rpm_writer;
++use rpm_writer::{HeaderBuilder, HeaderEntry, HeaderKind};
++use std::ffi::CStr;
++
++fn load(with_digest: bool, with_algorithm: bool, alt_digest: &CStr) -> std::io::Result<()> {
++    let sha256_bytes = [&[b'a'; 64][..], b"\0"].concat();
++    let sha256_digest = CStr::from_bytes_with_nul(&sha256_bytes).unwrap();
++    let digests = [sha256_digest];
++    let alt_digests = [alt_digest];
++    let mut builder = HeaderBuilder::new(HeaderKind::Main);
++    let name = CStr::from_bytes_with_nul(b"fake_name\0").unwrap();
++    let version = CStr::from_bytes_with_nul(b"fake_version\0").unwrap();
++    let release = CStr::from_bytes_with_nul(b"fake_release\0").unwrap();
++    let os = CStr::from_bytes_with_nul(b"fake_os\0").unwrap();
++    let arch = CStr::from_bytes_with_nul(b"fake_arch\0").unwrap();
++    builder.push(1000, HeaderEntry::String(name));
++    builder.push(1001, HeaderEntry::String(version));
++    builder.push(1002, HeaderEntry::String(release));
++    builder.push(1021, HeaderEntry::String(os));
++    builder.push(1022, HeaderEntry::String(arch));
++    if with_digest {
++        builder.push(5092, HeaderEntry::StringArray(&digests));
++    }
++    if with_algorithm {
++        builder.push(5093, HeaderEntry::U32(&[8]));
++    }
++    builder.push(5097, HeaderEntry::StringArray(&alt_digests));
++    let mut v = vec![];
++    builder.emit(&mut v).unwrap();
++    rpm_parser::load_immutable(&mut &v[..], rpm_crypto::init(None)).map(drop)
++}
++
++#[test]
++fn alternative_payload_digest_length_checked() {
++    let valid_bytes = [&[b'b'; 64][..], b"\0"].concat();
++    let valid = CStr::from_bytes_with_nul(&valid_bytes).unwrap();
++    load(true, true, valid).unwrap();
++    let short = CStr::from_bytes_with_nul(b"bbbb\0").unwrap();
++    assert_eq!(
++        load(true, true, short).unwrap_err().to_string(),
++        "wrong alternative payload digest length"
++    );
++}
++
++#[test]
++fn alternative_payload_digest_needs_digest_and_algorithm() {
++    let valid_bytes = [&[b'b'; 64][..], b"\0"].concat();
++    let valid = CStr::from_bytes_with_nul(&valid_bytes).unwrap();
++    for (with_digest, with_algorithm) in [(false, false), (true, false)] {
++        assert_eq!(
++            load(with_digest, with_algorithm, valid)
++                .unwrap_err()
++                .to_string(),
++            "alternative payload digest without payload digest"
++        );
++    }
++}

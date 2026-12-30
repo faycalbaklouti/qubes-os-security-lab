@@ -1,0 +1,98 @@
+From 4e916b3dd2bd5c8cd5514d0d82ac4150373d9e8b Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 04:45:57 +0000
+Subject: [PATCH] tests: check the socat arguments of qvm-connect-tcp
+
+Run qvm-connect-tcp with a stub socat and check the listen address and
+the target, also when the VM name is left out.
+
+diff --git a/qubesagent/test_qvm_connect_tcp.py b/qubesagent/test_qvm_connect_tcp.py
+new file mode 100644
+index 0000000..4e6021b
+--- /dev/null
++++ b/qubesagent/test_qvm_connect_tcp.py
+@@ -0,0 +1,72 @@
++#!/usr/bin/env python3
++# The Qubes OS Project, https://www.qubes-os.org/
++#
++# This program is free software; you can redistribute it and/or
++# modify it under the terms of the GNU General Public License
++# as published by the Free Software Foundation; either version 2
++# of the License, or (at your option) any later version.
++#
++# This program is distributed in the hope that it will be useful,
++# but WITHOUT ANY WARRANTY; without even the implied warranty of
++# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++# GNU General Public License for more details.
++#
++# You should have received a copy of the GNU General Public License
++# along with this program; if not, write to the Free Software
++# Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
++"""Test the socat command line built by network/qvm-connect-tcp."""
++
++import os
++import subprocess
++import tempfile
++import unittest
++
++SCRIPT_PATH = os.path.join(
++    os.path.dirname(__file__), '../network/qvm-connect-tcp')
++
++
++@unittest.skipUnless(
++    os.path.exists(SCRIPT_PATH), 'network/qvm-connect-tcp script not found')
++class TC_QvmConnectTcp(unittest.TestCase):
++    def run_script(self, argument):
++        """Run the script with a stub socat, return its arguments"""
++        with tempfile.TemporaryDirectory() as tmpdir:
++            stub = os.path.join(tmpdir, 'socat')
++            with open(stub, 'w', encoding='utf-8') as f:
++                f.write('#!/bin/sh\nprintf "%s\\n" "$@" > "/dev/fd/$OUT_FD"\n')
++            os.chmod(stub, 0o755)
++            read_end, write_end = os.pipe()
++            env = dict(os.environ, PATH=tmpdir + ':' + os.environ['PATH'],
++                       OUT_FD=str(write_end))
++            result = subprocess.run(
++                [SCRIPT_PATH, argument], env=env, pass_fds=[write_end],
++                stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=False)
++            os.close(write_end)
++            # socat runs in background, EOF means that it has finished
++            with os.fdopen(read_end, encoding='utf-8') as pipe:
++                socat_args = pipe.read().splitlines()
++        return result, socat_args
++
++    def test_000_listen_on_localhost(self):
++        result, socat_args = self.run_script('8080:work:80')
++        self.assertEqual(result.returncode, 0, result.stderr)
++        self.assertEqual(
++            result.stdout, b"Binding TCP 'work:80' to 'localhost:8080'...\n")
++        self.assertEqual(
++            socat_args,
++            ['TCP-LISTEN:8080,bind=127.0.0.1,reuseaddr,fork',
++             "EXEC:qrexec-client-vm \\'work\\' qubes.ConnectTCP+80"])
++
++    def test_001_default_target(self):
++        result, socat_args = self.run_script('8080::80')
++        self.assertEqual(result.returncode, 0, result.stderr)
++        self.assertEqual(
++            result.stdout,
++            b"Binding TCP '@default:80' to 'localhost:8080'...\n")
++        self.assertEqual(
++            socat_args[1],
++            "EXEC:qrexec-client-vm \\'@default\\' qubes.ConnectTCP+80")
++
++
++if __name__ == '__main__':
++    unittest.main()
+diff --git a/rpm_spec/core-agent.spec.in b/rpm_spec/core-agent.spec.in
+index 4f74671..fb7ca9a 100644
+--- a/rpm_spec/core-agent.spec.in
++++ b/rpm_spec/core-agent.spec.in
+@@ -1102,6 +1102,7 @@ rm -f %{name}-%{version}
+ %{python3_sitelib}/qubesagent/xdg.py*
+ %{python3_sitelib}/qubesagent/test_getimgrgba_frames.py*
+ %{python3_sitelib}/qubesagent/test_setup_ip.py*
++%{python3_sitelib}/qubesagent/test_qvm_connect_tcp.py*
+ %{python3_sitelib}/qubesagent/test_xdg.py*
+ %{python3_sitelib}/qubesagent/test_tools.py*
+ %{python3_sitelib}/qubesagent/test_getimgrgba.py*

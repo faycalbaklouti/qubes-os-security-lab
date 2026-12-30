@@ -1,0 +1,67 @@
+From 72dfaeec8f9f9ce641a04f2a1f5da31424990c59 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 04:51:27 +0000
+Subject: [PATCH] tar2qfile: fix restore of V7 files and filter matching
+
+Three bugs in how tar2qfile selects what to send during restore:
+
+- An old-format regular file (typeflag NUL) was skipped. Handle it as
+  a regular file.
+- A filter matched any name that starts with it, so "vm1" also matched
+  "vm10/...". The first non-matching file after that made tar2qfile stop
+  reading, because all filters had matched, and the requested files
+  after it were never sent. Match whole path components only.
+- The size field of a directory, link or device header was used to skip
+  data that is not in the archive, which swallowed the next headers.
+  Ignore the size of types that carry no data.
+
+diff --git a/qubes-rpc/tar2qfile.c b/qubes-rpc/tar2qfile.c
+index 2c95b64..37f60ee 100644
+--- a/qubes-rpc/tar2qfile.c
++++ b/qubes-rpc/tar2qfile.c
+@@ -535,6 +535,19 @@ ustar_rd (int fd, struct file_header * untrusted_hdr, char *buf, struct stat * s
+   */
+ 
+ 
++  /* these types are not followed by file data, whatever the size says */
++  switch (hd->typeflag)
++    {
++    case FIFOTYPE:
++    case DIRTYPE:
++    case BLKTYPE:
++    case CHRTYPE:
++    case SYMTYPE:
++    case LNKTYPE:
++      untrusted_hdr->filelen = 0;
++      break;
++    }
++
+   /*
+    * set the mode and PAX type according to the typeflag in the header
+    */
+@@ -655,10 +668,6 @@ ustar_rd (int fd, struct file_header * untrusted_hdr, char *buf, struct stat * s
+ #endif
+ 	break;
+     case AREGTYPE:
+-#ifdef DEBUG
+-	fprintf(stderr,"File is AREGTYPE\n");
+-#endif
+-	break;
+     case REGTYPE:
+ #ifdef DEBUG
+ 	fprintf(stderr,"File is REGTYPE of size %ld\n",sb->st_size);
+@@ -671,7 +680,13 @@ ustar_rd (int fd, struct file_header * untrusted_hdr, char *buf, struct stat * s
+ #ifdef DEBUG
+ 		fprintf(stderr, "Comparing with filter %s\n", filters->filters[i]);
+ #endif
+-		if (strncmp(untrusted_namebuf, filters->filters[i], strlen(filters->filters[i])) == 0) {
++		size_t filter_len = strlen(filters->filters[i]);
++		// match whole path components, so "vm1" doesn't match "vm10/..."
++		if (strncmp(untrusted_namebuf, filters->filters[i], filter_len) == 0 &&
++				(filter_len == 0 ||
++				 filters->filters[i][filter_len - 1] == '/' ||
++				 untrusted_namebuf[filter_len] == '/' ||
++				 untrusted_namebuf[filter_len] == '\0')) {
+ #ifdef DEBUG
+ 			fprintf(stderr, "Match (%d)\n", filters->filters_matches[i]);
+ #endif

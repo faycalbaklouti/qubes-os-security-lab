@@ -1,0 +1,32 @@
+From a1e6ae7ee29aeae9c80cb045f3728b1cfc9c6bb9 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 04:56:29 +0000
+Subject: [PATCH] Check the length of the alternative payload digest
+
+RPMTAG_PAYLOADDIGESTALT (5097) is checked to be hex, but unlike
+RPMTAG_PAYLOADDIGEST its length was not. It is computed with the same
+algorithm, so require the same length. Reject the tag when
+RPMTAG_PAYLOADDIGEST or RPMTAG_PAYLOADDIGESTALGO is missing, because
+the length cannot be checked then.
+
+diff --git a/rpm-parser/src/header/immutable.rs b/rpm-parser/src/header/immutable.rs
+index 3e33554..84e6e93 100644
+--- a/rpm-parser/src/header/immutable.rs
++++ b/rpm-parser/src/header/immutable.rs
+@@ -162,6 +162,16 @@ pub fn load_immutable(r: &mut dyn Read, token: InitToken) -> Result<ImmutableHea
+                     if tag == 5092 {
+                         assert!(payload_digest.is_none(), "duplicate tags rejected earlier");
+                         payload_digest = Some(body.to_owned())
++                    } else {
++                        // Tag 5097 sorts after 5092 and 5093, and uses the same algorithm.
++                        match payload_digest {
++                            Some(ref digest) if payload_digest_algorithm.is_some() => {
++                                if body.len() != digest.len() {
++                                    bad_data!("wrong alternative payload digest length")
++                                }
++                            }
++                            _ => bad_data!("alternative payload digest without payload digest"),
++                        }
+                     }
+                 }
+                 // package name

@@ -1,0 +1,188 @@
+From b1d303291514c8bbb95e1a39ae899dd940abf4f8 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 06:58:12 +0000
+Subject: [PATCH] tests: add unit tests for the qvm module and state
+
+Run the module and the state with stubs for Salt and qubesadmin and
+check detaching a device, the default action of qvm.service, duplicate
+service names and template_installed.
+
+diff --git a/unit-tests/test_ext_qvm.py b/unit-tests/test_ext_qvm.py
+new file mode 100644
+index 0000000..af9b349
+--- /dev/null
++++ b/unit-tests/test_ext_qvm.py
+@@ -0,0 +1,173 @@
++#!/usr/bin/env python3
++# The Qubes OS Project, https://www.qubes-os.org/
++#
++# This program is free software; you can redistribute it and/or
++# modify it under the terms of the GNU General Public License
++# as published by the Free Software Foundation; either version 2
++# of the License, or (at your option) any later version.
++#
++# This program is distributed in the hope that it will be useful,
++# but WITHOUT ANY WARRANTY; without even the implied warranty of
++# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++# GNU General Public License for more details.
++#
++# You should have received a copy of the GNU General Public License
++# along with this program; if not, write to the Free Software
++# Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
++"""Run with: python3 -m unittest discover -s unit-tests
++
++Salt, qubesadmin and the helper modules of qubes-mgmt-salt-base are replaced
++by stubs, so no Qubes OS system is needed.
++"""
++
++import argparse
++import importlib.util
++import os
++import sys
++import unittest
++from types import SimpleNamespace
++from unittest import mock
++
++ROOT = os.path.join(os.path.dirname(__file__), '..')
++
++
++class CommandExecutionError(Exception):
++    pass
++
++
++class Status(argparse.Namespace):
++    """Stub of qubes_utils.Status, which is a Namespace and not a dict"""
++
++    def __init__(self, retcode=0, **kwargs):
++        super().__init__(retcode=retcode, **kwargs)
++
++    def passed(self):
++        return self.retcode == 0
++
++
++class DeviceAssignment:
++    """Stub with the signatures of qubesadmin.device_protocol"""
++
++    def __init__(self, device, frontend_domain=None, options=None,
++                 mode='manual'):
++        self.device = device
++
++    @classmethod
++    def new(cls, backend_domain, port_id, devclass, device_id=None, *,
++            frontend_domain=None, options=None, mode='manual'):
++        return cls((backend_domain, port_id, devclass))
++
++
++qubesadmin = mock.MagicMock()
++qubesadmin.device_protocol = SimpleNamespace(DeviceAssignment=DeviceAssignment)
++
++STUBS = {
++    'salt': mock.MagicMock(),
++    'salt.exceptions': SimpleNamespace(
++        SaltInvocationError=ValueError,
++        CommandExecutionError=CommandExecutionError),
++    'salt.output': mock.MagicMock(),
++    'salt.utils.datastructures': SimpleNamespace(OrderedDict=dict),
++    'module_utils': SimpleNamespace(ModuleBase=object, Status=Status),
++    'qubes_utils': SimpleNamespace(Status=Status),
++    'nulltype': SimpleNamespace(Null=None),
++    'qubesadmin': qubesadmin,
++    'qubesadmin.exc': qubesadmin.exc,
++    'qubesadmin.device_protocol': qubesadmin.device_protocol,
++    'qubesadmin.firewall': qubesadmin.firewall,
++    'qubesadmin.vm': qubesadmin.vm,
++}
++
++
++def load(name, directory):
++    with mock.patch.dict(sys.modules, STUBS):
++        spec = importlib.util.spec_from_file_location(
++            name, os.path.join(ROOT, directory, name + '.py'))
++        module = importlib.util.module_from_spec(spec)
++        module.__opts__ = {'test': False}
++        module.__salt__ = {}
++        spec.loader.exec_module(module)
++    return module
++
++
++class FakeQvm:
++    """Stands for _QVMBase: parse_args() returns what the test prepared"""
++
++    instances = []
++
++    def __init__(self, _name, **kwargs):
++        self.kwargs = kwargs
++        self.parser = mock.Mock()
++        self.saved = []
++        pci = mock.Mock()
++        pci.get_assigned_devices.return_value = []
++        self.vm = SimpleNamespace(
++            features={}, devices={'pci': pci},
++            app=SimpleNamespace(domains={'dom0': 'dom0'}))
++        self.instances.append(self)
++
++    def parse_args(self, _vmname, *_varargs, **kwargs):
++        return SimpleNamespace(
++            vm=self.vm, list=None, attach=[], detach=[kwargs.get('detach')],
++            enable=kwargs.get('enable', []), disable=[],
++            default=kwargs.get('default', []))
++
++    def save_status(self, **kwargs):
++        self.saved.append(kwargs)
++        return SimpleNamespace(changes={})
++
++    def status(self):
++        return self.saved
++
++
++class TC_Module(unittest.TestCase):
++    def setUp(self):
++        self.module = load('ext_module_qvm', '_modules')
++        FakeQvm.instances.clear()
++        patcher = mock.patch.object(self.module, '_QVMBase', FakeQvm)
++        patcher.start()
++        self.addCleanup(patcher.stop)
++
++    def test_000_detach_device(self):
++        self.module.devices(
++            'work', detach=[{'pci:dom0:00_1c.0': []}])
++        unassign = FakeQvm.instances[0].vm.devices['pci'].unassign
++        unassign.assert_called_once()
++        self.assertEqual(unassign.call_args.args[0].device,
++                         ('dom0', '00_1c.0', 'pci'))
++
++    def test_001_default_service_from_command_line(self):
++        self.module.service('work', 'default', 'a')
++        self.assertEqual(FakeQvm.instances[0].kwargs['default'], ['a'])
++
++    def test_002_duplicate_service_names(self):
++        self.module.service('work', enable=['a', 'a', 'b', 'b'])
++        qvm = FakeQvm.instances[0]
++        self.assertEqual(qvm.vm.features, {'service.a': '1', 'service.b': '1'})
++        self.assertEqual(len(qvm.saved), 2)
++
++
++class TC_State(unittest.TestCase):
++    def setUp(self):
++        self.state = load('ext_state_qvm', '_states')
++        self.salt = self.state.__salt__
++
++    def test_000_template_installed(self):
++        self.salt['qvm.check'] = lambda name, flags: Status(retcode=1)
++        self.salt['qvm.template_install'] = lambda *_a, **_kw: {'info': 'x'}
++        self.salt['qvm.template_info'] = lambda name: {
++            'name': name, 'version': '4.3'}
++        ret = self.state.template_installed('fedora', fromrepo=None, pool=None)
++        self.assertTrue(ret['result'])
++        self.assertEqual(ret['comment'], 'Template fedora version 4.3 installed')
++
++    def test_001_template_missing_after_install(self):
++        self.salt['qvm.check'] = lambda name, flags: Status(retcode=1)
++        self.salt['qvm.template_install'] = lambda *_a, **_kw: {'info': 'x'}
++        self.salt['qvm.template_info'] = lambda name: {}
++        ret = self.state.template_installed('fedora', fromrepo=None, pool=None)
++        self.assertIn('is missing', ret['comment'])
++
++
++if __name__ == '__main__':
++    unittest.main()

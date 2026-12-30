@@ -1,0 +1,101 @@
+From a052734d45210f1a34037cc663b9c3d162e6b0a5 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 07:25:00 +0000
+Subject: [PATCH] Fix CBOR responses and multi-key assertions
+
+Three bugs in the CTAP2 path of the client proxy:
+
+- Responses to CTAPHID_CBOR were sent with the CTAPHID_MSG command, so
+  a client that checks that the response command matches the request
+  command rejected every CTAP2 response. Use the command of the
+  request.
+- With that change an ApduError raised for a CTAPHID_CBOR request would
+  put a two byte ISO 7816-4 status word into a CTAP2 response. Send a
+  single CTAP2 error byte instead: OPERATION_DENIED when the request
+  was not allowed, OTHER for the rest. CTAPHID_MSG keeps the status
+  word.
+- handle_fido2_get_assertion() returned the answer for the first
+  credential of the allow list without checking its status. When the
+  key that is plugged in is not the first one, the answer is
+  CTAP2_ERR_NO_CREDENTIALS, and the remaining credentials were never
+  tried. Go on to the next credential only after a qrexec failure or
+  NO_CREDENTIALS. Return a success, or any other CTAP2 error such as
+  PIN_REQUIRED, at once, so a later credential cannot replace it or
+  use up PIN retries. When every credential failed, return the last
+  failed answer.
+
+diff --git a/qubesctap/client/hidemu.py b/qubesctap/client/hidemu.py
+index 5271066..913e8a8 100644
+--- a/qubesctap/client/hidemu.py
++++ b/qubesctap/client/hidemu.py
+@@ -305,6 +305,7 @@ class CTAPHIDDevice(uhid.UHIDDevice):
+     async def _handle_ctaphid_request(self, cid, untrusted_cmd, ctaphid, protocol):
+         self.log.getChild('ctaphid').debug(
+             'handle_ctaphid_%s(cid=%#08x, data=...)', ctaphid, cid)
++        response_cmd = CTAPHID[ctaphid.upper()]
+         try:
+             request = RequestWrapper.from_bytes(untrusted_cmd)
+             request.raise_error(protocol=protocol)
+@@ -312,14 +313,22 @@ class CTAPHIDDevice(uhid.UHIDDevice):
+                 'handle_ctaphid_%s(cid=%#08x) %s=%r',
+                 ctaphid, cid, ctaphid, request.data)
+             handle = getattr(self, f'handle_{protocol}_' + request.name)
+-            await self.write_ctaphid_response(cid, CTAPHID.MSG,
++            await self.write_ctaphid_response(cid, response_cmd,
+                                               bytes(await handle(request)))
+         except ApduError as err:
+             self.log.getChild('ctaphid').info(
+                 'handle_ctaphid_%s(cid=%#08x) err=%r',
+                 ctaphid, cid, err, exc_info=True)
+-            await self.write_ctaphid_response(
+-                cid, CTAPHID.MSG, int_to_bytes(err.code))
++            if response_cmd == CTAPHID.CBOR:
++                # CTAP2 reports an error as one status byte, not as an
++                # ISO 7816-4 status word
++                ctap_error = (CtapError.ERR.OPERATION_DENIED
++                              if err.code == APDU.USE_NOT_SATISFIED
++                              else CtapError.ERR.OTHER)
++                response = bytes((ctap_error,))
++            else:
++                response = int_to_bytes(err.code)
++            await self.write_ctaphid_response(cid, response_cmd, response)
+ 
+     # 11.2.9.1.1 MSG
+     async def handle_ctaphid_msg(self, cid, untrusted_cmd):
+diff --git a/qubesctap/client/qctap_proxy.py b/qubesctap/client/qctap_proxy.py
+index a2bfd0f..3eba9be 100644
+--- a/qubesctap/client/qctap_proxy.py
++++ b/qubesctap/client/qctap_proxy.py
+@@ -31,6 +31,7 @@ import platform
+ from types import FrameType
+ from typing import Optional, Callable
+ 
++from fido2.ctap import CtapError
+ from fido2.ctap1 import APDU, ApduError, RegistrationData, SignatureData
+ from fido2.ctap2 import AssertionResponse, AttestationResponse
+ from fido2.ctap2.pin import ClientPin
+@@ -164,16 +165,22 @@ class CTAPHIDQrexecDevice(hidemu.CTAPHIDDevice):
+     async def handle_fido2_get_assertion(self, cbor):
+         self.log.getChild('ctap').debug('handle_fido2_get_assertion()')
+         self.log.getChild('ctap').debug('%s', str(list(cbor.qrexec_args)))
++        result = CborResponseWrapper(None)
+         for qrexec_arg in cbor.qrexec_args:
+             # pylint: disable=broad-except
+             try:
+                 response = await self.qrexec_transaction(
+                     cbor, rpcname=f'u2f.Authenticate+{qrexec_arg}')
+-                return CborResponseWrapper.from_bytes(
++                wrapped = CborResponseWrapper.from_bytes(
+                     response, expected_type=AssertionResponse)
++                if wrapped.is_ok or not (
++                        isinstance(wrapped.data, CtapError)
++                        and wrapped.data.code == CtapError.ERR.NO_CREDENTIALS):
++                    return wrapped
++                result = wrapped
+             except Exception as err:
+                 self.log.getChild('ctap').error('%s', str(err))
+-        return CborResponseWrapper(None)
++        return result
+ 
+ 
+     async def handle_u2f_register(self, apdu):

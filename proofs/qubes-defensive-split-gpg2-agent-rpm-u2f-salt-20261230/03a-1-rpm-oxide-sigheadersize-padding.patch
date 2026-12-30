@@ -1,0 +1,45 @@
+From 6dd642e3abe15b119e3188d3ae0d57a2fcf9e404 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 04:56:29 +0000
+Subject: [PATCH] rpmgetsigheadersize: include header padding, return errors
+
+The signature header is padded to a multiple of 8 bytes, but the
+reported size did not include the padding. For a header with 4244 bytes
+of data it was 4404 instead of 4408, which points into the padding and
+not at the start of the main header.
+
+Return errors from main() instead of panicking on a file that cannot
+be read or parsed.
+
+diff --git a/rpm-parser/bin/rpmgetsigheadersize.rs b/rpm-parser/bin/rpmgetsigheadersize.rs
+index 03ac9ef..18c8c54 100644
+--- a/rpm-parser/bin/rpmgetsigheadersize.rs
++++ b/rpm-parser/bin/rpmgetsigheadersize.rs
+@@ -1,19 +1,20 @@
+ use rpm_parser;
+ 
+-fn main() {
++fn main() -> std::io::Result<()> {
+     let mut args = std::env::args_os();
+     if args.next().is_none() {
+         panic!("argv[0] is NULL");
+     };
+     for i in args {
+-        let mut s = std::fs::File::open(i).expect("cannot open input file");
+-        rpm_parser::read_lead(&mut s).expect("bad input file");
+-        let (index_size, data_size) = rpm_parser::read_header_magic(&mut s).unwrap();
++        let mut s = std::fs::File::open(i)?;
++        rpm_parser::read_lead(&mut s)?;
++        let (index_size, data_size) = rpm_parser::read_header_magic(&mut s)?;
++        // The signature header is padded to a multiple of 8 bytes.
++        let size = (16 * (u64::from(index_size) + 1) + u64::from(data_size) + 7) & !7;
+         println!(
+             "Signature header index size is {}, data size is {}, offset is 96, size is {}",
+-            index_size,
+-            data_size,
+-            16 * (index_size + 1) + data_size
++            index_size, data_size, size
+         );
+     }
++    Ok(())
+ }

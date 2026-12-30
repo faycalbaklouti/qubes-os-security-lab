@@ -1,0 +1,90 @@
+From 92d6e8ed14f2de4429fde658dd69adcfa5fcab3b Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 05:20:17 +0000
+Subject: [PATCH] qvm.service: fix the default action and duplicate names
+
+"qubesctl qvm.service <vm> default <service>" was ignored, because the
+action was spelled "defualt" in the check of the command line.
+
+Removing duplicate service names removed items from the list while
+iterating over it, which skipped the item after each removed one. Do
+it in one helper that builds the new lists. The same code for feature
+and tag names uses the helper too.
+
+diff --git a/_modules/ext_module_qvm.py b/_modules/ext_module_qvm.py
+index 1b4a814..1d4299d 100644
+--- a/_modules/ext_module_qvm.py
++++ b/_modules/ext_module_qvm.py
+@@ -85,6 +85,18 @@ def _vm():
+     return vm
+ 
+ 
++def _remove_duplicates(*actions):
++    """
++    Remove values that are listed more than once from the lists in place,
++    keeping the first one.
++    """
++    seen = set()
++    for action in actions:
++        unique = [value for value in dict.fromkeys(action) if value not in seen]
++        seen.update(unique)
++        action[:] = unique
++
++
+ # pylint: disable=R0903
+ class _Namespace(argparse.Namespace):
+     """
+@@ -1261,7 +1273,7 @@ def service(vmname, *varargs, **kwargs):
+               - service6
+     """
+     # Also allow CLI qubesctl qvm.service <vm_name> (enable|disable|default) service [service...]
+-    if varargs and varargs[0] in ['enable', 'disable', 'defualt']:
++    if varargs and varargs[0] in ['enable', 'disable', 'default']:
+         services = []
+         for service in varargs[1:]:
+             services.append(service)
+@@ -1339,13 +1351,7 @@ def service(vmname, *varargs, **kwargs):
+         return qvm.status()
+ 
+     # Remove duplicate service names; keeping order listed
+-    seen = set()
+-    for action in [args.default, args.disable, args.enable]:
+-        for value in action:
+-            if value not in seen:
+-                seen.add(value)
+-            else:
+-                action.remove(value)
++    _remove_duplicates(args.default, args.disable, args.enable)
+ 
+     changed = False
+     for action in ['enable', 'disable', 'default']:
+@@ -1561,13 +1567,7 @@ def features(vmname, *varargs, **kwargs):
+         return qvm.status()
+ 
+     # Remove duplicate feature names; keeping order listed
+-    seen = set()
+-    for action in [args.default, args.disable, args.enable]:
+-        for value in action:
+-            if value not in seen:
+-                seen.add(value)
+-            else:
+-                action.remove(value)
++    _remove_duplicates(args.default, args.disable, args.enable)
+ 
+     changed = False
+     for action in ['enable', 'disable', 'default', 'set']:
+@@ -1709,13 +1709,7 @@ def tags(vmname, *varargs, **kwargs):
+         return qvm.status()
+ 
+     # Remove duplicate tag names; keeping order listed
+-    seen = set()
+-    for action in [args.do_del, args.do_add]:
+-        for value in action:
+-            if value not in seen:
+-                seen.add(value)
+-            else:
+-                action.remove(value)
++    _remove_duplicates(args.do_del, args.do_add)
+ 
+     if not __opts__['test']:
+         try:

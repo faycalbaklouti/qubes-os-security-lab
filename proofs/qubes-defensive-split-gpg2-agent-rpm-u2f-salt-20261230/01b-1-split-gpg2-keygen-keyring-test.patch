@@ -1,0 +1,48 @@
+From 7111e3a743f1142488b5b12a95be91889bc83578 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 04:40:21 +0000
+Subject: [PATCH] tests: check that allow_keygen keeps generated keys
+
+Load the configuration twice with allow_keygen enabled. Modify the
+source keyring directory in between, and check that a file created in
+the subkey keyring is still there.
+
+diff --git a/splitgpg2/test_server.py b/splitgpg2/test_server.py
+index 7893a9e..3455bc2 100644
+--- a/splitgpg2/test_server.py
++++ b/splitgpg2/test_server.py
+@@ -23,6 +23,7 @@ import os
+ import shutil
+ import subprocess
+ import tempfile
++import time
+ import unittest
+ import base64
+ import re
+@@ -689,6 +690,26 @@ class TC_Config(TestCase):
+         self.assertEqual(gpg_server.timer_delay['PKSIGN'], 300)
+         self.assertEqual(gpg_server.timer_delay['PKDECRYPT'], -1)
+ 
++    def test_005_keygen_keyring_kept(self) -> None:
++        config = configparser.ConfigParser()
++        config.read_string(
++            f"""
++            [DEFAULT]
++            gnupghome = {self.server_gpghome}
++            allow_keygen = yes
++            """)
++        gpg_server = GpgServer(mock.Mock(), mock.Mock(), 'testvm')
++        gpg_server.load_config(config['DEFAULT'])
++        generated_key = gpg_server.gnupghome + '/generated.key'
++        with open(generated_key, 'w', encoding='utf-8') as f:
++            f.write('client generated key')
++        # source keyring is modified after the subkey keyring was created
++        os.utime(self.server_gpghome,
++                 (time.time() + 10, time.time() + 10))
++        gpg_server = GpgServer(mock.Mock(), mock.Mock(), 'testvm')
++        gpg_server.load_config(config['DEFAULT'])
++        self.assertTrue(os.path.exists(generated_key))
++
+     def test_001_per_client_gpghome(self) -> None:
+         reader = mock.Mock()
+         writer = mock.Mock()

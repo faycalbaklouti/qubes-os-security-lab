@@ -1,0 +1,32 @@
+From fa272503b6176fae2f739f04a307b0ce6b8e88d3 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 04:43:52 +0000
+Subject: [PATCH] qubes.GetImageRGBA: convert only the first frame
+
+gm identify prints the size of every frame of a multi-frame image, but
+only the first one is read into the size line. gm convert, however,
+wrote all frames, so the output was longer than the announced size and
+the receiver closed the pipe early. Select frame 0 in both calls.
+
+diff --git a/qubes-rpc/qubes.GetImageRGBA b/qubes-rpc/qubes.GetImageRGBA
+index aa8b3aa..b6947f2 100755
+--- a/qubes-rpc/qubes.GetImageRGBA
++++ b/qubes-rpc/qubes.GetImageRGBA
+@@ -22,7 +22,7 @@ elif ! [ -r "${filename}" ]; then
+ fi
+ 
+ read -r w h m << EOF
+-$(gm identify -format '%w %h %m' "$filename")
++$(gm identify -format '%w %h %m' "${filename}[0]")
+ EOF
+ if [ "$m" = SVG ]; then
+     tmpfile2="$(mktemp /tmp/qimg-XXXXXXXX.png)"
+@@ -47,7 +47,7 @@ EOF
+     filename="$tmpfile2"
+ fi
+ echo "$w $h"
+-gm convert -depth 8 -size "${w}x${h}" "$filename" rgba:-
++gm convert -depth 8 -size "${w}x${h}" "${filename}[0]" rgba:-
+ 
+ if [ -n "${tmpfile}" ]; then
+     rm -f "${tmpfile}"

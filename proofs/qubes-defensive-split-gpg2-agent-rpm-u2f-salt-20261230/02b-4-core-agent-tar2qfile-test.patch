@@ -1,0 +1,203 @@
+From 80ea2e867db70e519c16f7689d50e471e40b522d Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 04:51:27 +0000
+Subject: [PATCH] tests: check which files tar2qfile sends
+
+Build small tar archives, run tar_file_processor() from tar2qfile.c
+with a stub of the qfile library under ASan and UBSan, and check the
+names of the files that are sent.
+
+diff --git a/qubes-rpc/test_tar2qfile.c b/qubes-rpc/test_tar2qfile.c
+new file mode 100644
+index 0000000..547448e
+--- /dev/null
++++ b/qubes-rpc/test_tar2qfile.c
+@@ -0,0 +1,126 @@
++/*
++ * Test for tar2qfile: build small tar archives and check which files
++ * tar_file_processor() sends. The qfile library is replaced by stubs.
++ */
++#define _GNU_SOURCE
++#include <assert.h>
++#include <stdarg.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++#include <unistd.h>
++
++#define main tar2qfile_main
++#include "tar2qfile.c"
++#undef main
++
++static char sent_files[256];
++
++void write_headers(const struct file_header *hdr, const char *filename)
++{
++	if (S_ISREG(hdr->mode))
++		strncat(sent_files, filename, sizeof(sent_files) - strlen(sent_files) - 2);
++	strcat(sent_files, S_ISREG(hdr->mode) ? " " : "");
++}
++
++int copy_file_with_crc(int outfd, int infd, long long size)
++{
++	(void)outfd;
++	return lseek(infd, size, SEEK_CUR) < 0 ? COPY_FILE_READ_ERROR : COPY_FILE_OK;
++}
++
++int read_all(int fd, void *buf, int size)
++{
++	return read(fd, buf, size) == size;
++}
++
++const char *copy_file_status_to_str(int status) { (void)status; return "error"; }
++void set_block(int fd) { (void)fd; }
++void set_nonblock(int fd) { (void)fd; }
++void wait_for_result(void) {}
++void notify_end_and_wait_for_result(void) {}
++void qfile_pack_init(void) {}
++void set_ignore_quota_error(int value) { (void)value; }
++
++void gui_fatal(const char *fmt, ...)
++{
++	va_list args;
++
++	va_start(args, fmt);
++	vfprintf(stderr, fmt, args);
++	va_end(args);
++	exit(2);
++}
++
++static void add_entry(int fd, const char *name, char typeflag, size_t size_field,
++		int with_data)
++{
++	char hdr[BLKMULT] = {0};
++	char data[BLKMULT] = {0};
++	unsigned int sum = 0;
++	int i;
++
++	snprintf(hdr, 100, "%s", name);
++	snprintf(hdr + 124, 12, "%011zo", size_field);
++	memset(hdr + 148, ' ', 8);
++	hdr[156] = typeflag;
++	memcpy(hdr + 257, "ustar\0" "00", 8);
++	for (i = 0; i < BLKMULT; i++)
++		sum += (unsigned char)hdr[i];
++	snprintf(hdr + 148, 7, "%06o", sum);
++	assert(write(fd, hdr, BLKMULT) == BLKMULT);
++	if (with_data)
++		assert(write(fd, data, BLKMULT) == BLKMULT);
++}
++
++static int failures;
++
++static void check(const char *test, int fd, char **filters, int count,
++		const char *expected)
++{
++	struct filters f = { .filters = filters, .filters_count = count,
++		.filters_matches = calloc(count + 1, sizeof(int)) };
++	char trailer[2 * BLKMULT] = {0};
++
++	assert(write(fd, trailer, sizeof(trailer)) == sizeof(trailer));
++	assert(lseek(fd, 0, SEEK_SET) == 0);
++	sent_files[0] = 0;
++	tar_file_processor(fd, &f);
++	printf("%s: %s (sent \"%s\")\n", strcmp(sent_files, expected) ? "FAIL" : "PASS",
++			test, sent_files);
++	failures += strcmp(sent_files, expected) != 0;
++	free(f.filters_matches);
++	close(fd);
++}
++
++static int new_archive(void)
++{
++	char path[] = "/tmp/test-tar2qfile-XXXXXX";
++	int fd = mkstemp(path);
++
++	assert(fd >= 0);
++	unlink(path);
++	return fd;
++}
++
++int main(void)
++{
++	char *vm1[] = { "vm1" };
++	int fd = new_archive();
++
++	add_entry(fd, "vm1/old-format", AREGTYPE, 3, 1);
++	check("V7 regular file", fd, NULL, 0, "vm1/old-format ");
++
++	fd = new_archive();
++	add_entry(fd, "vm10/other", REGTYPE, 3, 1);
++	add_entry(fd, "vm5/skipped", REGTYPE, 3, 1);
++	add_entry(fd, "vm1/wanted", REGTYPE, 3, 1);
++	check("filter matches whole components", fd, vm1, 1, "vm1/wanted ");
++
++	fd = new_archive();
++	add_entry(fd, "vm1/dir/", DIRTYPE, 1024, 0);
++	add_entry(fd, "vm1/dir/file", REGTYPE, 3, 1);
++	check("directory size is not skipped", fd, NULL, 0, "vm1/dir/file ");
++
++	return failures != 0;
++}
+diff --git a/qubesagent/test_tar2qfile.py b/qubesagent/test_tar2qfile.py
+new file mode 100644
+index 0000000..8b8b176
+--- /dev/null
++++ b/qubesagent/test_tar2qfile.py
+@@ -0,0 +1,44 @@
++#!/usr/bin/env python3
++# The Qubes OS Project, https://www.qubes-os.org/
++#
++# This program is free software; you can redistribute it and/or
++# modify it under the terms of the GNU General Public License
++# as published by the Free Software Foundation; either version 2
++# of the License, or (at your option) any later version.
++#
++# This program is distributed in the hope that it will be useful,
++# but WITHOUT ANY WARRANTY; without even the implied warranty of
++# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++# GNU General Public License for more details.
++#
++# You should have received a copy of the GNU General Public License
++# along with this program; if not, write to the Free Software
++# Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
++"""Build and run qubes-rpc/test_tar2qfile.c with ASan and UBSan."""
++
++import os
++import shutil
++import subprocess
++import tempfile
++import unittest
++
++RPC_DIR = os.path.join(os.path.dirname(__file__), '../qubes-rpc')
++
++
++@unittest.skipUnless(
++    os.path.exists(os.path.join(RPC_DIR, 'test_tar2qfile.c')),
++    'test_tar2qfile.c not found')
++@unittest.skipUnless(shutil.which('gcc'), 'gcc not installed')
++class TC_Tar2qfile(unittest.TestCase):
++    def test_000_tar_file_processor(self):
++        with tempfile.TemporaryDirectory() as tmpdir:
++            binary = os.path.join(tmpdir, 'test_tar2qfile')
++            subprocess.run(
++                ['gcc', '-Wall', '-Wextra', '-Werror', '-g',
++                 '-fsanitize=address,undefined', '-fno-sanitize-recover=all',
++                 '-I' + RPC_DIR,
++                 '-I' + os.environ.get('QUBES_RPC_INCLUDE', '/usr/include'),
++                 os.path.join(RPC_DIR, 'test_tar2qfile.c'), '-o', binary],
++                check=True)
++            result = subprocess.run([binary], capture_output=True, check=False)
++        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+diff --git a/rpm_spec/core-agent.spec.in b/rpm_spec/core-agent.spec.in
+index fb7ca9a..1318f7c 100644
+--- a/rpm_spec/core-agent.spec.in
++++ b/rpm_spec/core-agent.spec.in
+@@ -1103,6 +1103,7 @@ rm -f %{name}-%{version}
+ %{python3_sitelib}/qubesagent/test_getimgrgba_frames.py*
+ %{python3_sitelib}/qubesagent/test_setup_ip.py*
+ %{python3_sitelib}/qubesagent/test_qvm_connect_tcp.py*
++%{python3_sitelib}/qubesagent/test_tar2qfile.py*
+ %{python3_sitelib}/qubesagent/test_xdg.py*
+ %{python3_sitelib}/qubesagent/test_tools.py*
+ %{python3_sitelib}/qubesagent/test_getimgrgba.py*

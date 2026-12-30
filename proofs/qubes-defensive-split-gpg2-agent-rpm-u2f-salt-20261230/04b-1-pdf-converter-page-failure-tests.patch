@@ -1,0 +1,119 @@
+From c56a36a6ea875962950d715caff94b0dd594055a Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 05:01:17 +0000
+Subject: [PATCH] tests: cover page failures and repeated runs
+
+Check that a failing page leaves no task behind, that pdfinfo output
+in another encoding gives a page count, and that a second run() keeps
+the service argument.
+
+diff --git a/qubespdfconverter/tests/test_client.py b/qubespdfconverter/tests/test_client.py
+index 070414f..0dc2b19 100644
+--- a/qubespdfconverter/tests/test_client.py
++++ b/qubespdfconverter/tests/test_client.py
+@@ -355,6 +355,32 @@ class TC_ClientCancel(unittest.IsolatedAsyncioTestCase):
+ 
+         self.assertEqual(result, FFMPEG_MISSING_EXIT_CODE)
+ 
++    async def test_016_run_twice_keeps_service_argument(self):
++        loop = asyncio.get_running_loop()
++        params = {
++            "resolution": 300,
++            "files": [],
++            "archive": Path("/tmp/archive"),
++            "batch": 1,
++            "in_place": False,
++            "ocr_lang": None,
++        }
++
++        with mock.patch(
++            "qubespdfconverter.client.collect_jobs",
++            new=mock.AsyncMock(return_value=([], [], 0)),
++        ), mock.patch(
++            "qubespdfconverter.client.apply_ocr_default",
++            return_value=True,
++        ), mock.patch(
++            "qubespdfconverter.client.CLIENT_VM_CMD",
++            ["/usr/bin/qrexec-client-vm", "@dispvm", "qubes.PdfConvert"],
++        ) as client_vm_cmd, mock.patch.object(loop, "add_signal_handler"):
++            await run(params)
++            await run(params)
++
++        self.assertEqual(client_vm_cmd[-1], "qubes.PdfConvert+300")
++
+     def test_014_archive_from_other_filesystem(self):
+         with tempfile.TemporaryDirectory() as tmpdir:
+             source = Path(tmpdir, "test.pdf")
+diff --git a/qubespdfconverter/tests/test_server.py b/qubespdfconverter/tests/test_server.py
+new file mode 100644
+index 0000000..8c6876c
+--- /dev/null
++++ b/qubespdfconverter/tests/test_server.py
+@@ -0,0 +1,67 @@
++import asyncio
++import subprocess
++import unittest
++from pathlib import Path
++from unittest import mock
++
++from qubespdfconverter.server import BaseFile, PdfRenderer
++
++
++class FakeRep:
++    """Representation whose conversion never finishes or fails at once"""
++
++    def __init__(self, fail=False):
++        self.fail = fail
++
++    async def convert(self):
++        if self.fail:
++            raise subprocess.CalledProcessError(1, "gm")
++        await asyncio.Event().wait()
++
++
++class FakeRenderer:
++    def __init__(self, *pages):
++        self.pages = pages
++
++    def page_count(self):
++        return len(self.pages)
++
++    async def render_page(self, page, prefix):
++        if isinstance(self.pages[page - 1], Exception):
++            raise self.pages[page - 1]
++        return self.pages[page - 1]
++
++
++class TC_PdfRenderer(unittest.TestCase):
++    def test_000_page_count_with_non_utf8_metadata(self):
++        output = subprocess.CompletedProcess(
++            [], 0, stdout=b"Title: caf\xe9\nPages: 3\n"
++        )
++        with mock.patch("qubespdfconverter.server.subprocess.run",
++                        return_value=output):
++            self.assertEqual(PdfRenderer(Path("input")).page_count(), 3)
++
++
++class TC_BaseFileSanitize(unittest.IsolatedAsyncioTestCase):
++    async def sanitize_fails(self, *pages):
++        with mock.patch("qubespdfconverter.server.send"):
++            with self.assertRaises(subprocess.CalledProcessError):
++                await BaseFile(Path("/tmp/dir/input"),
++                               FakeRenderer(*pages)).sanitize()
++        self.assertEqual(
++            asyncio.all_tasks() - {asyncio.current_task()}, set())
++
++    async def test_000_render_fails_while_converting(self):
++        await self.sanitize_fails(
++            FakeRep(), subprocess.CalledProcessError(1, "pdftocairo"))
++
++    async def test_001_convert_fails_while_rendering(self):
++        await self.sanitize_fails(FakeRep(fail=True), FakeRep())
++
++    async def test_002_render_fails_with_queued_conversion(self):
++        async def stalled_consume(_self):
++            await asyncio.Event().wait()
++
++        with mock.patch.object(BaseFile, "_consume", stalled_consume):
++            await self.sanitize_fails(
++                FakeRep(), subprocess.CalledProcessError(1, "pdftocairo"))

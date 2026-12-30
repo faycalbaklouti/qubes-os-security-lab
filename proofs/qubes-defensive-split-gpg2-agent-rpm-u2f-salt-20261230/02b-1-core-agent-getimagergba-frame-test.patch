@@ -1,0 +1,76 @@
+From b0a12e726870a1f96ba6dee99b8b19b908d189e9 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 04:43:52 +0000
+Subject: [PATCH] tests: check qubes.GetImageRGBA output for multi-frame images
+
+Convert a two-frame GIF and check that the output is exactly one frame
+of the announced size.
+
+diff --git a/qubesagent/test_getimgrgba_frames.py b/qubesagent/test_getimgrgba_frames.py
+new file mode 100644
+index 0000000..64399d6
+--- /dev/null
++++ b/qubesagent/test_getimgrgba_frames.py
+@@ -0,0 +1,50 @@
++#!/usr/bin/env python3
++# The Qubes OS Project, https://www.qubes-os.org/
++#
++# This program is free software; you can redistribute it and/or
++# modify it under the terms of the GNU General Public License
++# as published by the Free Software Foundation; either version 2
++# of the License, or (at your option) any later version.
++#
++# This program is distributed in the hope that it will be useful,
++# but WITHOUT ANY WARRANTY; without even the implied warranty of
++# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++# GNU General Public License for more details.
++#
++# You should have received a copy of the GNU General Public License
++# along with this program; if not, write to the Free Software
++# Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
++"""Test that qubes.GetImageRGBA outputs only the first frame of an image."""
++
++import os
++import shutil
++import subprocess
++import tempfile
++import unittest
++
++SCRIPT_PATH = os.path.join(
++    os.path.dirname(__file__), '../qubes-rpc/qubes.GetImageRGBA')
++
++
++@unittest.skipUnless(
++    os.path.exists(SCRIPT_PATH), 'qubes.GetImageRGBA script not found')
++@unittest.skipUnless(shutil.which('gm'), 'GraphicsMagick not installed')
++class TC_GetImageRGBAFrames(unittest.TestCase):
++    def test_000_multi_frame_gif(self):
++        with tempfile.TemporaryDirectory() as tmpdir:
++            gif_path = os.path.join(tmpdir, 'two-frames.gif')
++            subprocess.run(
++                ['gm', 'convert', '-size', '200x100', 'xc:red',
++                 '-size', '200x100', 'xc:blue', gif_path],
++                check=True)
++            result = subprocess.run(
++                [SCRIPT_PATH], input=gif_path.encode() + b'\n',
++                capture_output=True, check=False)
++        header, _, pixels = result.stdout.partition(b'\n')
++        self.assertEqual(result.returncode, 0, result.stderr)
++        self.assertEqual(header, b'200 100')
++        self.assertEqual(len(pixels), 200 * 100 * 4)
++
++
++if __name__ == '__main__':
++    unittest.main()
+diff --git a/rpm_spec/core-agent.spec.in b/rpm_spec/core-agent.spec.in
+index 1da12f4..7859eab 100644
+--- a/rpm_spec/core-agent.spec.in
++++ b/rpm_spec/core-agent.spec.in
+@@ -1100,6 +1100,7 @@ rm -f %{name}-%{version}
+ %{python3_sitelib}/qubesagent/vmexec.py*
+ %{python3_sitelib}/qubesagent/test_vmexec.py*
+ %{python3_sitelib}/qubesagent/xdg.py*
++%{python3_sitelib}/qubesagent/test_getimgrgba_frames.py*
+ %{python3_sitelib}/qubesagent/test_xdg.py*
+ %{python3_sitelib}/qubesagent/test_tools.py*
+ %{python3_sitelib}/qubesagent/test_getimgrgba.py*

@@ -1,0 +1,109 @@
+From fce17e669b2a2a2917eb612569f3469c153780c8 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 04:45:57 +0000
+Subject: [PATCH] tests: check setup-ip with and without a secondary DNS server
+
+Run configure_network from setup-ip with stub commands and compare
+the resulting resolv.conf and the resolvectl arguments.
+
+diff --git a/qubesagent/test_setup_ip.py b/qubesagent/test_setup_ip.py
+new file mode 100644
+index 0000000..9d3208f
+--- /dev/null
++++ b/qubesagent/test_setup_ip.py
+@@ -0,0 +1,83 @@
++#!/usr/bin/env python3
++# The Qubes OS Project, https://www.qubes-os.org/
++#
++# This program is free software; you can redistribute it and/or
++# modify it under the terms of the GNU General Public License
++# as published by the Free Software Foundation; either version 2
++# of the License, or (at your option) any later version.
++#
++# This program is distributed in the hope that it will be useful,
++# but WITHOUT ANY WARRANTY; without even the implied warranty of
++# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++# GNU General Public License for more details.
++#
++# You should have received a copy of the GNU General Public License
++# along with this program; if not, write to the Free Software
++# Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
++"""Test DNS configuration done by network/setup-ip."""
++
++import os
++import re
++import subprocess
++import tempfile
++import unittest
++
++SCRIPT_PATH = os.path.join(
++    os.path.dirname(__file__), '../network/setup-ip')
++
++
++@unittest.skipUnless(
++    os.path.exists(SCRIPT_PATH), 'network/setup-ip script not found')
++class TC_SetupIpDns(unittest.TestCase):
++    def run_configure_network(self, secondary_dns):
++        with open(SCRIPT_PATH, encoding='utf-8') as script:
++            function = re.search(
++                r'^configure_network \(\) \{\n.*?^\}\n', script.read(),
++                re.DOTALL | re.MULTILINE).group(0)
++        with tempfile.TemporaryDirectory() as tmpdir:
++            resolv_conf = os.path.join(tmpdir, 'resolv.conf')
++            resolvectl = os.path.join(tmpdir, 'resolvectl')
++            with open(resolvectl, 'w', encoding='utf-8') as stub:
++                stub.write('#!/bin/sh\nfor arg; do [ -n "$arg" ] || exit 1; done\n'
++                           'echo "$@" > "$0.args"\n')
++            os.chmod(resolvectl, 0o755)
++            function = function.replace('/etc/resolv.conf', resolv_conf)
++            function = function.replace('/usr/bin/resolvectl', resolvectl)
++            function = function.replace('resolvectl dns', resolvectl + ' dns')
++            result = subprocess.run(
++                ['bash', '-c', 'set -ueo pipefail\n'
++                 'ip() { :; }\n'
++                 'qsvc() { return 1; }\n'
++                 'systemctl() { :; }\n'
++                 'is_protected_file() { return 1; }\n'
++                 'readonly netvm_mac=fe:ff:ff:ff:ff:ff\n'
++                 'add_link_route() { :; }\n'
++                 'add_default_route() { :; }\n'
++                 + function +
++                 'configure_network aa:bb eth0 10.137.0.5 "" 255.255.255.255 '
++                 '128 10.137.0.1 "" 10.139.1.1 "$1" false\n', 'bash',
++                 secondary_dns],
++                capture_output=True, check=False)
++            with open(resolv_conf, encoding='utf-8') as f:
++                resolv_content = f.read()
++            with open(resolvectl + '.args', encoding='utf-8') as f:
++                resolvectl_args = f.read().strip()
++        return result, resolv_content, resolvectl_args
++
++    def test_000_both_servers(self):
++        result, resolv_conf, resolvectl_args = self.run_configure_network(
++            '10.139.1.2')
++        self.assertEqual(result.returncode, 0, result.stderr)
++        self.assertEqual(
++            resolv_conf, 'nameserver 10.139.1.1\nnameserver 10.139.1.2\n')
++        self.assertEqual(resolvectl_args, 'dns eth0 10.139.1.1 10.139.1.2')
++
++    def test_001_no_secondary_dns(self):
++        result, resolv_conf, resolvectl_args = self.run_configure_network('')
++        self.assertEqual(result.returncode, 0, result.stderr)
++        self.assertEqual(resolv_conf, 'nameserver 10.139.1.1\n')
++        self.assertEqual(resolvectl_args, 'dns eth0 10.139.1.1')
++
++
++if __name__ == '__main__':
++    unittest.main()
+diff --git a/rpm_spec/core-agent.spec.in b/rpm_spec/core-agent.spec.in
+index 7859eab..4f74671 100644
+--- a/rpm_spec/core-agent.spec.in
++++ b/rpm_spec/core-agent.spec.in
+@@ -1101,6 +1101,7 @@ rm -f %{name}-%{version}
+ %{python3_sitelib}/qubesagent/test_vmexec.py*
+ %{python3_sitelib}/qubesagent/xdg.py*
+ %{python3_sitelib}/qubesagent/test_getimgrgba_frames.py*
++%{python3_sitelib}/qubesagent/test_setup_ip.py*
+ %{python3_sitelib}/qubesagent/test_xdg.py*
+ %{python3_sitelib}/qubesagent/test_tools.py*
+ %{python3_sitelib}/qubesagent/test_getimgrgba.py*

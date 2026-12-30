@@ -1,0 +1,56 @@
+From aae7ae7addc9292e286ddb5d5e8ae282ff7026b4 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 05:01:17 +0000
+Subject: [PATCH] server: clean up all tasks when a page fails
+
+When rendering or converting a page failed, sanitize() called
+cancel_task() on a queue entry instead of its task, which raised
+AttributeError. The task that consumes the queue was never cancelled,
+and neither was a conversion that _publish() had started while it was
+waiting for the queue.
+
+Cancel the consumer, cancel the task of each queued entry, and cancel
+a conversion that was started when _publish() is cancelled while it is
+waiting.
+
+Also decode the pdfinfo output leniently. A PDF with a title in
+another encoding than UTF-8 failed with UnicodeDecodeError, although
+only the page count is used.
+
+diff --git a/qubespdfconverter/server.py b/qubespdfconverter/server.py
+index addea4f..f1053b1 100644
+--- a/qubespdfconverter/server.py
++++ b/qubespdfconverter/server.py
+@@ -142,7 +142,7 @@ class PdfRenderer:
+         output = subprocess.run(cmd, capture_output=True, check=True)
+         pages = 0
+ 
+-        for line in output.stdout.decode().splitlines():
++        for line in output.stdout.decode(errors="replace").splitlines():
+             if "Pages:" in line:
+                 pages = int(line.split(":")[1])
+ 
+@@ -471,10 +471,11 @@ class BaseFile:
+             await asyncio.gather(publish_task, consume_task)
+         except subprocess.CalledProcessError:
+             await cancel_task(publish_task)
++            await cancel_task(consume_task)
+ 
+             while not self.batch.empty():
+                 convert_task = await self.batch.get()
+-                await cancel_task(convert_task)
++                await cancel_task(convert_task.task)
+                 self.batch.task_done()
+ 
+             raise
+@@ -491,9 +492,9 @@ class BaseFile:
+             )
+             task = asyncio.create_task(rep.convert())
+             batch_e = BatchEntry(task, rep)
+-            await self.batch.join()
+ 
+             try:
++                await self.batch.join()
+                 await self.batch.put(batch_e)
+             except asyncio.CancelledError:
+                 await cancel_task(task)

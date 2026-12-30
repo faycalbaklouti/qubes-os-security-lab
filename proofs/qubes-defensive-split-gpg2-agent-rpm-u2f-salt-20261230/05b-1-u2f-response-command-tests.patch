@@ -1,0 +1,104 @@
+From 4b192324ae2fc3e5bd7efe7572e3cd2f62fc4c9d Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 07:25:29 +0000
+Subject: [PATCH] tests: check CTAPHID responses, errors and assertions
+
+The response to CTAPHID_MSG uses CTAPHID_MSG and the response to
+CTAPHID_CBOR uses CTAPHID_CBOR. An ApduError becomes a status word for
+CTAPHID_MSG and a single CTAP2 error byte for CTAPHID_CBOR. The
+assertion handler skips a credential that the key does not know, stops
+at any other error, and returns the last error when no credential
+matches.
+
+diff --git a/qubesctap/tests/test_hidemu.py b/qubesctap/tests/test_hidemu.py
+index f4c62a2..d262485 100644
+--- a/qubesctap/tests/test_hidemu.py
++++ b/qubesctap/tests/test_hidemu.py
+@@ -28,6 +28,7 @@ from fido2.ctap import CtapError
+ 
+ from qubesctap.client import hidemu
+ from qubesctap import const
++from qubesctap.tests.conftest import get_request_bytes
+ 
+ 
+ def _mk_init_packet(cid: int, cmd: int, payload: bytes) -> "hidemu.qubesctap.client.hid_data.CTAPHIDPacket":
+@@ -198,4 +199,43 @@ async def test_handle_hid_output_finished_channel_schedules_execute(monkeypatch)
+     assert created, "Expected at least one asyncio task to be scheduled"
+ 
+     # And since PING handler should run, it should try to write a response
+-    dev.write_ctaphid_response.assert_awaited()
+\ No newline at end of file
++    dev.write_ctaphid_response.assert_awaited()
++
++
++@pytest.mark.asyncio
++@pytest.mark.parametrize("ctaphid, request_bytes, handler, expected_cmd", [
++    ("msg", get_request_bytes("Register"), "handle_u2f_register",
++     hidemu.CTAPHID.MSG),
++    ("cbor", b"\x04", "handle_fido2_get_info", hidemu.CTAPHID.CBOR),
++])
++async def test_ctaphid_response_command(ctaphid, request_bytes, handler,
++                                        expected_cmd):
++    dev = hidemu.CTAPHIDDevice()
++    dev.write_ctaphid_response = AsyncMock()
++    setattr(dev, handler, AsyncMock(return_value=b"\x00"))
++
++    await getattr(dev, f"handle_ctaphid_{ctaphid}")(0x1234, request_bytes)
++
++    dev.write_ctaphid_response.assert_awaited_once_with(
++        0x1234, expected_cmd, b"\x00")
++
++
++@pytest.mark.asyncio
++@pytest.mark.parametrize("ctaphid, request_bytes, handler, code, expected", [
++    ("cbor", b"\x04", "handle_fido2_get_info", hidemu.APDU.USE_NOT_SATISFIED,
++     bytes((CtapError.ERR.OPERATION_DENIED,))),
++    ("cbor", b"\x04", "handle_fido2_get_info", hidemu.APDU.WRONG_DATA,
++     bytes((CtapError.ERR.OTHER,))),
++    ("msg", get_request_bytes("Register"), "handle_u2f_register",
++     hidemu.APDU.USE_NOT_SATISFIED, b"\x69\x85"),
++])
++async def test_ctaphid_error_response(ctaphid, request_bytes, handler, code,
++                                      expected):
++    dev = hidemu.CTAPHIDDevice()
++    dev.write_ctaphid_response = AsyncMock()
++    setattr(dev, handler, AsyncMock(side_effect=hidemu.ApduError(code)))
++
++    await getattr(dev, f"handle_ctaphid_{ctaphid}")(0x1234, request_bytes)
++
++    dev.write_ctaphid_response.assert_awaited_once_with(
++        0x1234, hidemu.CTAPHID[ctaphid.upper()], expected)
+diff --git a/qubesctap/tests/test_qctap_proxy.py b/qubesctap/tests/test_qctap_proxy.py
+index b88e80b..fb98301 100644
+--- a/qubesctap/tests/test_qctap_proxy.py
++++ b/qubesctap/tests/test_qctap_proxy.py
+@@ -238,4 +238,27 @@ def test_main_calls_asyncio_run(monkeypatch):
+     entry.main()
+ 
+     entry.main_async.assert_called_once_with(None)
+-    run_mock.assert_called_once_with(sentinel)
+\ No newline at end of file
++    run_mock.assert_called_once_with(sentinel)
++
++
++ASSERTION = b"\x00" + cbor.encode(
++    {1: {"id": b"key", "type": "public-key"}, 2: bytes(37), 3: b"sig"})
++
++
++@pytest.mark.asyncio
++@pytest.mark.parametrize("responses, expected, calls", [
++    ([b"\x2e", ASSERTION], ASSERTION, 2),
++    ([b"\x2e", b"\x2e"], b"\x2e", 2),
++    ([b"\x36", b"\x2e"], b"\x36", 1),
++    ([], b"\x01", 0),
++])
++async def test_handle_fido2_get_assertion_tries_all_credentials(
++        responses, expected, calls):
++    dev = qctap_proxy.CTAPHIDQrexecDevice("some-vm", name="x")
++    request = SimpleNamespace(qrexec_args=["aaa", "bbb"][:len(responses)])
++    dev.qrexec_transaction = AsyncMock(side_effect=responses)
++
++    resp = await dev.handle_fido2_get_assertion(request)
++
++    assert resp.to_bytes() == expected
++    assert dev.qrexec_transaction.await_count == calls
