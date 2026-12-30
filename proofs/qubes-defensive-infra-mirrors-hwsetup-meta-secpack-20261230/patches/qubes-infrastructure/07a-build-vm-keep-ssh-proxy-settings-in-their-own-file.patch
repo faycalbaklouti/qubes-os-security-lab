@@ -1,0 +1,75 @@
+From 31cca3d0d0537535e6f7f54a8c91c3b585e509da Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 17:01:06 +0000
+Subject: [PATCH] build-vm: keep ssh proxy settings in their own file
+
+The states rewrote ~/.ssh/config on every highstate, and build-vm-ssh-
+proxy.sls then appended its Host * section again. The file changed
+twice on every run, and everybody could execute it.
+
+Keep the proxy settings in ~/.ssh/config-ssh-proxy and include that
+file from the generated config. The config is now readable only by the
+user.
+---
+ build-infra/build-vm-ssh-proxy.sls | 8 ++++----
+ build-infra/build-vm.sls           | 3 ++-
+ build-infra/build2-vm.sls          | 3 ++-
+ 3 files changed, 8 insertions(+), 6 deletions(-)
+
+diff --git a/build-infra/build-vm-ssh-proxy.sls b/build-infra/build-vm-ssh-proxy.sls
+index 4c2928a..1321393 100644
+--- a/build-infra/build-vm-ssh-proxy.sls
++++ b/build-infra/build-vm-ssh-proxy.sls
+@@ -1,9 +1,9 @@
+ /home/user/.ssh/config-ssh-proxy:
+-  file.append:
+-    - name: /home/user/.ssh/config
++  file.managed:
++    - user: user
++    - mode: 0600
+     - makedirs: True
+-    - order: last
+-    - text: |
++    - contents: |
+         Host *
+             ControlMaster auto
+             ControlPath ~/.ssh/ctl-%r@%h:%p
+diff --git a/build-infra/build-vm.sls b/build-infra/build-vm.sls
+index 8a00626..7271de7 100644
+--- a/build-infra/build-vm.sls
++++ b/build-infra/build-vm.sls
+@@ -172,12 +172,13 @@ commands-keyring:
+   file.managed:
+     - user: user
+     - contents: |
++        Include config-ssh-proxy
+ {% for host, config in salt['pillar.get']('build-infra:remote-hosts', {}).items() %}
+         Host {{host}}
+           HostName {{host}}
+           User {{config.ssh_user}}
+ {% endfor %}
+-    - mode: 0755
++    - mode: 0600
+     - makedirs: True
+ 
+ {% for host, config in salt['pillar.get']('build-infra:remote-hosts', {}).items() %}
+diff --git a/build-infra/build2-vm.sls b/build-infra/build2-vm.sls
+index bea87af..901d469 100644
+--- a/build-infra/build2-vm.sls
++++ b/build-infra/build2-vm.sls
+@@ -198,13 +198,14 @@ commands-keyring:
+   file.managed:
+     - user: user
+     - contents: |
++        Include config-ssh-proxy
+ {% for host, config in salt['pillar.get']('build-infra:remote-hosts', {}).items() %}
+         Host {{host}}
+           HostName {{host}}
+           User {{config.ssh_user}}
+           Port {{ config.get('ssh_port', 22) }}
+ {% endfor %}
+-    - mode: 0755
++    - mode: 0600
+     - makedirs: True
+ 
+ {% for host, config in salt['pillar.get']('build-infra:remote-hosts', {}).items() %}

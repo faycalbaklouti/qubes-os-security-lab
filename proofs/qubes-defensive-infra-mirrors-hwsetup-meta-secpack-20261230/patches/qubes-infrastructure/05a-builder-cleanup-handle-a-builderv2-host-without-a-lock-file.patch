@@ -1,0 +1,41 @@
+From d230b21703101b4dcd3e938e60191d014f282efe Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 17:00:50 +0000
+Subject: [PATCH] builder-cleanup: handle a builderv2 host without a lock file
+
+The script exited at its first redirection when builder-github-logs
+was missing.
+
+It also took a builderv2 host for a builderv1 host when qubes-
+builderv2/builder.lock did not exist yet, because builderv2 creates
+that file on the first build. Then it failed to open the lock of every
+builder directory.
+
+Create the log directory, detect builderv2 by its checkout, and create
+the lock file.
+---
+ build-infra/builder-cleanup | 5 +++--
+ 1 file changed, 3 insertions(+), 2 deletions(-)
+
+diff --git a/build-infra/builder-cleanup b/build-infra/builder-cleanup
+index a8e911a..c520104 100644
+--- a/build-infra/builder-cleanup
++++ b/build-infra/builder-cleanup
+@@ -2,14 +2,15 @@
+ 
+ cd /home/user
+ 
++mkdir -p builder-github-logs
+ logfile="/home/user/builder-github-logs/cleanup-$(date +%s).log"
+ exec 2>>"$logfile"
+ 
+ rm -f builder-r*-dom0/qubes-src/linux-template-builder/rpm/noarch/*.rpm
+ 
+ builderv2=
+-if [ -r qubes-builderv2/builder.lock ]; then
+-    exec 9<qubes-builderv2/builder.lock
++if [ -d qubes-builderv2 ]; then
++    exec 9>>qubes-builderv2/builder.lock
+     flock -x 9
+     builderv2=true
+ fi

@@ -1,0 +1,47 @@
+From e17ec8cf4488a193ed68734671ae98021e6636c5 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 17:00:31 +0000
+Subject: [PATCH] webhooks: install webhooks.service from a root-owned file
+
+rc.local copied webhooks.service from /home/user to /etc/systemd/system
+as root on every start, so whoever could write into the home directory
+of the sys-net user got a root unit file.
+
+Keep a root-owned copy in /rw/config, as for the nginx configuration,
+and copy that.
+---
+ build-infra/webhooks-base.sls | 7 +++++++
+ build-infra/webhooks.rc-local | 2 +-
+ 2 files changed, 8 insertions(+), 1 deletion(-)
+
+diff --git a/build-infra/webhooks-base.sls b/build-infra/webhooks-base.sls
+index 2229bcd..81c1cd2 100644
+--- a/build-infra/webhooks-base.sls
++++ b/build-infra/webhooks-base.sls
+@@ -4,6 +4,13 @@
+     - user: root
+     - mode: 0644
+ 
++# rc.local copies it to /etc/systemd/system, so it must not come from /home/user
++/rw/config/webhooks.service:
++  file.managed:
++    - source: salt://build-infra/qubes-builderv2-github/webhooks/webhooks.service
++    - user: root
++    - mode: 0644
++
+ /rw/config/rc.local:
+   file.blockreplace:
+     - marker_start: '### webhooks start ###'
+diff --git a/build-infra/webhooks.rc-local b/build-infra/webhooks.rc-local
+index 333e2e8..6a9979c 100644
+--- a/build-infra/webhooks.rc-local
++++ b/build-infra/webhooks.rc-local
+@@ -7,7 +7,7 @@ else
+ fi
+ 
+ cp /rw/config/webhooks.nginx /etc/nginx/default.d/webhooks.conf
+-cp /home/user/webhooks/webhooks.service /etc/systemd/system/webhooks.service
++cp /rw/config/webhooks.service /etc/systemd/system/webhooks.service
+ 
+ mkdir -p /run/webhooks
+ chown user:nginx /run/webhooks

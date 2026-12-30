@@ -1,0 +1,65 @@
+From 5659e0d04e0216899be3d2f519d843830b19760e Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 17:20:06 +0000
+Subject: [PATCH] rpm: do not wait for a key that is not in the rpm database
+
+%postun of qubes-repo-contrib and qubes-repo-devel runs "rpm -e" on the
+repository key until it works. When the key was never imported, which
+happens until dnf first uses the repository, the loop fails every 5
+seconds for 15 minutes and keeps a transient unit around.
+
+Remove the key only while it is in the database, as the %posttrans of
+qubes-repo-contrib already does for the old key.
+---
+ rpm_spec/qubes-dom0-meta-packages.spec.in | 6 ++++--
+ rpm_spec/qubes-vm-meta-packages.spec.in   | 6 ++++--
+ 2 files changed, 8 insertions(+), 4 deletions(-)
+
+diff --git a/rpm_spec/qubes-dom0-meta-packages.spec.in b/rpm_spec/qubes-dom0-meta-packages.spec.in
+index 7949b60..6fe2c4a 100644
+--- a/rpm_spec/qubes-dom0-meta-packages.spec.in
++++ b/rpm_spec/qubes-dom0-meta-packages.spec.in
+@@ -75,7 +75,8 @@ make -C repos install-dom0 install-keys DESTDIR=$RPM_BUILD_ROOT
+ %postun -n qubes-repo-contrib
+ if [ $1 -eq 0 ] ; then
+     systemd-run --timer-property=AccuracySec=1s --on-active=5s timeout 15m \
+-     bash -c "while ! rpm -e gpg-pubkey-7ce5539c-6acfb6a5; do sleep 5; done" || :
++     bash -c "while rpm -q gpg-pubkey-7ce5539c-6acfb6a5 && \
++        ! rpm -e gpg-pubkey-7ce5539c-6acfb6a5; do sleep 5; done" || :
+ fi
+ 
+ %posttrans -n qubes-repo-contrib
+@@ -88,7 +89,8 @@ systemd-run --timer-property=AccuracySec=1s --on-active=5s timeout 15m bash -c \
+ %postun -n qubes-repo-devel
+ if [ $1 -eq 0 ] ; then
+     systemd-run --timer-property=AccuracySec=1s --on-active=5s timeout 15m \
+-     bash -c "while ! rpm -e gpg-pubkey-1cbe626c-6942a63f; do sleep 5; done" || :
++     bash -c "while rpm -q gpg-pubkey-1cbe626c-6942a63f && \
++        ! rpm -e gpg-pubkey-1cbe626c-6942a63f; do sleep 5; done" || :
+ fi
+ 
+ %posttrans -n qubes-repo-devel
+diff --git a/rpm_spec/qubes-vm-meta-packages.spec.in b/rpm_spec/qubes-vm-meta-packages.spec.in
+index 4008aae..33da735 100644
+--- a/rpm_spec/qubes-vm-meta-packages.spec.in
++++ b/rpm_spec/qubes-vm-meta-packages.spec.in
+@@ -132,7 +132,8 @@ make -C repos install-vm-%{local_dist_name} install-keys DESTDIR=$RPM_BUILD_ROOT
+ %postun -n qubes-repo-contrib
+ if [ $1 -eq 0 ] ; then
+     systemd-run --timer-property=AccuracySec=1s --on-active=5s timeout 15m \
+-     bash -c "while ! rpm -e gpg-pubkey-830bed17-6acfb6c5; do sleep 5; done" || :
++     bash -c "while rpm -q gpg-pubkey-830bed17-6acfb6c5 && \
++        ! rpm -e gpg-pubkey-830bed17-6acfb6c5; do sleep 5; done" || :
+ fi
+ 
+ %posttrans -n qubes-repo-contrib
+@@ -143,7 +144,8 @@ systemd-run --timer-property=AccuracySec=1s --on-active=5s timeout 15m bash -c \
+ %postun -n qubes-repo-devel
+ if [ $1 -eq 0 ] ; then
+     systemd-run --timer-property=AccuracySec=1s --on-active=5s timeout 15m \
+-     bash -c "while ! rpm -e gpg-pubkey-9b49524f-6942a652; do sleep 5; done" || :
++     bash -c "while rpm -q gpg-pubkey-9b49524f-6942a652 && \
++        ! rpm -e gpg-pubkey-9b49524f-6942a652; do sleep 5; done" || :
+ fi
+ 
+ %changelog

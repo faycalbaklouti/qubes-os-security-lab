@@ -1,0 +1,52 @@
+From 5199c29c41222dbf41b0482df8f9b6ab89aebc3e Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 17:06:02 +0000
+Subject: [PATCH] check: skip a mirror that does not carry the checked file
+
+MirrorChecker() raises ValueError for a partial mirror whose
+subdirectory does not contain the file. The try block meant to catch
+it only wrapped the call that builds the coroutine, so the checker
+crashed with a traceback and wrote no report.
+
+Catch the error where the checker is created.
+---
+ qubesmirror/check.py | 23 +++++++++--------------
+ 1 file changed, 9 insertions(+), 14 deletions(-)
+
+diff --git a/qubesmirror/check.py b/qubesmirror/check.py
+index 30e798e..5491e96 100644
+--- a/qubesmirror/check.py
++++ b/qubesmirror/check.py
+@@ -89,23 +89,18 @@ class MirrorChecker:
+ async def main(args=None):
+     # pylint: disable=missing-docstring
+     args = parser.parse_args(args)
+-    checkers = [
+-        MirrorChecker(args.repomd, args.base, mirror) for mirror in args.mirrors
+-    ]
++    checkers = []
++    for mirror in args.mirrors:
++        try:
++            checkers.append(MirrorChecker(args.repomd, args.base, mirror))
++        except ValueError:  # raised by Path.relative_to()
++            sys.stderr.write(
++                "file {} not mirrored in {}\n".format(args.repomd, mirror.url)
++            )
+     utcnow = datetime.datetime.now(datetime.UTC)
+ 
+     async with aiohttp.ClientSession() as session:
+-        futures = []
+-        for checker in checkers:
+-            try:
+-                futures.append(checker.check(session))
+-            except ValueError:  # raised by Path.relative_to()
+-                sys.stderr.write(
+-                    "file {} not mirrored in {}\n".format(
+-                        args.repomd, checker.url
+-                    )
+-                )
+-        await asyncio.gather(*futures)
++        await asyncio.gather(*(checker.check(session) for checker in checkers))
+ 
+     json.dump(
+         {

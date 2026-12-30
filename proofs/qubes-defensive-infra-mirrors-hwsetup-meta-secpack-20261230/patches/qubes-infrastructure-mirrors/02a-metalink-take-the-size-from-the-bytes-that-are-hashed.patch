@@ -1,0 +1,89 @@
+From a30d1d38b0b08a356da2b86dc6d6eeafda0a97b3 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 17:05:49 +0000
+Subject: [PATCH] metalink: take the size from the bytes that are hashed
+
+The size came from stat() and the hashes from a second read of
+repomd.xml, so a file replaced in between gave a size that did not match
+the hashes, and clients reject such metadata. Read the file once and use
+its length.
+
+The size limit and the check for a mirrored file were assert statements,
+which python -O drops. Raise ValueError instead.
+---
+ qubesmirror/__init__.py |  2 ++
+ qubesmirror/metalink.py | 20 ++++++++++++--------
+ 2 files changed, 14 insertions(+), 8 deletions(-)
+
+diff --git a/qubesmirror/__init__.py b/qubesmirror/__init__.py
+index de9f18b..7e68b64 100644
+--- a/qubesmirror/__init__.py
++++ b/qubesmirror/__init__.py
+@@ -26,6 +26,8 @@ import argparse
+ import operator
+ import pathlib
+ 
++MAX_REPOMD_SIZE = 10_000_000
++
+ 
+ class Mirror(tuple):
+     """A representation of a mirror"""
+diff --git a/qubesmirror/metalink.py b/qubesmirror/metalink.py
+index 46db8a5..97af4d9 100644
+--- a/qubesmirror/metalink.py
++++ b/qubesmirror/metalink.py
+@@ -35,7 +35,7 @@ import lxml.etree
+ # pylint: disable=wrong-import-position
+ sys.path.insert(0, os.fspath(pathlib.Path(__file__).parent.parent))
+ 
+-from qubesmirror import get_common_parser
++from qubesmirror import MAX_REPOMD_SIZE, get_common_parser
+ from qubesmirror import __version__ as _version
+ 
+ XML_NAMESPACES = {
+@@ -58,7 +58,7 @@ METALINK3 = jinja2.Template(
+     <files>
+         <file name="{{ file.path.name }}">
+             <mm0:timestamp>{{ file.timestamp }}</mm0:timestamp>
+-            <size>{{ file.stat.st_size }}</size>
++            <size>{{ file.size }}</size>
+             {%- if file.alternates %}
+             <mm0:alternates>
+                 {%- for alternate in file.alternates %}
+@@ -107,7 +107,7 @@ METALINK4 = jinja2.Template(
+     <files>
+         <file name="{{ file.path.name }}">
+             <mm0:timestamp>{{ file.timestamp }}</mm0:timestamp>
+-            <size>{{ file.stat.st_size }}</size>
++            <size>{{ file.size }}</size>
+             {%- for hashtype in hashtypes %}
+             <hash type="{{ hashtype }}">{{ file.get_hash(hashtype) }}</hash>
+             {%- endfor %}
+@@ -176,10 +176,13 @@ class RepoMD:
+ 
+     def __init__(self, path):
+         self.path = path
+-        self.stat = self.path.stat()
+-        assert self.stat.st_size < 1e7, "memory protection safeguard"
+-        # the 'assert' is because we read the file into memory:
+-        self.contents = self.path.read_bytes()
++        # the file is read into memory, once, so the size and the hashes
++        # describe the same bytes
++        with self.path.open("rb") as file:
++            self.contents = file.read(MAX_REPOMD_SIZE)
++        if len(self.contents) >= MAX_REPOMD_SIZE:
++            raise ValueError("{} is too big".format(self.path))
++        self.size = len(self.contents)
+         self.timestamp = self._get_timestamp()
+         self._alternates = set()
+ 
+@@ -297,7 +300,8 @@ def main(args=None):
+         )
+ 
+     urls = list(repomd.get_urls_for_mirrors(args.base, args.mirrors))
+-    assert urls, "this file is not mirrored by any repo"
++    if not urls:
++        raise ValueError("this file is not mirrored by any repo")
+ 
+     sys.stdout.write(
+         args.template.render(

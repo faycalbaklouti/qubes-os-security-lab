@@ -1,0 +1,50 @@
+From 611c2d848d3ab6f514fc75e66a66bb535bbe9ed1 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 17:26:17 +0000
+Subject: [PATCH] Free the first rpmdb path before the fallback
+
+Patch 0006 reassigns rpmdb_path and file_rpmdb when the monitor of the
+rpmdb in the home directory fails. That leaks the first path and file.
+
+It also calls g_file_monitor_file() again with the error still set.
+The error stays after the fallback worked, and a second failure makes
+GLib warn that an error was set over a previous one.
+
+Clear all three first.
+---
+ ...pmdb-in-home-directory-to-checksum-and-DNF-cont.patch | 9 ++++++---
+ 1 file changed, 6 insertions(+), 3 deletions(-)
+
+diff --git a/debian-pkg/debian/patches/0006-Add-rpmdb-in-home-directory-to-checksum-and-DNF-cont.patch b/debian-pkg/debian/patches/0006-Add-rpmdb-in-home-directory-to-checksum-and-DNF-cont.patch
+index 775f378..13e14bc 100644
+--- a/debian-pkg/debian/patches/0006-Add-rpmdb-in-home-directory-to-checksum-and-DNF-cont.patch
++++ b/debian-pkg/debian/patches/0006-Add-rpmdb-in-home-directory-to-checksum-and-DNF-cont.patch
+@@ -10,15 +10,15 @@ directory.
+ Tell the checksumming and DNF context setup function to prefer the rpmdb in the
+ user's home directory.
+ ---
+- libdnf/dnf-context.cpp | 33 +++++++++++++++++++++++++++------
++ libdnf/dnf-context.cpp | 36 ++++++++++++++++++++++++++++++------
+  libdnf/dnf-utils.cpp   |  2 ++
+- 2 files changed, 29 insertions(+), 6 deletions(-)
++ 2 files changed, 32 insertions(+), 6 deletions(-)
+ 
+ diff --git a/libdnf/dnf-context.cpp b/libdnf/dnf-context.cpp
+ index bc4a15b6..598bff9c 100644
+ --- a/libdnf/dnf-context.cpp
+ +++ b/libdnf/dnf-context.cpp
+-@@ -2234,12 +2234,33 @@ dnf_context_setup(DnfContext *context,
++@@ -2234,12 +2234,36 @@ dnf_context_setup(DnfContext *context,
+  
+      /* setup a file monitor on the rpmdb, if we're operating on the native / */
+      if (g_strcmp0(priv->install_root, "/") == 0) {
+@@ -47,6 +47,9 @@ index bc4a15b6..598bff9c 100644
+ +        }
+ +
+ +        if (!priv->monitor_rpmdb) {
+++            g_clear_error(error);
+++            g_clear_pointer(&rpmdb_path, g_free);
+++            g_clear_object(&file_rpmdb);
+ +            rpmdb_path = g_build_filename(priv->install_root, "var/lib/rpm/Packages", NULL);
+ +            file_rpmdb = g_file_new_for_path(rpmdb_path);
+ +            priv->monitor_rpmdb = g_file_monitor_file(file_rpmdb,

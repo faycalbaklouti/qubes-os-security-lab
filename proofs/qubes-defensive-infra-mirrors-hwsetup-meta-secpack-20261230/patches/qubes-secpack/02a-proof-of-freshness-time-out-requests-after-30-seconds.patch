@@ -1,0 +1,54 @@
+From eb0a7629f730477edf3714a27bbcefb684b3242a Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 17:31:11 +0000
+Subject: [PATCH] proof_of_freshness: time out requests after 30 seconds
+
+The RSS feeds and the blockchain.info requests had no timeout. One
+server that does not answer kept the script waiting for good.
+
+Fetch the feeds with urllib, with the user agent of feedparser, and
+give every request a timeout.
+---
+ utils/proof_of_freshness.py | 13 ++++++++++---
+ 1 file changed, 10 insertions(+), 3 deletions(-)
+
+diff --git a/utils/proof_of_freshness.py b/utils/proof_of_freshness.py
+index 0973dfb..499b26d 100755
+--- a/utils/proof_of_freshness.py
++++ b/utils/proof_of_freshness.py
+@@ -6,6 +6,8 @@ import json
+ import urllib.request
+ import feedparser
+ 
++TIMEOUT = 30
++
+ def news():
+     """
+     Recent news articles.
+@@ -19,7 +21,12 @@ def news():
+     ]
+ 
+     for url in urls:
+-        feed = feedparser.parse(url)
++        request = urllib.request.Request(
++            url, headers={"User-Agent": feedparser.USER_AGENT}
++        )
++        feed = feedparser.parse(
++            urllib.request.urlopen(request, timeout=TIMEOUT).read()
++        )
+ 
+         if len(feed["items"]) < count:
+             sys.exit("couldn't find {:d} items for source {:s}".format(count, url))
+@@ -42,10 +49,10 @@ def bitcoin():
+ 
+     print("Source: Blockchain.info")
+ 
+-    height = int(urllib.request.urlopen(height_url).read())
++    height = int(urllib.request.urlopen(height_url, timeout=TIMEOUT).read())
+ 
+     block_url = block_url.format(height-depth)
+-    blocks = json.loads(urllib.request.urlopen(block_url).read())
++    blocks = json.loads(urllib.request.urlopen(block_url, timeout=TIMEOUT).read())
+     print(blocks["blocks"][0]["hash"])
+ 
+ def date():

@@ -1,0 +1,33 @@
+From fb4b453570946efed9fbfeb60a0faba7b16ba6db Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 17:10:18 +0000
+Subject: [PATCH] customboot-build: refuse symlinks in the uploaded tar
+
+The tar stream comes from the test user. A symlink in it, for example
+grub2 -> /etc/hostname, made mcopy copy a file of the PiKVM host into
+the USB boot disk image. The tested machine can read that image. A
+grub.cfg that is a symlink was read by cat in the same way.
+
+Stop when the extracted tree holds anything but regular files and
+directories, before the files are used.
+---
+ states/files/customboot-build | 6 ++++++
+ 1 file changed, 6 insertions(+)
+
+diff --git a/states/files/customboot-build b/states/files/customboot-build
+index 25cffe9..4275cf5 100644
+--- a/states/files/customboot-build
++++ b/states/files/customboot-build
+@@ -15,6 +15,12 @@ mkdir -p "$builddir/EFI/BOOT"
+ tar xv -C "$builddir/EFI/BOOT"
+ exec </dev/null
+ 
++# mcopy and cat below would follow a symlink to a file of this host
++if [ -n "$(find "$builddir/EFI" ! -type f ! -type d -print -quit)" ]; then
++    echo "Only regular files and directories are accepted" >&2
++    exit 1
++fi
++
+ # wrap grub.cfg in a menu entry
+ if [ -e "$builddir/EFI/BOOT/grub.cfg" ]; then
+     cat > "$builddir/grub.cfg" <<EOF

@@ -1,0 +1,50 @@
+From 28c166507296d34945d0c9f322316e9c7643172a Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 17:22:03 +0000
+Subject: [PATCH] qubessaltpatches: use collections.abc.Mapping in update.py
+
+collections.Mapping is gone in Python 3.10, and update() raised
+AttributeError. Fall back to the old name for Python 2.
+---
+ src/qubessaltpatches/update.py | 14 +++++++++-----
+ 1 file changed, 9 insertions(+), 5 deletions(-)
+
+diff --git a/src/qubessaltpatches/update.py b/src/qubessaltpatches/update.py
+index 565f83a..ef25b7c 100644
+--- a/src/qubessaltpatches/update.py
++++ b/src/qubessaltpatches/update.py
+@@ -17,7 +17,11 @@ Provides missing updating of lists
+ +                dest[key] = dest.get(key, []) + val
+ '''
+ 
+-import collections
++try:
++    from collections.abc import Mapping
++except ImportError:
++    from collections import Mapping
++
+ import wrapt
+ 
+ 
+@@ -30,8 +34,8 @@ def update(dest, upd, recursive_update=True):
+     If recursive_update=False, will use the classic dict.update, or fall back
+     on a manual merge (helpful for non-dict types like FunctionWrapper)
+     '''
+-    if (not isinstance(dest, collections.Mapping)) \
+-            or (not isinstance(upd, collections.Mapping)):
++    if (not isinstance(dest, Mapping)) \
++            or (not isinstance(upd, Mapping)):
+         raise TypeError('Cannot update using non-dict types in dictupdate.update()')
+     updkeys = list(upd.keys())
+     if not set(list(dest.keys())) & set(updkeys):
+@@ -43,8 +47,8 @@ def update(dest, upd, recursive_update=True):
+                 dest_subkey = dest.get(key, None)
+             except AttributeError:
+                 dest_subkey = None
+-            if isinstance(dest_subkey, collections.Mapping) \
+-                    and isinstance(val, collections.Mapping):
++            if isinstance(dest_subkey, Mapping) \
++                    and isinstance(val, Mapping):
+                 ret = update(dest_subkey, val)
+                 dest[key] = ret
+             elif isinstance(dest_subkey, list) \

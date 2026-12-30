@@ -1,0 +1,76 @@
+From 4e8aef8f2bdc77534c7c388c2dd869bddac78878 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 17:27:37 +0000
+Subject: [PATCH] Clear the VERSION_ID error before reading the ID
+
+Patch 0007 reads ID with the error of the failed VERSION_ID lookup
+still set. g_shell_unquote() refuses to run then, logs a critical
+warning and returns NULL. g_ascii_strncasecmp(NULL, ...) logs another
+one and returns 0. So a Debian without VERSION_ID was accepted only by
+accident, and so was any system whose ID has a broken quote.
+
+Look up VERSION_ID with an error of its own, so the ID is read with no
+error set, and return FALSE when the ID cannot be unquoted. A system
+that is not Debian still fails, and now passes the VERSION_ID error to
+the caller instead of returning FALSE with no error.
+---
+ ...an-releases-without-explicit-version.patch | 19 ++++++++++++++-----
+ 1 file changed, 14 insertions(+), 5 deletions(-)
+
+diff --git a/debian-pkg/debian/patches/0007-Support-Debian-releases-without-explicit-version.patch b/debian-pkg/debian/patches/0007-Support-Debian-releases-without-explicit-version.patch
+index ef6c16d..bcdf3f0 100644
+--- a/debian-pkg/debian/patches/0007-Support-Debian-releases-without-explicit-version.patch
++++ b/debian-pkg/debian/patches/0007-Support-Debian-releases-without-explicit-version.patch
+@@ -11,20 +11,26 @@ test case failures (bad) and DNF context setup failures (much worse).
+ 
+ Fake the version in such a case.
+ ---
+- libdnf/dnf-context.cpp | 42 +++++++++++++++++++++++++++++++++++++++---
+- 1 file changed, 39 insertions(+), 3 deletions(-)
++ libdnf/dnf-context.cpp | 48 +++++++++++++++++++++++++++++++++++++++---
++ 1 file changed, 44 insertions(+), 4 deletions(-)
+ 
+ diff --git a/libdnf/dnf-context.cpp b/libdnf/dnf-context.cpp
+ index 598bff9c..aaa796db 100644
+ --- a/libdnf/dnf-context.cpp
+ +++ b/libdnf/dnf-context.cpp
+-@@ -1666,9 +1666,45 @@ dnf_context_set_os_release(DnfContext *context, GError **error) try
++@@ -1662,13 +1662,53 @@ dnf_context_set_os_release(DnfContext *context, GError **error) try
++         return FALSE;
++ 
++     /* get keys */
+++    g_autoptr(GError) version_error = NULL;
++     maybe_quoted_version = g_key_file_get_string(key_file,
+                                                   "os-release",
+                                                   "VERSION_ID",
+-                                                  error);
++-                                                 error);
+ -    if (maybe_quoted_version == NULL)
+ -        return FALSE;
+ -    version = g_shell_unquote(maybe_quoted_version, error);
+++                                                 &version_error);
+ +    if (maybe_quoted_version == NULL) {
+ +        /*
+ +         * On Debian, some series have no version.
+@@ -45,9 +51,13 @@ index 598bff9c..aaa796db 100644
+ +        }
+ +
+ +        g_autofree gchar *id = g_shell_unquote(maybe_quoted_id, error);
+++        if (!id) {
+++            return FALSE;
+++        }
+ +
+ +        if (0 != g_ascii_strncasecmp(id, "debian", strlen("debian"))) {
+ +            /* Better fail non-Debian plattforms... */
+++            g_propagate_error(error, g_steal_pointer(&version_error));
+ +            return FALSE;
+ +        }
+ +
+@@ -59,7 +69,6 @@ index 598bff9c..aaa796db 100644
+ +         * existing one.
+ +         */
+ +        version = g_strdup("999");
+-+        g_clear_error(error);
+ +    }
+ +    else {
+ +        version = g_shell_unquote(maybe_quoted_version, error);

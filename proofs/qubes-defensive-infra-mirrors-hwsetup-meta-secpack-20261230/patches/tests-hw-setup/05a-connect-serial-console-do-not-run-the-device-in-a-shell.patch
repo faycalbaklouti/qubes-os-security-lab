@@ -1,0 +1,32 @@
+From f3a0e658b9a805f220c9903db6b4d5a04114cf88 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 17:10:18 +0000
+Subject: [PATCH] connect-serial-console: do not run the device in a shell
+
+The device name is an argument of the script. It went into a command
+line with single quotes, so a name with a quote ran commands as the
+console user.
+
+Run picocom with a list of arguments, and keep its stderr silenced as
+before.
+---
+ states/files/connect-serial-console | 6 +++++-
+ 1 file changed, 5 insertions(+), 1 deletion(-)
+
+diff --git a/states/files/connect-serial-console b/states/files/connect-serial-console
+index 1fadfba..7f357c5 100644
+--- a/states/files/connect-serial-console
++++ b/states/files/connect-serial-console
+@@ -9,7 +9,11 @@ if (!$ARGV[0]) {
+ my $dev = $ARGV[0];
+ 
+ while (1) {
+-    my $ret = system("picocom -b 115200 -q '$dev' 2>/dev/null");
++    open(my $olderr, ">&", \*STDERR) or die "dup STDERR failed: $!";
++    open(STDERR, ">", "/dev/null") or die "open /dev/null failed: $!";
++    my $ret = system("picocom", "-b", "115200", "-q", $dev);
++    open(STDERR, ">&", $olderr) or die "restore STDERR failed: $!";
++    close($olderr);
+     last if (!$ret);
+     print "***DISCONNECTED***\n";
+ 

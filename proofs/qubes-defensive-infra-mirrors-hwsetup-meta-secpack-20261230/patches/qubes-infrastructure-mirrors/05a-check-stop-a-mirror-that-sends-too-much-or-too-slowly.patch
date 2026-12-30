@@ -1,0 +1,61 @@
+From 04105aea564e938fe2c6154e24ca26c7e4b2a617 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 17:06:09 +0000
+Subject: [PATCH] check: stop a mirror that sends too much or too slowly
+
+The checker read a response until the server stopped, with no limit on
+size or time. A mirror that streams forever kept the run, and its
+report, from ever ending.
+
+Stop at the size limit of repomd.xml, as mkmetalink does, and after 30
+seconds. Name the error of a timeout, whose message is empty.
+---
+ qubesmirror/check.py | 14 +++++++++++---
+ 1 file changed, 11 insertions(+), 3 deletions(-)
+
+diff --git a/qubesmirror/check.py b/qubesmirror/check.py
+index 5491e96..2b35f85 100644
+--- a/qubesmirror/check.py
++++ b/qubesmirror/check.py
+@@ -34,7 +34,9 @@ import aiohttp
+ # pylint: disable=wrong-import-position
+ sys.path.insert(0, os.fspath(pathlib.Path(__file__).parent.parent))
+ 
+-from qubesmirror import get_common_parser
++from qubesmirror import MAX_REPOMD_SIZE, get_common_parser
++
++TIMEOUT = 30
+ 
+ parser = get_common_parser()
+ 
+@@ -67,14 +69,19 @@ class MirrorChecker:
+                     response.raise_for_status()
+                 except aiohttp.ClientResponseError:
+                     return
++                size = 0
+                 while True:
+                     chunk = await response.content.read(4096)
+                     if not chunk:
+                         self.sha256 = digest.hexdigest()
+                         return
++                    size += len(chunk)
++                    if size >= MAX_REPOMD_SIZE:
++                        self.error = "response is too big"
++                        return
+                     digest.update(chunk)
+         except Exception as err:  # pylint: disable=broad-except
+-            self.error = str(err)
++            self.error = str(err) or type(err).__name__
+ 
+     def asdict(self):
+         # pylint: disable=missing-docstring
+@@ -99,7 +106,8 @@ async def main(args=None):
+             )
+     utcnow = datetime.datetime.now(datetime.UTC)
+ 
+-    async with aiohttp.ClientSession() as session:
++    timeout = aiohttp.ClientTimeout(total=TIMEOUT)
++    async with aiohttp.ClientSession(timeout=timeout) as session:
+         await asyncio.gather(*(checker.check(session) for checker in checkers))
+ 
+     json.dump(

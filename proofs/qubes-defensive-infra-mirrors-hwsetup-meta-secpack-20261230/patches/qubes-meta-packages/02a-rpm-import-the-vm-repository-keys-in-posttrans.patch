@@ -1,0 +1,41 @@
+From 763edbe909e6aacd48e2445096539158ea9ae60f Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 17:20:06 +0000
+Subject: [PATCH] rpm: import the VM repository keys in %posttrans
+
+The dom0 packages import the key of qubes-repo-contrib and qubes-repo-
+devel when they are installed. The VM packages did not, although their
+%postun removes the key again. The key was imported only when dnf
+first used the repository.
+
+Import it in %posttrans, as the dom0 packages do.
+---
+ rpm_spec/qubes-vm-meta-packages.spec.in | 9 ++++++++-
+ 1 file changed, 8 insertions(+), 1 deletion(-)
+
+diff --git a/rpm_spec/qubes-vm-meta-packages.spec.in b/rpm_spec/qubes-vm-meta-packages.spec.in
+index 33da735..98b73d4 100644
+--- a/rpm_spec/qubes-vm-meta-packages.spec.in
++++ b/rpm_spec/qubes-vm-meta-packages.spec.in
+@@ -138,7 +138,9 @@ fi
+ 
+ %posttrans -n qubes-repo-contrib
+ systemd-run --timer-property=AccuracySec=1s --on-active=5s timeout 15m bash -c \
+- "while rpm -q gpg-pubkey-be71fab7-693c1ee1 && \
++ "while ! rpm --import /etc/pki/rpm-gpg/RPM-GPG-KEY-qubes-devel-contrib-%{local_dist_name}; do \
++  sleep 5; done; \
++  while rpm -q gpg-pubkey-be71fab7-693c1ee1 && \
+     ! rpm -e gpg-pubkey-be71fab7-693c1ee1; do sleep 5; done" || :
+ 
+ %postun -n qubes-repo-devel
+@@ -148,5 +150,10 @@ if [ $1 -eq 0 ] ; then
+         ! rpm -e gpg-pubkey-9b49524f-6942a652; do sleep 5; done" || :
+ fi
+ 
++%posttrans -n qubes-repo-devel
++systemd-run --timer-property=AccuracySec=1s --on-active=5s timeout 15m bash -c \
++ "while ! rpm --import /etc/pki/rpm-gpg/RPM-GPG-KEY-qubes-devel-fedora; do \
++  sleep 5; done" || :
++
+ %changelog
+ @CHANGELOG@

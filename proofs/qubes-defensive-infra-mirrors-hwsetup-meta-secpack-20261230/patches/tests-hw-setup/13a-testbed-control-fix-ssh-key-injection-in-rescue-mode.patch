@@ -1,0 +1,38 @@
+From cd0d69ebd98fa41298261f5618842871e3359ab2 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 17:12:00 +0000
+Subject: [PATCH] testbed-control: fix ssh key injection in rescue mode
+
+The rescue branch of inject_ssh() could not work.
+
+cryptsetup got the device and the name in the wrong order. The mount
+point was written sysimage=ssh. Two strings without a comma became one
+command, "umount /mnt/sysimage-sshvgchange -an".
+---
+ states/thor/testbed-control | 7 ++++---
+ 1 file changed, 4 insertions(+), 3 deletions(-)
+
+diff --git a/states/thor/testbed-control b/states/thor/testbed-control
+index 08f6b23..0e02c0e 100755
+--- a/states/thor/testbed-control
++++ b/states/thor/testbed-control
+@@ -847,15 +847,16 @@ class Testbed:
+             # it's rescue, mount the disk first
+             script_open = [
+                 "dev=$(blkid -t TYPE=crypto_LUKS -o device)",
+-                "cryptsetup open luks $dev <<<'lukspass'",
++                "cryptsetup open $dev luks <<<'lukspass'",
+                 "lvchange -ay qubes_dom0/root",
+                 "mkdir -p /mnt/sysimage-ssh",
+-                "mount /dev/qubes_dom0/root /mnt/sysimage=ssh",
++                "mount /dev/qubes_dom0/root /mnt/sysimage-ssh",
+             ]
+             subprocess.run(command_prefix + [" && ".join(script_open)], check=True)
+             self._inject_ssh_target(command_prefix, "/mnt/sysimage-ssh", user)
+             script_close = [
+-                "umount /mnt/sysimage-ssh" "vgchange -an",
++                "umount /mnt/sysimage-ssh",
++                "vgchange -an",
+                 "cryptsetup close luks",
+             ]
+             subprocess.run(command_prefix + [" && ".join(script_close)], check=True)

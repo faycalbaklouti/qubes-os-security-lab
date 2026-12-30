@@ -1,0 +1,48 @@
+From 657f376a5a0290d48a0e4764671e14da190291f7 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 17:08:20 +0000
+Subject: [PATCH] testbed_api: render only templates from the rescue directory
+
+/api/render_file opened any file whose name ends in .jinja and rendered
+it as a Jinja template as the control user. lighttpd always maps the
+request to /srv/tftp/rescue-qubes/ks.cfg.jinja, but every other local
+client of the API socket could name another file, and a template can run
+Python.
+
+Refuse a path that resolves outside /srv/tftp/rescue-qubes.
+---
+ states/thor/testbed_api.py | 7 ++++++-
+ 1 file changed, 6 insertions(+), 1 deletion(-)
+
+diff --git a/states/thor/testbed_api.py b/states/thor/testbed_api.py
+index 8edffdf..b40a215 100644
+--- a/states/thor/testbed_api.py
++++ b/states/thor/testbed_api.py
+@@ -18,6 +18,8 @@ from testbed.control import Testbed, User
+ 
+ app = Flask(__name__)
+ 
++TEMPLATE_DIR = pathlib.Path("/srv/tftp/rescue-qubes")
++
+ @app.route('/api/render_file', methods=['GET'])
+ def render_file():
+     template = request.args.get('template')
+@@ -25,6 +27,9 @@ def render_file():
+         return "Missing 'template' parameter", 400
+     if not template.endswith('.jinja'):
+         return "Wrong file", 403
++    template_path = (TEMPLATE_DIR / template).resolve()
++    if not template_path.is_relative_to(TEMPLATE_DIR.resolve()):
++        return "Wrong file", 403
+     original_ip = request.headers.get('X-Forwarded-For')
+     if not original_ip:
+         return "Missing X-Forwarded-For", 403
+@@ -39,7 +44,7 @@ def render_file():
+     ci_user = User(f"ci-{hostid}")
+     ssh_keys.extend(ci_user.get_user_ssh_keys())
+ 
+-    with open(template) as f:
++    with open(template_path) as f:
+         return render_template_string(f.read(), ssh_keys=ssh_keys)
+ 
+ if __name__ == '__main__':

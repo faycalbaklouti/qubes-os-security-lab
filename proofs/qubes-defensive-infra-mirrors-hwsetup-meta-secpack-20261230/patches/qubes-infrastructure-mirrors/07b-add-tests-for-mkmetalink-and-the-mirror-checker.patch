@@ -1,0 +1,205 @@
+From d9bdb9285753dc99a0844f9ec39ed5a8c56cca16 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 17:07:45 +0000
+Subject: [PATCH] Add tests for mkmetalink and the mirror checker
+
+Run them with "python3 -m unittest discover -s tests -t .". The checker
+tests start a local aiohttp server.
+---
+ tests/__init__.py      |  0
+ tests/test_check.py    | 80 +++++++++++++++++++++++++++++++++++
+ tests/test_metalink.py | 94 ++++++++++++++++++++++++++++++++++++++++++
+ 3 files changed, 174 insertions(+)
+ create mode 100644 tests/__init__.py
+ create mode 100644 tests/test_check.py
+ create mode 100644 tests/test_metalink.py
+
+diff --git a/tests/__init__.py b/tests/__init__.py
+new file mode 100644
+index 0000000..e69de29
+diff --git a/tests/test_check.py b/tests/test_check.py
+new file mode 100644
+index 0000000..df7325d
+--- /dev/null
++++ b/tests/test_check.py
+@@ -0,0 +1,80 @@
++import asyncio
++import contextlib
++import io
++import json
++import pathlib
++import tempfile
++import unittest
++
++from aiohttp import web
++
++from qubesmirror import check
++
++MAX_SIZE = 10_000_000
++REPOMD = b"<repomd/>"
++PATH = "/r4.3/repodata/repomd.xml"
++
++
++class TC_00_Check(unittest.IsolatedAsyncioTestCase):
++    async def asyncSetUp(self):
++        tmp = tempfile.TemporaryDirectory()
++        self.addCleanup(tmp.cleanup)
++        self.base = pathlib.Path(tmp.name)
++        self.path = self.base / PATH.lstrip("/")
++        self.path.parent.mkdir(parents=True)
++        self.path.write_bytes(REPOMD)
++        app = web.Application()
++        app.router.add_get("/old" + PATH, self.redirect)
++        app.router.add_get("/new" + PATH, self.plain)
++        app.router.add_get("/big" + PATH, self.big)
++        runner = web.AppRunner(app)
++        await runner.setup()
++        self.addAsyncCleanup(runner.cleanup)
++        site = web.TCPSite(runner, "127.0.0.1", 0)
++        await site.start()
++        self.url = "http://127.0.0.1:{}".format(runner.addresses[0][1])
++
++    async def redirect(self, request):
++        raise web.HTTPFound("/new" + PATH)
++
++    async def plain(self, request):
++        return web.Response(body=REPOMD)
++
++    async def big(self, request):
++        response = web.StreamResponse()
++        await response.prepare(request)
++        with contextlib.suppress(ConnectionError):
++            for _ in range(3 * MAX_SIZE // 65536):
++                await response.write(b"x" * 65536)
++        return response
++
++    async def run_main(self, *mirrors, timeout=10):
++        mirror_list = self.base / "mirrors.list"
++        mirror_list.write_text("".join(mirror + "\n" for mirror in mirrors))
++        out, err = io.StringIO(), io.StringIO()
++        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
++            await asyncio.wait_for(
++                check.main(
++                    ["--base", str(self.base), str(mirror_list), str(self.path)]
++                ),
++                timeout,
++            )
++        return json.loads(out.getvalue()), err.getvalue()
++
++    async def test_000_redirect_is_reported(self):
++        result, _ = await self.run_main(self.url + "/old")
++        mirror = result["mirrors"][self.url + "/old"]
++        self.assertEqual(mirror["status"], 200)
++        self.assertEqual(mirror["history"], [self.url + "/old" + PATH])
++        self.assertIsNone(mirror["error"])
++
++    async def test_010_partial_mirror_is_skipped(self):
++        result, err = await self.run_main(self.url + "/new r4.2")
++        self.assertEqual(result["mirrors"], {})
++        self.assertIn("not mirrored in", err)
++
++    async def test_020_response_over_the_size_limit_is_an_error(self):
++        result, _ = await self.run_main(self.url + "/big")
++        mirror = result["mirrors"][self.url + "/big"]
++        self.assertIsNone(mirror["sha256"])
++        self.assertIn("too big", mirror["error"])
+diff --git a/tests/test_metalink.py b/tests/test_metalink.py
+new file mode 100644
+index 0000000..fae3a30
+--- /dev/null
++++ b/tests/test_metalink.py
+@@ -0,0 +1,94 @@
++import contextlib
++import hashlib
++import io
++import pathlib
++import tempfile
++import unittest
++import unittest.mock
++
++import lxml.etree
++
++from qubesmirror import metalink
++
++MAX_SIZE = 10_000_000
++REPOMD = """<?xml version="1.0" encoding="UTF-8"?>
++<repomd xmlns="http://linux.duke.edu/metadata/repo">
++  <data type="primary"><timestamp>1700000000</timestamp></data>
++</repomd>
++"""
++
++NS = {"m": "http://www.metalinker.org/"}
++
++
++class TC_00_Metalink(unittest.TestCase):
++    def setUp(self):
++        tmp = tempfile.TemporaryDirectory()
++        self.addCleanup(tmp.cleanup)
++        self.base = pathlib.Path(tmp.name)
++        self.path = self.base / "r4.3" / "repodata" / "repomd.xml"
++        self.path.parent.mkdir(parents=True)
++        self.path.write_text(REPOMD)
++        self.mirrors = self.base / "mirrors.list"
++
++    def run_main(self, *urls, extra=()):
++        self.mirrors.write_text("".join(url + "\n" for url in urls))
++        out = io.StringIO()
++        out.close = lambda: None
++        with contextlib.redirect_stdout(out):
++            metalink.main(
++                [
++                    "--base",
++                    str(self.base),
++                    *extra,
++                    str(self.mirrors),
++                    str(self.path),
++                ]
++            )
++        return out.getvalue()
++
++    def test_000_urls_with_markup_give_valid_xml(self):
++        text = self.run_main(
++            "https://example.org/q?a=1&b=2", "https://e.org/<x>"
++        )
++        root = lxml.etree.fromstring(text.encode())
++        urls = [e.text for e in root.iterfind(".//m:url", NS)]
++        self.assertEqual(
++            urls,
++            [
++                "https://example.org/q?a=1&b=2/r4.3/repodata/repomd.xml",
++                "https://e.org/<x>/r4.3/repodata/repomd.xml",
++            ],
++        )
++
++    def test_010_size_and_hash_describe_the_same_bytes(self):
++        original = pathlib.Path.stat
++        replaced = []
++
++        def stat_then_replace(path, *args, **kwargs):
++            result = original(path, *args, **kwargs)
++            if path == self.path and not replaced:
++                replaced.append(path)
++                path.write_text(REPOMD + "<!-- padding -->" * 100)
++            return result
++
++        with unittest.mock.patch.object(
++            pathlib.Path, "stat", stat_then_replace
++        ):
++            repomd = metalink.RepoMD(self.path)
++        text = metalink.METALINK3.render(
++            file=repomd,
++            hashtypes=["sha256"],
++            urls=["https://example.org/repomd.xml"],
++            utcnow=metalink.datetime.datetime.now(metalink.datetime.UTC),
++            generator="test",
++        )
++        root = lxml.etree.fromstring(text.encode())
++        size = int(root.find(".//m:size", NS).text)
++        digest = root.find(".//m:hash", NS).text
++        self.assertEqual(digest, hashlib.sha256(repomd.contents).hexdigest())
++        self.assertEqual(size, len(repomd.contents))
++
++    def test_020_too_big_file_is_refused_with_valueerror(self):
++        self.path.write_text(REPOMD + " " * MAX_SIZE)
++        with self.assertRaises(ValueError):
++            metalink.RepoMD(self.path)

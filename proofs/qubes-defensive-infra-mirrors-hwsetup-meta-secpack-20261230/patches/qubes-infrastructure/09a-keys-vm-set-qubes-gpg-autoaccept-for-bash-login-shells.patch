@@ -1,0 +1,40 @@
+From 8a78ee4722d7b325fe9b7cf2f064ed03a6a8ccfb Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 17:01:12 +0000
+Subject: [PATCH] keys-vm: set QUBES_GPG_AUTOACCEPT for bash login shells
+
+The qubes.Gpg service runs in a bash login shell. Such a shell does
+not read ~/.profile when ~/.bash_profile exists, as on Fedora
+templates. The automatic acceptance of builderv2 signing requests
+never applied there.
+
+Append the export to ~/.bash_profile when that file exists.
+---
+ build-infra/keys-vm.sls | 14 +++++++++++---
+ 1 file changed, 11 insertions(+), 3 deletions(-)
+
+diff --git a/build-infra/keys-vm.sls b/build-infra/keys-vm.sls
+index 85673a0..a522ec7 100644
+--- a/build-infra/keys-vm.sls
++++ b/build-infra/keys-vm.sls
+@@ -10,9 +10,17 @@
+     - makedirs: True
+ 
+ {% if is_builderv2 %}
++# 1 year, basically forever, as builderv2 has much better isolation on its
++# own
++{% set autoaccept = "export QUBES_GPG_AUTOACCEPT=31536000" %}
+ /home/user/.profile:
+   file.append:
+-    # 1 year, basically forever, as builderv2 has much better isolation on its
+-    # own
+-    - text: "export QUBES_GPG_AUTOACCEPT=31536000"
++    - text: "{{ autoaccept }}"
++
++# a bash login shell, which runs the qrexec services, reads ~/.bash_profile and
++# not ~/.profile when the former exists (Fedora creates it from /etc/skel)
++/home/user/.bash_profile:
++  file.append:
++    - text: "{{ autoaccept }}"
++    - onlyif: test -e /home/user/.bash_profile
+ {% endif %}
