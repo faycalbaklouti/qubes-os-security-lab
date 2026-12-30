@@ -1,0 +1,78 @@
+From be944985940e310f8e0032586ef76242cf2d4af3 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 16:58:00 +0000
+Subject: [PATCH] Test version negotiation in the daemon
+
+The daemon replies with the version both sides support. It sends only
+the config to an agent before 1.4. It waits until the reply fits and
+rejects another major version.
+---
+ qubes-gui-connection/src/tests.rs | 58 +++++++++++++++++++++++++++++++
+ 1 file changed, 58 insertions(+)
+
+diff --git a/qubes-gui-connection/src/tests.rs b/qubes-gui-connection/src/tests.rs
+index a0c2b70..be1329e 100644
+--- a/qubes-gui-connection/src/tests.rs
++++ b/qubes-gui-connection/src/tests.rs
+@@ -412,3 +412,61 @@ fn agent_waits_for_the_rest_of_an_unknown_message() {
+     assert!(matches!(under_test.state, ReadState::ReadingHeader));
+     assert_eq!(under_test.vchan.borrow().data_ready, 0);
+ }
++
++fn negotiate_as_daemon(
++    agent_version: u32,
++    buffer_space: usize,
++) -> RawMessageStream<Rc<RefCell<MockVchan>>> {
++    let mut under_test = new_stream(Kind::Daemon, ReadState::Negotiating);
++    under_test.vchan.borrow_mut().buffer_space = buffer_space;
++    feed(&under_test, agent_version.as_bytes());
++    assert!(under_test.read_message().unwrap().is_none());
++    under_test
++}
++
++#[test]
++fn daemon_negotiates_the_current_version() {
++    let under_test = negotiate_as_daemon(qubes_gui::PROTOCOL_VERSION, 20);
++    assert!(matches!(under_test.state, ReadState::ReadingHeader));
++    let reply = qubes_gui::XConfVersion {
++        version: qubes_gui::PROTOCOL_VERSION,
++        xconf: Default::default(),
++    };
++    assert_eq!(under_test.xconf.version, qubes_gui::PROTOCOL_VERSION);
++    assert_eq!(under_test.vchan.borrow().write_buf, reply.as_bytes());
++}
++
++#[test]
++fn daemon_sends_only_the_config_to_an_agent_before_1_4() {
++    let under_test = negotiate_as_daemon(0x0001_0003, 20);
++    assert!(matches!(under_test.state, ReadState::ReadingHeader));
++    assert_eq!(under_test.xconf.version, 0x0001_0003);
++    assert_eq!(
++        under_test.vchan.borrow().write_buf,
++        under_test.xconf.xconf.as_bytes()
++    );
++}
++
++#[test]
++fn daemon_keeps_the_version_of_an_older_agent() {
++    let under_test = negotiate_as_daemon(0x0001_0005, 20);
++    assert_eq!(under_test.xconf.version, 0x0001_0005);
++    assert_eq!(under_test.vchan.borrow().write_buf.len(), 20);
++}
++
++#[test]
++fn daemon_waits_for_room_to_reply() {
++    let under_test = negotiate_as_daemon(qubes_gui::PROTOCOL_VERSION, 19);
++    assert!(matches!(under_test.state, ReadState::Negotiating));
++    assert_eq!(under_test.vchan.borrow().data_ready, 4, "nothing consumed");
++    assert!(under_test.vchan.borrow().write_buf.is_empty());
++}
++
++#[test]
++fn daemon_rejects_another_major_version() {
++    let mut under_test = new_stream(Kind::Daemon, ReadState::Negotiating);
++    under_test.vchan.borrow_mut().buffer_space = 20;
++    feed(&under_test, 0x0002_0000_u32.as_bytes());
++    assert!(under_test.read_message().is_err());
++    assert!(matches!(under_test.state, ReadState::Error));
++}

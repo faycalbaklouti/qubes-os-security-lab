@@ -1,0 +1,171 @@
+From d92c1277f509b3d87a5590973addb7e2f2e5ae65 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 17:15:52 +0000
+Subject: [PATCH] Pass GraphQL values as variables and use valid aliases
+
+The branch and the page cursor were put into the query text. A quote
+in a branch name from the builder configuration ended the string and
+changed the query.
+
+The alias for the pipelines of a branch was its name without
+punctuation. For 4.3-fix that gives 43fix, which is not a GraphQL name.
+The branches 4.3-fix and 43fix would also get the same alias.
+
+Pass the branches, the path of the project and the cursor as
+variables. Use fixed aliases.
+---
+ qubes_g2g_report/component.py              | 20 ++++++-----------
+ qubes_g2g_report/report_builder.py         | 25 +++++++++++++---------
+ templates/gitlab_query.j2                  |  4 ++--
+ templates/gitlab_query_pipeline.j2         |  2 +-
+ templates/gitlab_query_project_pipeline.j2 |  4 ++--
+ 5 files changed, 27 insertions(+), 28 deletions(-)
+
+diff --git a/qubes_g2g_report/component.py b/qubes_g2g_report/component.py
+index ab833da..e203455 100644
+--- a/qubes_g2g_report/component.py
++++ b/qubes_g2g_report/component.py
+@@ -20,9 +20,6 @@
+ # 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
+ 
+ 
+-import re
+-
+-
+ from jinja2 import Template
+ from qubes_g2g_report.enums.job_type import JobType
+ from qubes_g2g_report.job import Job
+@@ -30,7 +27,7 @@ from typing import Callable, Dict, List, Optional
+ 
+ 
+ class Component:
+-    def __init__(self, gitlab_project_node: dict, query_gitlab: Callable[[str], dict]):
++    def __init__(self, gitlab_project_node: dict, query_gitlab: Callable[[str, dict], dict]):
+         self._gitlab_project_node = gitlab_project_node
+         self._query_gitlab = query_gitlab
+ 
+@@ -48,11 +45,11 @@ class Component:
+ 
+     def _get_branch_pipeline_jobs(self, branch_node_name: str) -> Optional[List[Job]]:
+         if branch_node_name in self._gitlab_project_node:
+-            project_node = self._gitlab_project_node
++            project_node, alias = self._gitlab_project_node, branch_node_name
+         else:
+-            project_node = self._query_branch_pipelines(branch_node_name)
++            project_node, alias = self._query_branch_pipelines(branch_node_name), 'branch'
+ 
+-        pipeline_current_release = project_node.get(re.sub('[^A-Za-z0-9]+', '', branch_node_name), {}).get('nodes')
++        pipeline_current_release = project_node.get(alias, {}).get('nodes')
+         if pipeline_current_release:
+             return [Job(node, pipeline_current_release[0]['ref']) for node in pipeline_current_release[0]['jobs']['nodes']]
+ 
+@@ -92,13 +89,10 @@ class Component:
+ 
+     def _query_branch_pipelines(self, branch_name: str) -> dict:
+         print(f"  -> Getting specific branch '{branch_name}' status")
+-        query_pipeline = self._gitlab_query_pipeline_template.render(
+-            release_name=re.sub('[^A-Za-z0-9]+', '', branch_name),
+-            release_branch=branch_name
+-        )
++        query_pipeline = self._gitlab_query_pipeline_template.render(release_name='branch')
+         query_project_pipelines = self._gitlab_query_project_pipeline_template.render(
+-            project_path = self._gitlab_project_node['fullPath'],
+             pipelines = query_pipeline
+         )
++        variables = {'full_path': self._gitlab_project_node['fullPath'], 'branch_ref': branch_name}
+         # a project that is not found is null
+-        return self._query_gitlab(query_project_pipelines)['data']['project'] or {}
++        return self._query_gitlab(query_project_pipelines, variables)['data']['project'] or {}
+diff --git a/qubes_g2g_report/report_builder.py b/qubes_g2g_report/report_builder.py
+index eae1432..44ce75d 100644
+--- a/qubes_g2g_report/report_builder.py
++++ b/qubes_g2g_report/report_builder.py
+@@ -63,20 +63,25 @@ class ReportBuilder:
+             self._template_html = Template(template_fd.read(), autoescape=True)
+ 
+     def _build_gitlab_query(self, pagination_offset):
++        branches = {
++            "current": f"release{self._current_release}",
++            "next": f"release{self._next_release}",
++            "main": "main",
++        }
+         query_pipelines_stubs = [
+-            self._gitlab_query_pipeline_template.render(release_name="current",
+-                                                        release_branch=f"release{self._current_release}"),
+-            self._gitlab_query_pipeline_template.render(release_name="next",
+-                                                        release_branch=f"release{self._next_release}"),
+-            self._gitlab_query_pipeline_template.render(release_name="main", release_branch="main"),
++            self._gitlab_query_pipeline_template.render(release_name=name) for name in branches
+         ]
+ 
+         gitlab_query = self._gitlab_query_template.render(
+             pipelines="\n".join(query_pipelines_stubs),
+-            pagination_offset=pagination_offset,
++            release_names=branches,
+         )
+ 
+-        return gitlab_query
++        variables = {f"{name}_ref": branch for name, branch in branches.items()}
++        if pagination_offset:
++            variables["pagination_offset"] = pagination_offset
++
++        return gitlab_query, variables
+ 
+     def _error_and_exit(self, error_message: str):
+         """Print an error message and exit program"""
+@@ -150,9 +155,9 @@ class ReportBuilder:
+         return distros
+ 
+     def _query_pipelines(self, pagination_offset=None):
+-        return self._query_gitlab(self._build_gitlab_query(pagination_offset))
++        return self._query_gitlab(*self._build_gitlab_query(pagination_offset))
+ 
+-    def _query_gitlab(self, gitlab_query: str) -> dict:
++    def _query_gitlab(self, gitlab_query: str, variables: dict) -> dict:
+         headers = {"Content-Type": "application/json", }
+ 
+         if self._gitlab_token is not None:
+@@ -160,7 +165,7 @@ class ReportBuilder:
+ 
+         r = requests.post(f"{self._gitlab_url.rstrip('/')}/api/graphql",
+                           headers=headers,
+-                          json={"query": gitlab_query},
++                          json={"query": gitlab_query, "variables": variables},
+                           timeout=self.REQUEST_TIMEOUT)
+         if not r.ok:
+             self._error_and_exit(r.text)
+diff --git a/templates/gitlab_query.j2 b/templates/gitlab_query.j2
+index 926b4cd..cc638ca 100644
+--- a/templates/gitlab_query.j2
++++ b/templates/gitlab_query.j2
+@@ -1,6 +1,6 @@
+-query {
++query($pagination_offset: String{% for name in release_names %}, ${{name}}_ref: String!{% endfor %}) {
+   group(fullPath: "QubesOS") {
+-    projects {% if pagination_offset %}(after: "{{ pagination_offset }}"){% endif %}{
++    projects(after: $pagination_offset) {
+       nodes {
+         name
+         fullPath
+diff --git a/templates/gitlab_query_pipeline.j2 b/templates/gitlab_query_pipeline.j2
+index 446ed35..fec8575 100644
+--- a/templates/gitlab_query_pipeline.j2
++++ b/templates/gitlab_query_pipeline.j2
+@@ -1,4 +1,4 @@
+-        {{release_name}}: pipelines(ref: "{{release_branch}}", first: 1) {
++        {{release_name}}: pipelines(ref: ${{release_name}}_ref, first: 1) {
+           nodes {
+             id
+             jobs {
+diff --git a/templates/gitlab_query_project_pipeline.j2 b/templates/gitlab_query_project_pipeline.j2
+index 6895e98..dabda24 100644
+--- a/templates/gitlab_query_project_pipeline.j2
++++ b/templates/gitlab_query_project_pipeline.j2
+@@ -1,5 +1,5 @@
+-query {
+-  project(fullPath: "{{project_path}}") {
++query($full_path: ID!, $branch_ref: String!) {
++  project(fullPath: $full_path) {
+     name
+ {{pipelines}}
+   }

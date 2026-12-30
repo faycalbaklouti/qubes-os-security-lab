@@ -1,0 +1,119 @@
+From b0cd825b5b2f366babc91b2777a4b7b49c2e23c5 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 16:57:22 +0000
+Subject: [PATCH] Test unknown message types and partly received bodies
+
+A daemon fails the connection on an unknown message type. An agent
+skips its body and waits for the rest without spinning.
+---
+ qubes-gui-connection/src/tests.rs | 66 +++++++++++++++++++++++++++++++
+ 1 file changed, 66 insertions(+)
+
+diff --git a/qubes-gui-connection/src/tests.rs b/qubes-gui-connection/src/tests.rs
+index 4ca7e08..a0c2b70 100644
+--- a/qubes-gui-connection/src/tests.rs
++++ b/qubes-gui-connection/src/tests.rs
+@@ -21,12 +21,14 @@
+ use super::*;
+ use std::cell::RefCell;
+ use std::rc::Rc;
++#[derive(Default)]
+ struct MockVchan {
+     read_buf: Vec<u8>,
+     write_buf: Vec<u8>,
+     buffer_space: usize,
+     data_ready: usize,
+     cursor: usize,
++    discard_calls: usize,
+ }
+ 
+ impl VchanMock for Rc<RefCell<MockVchan>> {
+@@ -88,6 +90,11 @@ impl VchanMock for Rc<RefCell<MockVchan>> {
+     }
+     fn discard(&self, bytes: usize) -> Result<(), vchan::Error> {
+         let mut s = self.borrow_mut();
++        s.discard_calls += 1;
++        assert!(
++            s.discard_calls < 100,
++            "reader keeps discarding while the peer has sent nothing"
++        );
+         assert!(
+             s.read_buf.len() >= s.data_ready && s.read_buf.len() - s.data_ready >= s.cursor,
+             "mock vchan internal bounds error"
+@@ -109,6 +116,7 @@ fn vchan_writes() {
+         buffer_space: 0,
+         data_ready: 0,
+         cursor: 0,
++        ..Default::default()
+     };
+     let mut under_test = RawMessageStream::<Rc<RefCell<MockVchan>>> {
+         vchan: Rc::new(RefCell::new(mock_vchan)),
+@@ -228,6 +236,7 @@ fn vchan_reads() {
+         buffer_space: 0,
+         data_ready: 0,
+         cursor: 0,
++        ..Default::default()
+     };
+     let vchan = Rc::new(RefCell::new(mock_vchan));
+     let mut under_test = RawMessageStream::<Rc<RefCell<MockVchan>>> {
+@@ -346,3 +355,60 @@ fn vchan_reads() {
+         "State after complete message not reset to ReadingHeader"
+     );
+ }
++
++fn new_stream(kind: Kind, state: ReadState) -> RawMessageStream<Rc<RefCell<MockVchan>>> {
++    RawMessageStream {
++        vchan: Rc::new(RefCell::new(MockVchan::default())),
++        queue: Default::default(),
++        state,
++        buffer: vec![],
++        did_reconnect: false,
++        xconf: Default::default(),
++        domid: 0,
++        kind,
++    }
++}
++
++/// Queue `bytes` as data from the peer
++fn feed(stream: &RawMessageStream<Rc<RefCell<MockVchan>>>, bytes: &[u8]) {
++    let mut vchan = stream.vchan.borrow_mut();
++    vchan.read_buf.extend_from_slice(bytes);
++    vchan.data_ready += bytes.len();
++}
++
++const UNKNOWN_TYPE: u32 = 9999;
++
++#[test]
++fn daemon_rejects_unknown_message_type() {
++    let mut under_test = new_stream(Kind::Daemon, ReadState::ReadingHeader);
++    let hdr = UntrustedHeader {
++        ty: UNKNOWN_TYPE,
++        window: 1.into(),
++        untrusted_len: 100,
++    };
++    feed(&under_test, hdr.as_bytes());
++    assert!(
++        under_test.read_message().is_err(),
++        "unknown type from agent"
++    );
++    assert!(matches!(under_test.state, ReadState::Error));
++}
++
++#[test]
++fn agent_waits_for_the_rest_of_an_unknown_message() {
++    let mut under_test = new_stream(Kind::Agent, ReadState::ReadingHeader);
++    let hdr = UntrustedHeader {
++        ty: UNKNOWN_TYPE,
++        window: 1.into(),
++        untrusted_len: 100,
++    };
++    feed(&under_test, hdr.as_bytes());
++    feed(&under_test, &[0; 40]);
++    assert!(under_test.read_message().unwrap().is_none());
++    assert!(matches!(under_test.state, ReadState::Discard(60)));
++    assert_eq!(under_test.vchan.borrow().data_ready, 0);
++    feed(&under_test, &[0; 60]);
++    assert!(under_test.read_message().unwrap().is_none());
++    assert!(matches!(under_test.state, ReadState::ReadingHeader));
++    assert_eq!(under_test.vchan.borrow().data_ready, 0);
++}

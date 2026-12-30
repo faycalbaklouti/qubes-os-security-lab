@@ -1,0 +1,47 @@
+From 2b09ac7f2ec74087b045ec095a780be58810c008 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 17:14:31 +0000
+Subject: [PATCH] Check the GitLab URL and the path of a job
+
+The link to a job is the GitLab URL followed by the path that GitLab
+sends. A path such as @example.org/x turns the link into one to another
+host, because what comes before the @ counts as a user name.
+
+Refuse a path that does not start with a slash. Also refuse a GitLab
+URL that is not https, which includes a javascript: URL, since every
+link starts with it.
+---
+ qubes_g2g_report/report_builder.py | 6 ++++++
+ 1 file changed, 6 insertions(+)
+
+diff --git a/qubes_g2g_report/report_builder.py b/qubes_g2g_report/report_builder.py
+index 01174c6..b01a968 100644
+--- a/qubes_g2g_report/report_builder.py
++++ b/qubes_g2g_report/report_builder.py
+@@ -31,6 +31,7 @@ from qubes_g2g_report.component import Component
+ from jinja2 import Template
+ from markupsafe import Markup
+ from typing import Optional
++from urllib.parse import urlsplit
+ 
+ from qubes_g2g_report.enums.job_type import JobType
+ 
+@@ -40,6 +41,9 @@ class ReportBuilder:
+     BUILDER_CONFIG_URL = "https://raw.githubusercontent.com/QubesOS/qubes-builderv2/refs/heads/main/example-configs/qubes-os-r{}.yml"
+ 
+     def __init__(self, gitlab_url: str, current_release: str, next_release: str, gitlab_token: Optional[str] = None):
++        if urlsplit(gitlab_url).scheme != 'https':
++            self._error_and_exit(f"The GitLab URL must start with https://, got '{gitlab_url}'")
++
+         self._current_release = current_release
+         self._gitlab_token = gitlab_token
+         self._gitlab_url = gitlab_url
+@@ -192,6 +196,8 @@ class ReportBuilder:
+                     for stage in [JobType.BUILD, JobType.INSTALL, JobType.REPRO]:
+                         job = component_release_jobs.get(stage)
+                         if job:
++                            if not job.path.startswith('/'):
++                                self._error_and_exit(f"Job '{job.name}' has the path '{job.path}', which is not a path")
+                             qubes_status[distro][component_name][release]["last_job_creation_time"] = format_datetime(job.creation_time, locale="en")
+                             qubes_status[distro][component_name][release]["last_job_time_delta"] = Markup(format_timedelta(job.creation_time - current_time, add_direction=True, locale="en").replace(" ", "&nbsp;"))
+                             qubes_status[distro][component_name][release]['branch'] = job.branch

@@ -1,0 +1,47 @@
+From e7fa5eb52e5dfd308c342f393770a3e19dcfaf5b Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 17:13:10 +0000
+Subject: [PATCH] Escape the values in the HTML report
+
+The report is made from names that GitLab sends, such as the
+distribution in a job name, the branch and the link of a job. The HTML
+template printed them as they were, so a name with a tag or a quote
+put markup into the page.
+
+Turn on autoescape for the HTML template. The time since the last job
+has no-break spaces, which autoescape would show as text, so mark that
+string as safe.
+---
+ qubes_g2g_report/report_builder.py | 5 +++--
+ 1 file changed, 3 insertions(+), 2 deletions(-)
+
+diff --git a/qubes_g2g_report/report_builder.py b/qubes_g2g_report/report_builder.py
+index f0e4c7a..01174c6 100644
+--- a/qubes_g2g_report/report_builder.py
++++ b/qubes_g2g_report/report_builder.py
+@@ -29,6 +29,7 @@ from babel.dates import format_timedelta, format_datetime
+ from datetime import datetime, timezone
+ from qubes_g2g_report.component import Component
+ from jinja2 import Template
++from markupsafe import Markup
+ from typing import Optional
+ 
+ from qubes_g2g_report.enums.job_type import JobType
+@@ -54,7 +55,7 @@ class ReportBuilder:
+             self._template_md = Template(template_fd.read())
+ 
+         with open('templates/template.html.j2', 'r') as template_fd:
+-            self._template_html = Template(template_fd.read())
++            self._template_html = Template(template_fd.read(), autoescape=True)
+ 
+     def _build_gitlab_query(self, pagination_offset):
+         query_pipelines_stubs = [
+@@ -192,7 +193,7 @@ class ReportBuilder:
+                         job = component_release_jobs.get(stage)
+                         if job:
+                             qubes_status[distro][component_name][release]["last_job_creation_time"] = format_datetime(job.creation_time, locale="en")
+-                            qubes_status[distro][component_name][release]["last_job_time_delta"] = format_timedelta(job.creation_time - current_time, add_direction=True, locale="en").replace(" ", "&nbsp;")
++                            qubes_status[distro][component_name][release]["last_job_time_delta"] = Markup(format_timedelta(job.creation_time - current_time, add_direction=True, locale="en").replace(" ", "&nbsp;"))
+                             qubes_status[distro][component_name][release]['branch'] = job.branch
+                             qubes_status[distro][component_name][release][stage.name.lower()] = {
+                                 "url": f"{self._gitlab_url}{job.path}",

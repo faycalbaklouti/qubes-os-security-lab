@@ -1,0 +1,40 @@
+From b950763e15d550a6db5777053f6574452314bb4e Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 17:17:40 +0000
+Subject: [PATCH] Fail when a patch of the Debian series is missing
+
+debian-quilt skipped a patch that is listed in the series file but
+not in the directory, without a message. A misspelled name or a
+deleted file then gave a package without that patch and no error.
+
+Exit with an error that names the patch. Also read each line without
+backslash processing, skip blank and comment lines, and write the
+name with printf and not echo -e.
+---
+ debian-quilt | 13 +++++++++----
+ 1 file changed, 9 insertions(+), 4 deletions(-)
+
+diff --git a/debian-quilt b/debian-quilt
+index 140ffd9..40154ac 100755
+--- a/debian-quilt
++++ b/debian-quilt
+@@ -22,10 +22,15 @@ fi
+ rm -f "${PATCH_DIR}/series"
+ touch "${PATCH_DIR}/series"
+ 
+-while read patch_file
++while IFS= read -r patch_file
+ do
+-    if [ -e "${DIR}/${patch_file}" ]; then
+-        echo -e "${patch_file##*/}" >> "${PATCH_DIR}/series"
+-        cp "${DIR}/${patch_file}" "${PATCH_DIR}"
++    if [ -z "${patch_file}" ] || [[ "${patch_file}" == \#* ]]; then
++        continue
+     fi
++    if [ ! -e "${DIR}/${patch_file}" ]; then
++        echo "${patch_file} from ${SERIES_CONF} is not in ${DIR}" >&2
++        exit 1
++    fi
++    printf '%s\n' "${patch_file##*/}" >> "${PATCH_DIR}/series"
++    cp "${DIR}/${patch_file}" "${PATCH_DIR}"
+ done < "${SERIES_CONF}"

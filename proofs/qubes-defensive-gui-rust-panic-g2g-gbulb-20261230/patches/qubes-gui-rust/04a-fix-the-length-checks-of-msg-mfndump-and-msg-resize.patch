@@ -1,0 +1,80 @@
+From c22703437814c5fc7094b2c3b82f24e5762c1430 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 17:00:16 +0000
+Subject: [PATCH] Fix the length checks of MSG_MFNDUMP and MSG_RESIZE
+
+MSG_MFNDUMP carries a shm_cmd followed by page numbers. The length
+check did not require the shm_cmd, so a short message passed, and it
+counted the shm_cmd against the page limit, so the largest valid
+message failed.
+
+The ShmCmd message was sent with the MSG_SHMIMAGE type, which has
+another length, so sending it panicked. Send it as MSG_MFNDUMP.
+
+MSG_RESIZE was missing from the length checks and so counted as an
+unknown message. Accept it with the length of a WindowSize and let the
+agent parser return it as an event with that type.
+---
+ qubes-gui-agent-proto/src/lib.rs |  6 +++---
+ qubes-gui/src/lib.rs             | 10 +++++++---
+ 2 files changed, 10 insertions(+), 6 deletions(-)
+
+diff --git a/qubes-gui-agent-proto/src/lib.rs b/qubes-gui-agent-proto/src/lib.rs
+index aa695b3..1b92746 100644
+--- a/qubes-gui-agent-proto/src/lib.rs
++++ b/qubes-gui-agent-proto/src/lib.rs
+@@ -68,7 +68,7 @@ pub enum Event<'a> {
+     /// Daemon ⇒ agent: A window has just acquired focus.
+     Focus(qubes_gui::Focus),
+     /// Daemon ⇒ agent, obsolete.
+-    Resize(qubes_gui::Rectangle),
++    Resize(qubes_gui::WindowSize),
+     /// Agent ⇒ daemon: Create a window
+     Create(qubes_gui::Create),
+     /// Bidirectional: Agent wishes to destroy a window, or daemon confirms
+@@ -172,6 +172,7 @@ impl<'a> Event<'a> {
+             Msg::KeymapNotify => Event::Keymap(Castable::from_bytes(body)),
+             Msg::Map => Event::Redraw(Castable::from_bytes(body)),
+             Msg::Configure => Event::Configure(Castable::from_bytes(body)),
++            Msg::Resize => Event::Resize(Castable::from_bytes(body)),
+             Msg::DumpAck => Event::DumpAck,
+             Msg::Focus => {
+                 let focus: qubes_gui::Focus = Castable::from_bytes(body);
+@@ -184,8 +185,7 @@ impl<'a> Event<'a> {
+             Msg::WindowFlags => Event::WindowFlags(Castable::from_bytes(body)),
+             Msg::Destroy => Event::Destroy,
+             // Agent ⇒ daemon messages
+-            Msg::Resize
+-            | Msg::Create
++            Msg::Create
+             | Msg::Unmap
+             | Msg::MfnDump
+             | Msg::ShmImage
+diff --git a/qubes-gui/src/lib.rs b/qubes-gui/src/lib.rs
+index 10a5249..938fdd7 100644
+--- a/qubes-gui/src/lib.rs
++++ b/qubes-gui/src/lib.rs
+@@ -652,7 +652,7 @@ impl_message! {
+     (KeymapNotify, Msg::KeymapNotify),
+     (WindowHints, Msg::WindowHints),
+     (WindowFlags, Msg::WindowFlags),
+-    (ShmCmd, Msg::ShmImage),
++    (ShmCmd, Msg::MfnDump),
+     (WMClass, Msg::WindowClass),
+     (WindowDumpHeader, Msg::WindowDump),
+     (Cursor, Msg::Cursor),
+@@ -745,8 +745,12 @@ impl UntrustedHeader {
+             MSG_MAP => untrusted_len == size_of::<MapInfo>() as u32,
+             MSG_UNMAP => untrusted_len == 0,
+             MSG_CONFIGURE => untrusted_len == size_of::<Configure>() as u32,
+-            MSG_MFNDUMP if untrusted_len % U32_SIZE != 0 => false,
+-            MSG_MFNDUMP => untrusted_len / U32_SIZE <= MAX_MFN_COUNT,
++            MSG_RESIZE => untrusted_len == size_of::<WindowSize>() as u32,
++            MSG_MFNDUMP if untrusted_len < size_of::<ShmCmd>() as u32 => false,
++            MSG_MFNDUMP => {
++                let mfns_len = untrusted_len - size_of::<ShmCmd>() as u32;
++                (mfns_len % U32_SIZE) == 0 && (mfns_len / U32_SIZE) <= MAX_MFN_COUNT
++            }
+             MSG_SHMIMAGE => untrusted_len == size_of::<ShmImage>() as u32,
+             MSG_CLOSE | MSG_CLIPBOARD_REQ => untrusted_len == 0,
+             MSG_SET_TITLE => untrusted_len == size_of::<WMName>() as u32,

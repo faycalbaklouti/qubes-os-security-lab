@@ -1,0 +1,86 @@
+From d2a925d51e81ee733478e73a3cbc23d8b74c20a9 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 17:09:18 +0000
+Subject: [PATCH] Decode large UTF-8 logs and bound the decompressed size
+
+The page turned the decompressed log into text with
+String.fromCharCode.apply(), which passes every byte as an argument. A
+log of more than about 125 KiB made the browser throw a stack overflow
+and show nothing, though such a log fits in one QR code once it is
+compressed. It also read UTF-8 as Latin-1, so a non-ASCII character
+came out as garbage.
+
+Decompress in chunks and decode with TextDecoder. Show an error when
+the log is larger than 4 MiB. A QR code cannot hold a log that large,
+and an input of about 100 KB can inflate to more than 100 MB. A
+decompression error is shown in the page too.
+---
+ src/panic_report.js | 49 +++++++++++++++++++++++++++++++++++++--------
+ 1 file changed, 41 insertions(+), 8 deletions(-)
+
+diff --git a/src/panic_report.js b/src/panic_report.js
+index 628d847..f76ad86 100644
+--- a/src/panic_report.js
++++ b/src/panic_report.js
+@@ -101,9 +101,38 @@ function add_info(name, value) {
+         }
+ }
+ 
++/*
++ * A QR code holds less than 3 KiB and deflate shrinks at most 1032 to 1, so
++ * a kernel log from a QR code is smaller than this.
++ */
++const MAX_KMSG_SIZE = 4 * 1024 * 1024;
++
++/*
++ * Decompress the kernel log and decode it as UTF-8.  Stop when the log is
++ * larger than MAX_KMSG_SIZE, so that a link cannot use up all the memory.
++ */
++function inflate_to_text(data) {
++	const inflator = new pako.Inflate();
++	const decoder = new TextDecoder("utf-8");
++	let text = "";
++	let size = 0;
++
++	inflator.onData = function (chunk) {
++		size += chunk.length;
++		if (size > MAX_KMSG_SIZE) {
++			throw new Error("The kernel log is larger than " + MAX_KMSG_SIZE + " bytes");
++		}
++		text += decoder.decode(chunk, { stream: true });
++	};
++	inflator.push(data, true);
++	if (inflator.err) {
++		throw new Error("Cannot decompress the kernel log: " + inflator.msg);
++	}
++	return text + decoder.decode();
++}
++
+ function add_data(data) {
+-	uncompressed = pako.inflate(new Uint8Array(data));
+-	text = String.fromCharCode.apply(null, uncompressed);
++	text = inflate_to_text(data);
+ 
+ 	kmsg = document.createElement("pre");
+ 	kmsg.appendChild(document.createTextNode(text));
+@@ -118,10 +147,14 @@ add_info("Distribution", params.get("d"));
+ 
+ const numbers = params.get("z");
+ const legacy_numbers = params.get("zl")
+-if (numbers) {
+-	data = numbers_to_data2(numbers);
+-	add_data(data);
+-} else if (legacy_numbers) {
+-	data = numbers_to_data(legacy_numbers);
+-	add_data(data);
++try {
++	if (numbers) {
++		data = numbers_to_data2(numbers);
++		add_data(data);
++	} else if (legacy_numbers) {
++		data = numbers_to_data(legacy_numbers);
++		add_data(data);
++	}
++} catch (e) {
++	add_info("Error", e.message);
+ }

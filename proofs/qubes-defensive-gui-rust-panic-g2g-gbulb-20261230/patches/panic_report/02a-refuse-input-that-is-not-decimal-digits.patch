@@ -1,0 +1,45 @@
+From 40a332ecd08e6a49f413bcbad05a4eefc555a910 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 17:09:42 +0000
+Subject: [PATCH] Refuse input that is not decimal digits
+
+BigInt() takes a sign and the prefixes 0x, 0o and 0b as well as
+digits, so a link with such input decoded to wrong data. For text
+that is not a number it threw, so a bad link left a blank page.
+
+Check that the input has only digits and show an error in the page if
+not.
+---
+ src/panic_report.js | 15 +++++++++++++--
+ 1 file changed, 13 insertions(+), 2 deletions(-)
+
+diff --git a/src/panic_report.js b/src/panic_report.js
+index f76ad86..83373a4 100644
+--- a/src/panic_report.js
++++ b/src/panic_report.js
+@@ -147,12 +147,23 @@ add_info("Distribution", params.get("d"));
+ 
+ const numbers = params.get("z");
+ const legacy_numbers = params.get("zl")
++/*
++ * The numbers come from the link, so refuse anything but decimal digits.
++ * BigInt() also takes signs and prefixes such as 0x.
++ */
++function check_digits(numbers) {
++	if (!/^[0-9]+$/.test(numbers)) {
++		throw new Error("The data has characters that are not digits");
++	}
++	return numbers;
++}
++
+ try {
+ 	if (numbers) {
+-		data = numbers_to_data2(numbers);
++		data = numbers_to_data2(check_digits(numbers));
+ 		add_data(data);
+ 	} else if (legacy_numbers) {
+-		data = numbers_to_data(legacy_numbers);
++		data = numbers_to_data(check_digits(legacy_numbers));
+ 		add_data(data);
+ 	}
+ } catch (e) {

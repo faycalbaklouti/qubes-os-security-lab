@@ -1,0 +1,144 @@
+From 3768c120e72af11197cb03b842f6fd80ba519511 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 17:15:02 +0000
+Subject: [PATCH] Send every GitLab query to the instance that was asked for
+
+The list of projects and the query for the branch of a project both
+posted to https://gitlab.com, whatever the option for the GitLab URL
+said. With a token for another instance, the first request sent that
+token to gitlab.com.
+
+Send both through one function that uses the given URL and token, has a
+timeout, and stops on an HTTP or GraphQL error. The query for a branch
+sent no token and did not check the reply, so an error was a KeyError.
+A project that is not found is now treated as having no pipelines.
+
+Ask for the project by its path and not by its name.
+---
+ qubes_g2g_report/component.py              | 17 +++++++----------
+ qubes_g2g_report/report_builder.py         | 11 +++++++----
+ templates/gitlab_query.j2                  |  1 +
+ templates/gitlab_query_project_pipeline.j2 |  2 +-
+ 4 files changed, 16 insertions(+), 15 deletions(-)
+
+diff --git a/qubes_g2g_report/component.py b/qubes_g2g_report/component.py
+index f20ded4..ab833da 100644
+--- a/qubes_g2g_report/component.py
++++ b/qubes_g2g_report/component.py
+@@ -21,18 +21,18 @@
+ 
+ 
+ import re
+-import requests
+ 
+ 
+ from jinja2 import Template
+ from qubes_g2g_report.enums.job_type import JobType
+ from qubes_g2g_report.job import Job
+-from typing import Dict, List, Optional
++from typing import Callable, Dict, List, Optional
+ 
+ 
+ class Component:
+-    def __init__(self, gitlab_project_node: dict):
++    def __init__(self, gitlab_project_node: dict, query_gitlab: Callable[[str], dict]):
+         self._gitlab_project_node = gitlab_project_node
++        self._query_gitlab = query_gitlab
+ 
+         with open('templates/gitlab_query_pipeline.j2', 'r') as f:
+             self._gitlab_query_pipeline_template = Template(f.read())
+@@ -52,7 +52,7 @@ class Component:
+         else:
+             project_node = self._query_branch_pipelines(branch_node_name)
+ 
+-        pipeline_current_release = project_node[re.sub('[^A-Za-z0-9]+', '', branch_node_name)]['nodes']
++        pipeline_current_release = project_node.get(re.sub('[^A-Za-z0-9]+', '', branch_node_name), {}).get('nodes')
+         if pipeline_current_release:
+             return [Job(node, pipeline_current_release[0]['ref']) for node in pipeline_current_release[0]['jobs']['nodes']]
+ 
+@@ -92,16 +92,13 @@ class Component:
+ 
+     def _query_branch_pipelines(self, branch_name: str) -> dict:
+         print(f"  -> Getting specific branch '{branch_name}' status")
+-        headers = {"Content-Type": "application/json", }
+         query_pipeline = self._gitlab_query_pipeline_template.render(
+             release_name=re.sub('[^A-Za-z0-9]+', '', branch_name),
+             release_branch=branch_name
+         )
+         query_project_pipelines = self._gitlab_query_project_pipeline_template.render(
+-            project_name = self.name,
++            project_path = self._gitlab_project_node['fullPath'],
+             pipelines = query_pipeline
+         )
+-        r = requests.post('https://gitlab.com/api/graphql',
+-                          headers=headers,
+-                          json={"query": query_project_pipelines})
+-        return r.json()['data']['project']
++        # a project that is not found is null
++        return self._query_gitlab(query_project_pipelines)['data']['project'] or {}
+diff --git a/qubes_g2g_report/report_builder.py b/qubes_g2g_report/report_builder.py
+index b01a968..eae1432 100644
+--- a/qubes_g2g_report/report_builder.py
++++ b/qubes_g2g_report/report_builder.py
+@@ -38,6 +38,7 @@ from qubes_g2g_report.enums.job_type import JobType
+ 
+ class ReportBuilder:
+     MAXIMUM_PAGINATION = 20
++    REQUEST_TIMEOUT = 60
+     BUILDER_CONFIG_URL = "https://raw.githubusercontent.com/QubesOS/qubes-builderv2/refs/heads/main/example-configs/qubes-os-r{}.yml"
+ 
+     def __init__(self, gitlab_url: str, current_release: str, next_release: str, gitlab_token: Optional[str] = None):
+@@ -118,7 +119,7 @@ class ReportBuilder:
+ 
+             pagination_offset = data['data']['group']['projects']['pageInfo']['endCursor']
+ 
+-        components = [Component(component) for component in projects]
++        components = [Component(component, self._query_gitlab) for component in projects]
+         return components
+ 
+     def _get_distros(self,
+@@ -149,16 +150,18 @@ class ReportBuilder:
+         return distros
+ 
+     def _query_pipelines(self, pagination_offset=None):
+-        gitlab_query = self._build_gitlab_query(pagination_offset)
++        return self._query_gitlab(self._build_gitlab_query(pagination_offset))
+ 
++    def _query_gitlab(self, gitlab_query: str) -> dict:
+         headers = {"Content-Type": "application/json", }
+ 
+         if self._gitlab_token is not None:
+             headers["Authorization"] = f"Bearer {self._gitlab_token}"
+ 
+-        r = requests.post('https://gitlab.com/api/graphql',
++        r = requests.post(f"{self._gitlab_url.rstrip('/')}/api/graphql",
+                           headers=headers,
+-                          json={"query": gitlab_query})
++                          json={"query": gitlab_query},
++                          timeout=self.REQUEST_TIMEOUT)
+         if not r.ok:
+             self._error_and_exit(r.text)
+ 
+diff --git a/templates/gitlab_query.j2 b/templates/gitlab_query.j2
+index 902af8b..926b4cd 100644
+--- a/templates/gitlab_query.j2
++++ b/templates/gitlab_query.j2
+@@ -3,6 +3,7 @@ query {
+     projects {% if pagination_offset %}(after: "{{ pagination_offset }}"){% endif %}{
+       nodes {
+         name
++        fullPath
+ {{pipelines}}
+       }
+       pageInfo {
+diff --git a/templates/gitlab_query_project_pipeline.j2 b/templates/gitlab_query_project_pipeline.j2
+index fa063d8..6895e98 100644
+--- a/templates/gitlab_query_project_pipeline.j2
++++ b/templates/gitlab_query_project_pipeline.j2
+@@ -1,5 +1,5 @@
+ query {
+-  project(fullPath: "qubesos/{{project_name}}") {
++  project(fullPath: "{{project_path}}") {
+     name
+ {{pipelines}}
+   }

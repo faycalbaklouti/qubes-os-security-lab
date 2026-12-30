@@ -1,0 +1,159 @@
+From 2186dba23a328a5cbb5d7b34084c0c395107b793 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 17:01:50 +0000
+Subject: [PATCH] Send and receive more than one ring in the vchan crate
+
+Vchan::send() and Vchan::recv() promise to move the whole buffer, but
+they called libvchan_send() and libvchan_recv(), which fail for a
+buffer larger than the ring. Move the data with libvchan_write() and
+libvchan_read() in a loop, as the C library does for its own callers.
+
+Read() and write() passed the length of the buffer to libvchan as it
+was. libvchan returns an int, so a buffer above INT_MAX failed. Pass
+at most INT_MAX bytes in each call.
+
+A call that moves no data on a non-blocking vchan is now an error and
+not an assertion failure.
+---
+ vchan/src/lib.rs | 96 +++++++++++++++++++++++++++---------------------
+ 1 file changed, 54 insertions(+), 42 deletions(-)
+
+diff --git a/vchan/src/lib.rs b/vchan/src/lib.rs
+index 2f29ef3..9edf10a 100644
+--- a/vchan/src/lib.rs
++++ b/vchan/src/lib.rs
+@@ -87,6 +87,9 @@ pub struct Vchan {
+     inner: *mut vchan_sys::libvchan_t,
+ }
+ 
++/// The most that one call of libvchan can transfer, as it returns the count as an int
++const MAX_TRANSFER: usize = c_int::MAX as usize;
++
+ fn c_int_to_usize(i: c_int) -> usize {
+     assert!(i >= 0, "c_int_to_usize passed negative number");
+     // If u32 doesn’t actually fit in a usize, fail the build
+@@ -177,22 +180,46 @@ impl Vchan {
+         unsafe { vchan_sys::libvchan_wait(self.inner) };
+     }
+ 
+-    /// Write the entire buffer
+-    pub fn send(&self, buffer: &[u8]) -> Result<(), Error> {
+-        assert!(
+-            buffer.len() <= c_int::MAX as usize,
+-            "sending {} bytes but INT_MAX is {}",
+-            buffer.len(),
+-            c_int::MAX
+-        );
+-        let res =
+-            unsafe { vchan_sys::libvchan_send(self.inner, buffer.as_ptr() as _, buffer.len()) };
++    /// Write at least one byte of the buffer, or as many as fit if this vchan
++    /// is not blocking.  Returns the number of bytes written.
++    fn write_some(&self, buffer: &[u8]) -> Result<usize, Error> {
++        let size = buffer.len().min(MAX_TRANSFER);
++        let res = unsafe { vchan_sys::libvchan_write(self.inner, buffer.as_ptr() as _, size) };
+         if res == -1 {
+             Err(Error::Write)
+         } else {
+-            assert!(res >= 0, "sent negative number of bytes?");
+-            assert_eq!(res as usize, buffer.len(), "libvchan_send short write?");
+-            Ok(())
++            Ok(c_int_to_usize(res))
++        }
++    }
++
++    /// Write the entire buffer.  Fails if a non-blocking vchan has no room for
++    /// all of it.
++    pub fn send(&self, mut buffer: &[u8]) -> Result<(), Error> {
++        while !buffer.is_empty() {
++            match self.write_some(buffer)? {
++                0 => return Err(Error::Write),
++                written => buffer = &buffer[written..],
++            }
++        }
++        Ok(())
++    }
++
++    /// Read at least one byte, or as many as are ready if this vchan is not
++    /// blocking.  Returns the number of bytes read.
++    ///
++    /// # Safety
++    ///
++    /// It must be permissable to write to the half-open range
++    /// `[ptr, ptr.add(size))`.  The memory does not need to be initialized.
++    unsafe fn read_some(&self, ptr: *mut c_void, size: usize) -> Result<usize, Error> {
++        // SAFETY: by the function's precondition, ptr can validly have size
++        // bytes written to it.  By Rust's type safety, self.inner is a valid
++        // vchan.
++        let res = vchan_sys::libvchan_read(self.inner, ptr, size.min(MAX_TRANSFER));
++        if res == -1 {
++            Err(Error::Read)
++        } else {
++            Ok(c_int_to_usize(res))
+         }
+     }
+ 
+@@ -208,20 +235,17 @@ impl Vchan {
+     ///
+     /// If `size` is zero, the function returns without doing anything.
+     unsafe fn unsafe_recv(&self, ptr: *mut c_void, size: usize) -> Result<(), Error> {
+-        if size == 0 {
+-            return Ok(());
+-        }
+-        // SAFETY: by the function's precondition, ptr can validly have size
+-        // bytes written to it.  By Rust's type safety, self.inner is a valid
+-        // vchan.
+-        let res = vchan_sys::libvchan_recv(self.inner, ptr, size);
+-        if res == -1 {
+-            Err(Error::Read)
+-        } else {
+-            assert!(res >= 0, "received negative number of bytes?");
+-            assert_eq!(res as usize, size, "libvchan_recv short read?");
+-            Ok(())
++        let mut received = 0;
++        while received < size {
++            // SAFETY: by the function's precondition, the rest of the range
++            // can validly be written to.
++            let ptr = ptr.cast::<u8>().add(received).cast();
++            match self.read_some(ptr, size - received)? {
++                0 => return Err(Error::Read),
++                read => received += read,
++            }
+         }
++        Ok(())
+     }
+ 
+     /// Block until the given buffer is full
+@@ -281,14 +305,7 @@ impl Vchan {
+ 
+ impl Write for Vchan {
+     fn write(&mut self, buffer: &[u8]) -> Result<usize, std::io::Error> {
+-        let res =
+-            unsafe { vchan_sys::libvchan_write(self.inner, buffer.as_ptr() as _, buffer.len()) };
+-        if res == -1 {
+-            Err(std::io::Error::new(ErrorKind::Other, "vchan write error"))
+-        } else {
+-            assert!(res >= 0, "wrote negative number of bytes?");
+-            Ok(res as _)
+-        }
++        Ok(self.write_some(buffer)?)
+     }
+ 
+     fn flush(&mut self) -> Result<(), std::io::Error> {
+@@ -298,14 +315,9 @@ impl Write for Vchan {
+ 
+ impl Read for Vchan {
+     fn read(&mut self, buffer: &mut [u8]) -> Result<usize, std::io::Error> {
+-        let res =
+-            unsafe { vchan_sys::libvchan_read(self.inner, buffer.as_mut_ptr() as _, buffer.len()) };
+-        if res == -1 {
+-            Err(std::io::Error::new(ErrorKind::Other, "vchan read error"))
+-        } else {
+-            assert!(res >= 0, "read negative number of bytes?");
+-            Ok(res as _)
+-        }
++        // SAFETY: buffer.as_mut_ptr() is a valid pointer to buffer.len() bytes
++        // of memory
++        Ok(unsafe { self.read_some(buffer.as_mut_ptr() as _, buffer.len()) }?)
+     }
+ }
+ 

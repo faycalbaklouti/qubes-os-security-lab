@@ -1,0 +1,111 @@
+From f50f936c3273ceed9e05fb04fc75a2cd2fd6889e Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 17:02:12 +0000
+Subject: [PATCH] Never block on the vchan of a connection
+
+The reader checks how much data or room the ring has and then calls
+a vchan function that waits until the peer has provided it. The peer
+shares the ring and can move its indexes in between, so a hostile
+peer could make the call wait for ever and stop the event loop.
+
+Bind libvchan_set_blocking(), add Vchan::set_blocking() and make the
+vchan of a connection non-blocking. A call that finds less data or
+room than expected now fails and the connection goes to the error
+state.
+
+Open the vchan in one place for the agent, the daemon and a
+reconnect.
+---
+ qubes-gui-connection/src/lib.rs | 23 +++++++++++++++--------
+ vchan-sys/src/lib.rs            |  1 +
+ vchan/src/lib.rs                |  9 +++++++++
+ 3 files changed, 25 insertions(+), 8 deletions(-)
+
+diff --git a/qubes-gui-connection/src/lib.rs b/qubes-gui-connection/src/lib.rs
+index 2704507..ebca0dc 100644
+--- a/qubes-gui-connection/src/lib.rs
++++ b/qubes-gui-connection/src/lib.rs
+@@ -109,6 +109,18 @@ pub enum Kind {
+     Daemon,
+ }
+ 
++/// Connect to the peer as `kind` does.  The vchan never blocks, as the peer
++/// controls how much room and data the ring has.
++fn open_vchan(kind: Kind, domain: u16) -> Result<Vchan, vchan::Error> {
++    let port = qubes_gui::LISTENING_PORT.into();
++    let vchan = match kind {
++        Kind::Agent => Vchan::server(domain, port, 4096, 4096)?,
++        Kind::Daemon => Vchan::client(domain, port)?,
++    };
++    vchan.set_blocking(false);
++    Ok(vchan)
++}
++
+ #[derive(Debug)]
+ struct RawMessageStream<T: VchanMock> {
+     /// Vchan
+@@ -384,9 +396,8 @@ impl<T: VchanMock + 'static> RawMessageStream<T> {
+ 
+ impl RawMessageStream<Option<Vchan>> {
+     pub fn agent(domain: u16) -> io::Result<Self> {
+-        let vchan = Vchan::server(domain, qubes_gui::LISTENING_PORT.into(), 4096, 4096)?;
+         Ok(Self {
+-            vchan: Some(vchan),
++            vchan: Some(open_vchan(Kind::Agent, domain)?),
+             queue: Default::default(),
+             state: ReadState::Connecting,
+             buffer: vec![],
+@@ -399,7 +410,7 @@ impl RawMessageStream<Option<Vchan>> {
+ 
+     pub fn daemon(domain: u16, xconf: qubes_gui::XConf) -> io::Result<Self> {
+         Ok(Self {
+-            vchan: Some(Vchan::client(domain, qubes_gui::LISTENING_PORT.into())?),
++            vchan: Some(open_vchan(Kind::Daemon, domain)?),
+             queue: Default::default(),
+             state: ReadState::Negotiating,
+             buffer: vec![],
+@@ -415,11 +426,7 @@ impl RawMessageStream<Option<Vchan>> {
+ 
+     pub fn reconnect(&mut self) -> Result<(), vchan::Error> {
+         self.vchan = None;
+-        let port = qubes_gui::LISTENING_PORT.into();
+-        self.vchan = Some(match self.kind {
+-            Kind::Agent => Vchan::server(self.domid, port, 4096, 4096)?,
+-            Kind::Daemon => Vchan::client(self.domid, port)?,
+-        });
++        self.vchan = Some(open_vchan(self.kind, self.domid)?);
+         self.queue.clear();
+         self.buffer.clear();
+         self.state = ReadState::Connecting;
+diff --git a/vchan-sys/src/lib.rs b/vchan-sys/src/lib.rs
+index e984de7..25f429e 100644
+--- a/vchan-sys/src/lib.rs
++++ b/vchan-sys/src/lib.rs
+@@ -49,6 +49,7 @@ extern "C" {
+     pub fn libvchan_send(ctrl: *mut libvchan_t, data: *const c_void, size: usize) -> c_int;
+     pub fn libvchan_read(ctrl: *mut libvchan_t, data: *mut c_void, size: usize) -> c_int;
+     pub fn libvchan_recv(ctrl: *mut libvchan_t, data: *mut c_void, size: usize) -> c_int;
++    pub fn libvchan_set_blocking(ctrl: *mut libvchan_t, blocking: bool);
+     pub fn libvchan_wait(ctrl: *mut libvchan_t) -> c_int;
+     pub fn libvchan_close(ctrl: *mut libvchan_t);
+     pub fn libvchan_fd_for_select(ctrl: *const libvchan_t) -> c_int;
+diff --git a/vchan/src/lib.rs b/vchan/src/lib.rs
+index 9edf10a..281a480 100644
+--- a/vchan/src/lib.rs
++++ b/vchan/src/lib.rs
+@@ -139,6 +139,15 @@ impl Vchan {
+         client_inner(domain.into(), port)
+     }
+ 
++    /// Selects whether [`Vchan::send`], [`Vchan::recv`] and the other calls
++    /// that transfer data wait for the peer.  A new vchan waits.  A call on a
++    /// non-blocking vchan fails if the peer has not left enough room or data,
++    /// which makes it safe to use after checking [`Vchan::buffer_space`] or
++    /// [`Vchan::data_ready`], as the peer can change them at any time.
++    pub fn set_blocking(&self, blocking: bool) {
++        unsafe { vchan_sys::libvchan_set_blocking(self.inner, blocking) }
++    }
++
+     /// Returns the underlying file descriptor.  The only valid use of this descriptor
+     /// is to call `poll` or similar.
+     pub fn fd(&self) -> RawFd {

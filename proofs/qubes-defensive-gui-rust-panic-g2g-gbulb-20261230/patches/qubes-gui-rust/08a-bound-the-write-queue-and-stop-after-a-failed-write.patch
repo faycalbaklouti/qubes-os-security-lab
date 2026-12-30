@@ -1,0 +1,97 @@
+From 2a8f61bf44304bdbe5e86e168a6e3eeda60fdc9d Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 17:02:40 +0000
+Subject: [PATCH] Bound the write queue and stop after a failed write
+
+The queue of data that the peer has not yet taken had no limit. A
+peer that stopped reading made the process allocate until it died.
+Fail the write when more than 4 MiB are waiting. The largest message
+is about 400 KiB.
+
+A message is written as a header and a body in two calls. If the
+second failed, the peer had a header without its body and the stream
+went on. Put the stream in the error state when a write fails, as for
+a failed read.
+---
+ qubes-gui-connection/src/lib.rs | 38 +++++++++++++++++++++++++++------
+ 1 file changed, 32 insertions(+), 6 deletions(-)
+
+diff --git a/qubes-gui-connection/src/lib.rs b/qubes-gui-connection/src/lib.rs
+index ebca0dc..e67f32a 100644
+--- a/qubes-gui-connection/src/lib.rs
++++ b/qubes-gui-connection/src/lib.rs
+@@ -109,6 +109,10 @@ pub enum Kind {
+     Daemon,
+ }
+ 
++/// The most data that is queued for a peer that does not read.  The largest
++/// message is about 400 KiB.
++const MAX_QUEUED_BYTES: usize = 4 << 20;
++
+ /// Connect to the peer as `kind` does.  The vchan never blocks, as the peer
+ /// controls how much room and data the ring has.
+ fn open_vchan(kind: Kind, domain: u16) -> Result<Vchan, vchan::Error> {
+@@ -206,27 +210,49 @@ impl<T: VchanMock + 'static> RawMessageStream<T> {
+         }
+     }
+ 
++    /// Add `buf` to the write buffer.
++    ///
++    /// # Errors
++    ///
++    /// Fails if the buffer would exceed [`MAX_QUEUED_BYTES`].
++    fn enqueue(&mut self, buf: &[u8]) -> io::Result<()> {
++        if buf.len() > MAX_QUEUED_BYTES - self.queue.len() {
++            return Err(Error::new(ErrorKind::Other, "Peer is not reading messages"));
++        }
++        self.queue.extend(buf);
++        Ok(())
++    }
++
+     /// Write as much of the buffered data to the vchan as possible.  Queue the
+     /// rest in an internal buffer.
+     ///
+     /// # Errors
+     ///
+-    /// Fails if there is an I/O error on the vchan.
+-    pub fn write(&mut self, buf: &[u8]) -> Result<(), vchan::Error> {
++    /// Fails if there is an I/O error on the vchan, or if the peer has not read
++    /// enough for the rest to be queued.  The stream is in the error state
++    /// afterwards, as the peer may have received part of a message.
++    pub fn write(&mut self, buf: &[u8]) -> io::Result<()> {
+         #[cfg(not(test))]
+         match self.state {
+             ReadState::Error | ReadState::Connecting | ReadState::Negotiating => return Ok(()),
+             _ => {}
+         }
++        let res = self.write_or_enqueue(buf);
++        if res.is_err() {
++            self.state = ReadState::Error;
++        }
++        res
++    }
++
++    fn write_or_enqueue(&mut self, buf: &[u8]) -> io::Result<()> {
+         self.flush_pending_writes()?;
+         if !self.queue.is_empty() {
+-            self.queue.extend(buf);
+-            return Ok(());
++            return self.enqueue(buf);
+         }
+         let written = Self::write_slice(&mut self.vchan, buf)?;
+         if written != buf.len() {
+             assert!(written < buf.len());
+-            self.queue.extend(&buf[written..]);
++            self.enqueue(&buf[written..])?;
+         }
+         Ok(())
+     }
+@@ -486,7 +512,7 @@ impl Connection {
+     /// message type.  Otherwise, prefer [`Connection::send_raw`], which at least
+     /// ensures correct framing.
+     pub fn send_raw_bytes(&mut self, msg: &[u8]) -> io::Result<()> {
+-        self.raw.write(msg).map_err(From::from)
++        self.raw.write(msg)
+     }
+ 
+     /// Acknowledge an event (as reported by poll(2), epoll(2), or similar).

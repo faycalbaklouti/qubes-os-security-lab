@@ -1,0 +1,49 @@
+From bf5ebd0ee5cf969293502aefbe57198c9cb13eee Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 16:56:47 +0000
+Subject: [PATCH] Stop busy-looping on a partly received unknown message
+
+When the reader skipped the body of an unknown message, it kept
+asking for more data after it had discarded what was there. A peer
+that sent only the header made it spin at full speed.
+
+Return to the caller after discarding, as the other states do, and
+read on when more data arrives.
+
+A GUI daemon must treat an unknown message type as a protocol error.
+Fail the connection in that case and do not skip the body.
+---
+ qubes-gui-connection/src/lib.rs | 13 ++++++++++++-
+ 1 file changed, 12 insertions(+), 1 deletion(-)
+
+diff --git a/qubes-gui-connection/src/lib.rs b/qubes-gui-connection/src/lib.rs
+index a78681d..75cf72a 100644
+--- a/qubes-gui-connection/src/lib.rs
++++ b/qubes-gui-connection/src/lib.rs
+@@ -320,6 +320,13 @@ impl<T: VchanMock + 'static> RawMessageStream<T> {
+                             break Ok(Some(header));
+                         }
+                         Ok(Some(header)) => self.state = ReadState::ReadingBody { header },
++                        // GUI daemons MUST treat an unknown message type as a protocol error
++                        Ok(None) if matches!(self.kind, Kind::Daemon) => {
++                            break Err(Error::new(
++                                ErrorKind::InvalidData,
++                                format!("Unknown message type {}", header.ty),
++                            ));
++                        }
+                         Ok(None) if header.untrusted_len == 0 => {
+                             self.state = ReadState::ReadingHeader
+                         }
+@@ -330,7 +337,11 @@ impl<T: VchanMock + 'static> RawMessageStream<T> {
+                     match self.vchan.discard(ready.min(*untrusted_len)) {
+                         Err(e) => break Err(e.into()),
+                         Ok(()) if ready >= *untrusted_len => self.state = ReadState::ReadingHeader,
+-                        Ok(()) => *untrusted_len -= ready,
++                        Ok(()) => {
++                            // Wait for the peer to send the rest
++                            *untrusted_len -= ready;
++                            break Ok(None);
++                        }
+                     }
+                 }
+                 &mut ReadState::ReadingBody { header } => {

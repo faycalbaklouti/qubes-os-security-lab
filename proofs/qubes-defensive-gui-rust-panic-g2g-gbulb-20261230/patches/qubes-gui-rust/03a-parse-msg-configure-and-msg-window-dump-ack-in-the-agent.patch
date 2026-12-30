@@ -1,0 +1,50 @@
+From b91ff4a34a8f0fae0c6bff8938260b9c0d63c61a Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 16:59:25 +0000
+Subject: [PATCH] Parse MSG_CONFIGURE and MSG_WINDOW_DUMP_ACK in the agent
+
+Event::parse() built a Configure event from the empty body of a
+MSG_UNMAP, which panics. The daemon never sends MSG_UNMAP, so ignore
+it like the other messages that only an agent sends.
+
+MSG_CONFIGURE goes both ways, but the parser dropped it. The daemon
+sends it for every move or resize of a window. Return it as an event.
+
+The daemon acknowledges a window dump with MSG_WINDOW_DUMP_ACK since
+protocol 1.7. Add an event for it instead of dropping the message.
+---
+ qubes-gui-agent-proto/src/lib.rs | 7 +++++--
+ 1 file changed, 5 insertions(+), 2 deletions(-)
+
+diff --git a/qubes-gui-agent-proto/src/lib.rs b/qubes-gui-agent-proto/src/lib.rs
+index f7313b0..5dc2b44 100644
+--- a/qubes-gui-agent-proto/src/lib.rs
++++ b/qubes-gui-agent-proto/src/lib.rs
+@@ -98,6 +98,8 @@ pub enum Event<'a> {
+     SetTitle(&'a str),
+     /// Daemon ⇒ agent: Update the keymap.
+     Keymap(qubes_gui::KeymapNotify),
++    /// Daemon ⇒ agent: The daemon has finished processing a window dump.
++    DumpAck,
+     /// Agent ⇒ daemon: Dock a window
+     Dock,
+     /// Agent ⇒ daemon: Set window manager hints.
+@@ -166,7 +168,8 @@ impl<'a> Event<'a> {
+             }
+             Msg::KeymapNotify => Event::Keymap(Castable::from_bytes(body)),
+             Msg::Map => Event::Redraw(Castable::from_bytes(body)),
+-            Msg::Unmap => Event::Configure(Castable::from_bytes(body)),
++            Msg::Configure => Event::Configure(Castable::from_bytes(body)),
++            Msg::DumpAck => Event::DumpAck,
+             Msg::Focus => {
+                 let focus: qubes_gui::Focus = Castable::from_bytes(body);
+                 match focus.ty {
+@@ -180,7 +183,7 @@ impl<'a> Event<'a> {
+             // Agent ⇒ daemon messages
+             Msg::Resize
+             | Msg::Create
+-            | Msg::Configure
++            | Msg::Unmap
+             | Msg::MfnDump
+             | Msg::ShmImage
+             | Msg::Execute

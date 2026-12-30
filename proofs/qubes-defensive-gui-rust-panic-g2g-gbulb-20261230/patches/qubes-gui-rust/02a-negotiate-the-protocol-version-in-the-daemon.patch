@@ -1,0 +1,72 @@
+From bf749286073f22d04acce037575e7c2a515059e1 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 16:57:52 +0000
+Subject: [PATCH] Negotiate the protocol version in the daemon
+
+Version negotiation in the daemon was broken in three places.
+
+It started with the version reply skipped, so the version the agent
+sent was read as the start of a message header. It took the lower of
+the agent's version and the minor number 7 as the whole version, which
+gave version 0.7 for any agent. And it sent the reply even when the
+ring had no room, which blocks the daemon until the agent reads.
+
+Start with the negotiation, keep the major number, take the lower
+minor number and wait until the reply fits.
+
+Reconnect as the client. The agent is the server, and the daemon had
+become one when it reconnected.
+---
+ qubes-gui-connection/src/lib.rs | 22 +++++++++++-----------
+ 1 file changed, 11 insertions(+), 11 deletions(-)
+
+diff --git a/qubes-gui-connection/src/lib.rs b/qubes-gui-connection/src/lib.rs
+index 75cf72a..2704507 100644
+--- a/qubes-gui-connection/src/lib.rs
++++ b/qubes-gui-connection/src/lib.rs
+@@ -280,13 +280,14 @@ impl<T: VchanMock + 'static> RawMessageStream<T> {
+                                                 )));
+                         }
+                     }
+-                    Kind::Daemon if ready >= 4 => {
++                    // Wait until the whole reply fits, as sending blocks otherwise
++                    Kind::Daemon if ready >= 4 && self.vchan.buffer_space() >= SIZE_OF_XCONF => {
+                         let version: u32 = self.vchan.recv_struct()?;
+                         let (major, minor) = (version >> 16, version & 0xFFFF);
+                         if major == qubes_gui::PROTOCOL_VERSION_MAJOR {
+-                            let version = version.min(qubes_gui::PROTOCOL_VERSION_MINOR);
+-                            self.xconf.version = version;
+-                            self.vchan.send(if version >= 4 {
++                            let minor = minor.min(qubes_gui::PROTOCOL_VERSION_MINOR);
++                            self.xconf.version = major << 16 | minor;
++                            self.vchan.send(if minor >= 4 {
+                                 self.xconf.as_bytes()
+                             } else {
+                                 self.xconf.xconf.as_bytes()
+@@ -400,7 +401,7 @@ impl RawMessageStream<Option<Vchan>> {
+         Ok(Self {
+             vchan: Some(Vchan::client(domain, qubes_gui::LISTENING_PORT.into())?),
+             queue: Default::default(),
+-            state: ReadState::ReadingHeader,
++            state: ReadState::Negotiating,
+             buffer: vec![],
+             did_reconnect: false,
+             domid: domain,
+@@ -414,12 +415,11 @@ impl RawMessageStream<Option<Vchan>> {
+ 
+     pub fn reconnect(&mut self) -> Result<(), vchan::Error> {
+         self.vchan = None;
+-        self.vchan = Some(Vchan::server(
+-            self.domid,
+-            qubes_gui::LISTENING_PORT.into(),
+-            4096,
+-            4096,
+-        )?);
++        let port = qubes_gui::LISTENING_PORT.into();
++        self.vchan = Some(match self.kind {
++            Kind::Agent => Vchan::server(self.domid, port, 4096, 4096)?,
++            Kind::Daemon => Vchan::client(self.domid, port)?,
++        });
+         self.queue.clear();
+         self.buffer.clear();
+         self.state = ReadState::Connecting;

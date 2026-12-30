@@ -1,0 +1,100 @@
+From 603557cec52e3690ab5ab3db08911e8e9b9ba27b Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 16:59:49 +0000
+Subject: [PATCH] Test the parsing of messages from the daemon
+
+MSG_UNMAP must not panic, MSG_CONFIGURE and MSG_WINDOW_DUMP_ACK must
+not be dropped.
+---
+ qubes-gui-agent-proto/src/lib.rs   |  3 ++
+ qubes-gui-agent-proto/src/tests.rs | 67 ++++++++++++++++++++++++++++++
+ 2 files changed, 70 insertions(+)
+ create mode 100644 qubes-gui-agent-proto/src/tests.rs
+
+diff --git a/qubes-gui-agent-proto/src/lib.rs b/qubes-gui-agent-proto/src/lib.rs
+index 5dc2b44..aa695b3 100644
+--- a/qubes-gui-agent-proto/src/lib.rs
++++ b/qubes-gui-agent-proto/src/lib.rs
+@@ -29,6 +29,9 @@
+ use core::convert::TryInto as _;
+ use qubes_castable::Castable;
+ 
++#[cfg(test)]
++mod tests;
++
+ /// Errors when parsing an agent-side Qubes OS GUI Protocol message.
+ #[derive(Debug, Copy, Clone, Eq, PartialEq)]
+ pub enum Error {
+diff --git a/qubes-gui-agent-proto/src/tests.rs b/qubes-gui-agent-proto/src/tests.rs
+new file mode 100644
+index 0000000..65bf67f
+--- /dev/null
++++ b/qubes-gui-agent-proto/src/tests.rs
+@@ -0,0 +1,67 @@
++/*
++ * The Qubes OS Project, https://www.qubes-os.org
++ *
++ * Copyright (C) 2021  Demi Marie Obenour  <demi@invisiblethingslab.com>
++ *
++ * This program is free software; you can redistribute it and/or
++ * modify it under the terms of the GNU General Public License
++ * as published by the Free Software Foundation; either version 2
++ * of the License, or (at your option) any later version.
++ *
++ * This program is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++ * GNU General Public License for more details.
++ *
++ * You should have received a copy of the GNU General Public License
++ * along with this program; if not, write to the Free Software
++ * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
++ *
++ */
++
++use super::*;
++use qubes_gui::{Header, UntrustedHeader};
++
++/// Validate a header the way the connection does before it parses a body
++fn header(ty: u32, untrusted_len: usize) -> Header {
++    UntrustedHeader {
++        ty,
++        window: 1.into(),
++        untrusted_len: untrusted_len as u32,
++    }
++    .validate_length()
++    .expect("good length")
++    .expect("known message type")
++}
++
++#[test]
++fn unmap_from_the_daemon_is_ignored() {
++    let res = Event::parse(header(qubes_gui::MSG_UNMAP, 0), &[]);
++    assert!(matches!(res, Ok(None)));
++}
++
++#[test]
++fn configure_from_the_daemon_is_parsed() {
++    let configure = qubes_gui::Configure {
++        rectangle: qubes_gui::Rectangle {
++            top_left: qubes_gui::Coordinates { x: 3, y: 4 },
++            size: qubes_gui::WindowSize {
++                width: 5,
++                height: 6,
++            },
++        },
++        override_redirect: 0,
++    };
++    let body = configure.as_bytes();
++    let res = Event::parse(header(qubes_gui::MSG_CONFIGURE, body.len()), body);
++    match res {
++        Ok(Some((_, Event::Configure(c)))) => assert_eq!(c.as_bytes(), body),
++        _ => panic!("MSG_CONFIGURE was not parsed"),
++    }
++}
++
++#[test]
++fn window_dump_ack_is_not_dropped() {
++    let res = Event::parse(header(qubes_gui::MSG_WINDOW_DUMP_ACK, 0), &[]);
++    assert!(matches!(res, Ok(Some(_))));
++}

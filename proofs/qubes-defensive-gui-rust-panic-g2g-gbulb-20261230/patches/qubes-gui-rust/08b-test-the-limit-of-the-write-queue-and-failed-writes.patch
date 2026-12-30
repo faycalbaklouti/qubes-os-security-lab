@@ -1,0 +1,59 @@
+From 8f3dce475a4c0b3f67d202e5136d49e0b2924124 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 17:02:41 +0000
+Subject: [PATCH] Test the limit of the write queue and failed writes
+
+A peer that does not read cannot make the queue grow for ever. A
+failed write puts the stream in the error state.
+---
+ qubes-gui-connection/src/tests.rs | 26 ++++++++++++++++++++++++++
+ 1 file changed, 26 insertions(+)
+
+diff --git a/qubes-gui-connection/src/tests.rs b/qubes-gui-connection/src/tests.rs
+index be1329e..862c34b 100644
+--- a/qubes-gui-connection/src/tests.rs
++++ b/qubes-gui-connection/src/tests.rs
+@@ -29,6 +29,7 @@ struct MockVchan {
+     data_ready: usize,
+     cursor: usize,
+     discard_calls: usize,
++    fail_send: bool,
+ }
+ 
+ impl VchanMock for Rc<RefCell<MockVchan>> {
+@@ -44,6 +45,9 @@ impl VchanMock for Rc<RefCell<MockVchan>> {
+     }
+     fn send(&self, buffer: &[u8]) -> Result<(), vchan::Error> {
+         let mut s = self.borrow_mut();
++        if s.fail_send {
++            return Err(vchan::Error::Write);
++        }
+         assert!(
+             buffer.len() <= s.buffer_space,
+             "Agents never write more space than is available"
+@@ -470,3 +474,25 @@ fn daemon_rejects_another_major_version() {
+     assert!(under_test.read_message().is_err());
+     assert!(matches!(under_test.state, ReadState::Error));
+ }
++
++#[test]
++fn a_peer_that_does_not_read_cannot_grow_the_queue_for_ever() {
++    let mut under_test = new_stream(Kind::Agent, ReadState::ReadingHeader);
++    let chunk = vec![0; 1 << 20];
++    let failed = (0..16).any(|_| under_test.write(&chunk).is_err());
++    assert!(failed, "16 MiB queued for a peer with no room");
++    assert!(under_test.queue.len() <= 8 << 20);
++    assert!(matches!(under_test.state, ReadState::Error));
++}
++
++#[test]
++fn a_failed_write_puts_the_stream_in_the_error_state() {
++    let mut under_test = new_stream(Kind::Agent, ReadState::ReadingHeader);
++    under_test.vchan.borrow_mut().buffer_space = 12;
++    under_test.write(&[0; 12]).unwrap();
++    assert!(matches!(under_test.state, ReadState::ReadingHeader));
++    under_test.vchan.borrow_mut().buffer_space = 20;
++    under_test.vchan.borrow_mut().fail_send = true;
++    assert!(under_test.write(&[0; 20]).is_err());
++    assert!(matches!(under_test.state, ReadState::Error));
++}
