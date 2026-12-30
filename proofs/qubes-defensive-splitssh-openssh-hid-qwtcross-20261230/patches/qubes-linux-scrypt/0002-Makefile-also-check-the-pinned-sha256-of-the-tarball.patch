@@ -1,0 +1,33 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 12:00:00 +0000
+Subject: [PATCH 2/2] Makefile: also check the pinned sha256 of the tarball
+
+get-sources trusted only the list that Tarsnap signs, and the checked-in
+Tarsnap keys are expired. The checked-in scrypt-VERSION.tgz.sha256 is
+what qubes-builder v2 pins, so check it here too: a tarball must match
+both the signed list and the pin. Make the pin a prerequisite, so that
+a kept tarball is checked again when the pin changes.
+---
+ Makefile | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/Makefile b/Makefile
+index 35a6c25..0868029 100644
+--- a/Makefile
++++ b/Makefile
+@@ -42,12 +42,13 @@ $(basename $(SIG_FILE)): $(SIG_FILE)
+ 	@rm -f "$@"
+ 	@gpg --batch --keyring $(keyring) -o $@ $< 2>/dev/null
+ 
+-$(SRC_FILE): $(basename $(SIG_FILE)) $(keyring-file)
++$(SRC_FILE): $(basename $(SIG_FILE)) $(keyring-file) $(SRC_FILE).sha256
+ 	@mkdir downloads.UNTRUSTED && \
+ 	trap 'rm -rf -- downloads.UNTRUSTED' EXIT && \
+ 	$(FETCH_CMD) downloads.UNTRUSTED/$@ -- $(URL) && \
+ 	cp $< downloads.UNTRUSTED/$< && \
+ 	(cd downloads.UNTRUSTED && exec sha256sum --quiet --strict -c $<) && \
++	(cd downloads.UNTRUSTED && echo "$$(cat ../$@.sha256)  $@" | sha256sum --quiet --strict -c -) && \
+ 	mv downloads.UNTRUSTED/$@ .
+ 
+ 

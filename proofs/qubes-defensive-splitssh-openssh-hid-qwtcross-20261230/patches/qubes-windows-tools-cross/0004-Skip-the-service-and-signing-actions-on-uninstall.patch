@@ -1,0 +1,43 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 12:00:00 +0000
+Subject: [PATCH 4/7] Skip the service and signing actions on uninstall
+
+DisableSvc and SignQvideoDriver ran on uninstall, and SignQvideoDriver
+also ran when qvideo was not selected. Run DisableSvc unless the product
+is being removed. Run SignQvideoDriver only when qvideo is installed,
+like RegisterVideoDevice.
+---
+ qubes-tools-combined.wxs | 12 +++++++++---
+ 1 file changed, 9 insertions(+), 3 deletions(-)
+
+diff --git a/qubes-tools-combined.wxs b/qubes-tools-combined.wxs
+index 542f1a3..b5632be 100644
+--- a/qubes-tools-combined.wxs
++++ b/qubes-tools-combined.wxs
+@@ -387,7 +387,9 @@ DowngradeErrorMessage="A later version of [ProductName] is already installed. Se
+ 
+ <InstallExecuteSequence>
+ 
+-    <Custom Action="SignQvideoDriver" Before="MsiProcessDrivers" />
++    <Custom Action="SignQvideoDriver" Before="MsiProcessDrivers">
++        $qvideo=3
++    </Custom>
+ 
+     <Custom Action="RegisterVideoDevice" After="InstallFiles">
+         ?qvideo=2 AND $qvideo=3
+@@ -406,8 +408,12 @@ DowngradeErrorMessage="A later version of [ProductName] is already installed. Se
+ 	$PrepareVolume=3 AND NOT Installed AND NOT PATCH AND NOT UPGRADINGPRODUCTCODE AND NOT REINSTALL AND NOT REMOVE~="ALL"
+     </Custom>
+ 
+-    <Custom Action="Set_DisableSvc" Before="DisableSvc" />
+-    <Custom Action="DisableSvc" After="InstallFiles" />
++    <Custom Action="Set_DisableSvc" Before="DisableSvc">
++        NOT REMOVE~="ALL"
++    </Custom>
++    <Custom Action="DisableSvc" After="InstallFiles">
++        NOT REMOVE~="ALL"
++    </Custom>
+ 
+     <!-- Require reboot after install/uninstall. -->
+     <ScheduleReboot After="InstallFinalize" />

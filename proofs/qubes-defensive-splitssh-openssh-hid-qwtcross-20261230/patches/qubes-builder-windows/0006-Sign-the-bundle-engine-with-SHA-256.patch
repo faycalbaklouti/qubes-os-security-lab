@@ -1,0 +1,30 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 12:00:00 +0000
+Subject: [PATCH 6/6] Sign the bundle engine with SHA-256
+
+The engine got the legacy /t timestamp from the plain-http server
+timestamp.verisign.com, with a SHA-1 file digest, and a failure was
+ignored. Use /fd sha256 and the https timestamp server of sign.bat, and
+stop when signtool fails.
+---
+ scripts/wix.bat | 6 +++++-
+ 1 file changed, 5 insertions(+), 1 deletion(-)
+
+diff --git a/scripts/wix.bat b/scripts/wix.bat
+index 6e49468..8f12063 100644
+--- a/scripts/wix.bat
++++ b/scripts/wix.bat
+@@ -52,7 +52,11 @@ set MSIOUT=%MSINAME%.exe
+ if not "%CERT_FILENAME%"=="" (
+     :: Sign the bundle engine if we're signing stuff, otherwise installation will fail during payload extraction.
+     "%WIX%\insignia" -ib %MSIOUT% -o engine.exe
+-    %SIGNTOOL% sign /v %CERT_CROSS_CERT_FLAG% /f "%CERT_FILENAME%" %CERT_PASSWORD_FLAG% /t http://timestamp.verisign.com/scripts/timestamp.dll engine.exe
++    %SIGNTOOL% sign /v %CERT_CROSS_CERT_FLAG% /f "%CERT_FILENAME%" %CERT_PASSWORD_FLAG% /tr https://timestamp.digicert.com /td sha256 /fd sha256 engine.exe
++    if errorlevel 1 (
++        echo [!] Signing the bundle engine FAILED
++        exit 1
++    )
+     "%WIX%\insignia" -ab engine.exe %MSIOUT% -o %MSIOUT%
+     del engine.exe
+ )

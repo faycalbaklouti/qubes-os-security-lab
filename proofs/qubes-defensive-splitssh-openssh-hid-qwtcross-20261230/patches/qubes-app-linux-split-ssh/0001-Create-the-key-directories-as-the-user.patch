@@ -1,0 +1,28 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 12:00:00 +0000
+Subject: [PATCH 1/4] Create the key directories as the user
+
+install -d with -o only sets the owner of the last directory it
+creates. On a qube without ~/.ssh, the agent service left ~/.ssh and its
+identities.d owned by root with mode 0755.
+
+The user could then not add keys or run ssh-keygen. Create missing
+parents as the user, with mode 0700. Existing directories stay as they
+are, so a qube that already has root-owned parents still starts.
+---
+ src/start-agent | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/src/start-agent b/src/start-agent
+index c96dbc9..3ced2dc 100755
+--- a/src/start-agent
++++ b/src/start-agent
+@@ -22,6 +22,7 @@ SOCK="$SOCK_DIR/${AGENT}.sock"
+ KEYDIR="$USER_HOME/.ssh/identities.d/$AGENT"
+ 
+ install -d -o "$USER" -g "$USER" -m 0700 "$SOCK_DIR"
++(umask 077 && runuser -u "$USER" -- mkdir -p -- "$USER_HOME/.ssh/identities.d") || :
+ install -d -o "$USER" -g "$USER" -m 0700 "$KEYDIR"
+ rm -f "$SOCK"
+ 

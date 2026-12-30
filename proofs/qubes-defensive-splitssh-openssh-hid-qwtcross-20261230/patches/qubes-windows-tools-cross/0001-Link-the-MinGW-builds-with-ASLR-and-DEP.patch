@@ -1,0 +1,48 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 12:00:00 +0000
+Subject: [PATCH 1/7] Link the MinGW builds with ASLR and DEP
+
+devcon.exe, xencontrol.dll and libxenvchan.dll were linked with
+whatever the toolchain defaults to. Pass the dynamicbase,
+high-entropy-va and nxcompat linker options explicitly, and build with
+a stack protector.
+
+The DLLs link libssp statically, because the Windows image has no
+libssp-0.dll.
+---
+ Makefile | 8 +++++---
+ 1 file changed, 5 insertions(+), 3 deletions(-)
+
+diff --git a/Makefile b/Makefile
+index d288114..7a54d4a 100644
+--- a/Makefile
++++ b/Makefile
+@@ -8,6 +8,8 @@ WINDRES=/usr/bin/x86_64-w64-mingw32-windres
+ WINDMC=/usr/bin/x86_64-w64-mingw32-windmc
+ DDKPATH=/usr/x86_64-w64-mingw32/sys-root/mingw/include/ddk
+ DEBUG=-U_DEBUG -UDBG -UDEBUG
++HARDEN=-fstack-protector-strong -Wl,--dynamicbase,--high-entropy-va,--nxcompat
++HARDEN_DLL=$(HARDEN) -Wl,-Bstatic -lssp -Wl,-Bdynamic
+ 
+ TARGETS=devcon.exe \
+ 	qubes-vmm-xen-win-pvdrivers-xeniface \
+@@ -100,15 +102,15 @@ devcon.exe: qubes-windows-utils
+ 	cd devcon/ && \
+ 	$(WINDMC) msg.mc && \
+ 	$(WINDRES) devcon.rc rc.so && \
+-	$(CXX) -municode -Wno-write-strings -L $(OUTDIR) -I include -D__MINGW__ -DWIN32_LEAN_AND_MEAN=1 -DUNICODE -D_UNICODE *.cpp rc.so -lsetupapi -lole32 -static-libstdc++ -static-libgcc -static -lpthread -o $(OUTDIR)/$@
++	$(CXX) -municode -Wno-write-strings -L $(OUTDIR) -I include -D__MINGW__ -DWIN32_LEAN_AND_MEAN=1 -DUNICODE -D_UNICODE *.cpp rc.so -lsetupapi -lole32 -static-libstdc++ -static-libgcc -static -lpthread $(HARDEN) -o $(OUTDIR)/$@
+ 
+ qubes-vmm-xen-win-pvdrivers-xeniface: 
+-	$(CC) $@/src/xencontrol/xencontrol.c -I $@/include -lsetupapi -I include -DXENCONTROL_EXPORTS -DUNICODE -shared -o $(OUTDIR)/xencontrol.dll
++	$(CC) $@/src/xencontrol/xencontrol.c -I $@/include -lsetupapi -I include -DXENCONTROL_EXPORTS -DUNICODE -shared $(HARDEN_DLL) -o $(OUTDIR)/xencontrol.dll
+ 	cp -f $@/include/xencontrol.h include
+ 	cp -f $@/include/xeniface_ioctls.h include
+ 
+ qubes-vmm-xen-windows-pvdrivers: qubes-vmm-xen-win-pvdrivers-xeniface
+-	$(CC) $@/src/libxenvchan/*.c -std=c11 -fgnu89-inline -D__MINGW__ -D_INC_TCHAR -DNO_SHLWAPI_STRFCNS -DUNICODE -D_UNICODE -mwindows -D_WIN32_WINNT=0x0600 -L $(OUTDIR) -I include -I $@/include -lxencontrol -Wl,--no-insert-timestamp -DXENVCHAN_EXPORTS -D_NTOS_ -shared -o $(OUTDIR)/libxenvchan.dll
++	$(CC) $@/src/libxenvchan/*.c -std=c11 -fgnu89-inline -D__MINGW__ -D_INC_TCHAR -DNO_SHLWAPI_STRFCNS -DUNICODE -D_UNICODE -mwindows -D_WIN32_WINNT=0x0600 -L $(OUTDIR) -I include -I $@/include -lxencontrol -Wl,--no-insert-timestamp -DXENVCHAN_EXPORTS -D_NTOS_ -shared $(HARDEN_DLL) -o $(OUTDIR)/libxenvchan.dll
+ 	cp -f $@/include/libxenvchan.h include
+ 	cp -f $@/include/libxenvchan_ring.h include
+ 

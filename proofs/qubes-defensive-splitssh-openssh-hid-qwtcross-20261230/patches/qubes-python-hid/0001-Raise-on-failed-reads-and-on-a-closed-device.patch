@@ -1,0 +1,212 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 12:00:00 +0000
+Subject: [PATCH] Raise on failed reads and on a closed device
+
+close() freed the handle but kept the pointer. A second close() freed it
+again, and every read, write or report call after close() used freed
+memory. read() and get_feature_report() did not check malloc() for a
+large max_length and passed NULL on. A failed transfer returned an empty
+list, which callers read as "no data".
+
+Reset the pointer in close() and raise IOError for a closed or
+unopened device. Raise MemoryError when the buffer cannot be allocated,
+free it on every path, and raise IOError when hidapi reports a failed
+transfer.
+
+read() and get_feature_report() compared the Python objects, not the
+converted C values, to pick the buffer. An object whose comparisons
+disagree with its integer value could select the 16-byte stack buffer
+and then write past it or free() it. Use the C values only.
+
+Refuse a get_feature_report() length of 0. For report number 0 hidapi
+skips the first byte and subtracts one from the length, which wraps
+around. open() and open_path() close the previous handle first, and the
+device closes its handle when it is freed.
+---
+ hid.pyx | 112 +++++++++++++++++++++++++++++++++++---------------------
+ 1 file changed, 71 insertions(+), 41 deletions(-)
+
+diff --git a/hid.pyx b/hid.pyx
+index c211e39..7f57e5f 100644
+--- a/hid.pyx
++++ b/hid.pyx
+@@ -42,18 +42,33 @@ def enumerate(vendor_id=0, product_id=0):
+ 
+ cdef class device:
+   cdef hid_device *_c_hid
++  def __dealloc__(self):
++      if self._c_hid != NULL:
++          hid_close(self._c_hid)
++          self._c_hid = NULL
++
+   def open(self, vendor_id, product_id):
++      self.close()
+       self._c_hid = hid_open(vendor_id, product_id, NULL)
+       if self._c_hid == NULL:
+           raise IOError('open failed')
+ 
+   def open_path(self, path):
+       cdef char* cbuff = path
++      self.close()
+       self._c_hid = hid_open_path(cbuff)
+       if self._c_hid == NULL:
+           raise IOError('open failed')
++
++  cdef hid_device* _handle(self) except NULL:
++      if self._c_hid == NULL:
++          raise IOError('device is not open')
++      return self._c_hid
++
+   def close(self):
+-      hid_close(self._c_hid)
++      if self._c_hid != NULL:
++          hid_close(self._c_hid)
++          self._c_hid = NULL
+ 
+   def write(self, buff):
+       '''Accept a list of integers (0-255) and send them to the device'''
+@@ -62,7 +77,7 @@ cdef class device:
+           buff = ''.join(map(chr, buff))
+       else:
+           buff = bytes(buff)
+-      cdef hid_device * c_hid = self._c_hid
++      cdef hid_device * c_hid = self._handle()
+       cdef unsigned char* cbuff = buff # covert to c string
+       cdef size_t c_buff_len = len(buff)
+       cdef int result
+@@ -72,47 +87,54 @@ cdef class device:
+ 
+   def set_nonblocking(self, v):
+       '''Set the nonblocking flag'''
+-      return hid_set_nonblocking(self._c_hid, v)
++      return hid_set_nonblocking(self._handle(), v)
+ 
+   def read(self, max_length, timeout_ms = 0):
+       '''Return a list of integers (0-255) from the device up to max_length bytes.'''
+       cdef unsigned char lbuff[16]
+-      cdef unsigned char* cbuff
++      cdef unsigned char* cbuff = lbuff
++      cdef unsigned char* heap_buf = NULL
+       cdef size_t c_max_length = max_length
+       cdef int c_timeout_ms = timeout_ms
+-      cdef hid_device * c_hid = self._c_hid
+-      if max_length <= 16:
+-          cbuff = lbuff
+-      else:
+-          cbuff = <unsigned char *>malloc(max_length)
+-      if timeout_ms > 0:
+-        with nogil:
+-            n = hid_read_timeout(c_hid, cbuff, c_max_length, c_timeout_ms)
+-      else:
+-        with nogil:
+-            n = hid_read(c_hid, cbuff, c_max_length)
+-      res = []
+-      for i in range(n):
+-          res.append(cbuff[i])
+-      if max_length > 16:
+-          free(cbuff)
+-      return res
++      cdef hid_device * c_hid = self._handle()
++      cdef int n
++      if c_max_length > 16:
++          heap_buf = <unsigned char *>malloc(c_max_length)
++          if heap_buf == NULL:
++              raise MemoryError()
++          cbuff = heap_buf
++      try:
++          if c_timeout_ms > 0:
++            with nogil:
++                n = hid_read_timeout(c_hid, cbuff, c_max_length, c_timeout_ms)
++          else:
++            with nogil:
++                n = hid_read(c_hid, cbuff, c_max_length)
++          if n < 0:
++              raise IOError('read failed')
++          res = []
++          for i in range(n):
++              res.append(cbuff[i])
++          return res
++      finally:
++          if heap_buf != NULL:
++              free(heap_buf)
+ 
+   def get_manufacturer_string(self):
+       cdef wchar_t buff[255]
+-      cdef int r = hid_get_manufacturer_string(self._c_hid, buff, 255)
++      cdef int r = hid_get_manufacturer_string(self._handle(), buff, 255)
+       if not r:
+           return U(buff)
+ 
+   def get_product_string(self):
+       cdef wchar_t buff[255]
+-      cdef int r = hid_get_product_string(self._c_hid, buff, 255)
++      cdef int r = hid_get_product_string(self._handle(), buff, 255)
+       if not r:
+           return U(buff)
+ 
+   def get_serial_number_string(self):
+       cdef wchar_t buff[255]
+-      cdef int r = hid_get_serial_number_string(self._c_hid, buff, 255)
++      cdef int r = hid_get_serial_number_string(self._handle(), buff, 255)
+       if not r:
+           return U(buff)
+ 
+@@ -123,7 +145,7 @@ cdef class device:
+           buff = ''.join(map(chr, buff))
+       else:
+           buff = bytes(buff)
+-      cdef hid_device * c_hid = self._c_hid
++      cdef hid_device * c_hid = self._handle()
+       cdef unsigned char* cbuff = buff # covert to c string
+       cdef size_t c_buff_len = len(buff)
+       cdef int result
+@@ -132,24 +154,32 @@ cdef class device:
+       return result
+ 
+   def get_feature_report(self, report_num, max_length):
+-      cdef hid_device * c_hid = self._c_hid
++      cdef hid_device * c_hid = self._handle()
+       cdef unsigned char lbuff[16]
+-      cdef unsigned char* cbuff
++      cdef unsigned char* cbuff = lbuff
++      cdef unsigned char* heap_buf = NULL
+       cdef size_t c_max_length = max_length
+       cdef int n
+-      if max_length <= 16:
+-          cbuff = lbuff
+-      else:
+-          cbuff = <unsigned char *>malloc(max_length)
+-      cbuff[0] = report_num
+-      with nogil:
+-        n = hid_get_feature_report(c_hid, cbuff, c_max_length)
+-      res = []
+-      for i in range(n):
+-          res.append(cbuff[i])
+-      if max_length > 16:
+-          free(cbuff)
+-      return res
++      if c_max_length == 0:
++          raise ValueError('max_length must be at least 1')
++      if c_max_length > 16:
++          heap_buf = <unsigned char *>malloc(c_max_length)
++          if heap_buf == NULL:
++              raise MemoryError()
++          cbuff = heap_buf
++      try:
++          cbuff[0] = report_num
++          with nogil:
++            n = hid_get_feature_report(c_hid, cbuff, c_max_length)
++          if n < 0:
++              raise IOError('get_feature_report failed')
++          res = []
++          for i in range(n):
++              res.append(cbuff[i])
++          return res
++      finally:
++          if heap_buf != NULL:
++              free(heap_buf)
+ 
+   def error(self):
+-      return U(<wchar_t*>hid_error(self._c_hid))
++      return U(<wchar_t*>hid_error(self._handle()))

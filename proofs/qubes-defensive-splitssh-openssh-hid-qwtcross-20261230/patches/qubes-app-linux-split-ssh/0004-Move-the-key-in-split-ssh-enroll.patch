@@ -1,0 +1,41 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 12:00:00 +0000
+Subject: [PATCH 4/4] Move the key in split-ssh enroll
+
+The usage text says enroll moves the key into the new agent, but the
+code copied it, so the private key stayed in its old place. The key
+directory got the default umask, and the copy kept the mode of the
+source, so a key readable by others stayed readable.
+
+Move the key, create the directory with mode 0700 and set the key to
+0600. Refuse a symbolic link, which mv would move as a link, and a key
+that the agent already has.
+---
+ src/split-ssh | 13 +++++++++++--
+ 1 file changed, 11 insertions(+), 2 deletions(-)
+
+diff --git a/src/split-ssh b/src/split-ssh
+index 124e59d..1e77e4d 100755
+--- a/src/split-ssh
++++ b/src/split-ssh
+@@ -49,8 +49,17 @@ create_agent_from_key() {
+     echo "file '$key' doesn't exist or isn't a valid ssh private key."
+     exit 1
+   }
+-  mkdir -p "$keydir"
+-  cp "$key" "$keydir"
++  [ ! -L "$key" ] || {
++    echo "file '$key' is a symbolic link, give the key file itself."
++    exit 1
++  }
++  if [ -e "$keydir/${key##*/}" ] || [ -L "$keydir/${key##*/}" ]; then
++    echo "agent '$agent' already has a key named '${key##*/}'."
++    exit 1
++  fi
++  install -d -m 0700 "$keydir"
++  mv -- "$key" "$keydir"
++  chmod 0600 -- "$keydir/${key##*/}"
+   sudo systemctl start split-ssh-agent@"${agent}".service
+   i=0
+   while [ ! -S "$sock" ] && [ $i -lt 20 ]; do

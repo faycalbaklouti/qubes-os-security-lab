@@ -1,0 +1,29 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 12:00:00 +0000
+Subject: [PATCH 2/7] Restrict the QubesLogs directory to admins
+
+The tools that run as LocalSystem write their logs to Q:\QubesLogs. It
+sits on a new NTFS volume with the default ACL, which lets every
+authenticated user create files and folders in it.
+
+Create the directory when diskpart.ps1 runs. Give SYSTEM and
+Administrators full control, and drop its inherited ACL and the grants
+to Users, Authenticated Users and Everyone.
+---
+ diskpart.ps1 | 5 +++++
+ 1 file changed, 5 insertions(+)
+
+diff --git a/diskpart.ps1 b/diskpart.ps1
+index 9d00062..9d5e906 100644
+--- a/diskpart.ps1
++++ b/diskpart.ps1
+@@ -9,3 +9,8 @@ if (-not (Get-PSDrive Q) -and (Get-WmiObject Win32_DiskDrive -filter 'DeviceID =
+   assign letter="Q"
+ "@|diskpart
+ }
++if ([System.IO.Directory]::Exists('Q:\'))
++{
++New-Item -ItemType Directory -Force -Path 'Q:\QubesLogs' | Out-Null
++icacls 'Q:\QubesLogs' /inheritance:r /grant:r '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' /remove:g '*S-1-5-11' '*S-1-5-32-545' '*S-1-1-0' | Out-Null
++}

@@ -1,0 +1,30 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 12:00:00 +0000
+Subject: [PATCH 3/3] ssh-host-keys-migration: quote the key file, drop go
+ access
+
+The unquoted key file broke for a path with a space. The option g-r also
+left group write and all access for others on a key with mode 0660 or
+0644, so sshd kept ignoring the key. Quote the name and use go-rwx.
+---
+ ssh-host-keys-migration.sh | 6 +++---
+ 1 file changed, 3 insertions(+), 3 deletions(-)
+
+diff --git a/ssh-host-keys-migration.sh b/ssh-host-keys-migration.sh
+index 083326e..55aeb2e 100644
+--- a/ssh-host-keys-migration.sh
++++ b/ssh-host-keys-migration.sh
+@@ -28,9 +28,9 @@ output="$(sshd -T 2>&1 || true)" # expected to fail
+ while read line; do
+     if [[ $line =~ ^Permissions\ [0-9]+\ for\ \'(.*)\'\ are\ too\ open. ]]; then
+         keyfile=${BASH_REMATCH[1]}
+-        echo $line
++        echo "$line"
+         echo -e "\t-> changing permissions on $keyfile"
+-        chmod --verbose g-r $keyfile
+-        chown --verbose root:root $keyfile
++        chmod --verbose go-rwx -- "$keyfile"
++        chown --verbose root:root -- "$keyfile"
+     fi
+ done <<< "$output"

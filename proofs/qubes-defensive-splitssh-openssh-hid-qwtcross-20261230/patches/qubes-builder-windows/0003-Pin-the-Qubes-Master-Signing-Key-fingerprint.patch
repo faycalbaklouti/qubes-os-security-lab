@@ -1,0 +1,119 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 12:00:00 +0000
+Subject: [PATCH 3/6] Pin the Qubes Master Signing Key fingerprint
+
+The script fetched the master key by its 64-bit ID over hkp://, which is
+plain text. It then ran "git tag -v", which succeeds for a good
+signature by any key in the keyring.
+
+Download the master key over https and require its full 160-bit
+fingerprint. Verify the tag in a keyring of its own, with that key at
+ultimate trust, and accept it only when gpg reports the signing key as
+fully or ultimately valid. Then import the keys as before.
+
+Read the trust only from whole gpg status lines, because the user ID of
+the signer is part of the GOODSIG line and can contain any text. Refuse
+an untagged HEAD and a tag name that starts with a dash, and pass "--"
+before the tag.
+---
+ scripts/get-be.ps1 | 65 +++++++++++++++++++++++++++++++++++++++-------
+ 1 file changed, 56 insertions(+), 9 deletions(-)
+
+diff --git a/scripts/get-be.ps1 b/scripts/get-be.ps1
+index dd5823b..7ae4e7b 100644
+--- a/scripts/get-be.ps1
++++ b/scripts/get-be.ps1
+@@ -181,6 +181,54 @@ Function VerifyFile($filePath, $hash, $algorithm)
+     }
+ }
+ 
++Function VerifyBuilderTag($gpg, $git, $tag, $masterKeyFile, $developerKeysFile, $fingerprint, $gpgHome)
++{
++    # an untagged HEAD gives no tag, and a name with a leading dash would be read as an option
++    if ([string]::IsNullOrWhiteSpace($tag) -or $tag.StartsWith("-"))
++    {
++        Write-Host "[!] qubes-builder has no tag to verify!"
++        return $false
++    }
++    # verify in a keyring of its own, so that trust set up earlier does not count
++    $oldGpgHome = $env:GNUPGHOME
++    New-Item -ItemType Directory $gpgHome -ErrorAction Stop | Out-Null
++    $env:GNUPGHOME = $gpgHome
++    try
++    {
++        & $gpg --import $masterKeyFile $developerKeysFile 2>&1 | Out-Null
++        if ($LASTEXITCODE -ne 0)
++        {
++            Write-Host "[!] Failed to import the Qubes OS signing keys!"
++            return $false
++        }
++        # a key that only shares the 64-bit key ID does not match the full fingerprint
++        if (!(& $gpg --with-colons --fingerprint $fingerprint 2>$null | Select-String "^fpr:::::::::${fingerprint}:"))
++        {
++            Write-Host "[!] Qubes Master Signing Key with fingerprint $fingerprint not found!"
++            return $false
++        }
++        "${fingerprint}:6:" | & $gpg --import-ownertrust 2>&1 | Out-Null
++        $status = & $git verify-tag --raw -- $tag 2>&1 | ForEach-Object { "$_" } | Out-String
++        # gpg exits 0 for a good signature of a key that nobody certified, so read its trust status.
++        # Match whole status lines only: the user ID of the signer is part of the GOODSIG line.
++        # "$_" gives the plain stderr text, without the error record decoration of Windows PowerShell.
++        if (($LASTEXITCODE -eq 0) -and
++            ($status -match "(?m)^\[GNUPG:\] VALIDSIG ") -and
++            ($status -match "(?m)^\[GNUPG:\] TRUST_(FULLY|ULTIMATE)(\s|$)") -and
++            ($status -notmatch "(?m)^\[GNUPG:\] (BADSIG|ERRSIG|EXPSIG|EXPKEYSIG|REVKEYSIG)\s") -and
++            ($status -notmatch "(?m)^\[GNUPG:\] TRUST_(NEVER|MARGINAL|UNDEFINED)(\s|$)"))
++        {
++            return $true
++        }
++        Write-Host "[!] Failed to verify qubes-builder! Output:`n$status"
++        return $false
++    }
++    finally
++    {
++        $env:GNUPGHOME = $oldGpgHome
++    }
++}
++
+ Function CreateShortcuts($linkName, $targetPath)
+ {
+     $desktop = [Environment]::GetFolderPath("Desktop")
+@@ -312,29 +360,28 @@ if ($verify)
+     Set-Location $builderDir
+ 
+     Write-Host "[*] Importing Qubes OS signing keys..."
+-    # import master qubes signing key
+-    & $gpg --keyserver hkp://keys.gnupg.net --recv-keys 0xDDFA1A3E36879494
+-
+-    # import other dev keys
++    $qmskFingerprint = "427F11FD0FAA4B080123F01CDDFA1A3E36879494"
++    DownloadFile "https://keys.qubes-os.org/keys/qubes-master-signing-key.asc"
++    $masterKeyFile = Join-Path $tmpDir "qubes-master-signing-key.asc"
+     DownloadFile "https://keys.qubes-os.org/keys/qubes-developers-keys.asc"
+-    $file = Join-Path $tmpDir "qubes-developers-keys.asc"
+-    & $gpg --import $file
++    $developerKeysFile = Join-Path $tmpDir "qubes-developers-keys.asc"
+ 
+     # add gpg to PATH
+     $env:Path = "$env:Path;$gpgBinDir"
+ 
+     # verify qubes-builder tags
+     $tag = & $gitPath tag --points-at=HEAD | Select -First 1
+-    $ret = & $gitPath tag -v $tag
+-    if ($?)
++    if (VerifyBuilderTag $gpg $gitPath $tag $masterKeyFile $developerKeysFile $qmskFingerprint (Join-Path $tmpDir "gnupg"))
+     {
+         Write-Host "[*] qubes-builder successfully verified."
+     }
+     else
+     {
+-        Write-Host "[!] Failed to verify qubes-builder! Output:`n$ret"
+         Exit 1
+     }
++
++    # keep the keys for the later verification of sources
++    & $gpg --import $masterKeyFile $developerKeysFile
+ }
+ 
+ $prereqsDir = Join-Path $builderDir "cache\windows-prereqs"

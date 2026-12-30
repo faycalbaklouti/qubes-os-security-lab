@@ -1,0 +1,46 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 12:00:00 +0000
+Subject: [PATCH 2/4] Validate the vault name in the forwarder
+
+The name read from the vault config file went straight into the sh -c
+string, where a space or a quote changed the socat arguments. Accept
+only the characters a qrexec target can have. Hand the socket, vault and
+agent to the inner shell as positional parameters.
+
+Keeping the quotes for socat also lets it take targets like
+@dispvm:vault. It split them at the colon when the shell had already
+removed the quotes.
+---
+ src/start-forwarder | 14 +++++++++++++-
+ 1 file changed, 13 insertions(+), 1 deletion(-)
+
+diff --git a/src/start-forwarder b/src/start-forwarder
+index 098b69a..2cfb9c7 100755
+--- a/src/start-forwarder
++++ b/src/start-forwarder
+@@ -21,6 +21,16 @@ if [ ! -s "$VAULT_FILE" ]; then
+     exit 1
+ fi
+ VAULT=$(cat "$VAULT_FILE")
++case "$VAULT" in
++    [A-Za-z0-9@]*) ;;
++    *) echo "split-SSH: invalid vault name in $VAULT_FILE" >&2; exit 1 ;;
++esac
++case "$VAULT" in
++    *[!A-Za-z0-9_@:.-]*)
++        echo "split-SSH: invalid vault name in $VAULT_FILE" >&2
++        exit 1
++        ;;
++esac
+ 
+ USER="$(qubesdb-read /default-user || echo 'user')"
+ USER_HOME=$(getent passwd "$USER" | cut -d: -f6)
+@@ -31,4 +41,6 @@ install -d -o "$USER" -g "$USER" -m 0700 "$SOCK_DIR"
+ rm -f "$SOCK"
+ 
+ exec runuser -u "$USER" -- sh -c \
+-    "umask 0177 && exec socat 'UNIX-LISTEN:${SOCK},fork' EXEC:'qrexec-client-vm ${VAULT} qubes.SshAgent+${AGENT}'"
++    "umask 0177 && exec socat \"UNIX-LISTEN:\$1,fork\" \
++        \"EXEC:'qrexec-client-vm \$2 qubes.SshAgent+\$3'\"" \
++    sh "$SOCK" "$VAULT" "$AGENT"
