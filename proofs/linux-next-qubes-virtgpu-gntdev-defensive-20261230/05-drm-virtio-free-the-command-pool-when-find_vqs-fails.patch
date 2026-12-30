@@ -1,0 +1,33 @@
+From fd21b6af2ae33678498ae412bc2206d5cce97ae2 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 05:16:53 +0000
+Subject: [PATCH 5/6] drm/virtio: free the command pool when find_vqs fails
+
+virtio_gpu_init() allocates the command pool before it looks for the
+virtqueues. If virtio_gpu_find_vqs() fails, the error path jumps to
+err_vqs, which skips virtio_gpu_free_cmd_pool(). It also clears
+dev_private, so virtio_gpu_release() does not free the pool either. The
+pool stays allocated and granted to the backend.
+
+Free the pool at err_vqs. The label still runs after del_vqs on the
+later error paths, and the free does nothing when no pool was set up.
+
+Assisted-by: Claude:claude-sonnet-5-6
+---
+ drivers/gpu/drm/virtio/virtgpu_kms.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/drivers/gpu/drm/virtio/virtgpu_kms.c b/drivers/gpu/drm/virtio/virtgpu_kms.c
+index 8f1c3946..3c7307dc 100644
+--- a/drivers/gpu/drm/virtio/virtgpu_kms.c
++++ b/drivers/gpu/drm/virtio/virtgpu_kms.c
+@@ -359,8 +359,8 @@ int virtio_gpu_init(struct virtio_device *vdev, struct drm_device *dev)
+ 	virtio_gpu_free_vbufs(vgdev);
+ err_vbufs:
+ 	vgdev->vdev->config->del_vqs(vgdev->vdev);
+-	virtio_gpu_free_cmd_pool(vgdev);
+ err_vqs:
++	virtio_gpu_free_cmd_pool(vgdev);
+ 	dev->dev_private = NULL;
+ 	return ret;
+ }

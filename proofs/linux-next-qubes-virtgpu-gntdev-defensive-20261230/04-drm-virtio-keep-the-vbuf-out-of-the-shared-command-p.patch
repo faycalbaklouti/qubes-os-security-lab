@@ -1,0 +1,185 @@
+From b211e84aea4a1ba27a0e5a4a53c226df492c803d Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 05:16:21 +0000
+Subject: [PATCH 4/6] drm/virtio: keep the vbuf out of the shared command pool
+
+virtio_gpu_get_vbuf() builds the whole struct virtio_gpu_vbuffer inside
+a slot of the command pool when VIRTIO_GPU_F_QUBES_PAYLOAD_POOL is
+negotiated. The Xen grant layer maps that pool read-write for the GPU
+backend. The struct holds the resp_cb function pointer, the callback
+data and other kernel pointers, and virtio_gpu_dequeue_ctrl_func() calls
+resp_cb when the vbuf comes back. A backend domain can overwrite resp_cb
+in the pool and run code in the guest kernel.
+
+Allocate the vbuf from the vbufs slab as before, and put only the
+command and the inline response in the pool slot. The slot size now
+covers just those two, so it shrinks from 256 to 128 bytes. Paths that
+cannot use the pool move the command into the slab object in place. The
+slab clone, its NOFAIL allocation and the pool_vbuf bookkeeping go away.
+
+Assisted-by: Claude:claude-sonnet-5-6
+---
+ drivers/gpu/drm/virtio/virtgpu_vq.c | 76 ++++++++++-------------------
+ 1 file changed, 27 insertions(+), 49 deletions(-)
+
+diff --git a/drivers/gpu/drm/virtio/virtgpu_vq.c b/drivers/gpu/drm/virtio/virtgpu_vq.c
+index 7ce1c4b6..406cdeeb 100644
+--- a/drivers/gpu/drm/virtio/virtgpu_vq.c
++++ b/drivers/gpu/drm/virtio/virtgpu_vq.c
+@@ -47,7 +47,8 @@
+ 			       + MAX_INLINE_CMD_SIZE		 \
+ 			       + MAX_INLINE_RESP_SIZE)
+ #define POOL_VBUF_SLOTS       256
+-#define POOL_VBUF_SLOT_SIZE   ALIGN(VBUFFER_SIZE, 256)
++#define POOL_VBUF_SLOT_SIZE   ALIGN(MAX_INLINE_CMD_SIZE +	\
++				    MAX_INLINE_RESP_SIZE, 128)
+ #define POOL_VAR_SIZE         (8 * 1024 * 1024)
+ 
+ static void convert_to_hw_box(struct virtio_gpu_box *dst,
+@@ -217,21 +218,22 @@ virtio_gpu_get_vbuf(struct virtio_gpu_device *vgdev,
+ 	struct virtio_gpu_vbuffer *vbuf;
+ 	unsigned long addr = 0;
+ 
++	/* The vbuf holds kernel pointers, so it never lives in the pool. */
++	vbuf = kmem_cache_zalloc(vgdev->vbufs, GFP_KERNEL | __GFP_NOFAIL);
++
+ 	if (vgdev->has_cmd_pool && resp_size <= MAX_INLINE_RESP_SIZE)
+ 		addr = gen_pool_alloc(vgdev->cmd_pool.fixed,
+ 				      POOL_VBUF_SLOT_SIZE);
+ 	if (addr) {
+-		vbuf = (struct virtio_gpu_vbuffer *)addr;
+-		memset(vbuf, 0, POOL_VBUF_SLOT_SIZE);
++		memset((void *)addr, 0, POOL_VBUF_SLOT_SIZE);
++		vbuf->buf = (void *)addr;
+ 		vbuf->vbuf_pool = true;
+ 	} else {
+-		vbuf = kmem_cache_zalloc(vgdev->vbufs,
+-					 GFP_KERNEL | __GFP_NOFAIL);
++		vbuf->buf = (void *)vbuf + sizeof(*vbuf);
+ 	}
+ 
+ 	BUG_ON(size > MAX_INLINE_CMD_SIZE ||
+ 	       size < sizeof(struct virtio_gpu_ctrl_hdr));
+-	vbuf->buf = (void *)vbuf + sizeof(*vbuf);
+ 	vbuf->size = size;
+ 
+ 	vbuf->resp_cb = resp_cb;
+@@ -330,12 +332,10 @@ static void free_vbuf(struct virtio_gpu_device *vgdev,
+ 			kvfree(vbuf->data_buf);
+ 		}
+ 	}
+-	if (vbuf->vbuf_pool) {
++	if (vbuf->vbuf_pool)
+ 		gen_pool_free(vgdev->cmd_pool.fixed,
+-			      (unsigned long)vbuf, POOL_VBUF_SLOT_SIZE);
+-	} else {
+-		kmem_cache_free(vgdev->vbufs, vbuf);
+-	}
++			      (unsigned long)vbuf->buf, POOL_VBUF_SLOT_SIZE);
++	kmem_cache_free(vgdev->vbufs, vbuf);
+ }
+ 
+ void virtio_gpu_reclaim_vbufs(struct virtio_gpu_device *vgdev)
+@@ -584,28 +584,21 @@ static void virtio_gpu_pool_sg(struct virtio_gpu_device *vgdev,
+ #endif
+ }
+ 
+-static struct virtio_gpu_vbuffer *
+-virtio_gpu_vbuf_to_slab(struct virtio_gpu_device *vgdev,
+-			struct virtio_gpu_vbuffer *vbuf, gfp_t gfp_flags)
++/*
++ * Move the command and response out of the pool, for the paths that need
++ * kernel addresses in the scatterlists.
++ */
++static void virtio_gpu_vbuf_to_slab(struct virtio_gpu_device *vgdev,
++				    struct virtio_gpu_vbuffer *vbuf)
+ {
+-	struct virtio_gpu_vbuffer *clone;
+-	size_t occupied = sizeof(*clone) + vbuf->size + vbuf->resp_size;
++	char *inl = (char *)vbuf + sizeof(*vbuf);
+ 
+-	clone = kmem_cache_zalloc(vgdev->vbufs, gfp_flags);
+-	if (!clone)
+-		return NULL;
+-	memcpy(clone, vbuf, occupied);
+-	clone->buf = (void *)clone + sizeof(*clone);
+-	clone->resp_buf = clone->buf + vbuf->size;
+-	clone->vbuf_pool = false;
+-	return clone;
+-}
+-
+-static void virtio_gpu_pool_slot_free(struct virtio_gpu_device *vgdev,
+-				      struct virtio_gpu_vbuffer *vbuf)
+-{
+-	gen_pool_free(vgdev->cmd_pool.fixed, (unsigned long)vbuf,
++	memcpy(inl, vbuf->buf, vbuf->size + vbuf->resp_size);
++	gen_pool_free(vgdev->cmd_pool.fixed, (unsigned long)vbuf->buf,
+ 		      POOL_VBUF_SLOT_SIZE);
++	vbuf->buf = inl;
++	vbuf->resp_buf = inl + vbuf->size;
++	vbuf->vbuf_pool = false;
+ }
+ 
+ static int virtio_gpu_queue_ctrl_sgs(struct virtio_gpu_device *vgdev,
+@@ -713,16 +706,12 @@ static int virtio_gpu_queue_fenced_ctrl_buffer(struct virtio_gpu_device *vgdev,
+ 					       struct virtio_gpu_fence *fence)
+ {
+ 	struct scatterlist *sgs[3], vcmd, vout, vresp;
+-	struct virtio_gpu_vbuffer *pool_vbuf = NULL;
+ 	struct sg_table *sgt = NULL;
+ 	int elemcnt = 0, outcnt = 0, incnt = 0, ret;
+ 	bool premapped = virtio_gpu_pool_chain(vgdev, vbuf);
+ 
+-	if (vbuf->vbuf_pool && !premapped) {
+-		pool_vbuf = vbuf;
+-		vbuf = virtio_gpu_vbuf_to_slab(vgdev, vbuf,
+-					       GFP_KERNEL | __GFP_NOFAIL);
+-	}
++	if (vbuf->vbuf_pool && !premapped)
++		virtio_gpu_vbuf_to_slab(vgdev, vbuf);
+ 	if (!premapped && vbuf->data_size && vbuf->data_pool) {
+ 		void *copy = kvmalloc(vbuf->data_size, GFP_KERNEL);
+ 
+@@ -730,8 +719,6 @@ static int virtio_gpu_queue_fenced_ctrl_buffer(struct virtio_gpu_device *vgdev,
+ 			if (fence && vbuf->objs)
+ 				virtio_gpu_array_unlock_resv(vbuf->objs);
+ 			free_vbuf(vgdev, vbuf);
+-			if (pool_vbuf)
+-				virtio_gpu_pool_slot_free(vgdev, pool_vbuf);
+ 			return -ENOMEM;
+ 		}
+ 		memcpy(copy, vbuf->data_buf, vbuf->data_size);
+@@ -767,8 +754,6 @@ static int virtio_gpu_queue_fenced_ctrl_buffer(struct virtio_gpu_device *vgdev,
+ 				if (fence && vbuf->objs)
+ 					virtio_gpu_array_unlock_resv(vbuf->objs);
+ 				free_vbuf(vgdev, vbuf);
+-				if (pool_vbuf)
+-					virtio_gpu_pool_slot_free(vgdev, pool_vbuf);
+ 				return -ENOMEM;
+ 			}
+ 
+@@ -797,8 +782,6 @@ static int virtio_gpu_queue_fenced_ctrl_buffer(struct virtio_gpu_device *vgdev,
+ 	ret = virtio_gpu_queue_ctrl_sgs(vgdev, vbuf, fence, elemcnt, sgs, outcnt,
+ 					incnt, premapped);
+ 
+-	if (pool_vbuf)
+-		virtio_gpu_pool_slot_free(vgdev, pool_vbuf);
+ 	if (sgt) {
+ 		sg_free_table(sgt);
+ 		kfree(sgt);
+@@ -856,13 +839,8 @@ static void virtio_gpu_queue_cursor(struct virtio_gpu_device *vgdev,
+ 		return;
+ 	}
+ 
+-	if (vbuf->vbuf_pool) {
+-		struct virtio_gpu_vbuffer *clone =
+-			virtio_gpu_vbuf_to_slab(vgdev, vbuf,
+-					       GFP_KERNEL | __GFP_NOFAIL);
+-		virtio_gpu_pool_slot_free(vgdev, vbuf);
+-		vbuf = clone;
+-	}
++	if (vbuf->vbuf_pool)
++		virtio_gpu_vbuf_to_slab(vgdev, vbuf);
+ 
+ 	sg_init_one(&ccmd, vbuf->buf, vbuf->size);
+ 	sgs[0] = &ccmd;

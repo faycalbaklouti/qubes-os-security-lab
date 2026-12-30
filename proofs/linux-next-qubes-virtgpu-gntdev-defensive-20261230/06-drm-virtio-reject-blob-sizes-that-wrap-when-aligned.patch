@@ -1,0 +1,40 @@
+From 9f6aa70799eaee40461c92e53db7a8e73cbd7468 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 05:17:19 +0000
+Subject: [PATCH 6/6] drm/virtio: reject blob sizes that wrap when aligned
+
+verify_blob() rounds the blob size up to the host alignment with
+ALIGN(). A size within one alignment step of the top of the range wraps
+to 0. With a 4096 byte alignment, 0xfffffffffffff001 becomes 0, so the
+host receives a zero sized blob for a request that was meant to be
+huge.
+
+Return -EINVAL when the rounding would overflow.
+
+Assisted-by: Claude:claude-sonnet-5-6
+---
+ drivers/gpu/drm/virtio/virtgpu_ioctl.c | 11 ++++++++---
+ 1 file changed, 8 insertions(+), 3 deletions(-)
+
+diff --git a/drivers/gpu/drm/virtio/virtgpu_ioctl.c b/drivers/gpu/drm/virtio/virtgpu_ioctl.c
+index 74f448d6..3157aadf 100644
+--- a/drivers/gpu/drm/virtio/virtgpu_ioctl.c
++++ b/drivers/gpu/drm/virtio/virtgpu_ioctl.c
+@@ -625,9 +625,14 @@ static int verify_blob(struct virtio_gpu_device *vgdev,
+ 	 * driver, userspace may be unaware of the host's alignment.
+ 	 * Round up to the larger of the host and guest page sizes.
+ 	 */
+-	if (*host3d_blob && vgdev->has_blob_alignment)
+-		params->size = ALIGN(params->size,
+-				    max_t(u32, vgdev->blob_alignment, PAGE_SIZE));
++	if (*host3d_blob && vgdev->has_blob_alignment) {
++		u32 align = max_t(u32, vgdev->blob_alignment, PAGE_SIZE);
++		unsigned long size;
++
++		if (check_add_overflow(params->size, align - 1, &size))
++			return -EINVAL;
++		params->size = ALIGN_DOWN(size, align);
++	}
+ 
+ 	return 0;
+ }

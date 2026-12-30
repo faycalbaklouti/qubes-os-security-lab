@@ -1,0 +1,52 @@
+From e6553a661831b42b91c392e13ed540528c90f597 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 05:10:19 +0000
+Subject: [PATCH 1/6] xen/gntdev: shift the dma-buf page count in size_t
+
+The default of the gntdev limit parameter is 2048 * 2048 pages here, 64
+times the mainline value. A dma-buf of 524288 pages or more now reaches
+`count << PAGE_SHIFT` with an int count, and the shift overflows 32
+bits. For 524288 pages the exported size becomes 0xffffffff80000000, and
+for 1048576 pages it becomes 0. The dma-buf gets a wrong size, and the
+import size check compares against the same wrong value.
+
+Cast the count to size_t before the shift in the export, the import size
+check and the sg table helper.
+
+Assisted-by: Claude:claude-sonnet-5-6
+---
+ drivers/xen/gntdev-dmabuf.c | 7 ++++---
+ 1 file changed, 4 insertions(+), 3 deletions(-)
+
+diff --git a/drivers/xen/gntdev-dmabuf.c b/drivers/xen/gntdev-dmabuf.c
+index 51af4dbd..d3f15dbf 100644
+--- a/drivers/xen/gntdev-dmabuf.c
++++ b/drivers/xen/gntdev-dmabuf.c
+@@ -95,7 +95,7 @@ dmabuf_pages_to_sgt(struct page **pages, unsigned int nr_pages)
+ 	}
+ 
+ 	ret = sg_alloc_table_from_pages(sgt, pages, nr_pages, 0,
+-					nr_pages << PAGE_SHIFT,
++					(size_t)nr_pages << PAGE_SHIFT,
+ 					GFP_KERNEL);
+ 	if (ret)
+ 		goto out;
+@@ -303,7 +303,7 @@ static int dmabuf_exp_from_pages(struct gntdev_dmabuf_export_args *args)
+ 	else
+ 		exp_info.owner = THIS_MODULE;
+ 	exp_info.ops = &dmabuf_exp_ops;
+-	exp_info.size = args->count << PAGE_SHIFT;
++	exp_info.size = (size_t)args->count << PAGE_SHIFT;
+ 	exp_info.flags = O_RDWR;
+ 	exp_info.priv = gntdev_dmabuf;
+ 
+@@ -522,7 +522,8 @@ dmabuf_imp_to_refs(struct gntdev_dmabuf_priv *priv, struct device *dev,
+ 	}
+ 
+ 	/* Check number of pages that imported buffer has. */
+-	if (attach->dmabuf->size != gntdev_dmabuf->nr_pages << PAGE_SHIFT) {
++	if (attach->dmabuf->size !=
++	    (size_t)gntdev_dmabuf->nr_pages << PAGE_SHIFT) {
+ 		ret = ERR_PTR(-EINVAL);
+ 		pr_err("DMA buffer has %zu pages, user-space expects %d\n",
+ 			 attach->dmabuf->size, gntdev_dmabuf->nr_pages);

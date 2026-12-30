@@ -1,0 +1,86 @@
+From 5868ed091fa2b08de18ddac8536967c4973bc406 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 05:13:09 +0000
+Subject: [PATCH 3/6] xen/evtchn: release eventfds on IOCTL_EVTCHN_UNBIND
+
+An eventfd registered with IOCTL_EVTCHN_EVENTFD holds a reference on its
+port. IOCTL_EVTCHN_UNBIND removes the port from the file but leaves the
+eventfd registered. The event channel stays open until the file is
+closed, and a signal on the eventfd still notifies the old port. A later
+IOCTL_EVTCHN_EVENTFD with the deassign flag fails with -ENOTCONN, so the
+eventfd can no longer be removed.
+
+Release the eventfds of the port before unbinding it. Take the port as
+an argument of evtchn_eventfd_release() and call it for each port in
+evtchn_release() too, which replaces its per-file loop.
+
+Assisted-by: Claude:claude-sonnet-5-6
+---
+ drivers/xen/evtchn.c | 21 +++++++++++----------
+ 1 file changed, 11 insertions(+), 10 deletions(-)
+
+diff --git a/drivers/xen/evtchn.c b/drivers/xen/evtchn.c
+index c27c9cff..2855ec91 100644
+--- a/drivers/xen/evtchn.c
++++ b/drivers/xen/evtchn.c
+@@ -335,12 +335,13 @@ static int evtchn_eventfd_deassign(struct per_user_data *u,
+ }
+ 
+ /*
+- * Tear down all eventfd registrations belonging to @u.  Called from
+- * evtchn_release() before its ports are unbound, so that the shutdown
+- * jobs drop their port references while the bindings still exist.
+- * Blocks until no more notifications can be sent for @u's ports.
++ * Tear down the eventfd registrations of @u on @port.  Called before the
++ * port is unbound, so that the shutdown jobs drop their port references
++ * while the binding still exists.  Blocks until no more notifications
++ * can be sent for the port.
+  */
+-static void evtchn_eventfd_release(struct per_user_data *u)
++static void evtchn_eventfd_release(struct per_user_data *u,
++				   evtchn_port_t port)
+ {
+ 	struct evtchn_eventfd *keventfd, *tmp;
+ 	unsigned long irqflags;
+@@ -349,7 +350,7 @@ static void evtchn_eventfd_release(struct per_user_data *u)
+ 	spin_lock_irqsave(&evtchn_eventfds_lock, irqflags);
+ 
+ 	list_for_each_entry_safe(keventfd, tmp, &evtchn_eventfds_list, list) {
+-		if (keventfd->user == u) {
++		if (keventfd->user == u && keventfd->port == port) {
+ 			evtchn_eventfd_deactivate(keventfd);
+ 			found = true;
+ 		}
+@@ -417,7 +418,8 @@ static inline void evtchn_eventfd_exit(void)
+ {
+ }
+ 
+-static inline void evtchn_eventfd_release(struct per_user_data *u)
++static inline void evtchn_eventfd_release(struct per_user_data *u,
++					  evtchn_port_t port)
+ {
+ }
+ #endif /* CONFIG_XEN_DEV_EVTCHN_EVENTFD */
+@@ -865,6 +867,7 @@ static long evtchn_ioctl(struct file *file,
+ 		if (!evtchn)
+ 			break;
+ 
++		evtchn_eventfd_release(u, unbind.port);
+ 		disable_irq(irq_from_evtchn(unbind.port));
+ 		evtchn_unbind_from_user(u, evtchn);
+ 		rc = 0;
+@@ -1003,13 +1006,11 @@ static int evtchn_release(struct inode *inode, struct file *filp)
+ 	struct per_user_data *u = filp->private_data;
+ 	struct rb_node *node;
+ 
+-	/* Drop eventfd registrations before unbinding their ports. */
+-	evtchn_eventfd_release(u);
+-
+ 	while ((node = u->evtchns.rb_node)) {
+ 		struct user_evtchn *evtchn;
+ 
+ 		evtchn = rb_entry(node, struct user_evtchn, node);
++		evtchn_eventfd_release(u, evtchn->port);
+ 		disable_irq(irq_from_evtchn(evtchn->port));
+ 		evtchn_unbind_from_user(u, evtchn);
+ 	}
