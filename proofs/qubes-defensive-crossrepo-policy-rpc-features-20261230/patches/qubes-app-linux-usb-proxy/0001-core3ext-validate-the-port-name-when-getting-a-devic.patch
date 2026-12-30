@@ -1,0 +1,38 @@
+From 75bf7f3f6903ddae4f30ff9db051db564f64384d Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 22:33:51 +0000
+Subject: [PATCH 1/2] core3ext: validate the port name when getting a device
+
+device-get:usb passed the requested port name to a QubesDB prefix
+lookup without checking it. A short name such as 1 matched the device
+1-1, and a name with an uppercase letter could be accepted when the
+USB qube listed one. allow_usb_service() puts the port name into the
+name of a qrexec policy file, and qrexec refuses every call while a
+file name has an uppercase letter.
+
+Check the name with usb_device_re, as the device listing does, and
+look up the complete name followed by a slash.
+---
+ qubesusbproxy/core3ext.py | 9 ++++++---
+ 1 file changed, 6 insertions(+), 3 deletions(-)
+
+diff --git a/qubesusbproxy/core3ext.py b/qubesusbproxy/core3ext.py
+index 331d520..13e87f5 100644
+--- a/qubesusbproxy/core3ext.py
++++ b/qubesusbproxy/core3ext.py
+@@ -641,9 +641,12 @@ class USBDeviceExtension(qubes.ext.Extension):
+         if not vm.is_running() or vm.untrusted_qdb is None:
+             return
+ 
+-        if vm.untrusted_qdb.list(
+-            "/qubes-usb-devices/" + port_id.replace(".", "_")
+-        ):
++        untrusted_qdb_ident = port_id.replace(".", "_")
++        if not usb_device_re.match(untrusted_qdb_ident):
++            vm.log.warning("Invalid USB device name requested")
++            return
++
++        if vm.untrusted_qdb.list(f"/qubes-usb-devices/{untrusted_qdb_ident}/"):
+             yield USBDevice(Port(vm, port_id, "usb"))
+ 
+     @staticmethod

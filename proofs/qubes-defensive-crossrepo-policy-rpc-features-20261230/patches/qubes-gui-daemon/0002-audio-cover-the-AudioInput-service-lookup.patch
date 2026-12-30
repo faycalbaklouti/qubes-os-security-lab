@@ -1,0 +1,101 @@
+From 3de76d9c4d50a54b51b2a6b371c92467a6968329 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 22:33:20 +0000
+Subject: [PATCH 2/2] audio: cover the AudioInput service lookup
+
+Check that a service advertised by the AudioVM template is called,
+and that one advertised by its netvm is not.
+---
+ qubesguidaemon/tests/test_mic.py | 75 ++++++++++++++++++++++++++++++++
+ 1 file changed, 75 insertions(+)
+
+diff --git a/qubesguidaemon/tests/test_mic.py b/qubesguidaemon/tests/test_mic.py
+index 893a1eb..a4fdeb6 100644
+--- a/qubesguidaemon/tests/test_mic.py
++++ b/qubesguidaemon/tests/test_mic.py
+@@ -20,6 +20,10 @@
+ import unittest
+ from unittest import mock
+ 
++import qubes.exc
++import qubes.features
++import qubes.vm
++
+ from qubesguidaemon import mic
+ 
+ 
+@@ -101,3 +105,74 @@ class TestAudioInputRequest(unittest.TestCase):
+         vm = mock.Mock()
+         self.ext.on_domain_init_load(vm, "domain-load")
+         vm.watch_qdb_path.assert_called_once_with("/audio-input-request/")
++
++
++class TestAudioInputService(unittest.IsolatedAsyncioTestCase):
++    """The AudioVM template ships the qubes.AudioInput* services"""
++
++    def setUp(self):
++        self.ext = mic.MicDeviceExtension()
++        self.template = self.make_vm("audio-template")
++        self.netvm = self.make_vm("sys-net")
++        self.audiovm = self.make_vm(
++            "sys-audio", netvm=self.netvm, active_template=self.template
++        )
++        self.audiovm.run_service_for_stdio = mock.AsyncMock()
++        self.vm = mock.Mock()
++        self.vm.name = "work"
++        self.vm.audiovm = self.audiovm
++        self.vm.app.domains = [mock.Mock()]
++        self.device = self.ext.get_device(self.vm.app)
++
++    @staticmethod
++    def make_vm(name, **attrs):
++        vm = mock.Mock(spec=qubes.vm.BaseVM)
++        vm.name = name
++        vm.netvm = None
++        vm.active_template = None
++        vm.is_running = mock.Mock(return_value=True)
++        vm.untrusted_qdb = mock.Mock()
++        for attr, value in attrs.items():
++            setattr(vm, attr, value)
++        vm.features = qubes.features.Features(vm)
++        return vm
++
++    async def detach(self):
++        await self.ext.on_device_pre_detach_mic(
++            self.vm, "device-pre-detach:mic", self.device.port
++        )
++
++    async def test_000_template_service_detach(self):
++        self.template.features["supported-rpc.qubes.AudioInputDisable"] = True
++        await self.detach()
++        self.audiovm.run_service_for_stdio.assert_awaited_once_with(
++            "qubes.AudioInputDisable+work"
++        )
++        self.audiovm.untrusted_qdb.write.assert_not_called()
++
++    async def test_001_netvm_service_ignored_detach(self):
++        self.netvm.features["supported-rpc.qubes.AudioInputDisable"] = True
++        await self.detach()
++        self.audiovm.run_service_for_stdio.assert_not_awaited()
++        self.audiovm.untrusted_qdb.write.assert_called_once_with(
++            "/audio-input-config/work", "0"
++        )
++
++    async def test_002_template_service_attach(self):
++        self.template.features["supported-rpc.qubes.AudioInputEnable"] = True
++        await self.ext.on_device_pre_attach_mic(
++            self.vm, "device-pre-attach:mic", self.device, {}
++        )
++        self.audiovm.run_service_for_stdio.assert_awaited_once_with(
++            "qubes.AudioInputEnable+work"
++        )
++
++    async def test_003_netvm_service_ignored_attach(self):
++        self.netvm.features["supported-rpc.qubes.AudioInputEnable"] = True
++        await self.ext.on_device_pre_attach_mic(
++            self.vm, "device-pre-attach:mic", self.device, {}
++        )
++        self.audiovm.run_service_for_stdio.assert_not_awaited()
++        self.audiovm.untrusted_qdb.write.assert_called_once_with(
++            "/audio-input-config/work", "1"
++        )

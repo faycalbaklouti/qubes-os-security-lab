@@ -1,0 +1,94 @@
+From 80465d2017b289f9e18725dc72086f3bd583fc3b Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 22:59:51 +0000
+Subject: [PATCH 1/6] Validate the default user of a boot mode
+
+A boot-mode.default-user.<mode> feature could hold any text, because
+only the default_user property was checked. A template or standalone
+qube can advertise it with qubes.FeaturesRequest, and an untrusted
+backup restore can set it with admin.vm.feature.Set.
+
+The value is used for the user in the qrexec-client command line, where
+a leading dash is taken as an option and a colon ends the user name.
+It is also written to QubesDB /default-user, which qubes.GetAppmenus
+and qubes.SaltLinuxVM evaluate in a shell as root.
+
+Check it with the same rules as default_user when it is set, and skip
+an invalid value in qubes.FeaturesRequest like other malformed data.
+---
+ qubes/ext/core_features.py |  9 ++++++---
+ qubes/vm/qubesvm.py        | 20 ++++++++++++++------
+ 2 files changed, 20 insertions(+), 9 deletions(-)
+
+diff --git a/qubes/ext/core_features.py b/qubes/ext/core_features.py
+index 96b70d69..73b64d52 100644
+--- a/qubes/ext/core_features.py
++++ b/qubes/ext/core_features.py
+@@ -22,6 +22,7 @@ import re
+ import string
+ 
+ import qubes.ext
++from qubes.vm.qubesvm import is_valid_default_user
+ 
+ _version_re = re.compile(r"[0-9]{1,3}\.[0-9]{1,3}")
+ 
+@@ -154,9 +155,11 @@ class CoreFeatures(qubes.ext.Extension):
+             if untrusted_feature_key.startswith(
+                 "boot-mode.name."
+             ) or untrusted_feature_key.startswith("boot-mode.default-user."):
+-                if (
+-                    untrusted_feature_key.startswith("boot-mode.default-user.")
+-                    and bootmode_name == "default"
++                if untrusted_feature_key.startswith(
++                    "boot-mode.default-user."
++                ) and (
++                    bootmode_name == "default"
++                    or not is_valid_default_user(untrusted_feature_value)
+                 ):
+                     continue
+                 bootmode_feature = untrusted_feature_key
+diff --git a/qubes/vm/qubesvm.py b/qubes/vm/qubesvm.py
+index 2162041f..f295e799 100644
+--- a/qubes/vm/qubesvm.py
++++ b/qubes/vm/qubesvm.py
+@@ -129,6 +129,11 @@ def _setter_non_negative_int(self, prop, value):
+     return value
+ 
+ 
++def is_valid_default_user(value):
++    """Check a user name that qrexec-client and a shell take as one word"""
++    return bool(re.fullmatch(r"[A-Za-z0-9_.][A-Za-z0-9_.-]*", value))
++
++
+ def _setter_default_user(self, prop, value):
+     """Helper for setting default user"""
+     value = str(value)
+@@ -1384,12 +1389,7 @@ class QubesVM(qubes.vm.mix.net.NetVMMixin, qubes.vm.LocalVM):
+     ):
+         # pylint: disable=unused-argument
+         # Not in the setter, a stored name must still load
+-        allowed_chars = set(string.ascii_letters + string.digits + "_-.")
+-        if (
+-            not newvalue
+-            or newvalue.startswith("-")
+-            or not set(newvalue) <= allowed_chars
+-        ):
++        if not is_valid_default_user(newvalue):
+             raise qubes.exc.QubesPropertyValueError(
+                 self,
+                 self.property_get_def(name),
+@@ -1397,6 +1397,14 @@ class QubesVM(qubes.vm.mix.net.NetVMMixin, qubes.vm.LocalVM):
+                 "Invalid username '{}'".format(newvalue),
+             )
+ 
++    @qubes.events.handler("domain-feature-pre-set:boot-mode.default-user.*")
++    def on_feature_pre_set_boot_mode_default_user(
++        self, event, feature, value, oldvalue=None
++    ):
++        # pylint: disable=unused-argument
++        if not is_valid_default_user(value):
++            raise qubes.exc.QubesValueError(f"Invalid username in {feature}")
++
+     @qubes.events.handler("property-pre-set:kernel")
+     def on_property_pre_set_kernel(self, event, name, newvalue, oldvalue=None):
+         # pylint: disable=unused-argument

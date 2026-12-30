@@ -1,0 +1,32 @@
+From 6c87a744da3056ff25db63dd4d2e9aa5e4e882a4 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 22:59:51 +0000
+Subject: [PATCH 5/6] Don't let qubes.NotifyTools change the os feature
+
+Any standalone qube or template could advertise os=Windows and
+qrexec=1 with qubes.FeaturesRequest. That switched a Linux qube to the
+Windows defaults: no memory ballooning, a qrexec timeout of 100 minutes,
+the full stubdomain with an emulated sound device, and the local
+timezone from dom0.
+
+Keep the os feature once it is set. The Linux agent reports
+os=Linux when it is installed, and the Windows tools report os=Windows.
+---
+ qubes/ext/windows.py | 4 ++++
+ 1 file changed, 4 insertions(+)
+
+diff --git a/qubes/ext/windows.py b/qubes/ext/windows.py
+index 3a2fca85..01be37e7 100644
+--- a/qubes/ext/windows.py
++++ b/qubes/ext/windows.py
+@@ -45,6 +45,10 @@ class WindowsFeatures(qubes.ext.Extension):
+ 
+         del untrusted_features
+ 
++        if guest_os and vm.features.get("os", guest_os) != guest_os:
++            vm.log.warning("Ignoring qubes.NotifyTools changing the os feature")
++            return
++
+         if guest_os:
+             vm.features["os"] = guest_os
+         if guest_os == "Windows" and qrexec:

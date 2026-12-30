@@ -1,0 +1,79 @@
+From 39377a161606f28980b9c37cb2c0d3671e35fa8c Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 22:59:51 +0000
+Subject: [PATCH 2/6] tests: cover the default user of a boot mode
+
+---
+ qubes/tests/ext_core_features.py | 31 +++++++++++++++++++++++++++++++
+ qubes/tests/vm/qubesvm.py        | 16 ++++++++++++++++
+ 2 files changed, 47 insertions(+)
+
+diff --git a/qubes/tests/ext_core_features.py b/qubes/tests/ext_core_features.py
+index 58876171..b0a396e4 100644
+--- a/qubes/tests/ext_core_features.py
++++ b/qubes/tests/ext_core_features.py
+@@ -1646,6 +1646,37 @@ class TC_00_CoreFeatures(qubes.tests.QubesTestCase):
+             ],
+         )
+ 
++    def bootmode_features(self, untrusted_features):
++        """Return the names of the features set for a request from a template"""
++        del self.vm.template
++        request = self.ext.qubes_features_request(
++            self.vm, "features-request", untrusted_features
++        )
++        self.loop.run_until_complete(request)
++        return {
++            call.args[0]
++            for call in self.vm.mock_calls
++            if call[0] == "features.__setitem__"
++        }
++
++    @staticmethod
++    def bootmode_request(users):
++        """Boot modes named by the keys of users, run as the values"""
++        features = {}
++        for mode, user in users.items():
++            features[f"boot-mode.name.{mode}"] = mode.title()
++            features[f"boot-mode.kernelopts.{mode}"] = f"{mode}-opts"
++            features[f"boot-mode.default-user.{mode}"] = user
++        return features
++
++    def test_056_bootmode_default_user_invalid(self):
++        users = {"bad1": "-k", "bad2": "user:cmd", "good": "altuser"}
++        set_features = self.bootmode_features(self.bootmode_request(users))
++        self.assertIn("boot-mode.default-user.good", set_features)
++        for mode in ("bad1", "bad2"):
++            self.assertIn(f"boot-mode.name.{mode}", set_features)
++            self.assertNotIn(f"boot-mode.default-user.{mode}", set_features)
++
+     def test_057_bootmode_default_user_default_bootmode(self):
+         del self.vm.template
+         self.loop.run_until_complete(
+diff --git a/qubes/tests/vm/qubesvm.py b/qubes/tests/vm/qubesvm.py
+index 58d7dd7f..8fe2ae43 100644
+--- a/qubes/tests/vm/qubesvm.py
++++ b/qubes/tests/vm/qubesvm.py
+@@ -3671,6 +3671,22 @@ class TC_90_QubesVM(QubesVMTestsMixin, qubes.tests.QubesTestCase):
+         del vm.features["boot-mode.active"]
+         self.assertEqual(vm.get_default_user(), "user")
+ 
++    def test_813_bootmode_default_user_invalid(self):
++        vm = self.get_vm(cls=qubes.vm.appvm.AppVM)
++        vm.template = self.get_vm(cls=qubes.vm.templatevm.TemplateVM)
++        for features in (vm.features, vm.template.features):
++            for value in ("", "-k", "user:cmd", "user;cmd", "$(id)", "us er"):
++                with self.subTest(value=value):
++                    with self.assertRaises(qubes.exc.QubesValueError):
++                        features["boot-mode.default-user.testmode1"] = value
++                    self.assertNotIn(
++                        "boot-mode.default-user.testmode1", features
++                    )
++            features["boot-mode.default-user.testmode1"] = "alt-user_1.x"
++            self.assertEqual(
++                features["boot-mode.default-user.testmode1"], "alt-user_1.x"
++            )
++
+     async def _test_850_lifecycle_change(self):
+         vm = self.get_vm(cls=qubes.vm.appvm.AppVM)
+ 

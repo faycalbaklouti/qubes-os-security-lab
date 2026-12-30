@@ -1,0 +1,67 @@
+From 4791c4681d6f5c717d9c5f5ecc1b764a07517a90 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 22:52:19 +0000
+Subject: [PATCH 2/2] global config: cover saving update proxies without Whonix
+
+---
+ qubes_config/tests/test_update_handler.py | 47 +++++++++++++++++++++++
+ 1 file changed, 47 insertions(+)
+
+diff --git a/qubes_config/tests/test_update_handler.py b/qubes_config/tests/test_update_handler.py
+index f4ceb4f..4e296cc 100644
+--- a/qubes_config/tests/test_update_handler.py
++++ b/qubes_config/tests/test_update_handler.py
+@@ -989,6 +989,53 @@ Proxy * @type:TemplateVM @default allow target=sys-firewall
+         )
+ 
+ 
++@patch("qubes_config.global_config.updates_handler.apply_feature_change")
++def test_update_proxy_save_no_whonix(
++    mock_feature, real_builder, test_qapp, test_policy_manager
++):
++    # pylint: disable=unused-argument
++    handler = UpdateProxy(
++        real_builder, test_qapp, test_policy_manager, "proxy-file", "Proxy"
++    )
++    assert not handler.has_whonix
++
++    handler.updatevm_model.select_value("sys-firewall")
++
++    with patch.object(handler.policy_manager, "save_rules") as mock_save:
++        handler.save()
++
++        expected_rules = handler.policy_manager.text_to_rules(
++            """Proxy * @tag:whonix-updatevm @default allow target=sys-whonix
++Proxy * @type:TemplateVM @default allow target=sys-firewall
++"""
++        )
++        assert len(mock_save.mock_calls) == 1
++        file, rules, arg = mock_save.mock_calls[0].args
++        assert arg is None
++        assert file == "proxy-file"
++        assert [str(rule) for rule in expected_rules] == [str(rule) for rule in rules]
++
++
++@patch("qubes_config.global_config.updates_handler.apply_feature_change")
++def test_update_proxy_saved_no_whonix_unchanged(
++    mock_feature, real_builder, test_qapp, test_policy_manager
++):
++    # pylint: disable=unused-argument
++    test_policy_manager.policy_client.policy_replace(
++        "proxy-file",
++        """Proxy * test-red @default allow target=sys-firewall
++Proxy * @tag:whonix-updatevm @default allow target=sys-whonix
++Proxy * @type:TemplateVM @default allow target=sys-net
++""",
++    )
++    handler = UpdateProxy(
++        real_builder, test_qapp, test_policy_manager, "proxy-file", "Proxy"
++    )
++    assert not handler.has_whonix
++    assert len(handler.current_exception_rules) == 1
++    assert not handler.is_changed()
++
++
+ @patch("qubes_config.global_config.updates_handler.apply_feature_change")
+ def test_update_proxy_apply(
+     mock_feature, real_builder, test_qapp_whonix, test_policy_manager
