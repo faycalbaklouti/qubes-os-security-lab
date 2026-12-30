@@ -1,0 +1,210 @@
+From c7d9dce4756ddf3b29b8a4eca6a6228ad32712a1 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Mon, 28 Dec 2026 17:37:33 +0000
+Subject: [PATCH 1/2] Act only on updates-status issues created by builders
+
+Anybody can open an issue in QubesOS/updates-status, but the tools took
+every issue for a builder's one:
+
+- notify_issues adopted an open issue with the expected title and added
+  the builder's labels to it, so its author kept editing the body that
+  updates-upload-repo reads;
+- updates-upload-repo signed the commands in the body of any issue, and
+  stopped on one that has an unexpected number of fields;
+- cleanup-updates-status closed the builders' issues as superseded by
+  any newer issue with the same component and release in its title.
+
+Take only the issues created by the builder accounts. notify_issues
+also takes those of the token's own account, so a report repository of
+another setup keeps working. updates-upload-repo skips a command whose
+fields are not as expected or that is not for the component and the
+release in the title of its issue.
+---
+ githubbuilder/notify_issues.py | 24 ++++++++++++++---------
+ utils/cleanup-updates-status   |  8 ++++++++
+ utils/updates-upload-repo      | 36 +++++++++++++++++++++++++++++++---
+ 3 files changed, 56 insertions(+), 12 deletions(-)
+
+diff --git a/githubbuilder/notify_issues.py b/githubbuilder/notify_issues.py
+index f6e99a6..4f1e273 100644
+--- a/githubbuilder/notify_issues.py
++++ b/githubbuilder/notify_issues.py
+@@ -41,6 +41,9 @@ github_issues_repo = "QubesOS/qubes-issues"
+ github_api_prefix = "https://api.github.com"
+ github_repo_prefix = "QubesOS/qubes-"
+ github_baseurl = "https://github.com"
++# the builders share the issues of the report repository, so each of them
++# has to take the ones created by the others
++builder_accounts = ("qubesos-bot", "qubesos-secondary-bot", "fepitre-bot")
+ 
+ fixes_re = re.compile(
+     r"(fixes|closes)( (https://github.com/[^ ]+/|"
+@@ -286,6 +289,13 @@ class NotifyIssueCli:
+ 
+         return version, previous_version, shortlog, referenced_issues_txt
+ 
++    @staticmethod
++    def _find_issue(github_repo, issue_title, trusted):
++        for issue in github_repo.get_issues():
++            if issue.title == issue_title and issue.user.login in trusted:
++                return issue.number
++        return None
++
+     def search_or_create_issue(
+         self,
+         release,
+@@ -296,17 +306,16 @@ class NotifyIssueCli:
+     ):
+         try:
+             github_repo = self.gi.get_repo(self.github_report_repo_name)
++            # anybody can open an issue there, but builders add labels to the
++            # one they find, so take only the issues created by a builder
++            trusted = {self.gi.get_user().login, *builder_accounts}
+         except GithubException as e:
+             raise NotifyIssueError(str(e)) from e
+ 
+         issue_title = "{component} {version} ({release})".format(
+             component=component, version=version, release=release
+         )
+-        issue_no = None
+-        for issue in github_repo.get_issues():
+-            if issue.title == issue_title:
+-                issue_no = issue.number
+-                break
++        issue_no = self._find_issue(github_repo, issue_title, trusted)
+ 
+         # if nothing, create new issue
+         if issue_no is None:
+@@ -318,10 +327,7 @@ class NotifyIssueCli:
+             # once: wait a random time and look again, so most of them find
+             # the issue created by the fastest one
+             time.sleep(random.uniform(0, 10))
+-            for issue in github_repo.get_issues():
+-                if issue.title == issue_title:
+-                    issue_no = issue.number
+-                    break
++            issue_no = self._find_issue(github_repo, issue_title, trusted)
+ 
+         if issue_no is None:
+             if component.startswith("qubes-template"):
+diff --git a/utils/cleanup-updates-status b/utils/cleanup-updates-status
+index 3f72a8d..2cfebb8 100755
+--- a/utils/cleanup-updates-status
++++ b/utils/cleanup-updates-status
+@@ -9,6 +9,9 @@ import requests
+ import json
+ 
+ updates_repo = "QubesOS/updates-status"
++# anybody can open an issue there, but only the builders create the ones to
++# close
++builder_accounts = ("qubesos-bot", "qubesos-secondary-bot", "fepitre-bot")
+ 
+ q_template = """query {{
+     resource(url:"{repo}") {{
+@@ -21,6 +24,9 @@ q_template = """query {{
+                         createdAt
+                         title
+                         id
++                        author {{
++                            login
++                        }}
+                         labels(first:100) {{
+                             nodes {{
+                                 name
+@@ -116,6 +122,8 @@ def main():
+         data = graphql(q)
+         data = json.loads(data)
+         issues.extend(e["node"] for e in data["data"]["resource"]["issues"]["edges"])
++    # the author is null for a deleted account
++    issues = [i for i in issues if (i["author"] or {}).get("login") in builder_accounts]
+ 
+     ### cleanup updates fully uploaded to stable
+ 
+diff --git a/utils/updates-upload-repo b/utils/updates-upload-repo
+index 9228d1b..b6a4b87 100755
+--- a/utils/updates-upload-repo
++++ b/utils/updates-upload-repo
+@@ -2,6 +2,9 @@
+ import sys
+ 
+ updates_repo = "QubesOS/updates-status"
++# anybody can open an issue there, but only the builders create the ones to
++# take the commands from
++builder_accounts = ("qubesos-bot", "qubesos-secondary-bot", "fepitre-bot")
+ 
+ q_template = """query {{
+     resource(url:"{repo}") {{
+@@ -14,6 +17,9 @@ q_template = """query {{
+                         createdAt
+                         title
+                         id
++                        author {{
++                            login
++                        }}
+                         labels(first:100) {{
+                             nodes {{
+                                 name
+@@ -143,10 +149,20 @@ def main():
+ 
+     for issue in issues_and_commands:
+         issue_no = issue["number"]
++        # the author is null for a deleted account
++        author = (issue["author"] or {}).get("login")
++        if author not in builder_accounts:
++            if args.verbose:
++                print(
++                    "Warning: issue {} has untrusted author {}".format(issue_no, author)
++                )
++            continue
+         labels = [l["name"] for l in issue["labels"]["nodes"]]
+         reactions = [r["content"] for r in issue["reactions"]["nodes"]]
+         match = re.search(
+-            r"`Upload [a-z0-9. -]* {}(?: vm-[a-z0-9+-]*)? repo`".format(args.repo_name),
++            r"`Upload (?:[a-z0-9.-]+ ){{3}}{}(?: vm-[a-z0-9+-]*)? repo`".format(
++                args.repo_name
++            ),
+             issue["body"],
+         )
+         if match:
+@@ -159,7 +175,7 @@ def main():
+                 cmd = cmd.rsplit(" ", 1)[0] + " " + " ".join(args.dists) + " repo"
+         if not match:
+             match = re.search(
+-                r"`Upload-component (r[0-9.]*) [a-z0-9. -]* {} all`".format(
++                r"`Upload-component (r[0-9.]*) (?:[a-z0-9.-]+ ){{2}}{} all`".format(
+                     args.repo_name
+                 ),
+                 issue["body"],
+@@ -172,7 +188,7 @@ def main():
+                     cmd = cmd.rsplit(" ", 1)[0] + " " + ",".join(args.dists)
+             else:
+                 match = re.search(
+-                    r"`Upload-template (r[0-9.]*) [a-z0-9. -]* {}`".format(
++                    r"`Upload-template (r[0-9.]*) (?:[a-z0-9.-]+ ){{2}}{}`".format(
+                         args.repo_name
+                     ),
+                     issue["body"],
+@@ -191,6 +207,20 @@ def main():
+             continue
+         if release_name != args.release_name:
+             continue
++        # the command has to be for what the issue is about
++        if component == "linux-template-builder":
++            name = "qubes-template-" + dist
++        else:
++            name = component
++        title_name = issue["title"].split(" ")[0]
++        title_release = issue["title"].split("(")[-1].rstrip(")")
++        if (title_name, title_release) != (name, release_name):
++            print(
++                "WARNING: skipping issue {}, command does not match the title".format(
++                    issue_no
++                )
++            )
++            continue
+         days = (
+             datetime.datetime.now()
+             - datetime.datetime.strptime(issue["createdAt"], "%Y-%m-%dT%H:%M:%SZ")
+-- 
+2.43.0
+

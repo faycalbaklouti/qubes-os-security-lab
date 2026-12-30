@@ -1,0 +1,35 @@
+From 248d97fe6dcd9e68b45d4d3c28c9e1f1ef70aa18 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 12:07:51 +0000
+Subject: [PATCH] Detect an installation on a whole USB disk
+
+started_from_usb() followed the "slaves" directory in sysfs and yielded
+a device only when that directory was missing. A whole disk has the
+directory, empty, so a root file system directly on a USB disk was
+never reported and sys-usb could take over the controller of the
+installation medium. Yield the device when it has no slaves.
+---
+ org_qubes_os_initial_setup/utils.py | 10 +++++-----
+ 1 file changed, 5 insertions(+), 5 deletions(-)
+
+diff --git a/org_qubes_os_initial_setup/utils.py b/org_qubes_os_initial_setup/utils.py
+index cc33806..59fbd20 100644
+--- a/org_qubes_os_initial_setup/utils.py
++++ b/org_qubes_os_initial_setup/utils.py
+@@ -161,11 +161,11 @@ def started_from_usb():
+             sysfs_slaves = "/sys/dev/block/{}:{}/slaves".format(
+                 os.major(stat.st_rdev), os.minor(stat.st_rdev)
+             )
+-            if os.path.exists(sysfs_slaves):
+-                for slave_dev in os.listdir(sysfs_slaves):
+-                    for d in get_all_used_devices("/dev/{}".format(slave_dev)):
+-                        yield d
+-            else:
++            slaves = os.listdir(sysfs_slaves) if os.path.exists(sysfs_slaves) else []
++            for slave_dev in slaves:
++                for d in get_all_used_devices("/dev/{}".format(slave_dev)):
++                    yield d
++            if not slaves:
+                 yield dev
+ 
+     context = pyudev.Context()

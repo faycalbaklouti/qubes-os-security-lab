@@ -1,0 +1,105 @@
+From 2109e093ae480ea3efb081f65d087b9a2aa939eb Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 01:34:59 +0000
+Subject: [PATCH] Preserve repeated boot options in the installed system
+
+The installer wrote modprobe.blacklist=nouveau amdgpu to the grub
+configuration when the installer was started with two blacklist
+options, so amdgpu was not blacklisted. A second rd.qubes.hide_pci
+option replaced the first one.
+
+Add a patch that writes one option for each value, and joins repeated
+rd.qubes.hide_pci options like the blacklist ones.
+---
+ ...d-boot-options-in-the-installed-syst.patch | 66 +++++++++++++++++++
+ anaconda.spec.in                              |  1 +
+ 2 files changed, 67 insertions(+)
+ create mode 100644 0050-Preserve-repeated-boot-options-in-the-installed-syst.patch
+
+diff --git a/0050-Preserve-repeated-boot-options-in-the-installed-syst.patch b/0050-Preserve-repeated-boot-options-in-the-installed-syst.patch
+new file mode 100644
+index 0000000..628af49
+--- /dev/null
++++ b/0050-Preserve-repeated-boot-options-in-the-installed-syst.patch
+@@ -0,0 +1,66 @@
++From a114973940aaa2250c6a74b5577ec0d802b6c6c4 Mon Sep 17 00:00:00 2001
++From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
++Date: Wed, 30 Dec 2026 01:34:45 +0000
++Subject: [PATCH] Preserve repeated boot options in the installed system
++
++KernelArguments joins the values of a few options that can be given
++more than once, such as modprobe.blacklist, into one string separated by
++spaces. _preserve_some_boot_args() wrote that string as a single option,
++so the grub configuration had modprobe.blacklist=nouveau amdgpu, and
++only nouveau was blacklisted.
++
++Write one option for each value. Also join rd.qubes.hide_pci, which was
++overwritten by its last occurrence, so that every device the user hid
++for the installer is hidden in the installed system too.
++---
++ pyanaconda/core/constants.py                  |  2 +-
++ pyanaconda/modules/storage/bootloader/base.py | 12 +++++++-----
++ 2 files changed, 8 insertions(+), 6 deletions(-)
++
++diff --git a/pyanaconda/core/constants.py b/pyanaconda/core/constants.py
++index 9209ea7..c12d599 100644
++--- a/pyanaconda/core/constants.py
+++++ b/pyanaconda/core/constants.py
++@@ -273,7 +273,7 @@ CMDLINE_FILES = [
++ ]
++ 
++ # cmdline arguments that append instead of overwrite
++-CMDLINE_APPEND = ["modprobe.blacklist", "ifname", "ip"]
+++CMDLINE_APPEND = ["modprobe.blacklist", "ifname", "ip", "rd.qubes.hide_pci"]
++ CMDLINE_LIST = ["addrepo"]
++ 
++ # An estimated ratio for metadata size to total disk space.
++diff --git a/pyanaconda/modules/storage/bootloader/base.py b/pyanaconda/modules/storage/bootloader/base.py
++index 057de1c..c374958 100644
++--- a/pyanaconda/modules/storage/bootloader/base.py
+++++ b/pyanaconda/modules/storage/bootloader/base.py
++@@ -25,7 +25,7 @@ from blivet.formats.disklabel import DiskLabel
++ from blivet.iscsi import iscsi
++ from blivet.size import Size
++ 
++-from pyanaconda.core.constants import BOOTLOADER_TIMEOUT_UNSET
+++from pyanaconda.core.constants import BOOTLOADER_TIMEOUT_UNSET, CMDLINE_APPEND
++ from pyanaconda.modules.common.util import is_module_available
++ from pyanaconda.network import iface_for_host_ip
++ from pyanaconda.modules.storage.platform import platform, PLATFORM_DEVICE_TYPES, \
++@@ -941,11 +941,13 @@ class BootLoader(object):
++             if opt == os.uname().release:
++                 continue
++ 
++-            new_arg = opt
++-            if arg:
++-                new_arg += "=%s" % arg
+++            # options given more than once were joined with spaces
+++            for value in (arg.split() if opt in CMDLINE_APPEND and arg else [arg]):
+++                new_arg = opt
+++                if value:
+++                    new_arg += "=%s" % value
++ 
++-            self.boot_args.add(new_arg)
+++                self.boot_args.add(new_arg)
++ 
++     def _set_graphical_boot_args(self):
++         """Set up the graphical boot."""
++-- 
++2.43.0
++
+diff --git a/anaconda.spec.in b/anaconda.spec.in
+index ddd0878..55fd964 100644
+--- a/anaconda.spec.in
++++ b/anaconda.spec.in
+@@ -72,6 +72,7 @@ Patch0044: 0044-Deduplicate-kernel-versions-not-kernel-paths.patch
+ Patch0045: 0045-Fix-dead-GRUB-terminal-fallback-and-a-template-size-.patch
+ Patch0046: 0046-inform-user-installer-is-completely-offline.patch
+ Patch0047: 0047-pyanaconda-storage-platform-Raise-boot-to-2-GiB.patch
++Patch0050: 0050-Preserve-repeated-boot-options-in-the-installed-syst.patch
+ 
+ # Versions of required components (done so we make sure the buildrequires
+ # match the requires versions of things).
+-- 
+2.43.0
+

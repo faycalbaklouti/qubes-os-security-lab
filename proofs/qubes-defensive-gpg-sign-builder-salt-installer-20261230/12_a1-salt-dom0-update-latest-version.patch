@@ -1,0 +1,40 @@
+From 90bc462146ee8fce39b2104650403593b6c0fdfb Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 12:11:48 +0000
+Subject: [PATCH] Fix pkg.latest_version in dom0
+
+latest_version() passed "available" to "dnf list", which dnf5 takes as
+a package name. list_upgrades() moved to the "--upgrades" option for
+that reason in 17de6bd, so do the same here with "--available". When
+the command failed, latest_version() also gave CommandExecutionError
+three arguments, so the caller got a TypeError instead of the message.
+Format the message instead.
+---
+ _modules/qubes_dom0_update.py | 7 +++----
+ 1 file changed, 3 insertions(+), 4 deletions(-)
+
+diff --git a/_modules/qubes_dom0_update.py b/_modules/qubes_dom0_update.py
+index 0eea556..8875fc7 100644
+--- a/_modules/qubes_dom0_update.py
++++ b/_modules/qubes_dom0_update.py
+@@ -544,7 +544,7 @@ def latest_version(*names, **kwargs):
+     # QUBES-DOM0 use qubes-dom0-update
+     #cmd.extend(['list', 'available'])
+     #out = _call_yum(cmd, ignore_retcode=True)
+-    cmd.extend(["--console", "--show-output", "--action=list", "available"])
++    cmd.extend(["--console", "--show-output", "--action=list", "--available"])
+     if salt.utils.data.is_true(refresh):
+         cmd.extend(["--clean"])
+     cmd.extend(names)
+@@ -555,9 +555,8 @@ def latest_version(*names, **kwargs):
+         # skip 'Check first if ...' phase (see commit 7d69fa24fbfdf73aee0d47a488853632ad4503a2)
+         raise CommandExecutionError(
+             "Problem encountered getting latest version for the "
+-            "following package(s): %s. Stderr follows: \n%s",
+-            ", ".join(names),
+-            out["stderr"]
++            "following package(s): %s. Stderr follows: \n%s"
++            % (", ".join(names), out["stderr"])
+         )
+     else:
+         # Sort by version number (highest to lowest) for loop below

@@ -1,0 +1,175 @@
+From a2dfc064e2666d6fd907eb92b454745b70d764f7 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 12:09:23 +0000
+Subject: [PATCH] tests: cover the USB check, the spoke and the kickstart
+
+Run started_from_usb() on a whole USB disk, on one that is not USB and
+on a device-mapper device over a USB partition. Refresh the spoke with
+fake widgets and expect the saved preload choice and escaped keyboard
+names. Write a kickstart section with and without a template list.
+---
+ tests/test_addon.py | 155 ++++++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 155 insertions(+)
+ create mode 100644 tests/test_addon.py
+
+diff --git a/tests/test_addon.py b/tests/test_addon.py
+new file mode 100644
+index 0000000..137ef7c
+--- /dev/null
++++ b/tests/test_addon.py
+@@ -0,0 +1,155 @@
++"""Tests of the helpers and the spoke of the add-on, without Anaconda"""
++
++import importlib.util
++import os
++import sys
++import types
++import unittest
++from unittest import mock
++
++REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
++sys.path.insert(0, REPO)
++
++
++def stub_module(name, **attrs):
++    module = types.ModuleType(name)
++    module.__dict__.update(attrs)
++    sys.modules[name] = module
++    return module
++
++
++class Base:
++    def __init__(self, *args, **kwargs):
++        pass
++
++
++# Anaconda, dasbus, pyudev and the GTK widgets are not installed outside the
++# installer: stand in for the parts that the code under test imports
++stub_module("pyudev", Context=mock.Mock(), Device=mock.Mock(), Devices=mock.Mock())
++stub_module("pykickstart")
++stub_module("pykickstart.errors", KickstartValueError=ValueError)
++stub_module("dasbus")
++stub_module("dasbus.identifier", DBusServiceIdentifier=mock.Mock())
++stub_module("pyanaconda")
++stub_module("pyanaconda.core")
++stub_module("pyanaconda.core.dbus", DBus=mock.Mock())
++stub_module("pyanaconda.modules")
++stub_module("pyanaconda.modules.common")
++stub_module("pyanaconda.modules.common.constants")
++stub_module("pyanaconda.modules.common.constants.namespaces", ADDONS_NAMESPACE=("org",))
++stub_module("pyanaconda.core.kickstart")
++stub_module("pyanaconda.core.kickstart.addon", AddonData=Base)
++stub_module("pyanaconda.core.kickstart", KickstartSpecification=Base)
++stub_module("pyanaconda.anaconda_loggers", get_module_logger=mock.Mock())
++stub_module("pyanaconda.ui")
++stub_module("pyanaconda.ui.categories")
++stub_module("pyanaconda.ui.categories.system", SystemCategory=Base)
++stub_module("pyanaconda.ui.common", FirstbootOnlySpokeMixIn=type("Mixin", (), {}))
++stub_module("pyanaconda.ui.gui")
++stub_module("pyanaconda.ui.gui.spokes", NormalSpoke=Base)
++GTK = mock.MagicMock()
++
++import gi.repository
++
++gi.repository.Gtk = GTK
++sys.modules["gi.repository.Gtk"] = GTK
++gi.require_version = lambda *args: None
++
++# pylint: disable=wrong-import-position
++from org_qubes_os_initial_setup import utils
++from org_qubes_os_initial_setup.service.kickstart import QubesData
++
++# the package of the spoke imports Gtk and Gdk without a display
++SPOKE_SPEC = importlib.util.spec_from_file_location(
++    "qubes_os_spoke",
++    os.path.join(REPO, "org_qubes_os_initial_setup/gui/spokes/qubes_os.py"),
++)
++qubes_os = importlib.util.module_from_spec(SPOKE_SPEC)
++SPOKE_SPEC.loader.exec_module(qubes_os)
++
++
++class TestStartedFromUsb(unittest.TestCase):
++    DEVICES = {
++        "/dev/sda": os.makedev(8, 0),
++        "/dev/sda1": os.makedev(8, 1),
++        "/dev/mapper/root": os.makedev(253, 0),
++    }
++
++    def started_from_usb(self, root, slaves, usb=True):
++        """Run started_from_usb() for a root device and its sysfs slaves"""
++        device = mock.Mock()
++        device.get.return_value = ":080650:" if usb else None
++        device.ancestors = []
++        with (
++            mock.patch(
++                "builtins.open", mock.mock_open(read_data=f"{root} / ext4 rw 0 0\n")
++            ),
++            mock.patch(
++                "os.path.exists",
++                side_effect=lambda path: path in slaves or path in self.DEVICES,
++            ),
++            mock.patch(
++                "os.stat",
++                side_effect=lambda path: mock.Mock(st_rdev=self.DEVICES[path]),
++            ),
++            mock.patch("os.listdir", side_effect=lambda path: slaves[path]),
++            mock.patch.object(
++                utils.pyudev.Devices, "from_device_file", return_value=device
++            ),
++        ):
++            return utils.started_from_usb()
++
++    def test_whole_usb_disk_without_slaves(self):
++        # a whole disk has an empty slaves directory in sysfs
++        self.assertTrue(
++            self.started_from_usb("/dev/sda", {"/sys/dev/block/8:0/slaves": []})
++        )
++
++    def test_whole_disk_that_is_not_usb(self):
++        self.assertFalse(
++            self.started_from_usb(
++                "/dev/sda", {"/sys/dev/block/8:0/slaves": []}, usb=False
++            )
++        )
++
++    def test_device_mapper_on_usb_partition(self):
++        self.assertTrue(
++            self.started_from_usb(
++                "/dev/mapper/root", {"/sys/dev/block/253:0/slaves": ["sda1"]}
++            )
++        )
++
++
++class TestQubesData(unittest.TestCase):
++    def test_str_without_template_list(self):
++        section = str(QubesData())
++        self.assertTrue(section.startswith("%addon org_qubes_os_initial_setup"))
++        self.assertNotIn("templates_to_install", section)
++
++    def test_str_with_template_list(self):
++        data = QubesData()
++        data.templates_to_install = ["fedora-42", "debian-13"]
++        self.assertIn("templates_to_install fedora-42 debian-13\n", str(data))
++
++
++class TestRefresh(unittest.TestCase):
++    def refresh(self, **data):
++        """Run QubesOsSpoke.refresh() on a spoke with fake widgets"""
++        spoke = mock.MagicMock()
++        spoke.template_choices = {}
++        spoke.qubes_data = mock.MagicMock(**data)
++        qubes_os.QubesOsSpoke.refresh(spoke)
++        return spoke
++
++    def test_keeps_choice_of_preloaded_disposables(self):
++        spoke = self.refresh(disp_preload=False, disp_preload_available=True)
++        spoke.choice_disp_preload.set_selected.assert_called_once_with(False)
++
++    def test_escapes_keyboard_names(self):
++        spoke = self.refresh(usb_keyboards_detected=["AT&T <Kbd>"])
++        markup = spoke.usb_keyboards_list.label_widget.set_markup.call_args[0][0]
++        self.assertIn("- AT&amp;T &lt;Kbd&gt;\n", markup)
++
++
++if __name__ == "__main__":
++    unittest.main()

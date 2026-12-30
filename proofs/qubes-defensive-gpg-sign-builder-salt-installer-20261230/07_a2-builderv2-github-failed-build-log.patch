@@ -1,0 +1,31 @@
+From f3c2470ef9bf8e2c8510571334cfaaebdfe3acbb Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 11:53:27 +0000
+Subject: [PATCH] action: report a failed build even if its log can't be read
+
+make_with_log_local returned a string instead of raising when it could
+not read the log after a failed build, for example because the log had
+bytes that are not UTF-8. The caller then took the build as done and
+went on to upload. Read the log with replacement characters, and raise
+the AutoActionError with the read error as the tail if it still fails.
+---
+ githubbuilder/action.py | 6 +++---
+ 1 file changed, 3 insertions(+), 3 deletions(-)
+
+diff --git a/githubbuilder/action.py b/githubbuilder/action.py
+index c8079f9..44b4249 100644
+--- a/githubbuilder/action.py
++++ b/githubbuilder/action.py
+@@ -349,9 +349,9 @@ class BaseAutoAction(ABC):
+             log.debug("> done")
+         except Exception as caught_exc:
+             try:
+-                data = self.local_log_file.read_text()
+-            except Exception as e:
+-                return f"> failed to read log tail: {e}]"
++                data = self.local_log_file.read_text(errors="replace")
++            except OSError as e:
++                data = f"> failed to read log: {e}"
+ 
+             all_lines = data.splitlines()
+             tail = "\n".join(all_lines[-self.on_error_lines_to_report :])

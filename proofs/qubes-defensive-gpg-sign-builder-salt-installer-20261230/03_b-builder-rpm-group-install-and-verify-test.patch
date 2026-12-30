@@ -1,0 +1,77 @@
+From 5fc75cc2939f6f61799bdf3d460f1e6350f1f271 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 11:37:58 +0000
+Subject: [PATCH] tests: check yumGroupInstall and verifyPackages
+
+Source distribution.sh with stand-ins for the chroot and rpm tools.
+Expect a group install in both dnf steps, a signed package accepted and
+packages without a signature result rejected.
+---
+ tests/test-distribution.sh | 58 ++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 58 insertions(+)
+ create mode 100755 tests/test-distribution.sh
+
+diff --git a/tests/test-distribution.sh b/tests/test-distribution.sh
+new file mode 100755
+index 0000000..4e46b66
+--- /dev/null
++++ b/tests/test-distribution.sh
+@@ -0,0 +1,58 @@
++#!/bin/bash
++# Source template_rpm/distribution.sh with stand-ins for the build tools and
++# check yumGroupInstall and verifyPackages.
++set -e
++
++here=$(dirname -- "$(readlink -f -- "$0")")
++tmp=$(mktemp -d)
++trap 'rm -rf -- "$tmp"' EXIT
++
++mkdir -p "$tmp/bin" "$tmp/scripts" "$tmp/install/usr/bin" "$tmp/install/etc" \
++    "$tmp/install/etc/yum.repos.d" "$tmp/install/var/cache/dnf" \
++    "$tmp/install/var/cache/libdnf5" "$tmp/install/var/cache/yum" "$tmp/packages"
++touch "$tmp/install/usr/bin/dnf" "$tmp/install/etc/resolv.conf"
++cat > "$tmp/scripts/functions.sh" <<'EOF'
++info() { :; }
++error() { echo "$*" >&2; }
++chroot_cmd() { printf '%s\n' "$*" >> "$CALLS"; }
++EOF
++: > "$tmp/scripts/umount-kill"
++for tool in mount umount; do
++    printf '#!/bin/sh\nexit 0\n' > "$tmp/bin/$tool"
++    chmod +x "$tmp/bin/$tool"
++done
++# rpm 4.14 and later print "digests signatures OK" for a signed package.
++cat > "$tmp/bin/rpm" <<'EOF'
++#!/bin/sh
++for last; do :; done
++echo "$last: $RPM_RESULT"
++EOF
++chmod +x "$tmp/bin/rpm"
++
++export PATH="$tmp/bin:$PATH"
++export CALLS="$tmp/calls"
++export TEMPLATE_SCRIPTS_DIR="$tmp/scripts"
++export TEMPLATE_CONTENT_DIR="$here/../template_rpm"
++export INSTALL_DIR="$tmp/install"
++export PACKAGES_DIR="$tmp/packages"
++export DIST_NAME=fedora DIST_VER=44 REPO_PROXY='' FEDORA_MIRROR='' IS_LEGACY_BUILDER=0
++# shellcheck disable=SC1091
++source "$here/../template_rpm/distribution.sh"
++
++fail() { echo "FAIL: $*" >&2; exit 1; }
++
++yumGroupInstall with-optional qubes-vm
++grep -q '^dnf group install --downloadonly with-optional ' "$CALLS" ||
++    fail "download step is not a group install"
++grep -q '^dnf group install with-optional .*--cacheonly .*qubes-vm$' "$CALLS" ||
++    fail "cache-only install step is not a group install: $(tail -n 1 "$CALLS")"
++
++: > "$tmp/pkg.rpm"
++RPM_RESULT="digests signatures OK" verifyPackages "$tmp/pkg.rpm" > /dev/null ||
++    fail "a signed package was rejected"
++for result in "digests OK" "DIGESTS SIGNATURES NOT OK"; do
++    if (RPM_RESULT=$result verifyPackages "$tmp/pkg.rpm") > /dev/null 2>&1; then
++        fail "accepted the rpm result \"$result\""
++    fi
++done
++echo "PASS"

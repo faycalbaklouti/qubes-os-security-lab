@@ -1,0 +1,93 @@
+From 5cc898d2b0b0648b6dfff919ad475144290354c9 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 12:12:15 +0000
+Subject: [PATCH] unittests: check latest_version and __virtual__
+
+Load the module with Salt and fake dunders. The dnf command must have
+an available option, and a failed latest_version() must report the
+package name and stderr. The module must load only for a Xen Dom0
+subtype. The directory is not called tests, which the formula installs
+as is.
+---
+ unittests/test_qubes_dom0_update.py | 72 +++++++++++++++++++++++++++++
+ 1 file changed, 72 insertions(+)
+ create mode 100644 unittests/test_qubes_dom0_update.py
+
+diff --git a/unittests/test_qubes_dom0_update.py b/unittests/test_qubes_dom0_update.py
+new file mode 100644
+index 0000000..e3c405a
+--- /dev/null
++++ b/unittests/test_qubes_dom0_update.py
+@@ -0,0 +1,72 @@
++"""Unit tests of the dom0 pkg module, run them with Salt installed:
++
++python3 -m unittest discover -s unittests
++"""
++
++import importlib.util
++import os
++import unittest
++
++from salt.exceptions import CommandExecutionError
++
++MODULE = os.path.join(
++    os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
++    "_modules",
++    "qubes_dom0_update.py",
++)
++
++
++def load_module(grains=None, run_all=None):
++    """Load the module the way the Salt loader does, with its dunders set"""
++    spec = importlib.util.spec_from_file_location("qubes_dom0_update", MODULE)
++    module = importlib.util.module_from_spec(spec)
++    spec.loader.exec_module(module)
++    module.__grains__ = grains or {"osarch": "x86_64"}
++    module.__opts__ = {}
++    module.__context__ = {}
++    module.__salt__ = {
++        "cmd.run_all": run_all,
++        "config.get": lambda key, default=None: default,
++    }
++    return module
++
++
++class TestLatestVersion(unittest.TestCase):
++    def latest_version(self, retcode, stderr=""):
++        calls = []
++
++        def run_all(cmd, **kwargs):
++            calls.append(cmd)
++            return {"retcode": retcode, "stdout": "", "stderr": stderr}
++
++        module = load_module(run_all=run_all)
++        module.list_pkgs = lambda **kwargs: {}
++        return calls, module.latest_version("qubes-core-dom0")
++
++    def test_lists_available_packages_with_an_option(self):
++        calls, _ = self.latest_version(0)
++        self.assertIn("--available", calls[0])
++        self.assertNotIn("available", calls[0])
++
++    def test_failure_is_reported_with_the_message(self):
++        with self.assertRaises(CommandExecutionError) as caught:
++            self.latest_version(1, stderr="no such repository")
++        self.assertIn("qubes-core-dom0", str(caught.exception))
++        self.assertIn("no such repository", str(caught.exception))
++
++
++class TestVirtual(unittest.TestCase):
++    def virtual(self, virtual, subtype):
++        grains = {"virtual": virtual, "virtual_subtype": subtype}
++        return load_module(grains=grains).__virtual__()
++
++    def test_dom0_loads_the_module(self):
++        self.assertEqual(self.virtual("xen", "Xen Dom0"), "pkg")
++
++    def test_other_subtypes_do_not(self):
++        self.assertFalse(self.virtual("physical", ""))
++        self.assertFalse(self.virtual("xen", "xen"))
++
++
++if __name__ == "__main__":
++    unittest.main()

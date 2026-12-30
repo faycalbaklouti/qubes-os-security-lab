@@ -1,0 +1,38 @@
+From 788fa7978e0141588d956433c17df008809eb013 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 11:36:32 +0000
+Subject: [PATCH] tests: check the mode of /.qubes-relabeled
+
+Run the umask and file creation commands of the relabel step from
+09_cleanup.sh in a temporary directory and expect mode 0644.
+---
+ tests/test-relabel-mode.sh | 20 ++++++++++++++++++++
+ 1 file changed, 20 insertions(+)
+ create mode 100755 tests/test-relabel-mode.sh
+
+diff --git a/tests/test-relabel-mode.sh b/tests/test-relabel-mode.sh
+new file mode 100755
+index 0000000..5d0b9a2
+--- /dev/null
++++ b/tests/test-relabel-mode.sh
+@@ -0,0 +1,20 @@
++#!/bin/sh
++# Run the relabel commands of template_rpm/09_cleanup.sh that create
++# /.qubes-relabeled, with the file moved into a temporary directory.
++set -eu
++
++here=$(dirname -- "$(readlink -f -- "$0")")
++tmp=$(mktemp -d)
++trap 'rm -rf -- "$tmp"' EXIT
++
++grep -E '^[[:space:]]*(umask [0-7]+|: > /\.qubes-relabeled)$' \
++    "$here/../template_rpm/09_cleanup.sh" |
++    sed "s|/\.qubes-relabeled|$tmp/.qubes-relabeled|" > "$tmp/commands"
++sh -eu "$tmp/commands"
++
++mode=$(stat -c %a -- "$tmp/.qubes-relabeled")
++if [ "$mode" != 644 ]; then
++    echo "FAIL: /.qubes-relabeled would have mode $mode, expected 644" >&2
++    exit 1
++fi
++echo "PASS"

@@ -1,0 +1,114 @@
+From 53d39fe4cdca979f89577fca02797d209a47829d Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 11:40:04 +0000
+Subject: [PATCH] tests: check bootstrap tarball keys and the die() message
+
+Run 00_prepare.sh with a fake download. A tarball signed by the Arch
+master key must pass. One signed by an unrelated key in the default
+GnuPG home must fail. Run arch-chroot-lite without root privileges and
+expect the reason on stderr.
+---
+ tests/test-bootstrap-keyring.sh | 65 +++++++++++++++++++++++++++++++++
+ tests/test-chroot-die.sh        | 21 +++++++++++
+ 2 files changed, 86 insertions(+)
+ create mode 100755 tests/test-bootstrap-keyring.sh
+ create mode 100755 tests/test-chroot-die.sh
+
+diff --git a/tests/test-bootstrap-keyring.sh b/tests/test-bootstrap-keyring.sh
+new file mode 100755
+index 0000000..d2f469a
+--- /dev/null
++++ b/tests/test-bootstrap-keyring.sh
+@@ -0,0 +1,65 @@
++#!/bin/bash
++# Run template_archlinux/00_prepare.sh with a fake download and check which
++# keys may sign the Arch Linux bootstrap tarball.
++set -eu
++
++here=$(dirname -- "$(readlink -f -- "$0")")
++tmp=$(mktemp -d)
++cleanup() {
++    GNUPGHOME="$tmp/s" gpgconf --kill gpg-agent 2> /dev/null || true
++    GNUPGHOME="$tmp/b" gpgconf --kill gpg-agent 2> /dev/null || true
++    rm -rf -- "$tmp"
++}
++trap cleanup EXIT
++
++fail() { echo "FAIL: $*" >&2; exit 1; }
++
++new_key() {
++    mkdir -m 0700 -- "$tmp/$1"
++    GNUPGHOME="$tmp/$1" gpg --batch --quiet --passphrase '' \
++        --quick-generate-key "$2 <$1@example.invalid>" ed25519 sign never
++}
++
++# "s" holds the Arch master key. "b" is the builder's default GnuPG home, with
++# an unrelated key in it.
++new_key s "Arch master"
++new_key b "Other key"
++mkdir -- "$tmp/keys" "$tmp/fixtures" "$tmp/bin"
++GNUPGHOME="$tmp/s" gpg --armor --export > "$tmp/keys/archlinux-master-keys.asc"
++
++tarball=archlinux-bootstrap-2026.12.01-x86_64.tar.gz
++mkdir -p -- "$tmp/root.x86_64/etc/pacman.d"
++echo 'Server = https://example.invalid' > "$tmp/root.x86_64/etc/pacman.d/mirrorlist"
++tar -C "$tmp" -czf "$tmp/fixtures/$tarball" root.x86_64
++echo "0  $tarball" > "$tmp/fixtures/sha256sums.txt"
++
++cat > "$tmp/bin/wget" <<'EOF'
++#!/bin/sh
++if [ "$1" = "-O-" ]; then
++    cat "$FIXTURES/sha256sums.txt"
++else
++    cp -- "$FIXTURES/${4##*/}" "$3/"
++fi
++EOF
++chmod +x "$tmp/bin/wget"
++
++prepare() {
++    rm -rf -- "$tmp/cache"
++    mkdir -- "$tmp/cache"
++    GNUPGHOME="$tmp/$1" gpg --batch --yes --detach-sign --local-user "$1@example.invalid" \
++        -o "$tmp/fixtures/$tarball.sig" "$tmp/fixtures/$tarball" 2> /dev/null
++    PATH="$tmp/bin:$PATH" FIXTURES="$tmp/fixtures" CACHE_DIR="$tmp/cache" \
++        KEYS_DIR="$tmp/keys" ARCHLINUX_SRC_PREFIX=https://example.invalid \
++        GNUPGHOME="$tmp/b" "$here/../template_archlinux/00_prepare.sh" \
++        > "$tmp/log" 2>&1
++}
++
++prepare s || fail "a tarball signed by the Arch master key was rejected: $(tail -n 3 "$tmp/log")"
++[ -e "$tmp/cache/bootstrap/.extracted" ] || fail "the signed tarball was not extracted"
++
++# The other key sits in the builder's default keyring and is not an Arch
++# master key, so it must not be able to sign the tarball.
++if prepare b; then
++    fail "a tarball signed by an unrelated key in the default keyring was accepted"
++fi
++echo "PASS"
+diff --git a/tests/test-chroot-die.sh b/tests/test-chroot-die.sh
+new file mode 100755
+index 0000000..8f11237
+--- /dev/null
++++ b/tests/test-chroot-die.sh
+@@ -0,0 +1,21 @@
++#!/bin/bash
++# arch-chroot-lite must print the reason when it stops. Without root
++# privileges it stops at its first check.
++set -eu
++
++here=$(dirname -- "$(readlink -f -- "$0")")
++tmp=$(mktemp -d)
++trap 'rm -rf -- "$tmp"' EXIT
++
++as_user=()
++if [ "$(id -u)" -eq 0 ]; then
++    as_user=(unshare --user)
++fi
++rc=0
++"${as_user[@]}" "$here/../template_archlinux/arch-chroot-lite" "$tmp" 2> "$tmp/err" || rc=$?
++[ "$rc" -eq 1 ] || { echo "FAIL: exit status $rc, expected 1" >&2; exit 1; }
++grep -q 'This script must be run with root privileges' "$tmp/err" || {
++    echo "FAIL: reason missing from the output: $(cat "$tmp/err")" >&2
++    exit 1
++}
++echo "PASS"

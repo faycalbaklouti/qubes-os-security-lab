@@ -1,0 +1,57 @@
+From 67f6e5a8f82bba5c2f25a25a6bcefff3f2cbd9f5 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 01:35:55 +0000
+Subject: [PATCH] Find the volume group of a plain LVM root
+
+get_default_tpool() read the name of the device under the root volume
+to find the volume group. On a root volume that is not in a thin pool,
+the table of the root volume names its physical volume. That is the
+luks-<uuid> device on an encrypted install, so the volume group was
+wrong, and a partition on a plain one, which has no name in sysfs, so
+the lookup raised an exception.
+
+For such a root volume use its own name, which has the volume group, and
+only treat a name ending in -tpool as a thin pool for a thin root. Also
+take the device numbers of the root with os.major() and os.minor(): the
+old mask cut the minor number to eight bits and asked about the wrong
+device once it had more than 255.
+---
+ org_qubes_os_initial_setup/utils.py | 13 +++++++++----
+ 1 file changed, 9 insertions(+), 4 deletions(-)
+
+diff --git a/org_qubes_os_initial_setup/utils.py b/org_qubes_os_initial_setup/utils.py
+index cc33806..5e83c02 100644
+--- a/org_qubes_os_initial_setup/utils.py
++++ b/org_qubes_os_initial_setup/utils.py
+@@ -197,8 +197,8 @@ def is_disp_preload_available() -> bool:
+ def get_default_tpool():
+     # get VG / pool where root filesystem lives
+     fs_stat = os.stat("/")
+-    fs_major = (fs_stat.st_dev & 0xFF00) >> 8
+-    fs_minor = fs_stat.st_dev & 0xFF
++    fs_major = os.major(fs_stat.st_dev)
++    fs_minor = os.minor(fs_stat.st_dev)
+ 
+     try:
+         root_table = subprocess.check_output(
+@@ -213,10 +213,15 @@ def get_default_tpool():
+         return None
+ 
+     create = False
+-    lower_devnum, _args = target_args.split(" ")
++    if target_type == "linear":
++        # the table names the physical volume, the name of the root volume
++        # itself has the volume group
++        lower_devnum = "{}:{}".format(fs_major, fs_minor)
++    else:
++        lower_devnum, _args = target_args.split(" ")
+     with open("/sys/dev/block/{}/dm/name".format(lower_devnum), "r") as lower_devname_f:
+         lower_devname = lower_devname_f.read().rstrip("\n")
+-    if lower_devname.endswith("-tpool"):
++    if target_type == "thin" and lower_devname.endswith("-tpool"):
+         # LVM replaces '-' by '--' if name contains
+         # a hyphen
+         lower_devname = lower_devname.replace("--", "=")
+-- 
+2.43.0
+

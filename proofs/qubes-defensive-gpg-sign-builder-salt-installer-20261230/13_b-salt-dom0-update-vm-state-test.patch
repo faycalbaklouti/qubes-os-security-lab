@@ -1,0 +1,67 @@
+From a2809428a711e3db1e44686711f06954ed049e8f Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 12:12:52 +0000
+Subject: [PATCH] unittests: render update.qubes-vm for three systems
+
+Render the state with the grains of Debian, Ubuntu and Fedora. Debian
+and Ubuntu must get the DSA-6607 state and its requirement, Debian
+alone dist_upgrade, and Fedora no change.
+---
+ unittests/test_qubes_vm_state.py | 48 ++++++++++++++++++++++++++++++++
+ 1 file changed, 48 insertions(+)
+ create mode 100644 unittests/test_qubes_vm_state.py
+
+diff --git a/unittests/test_qubes_vm_state.py b/unittests/test_qubes_vm_state.py
+new file mode 100644
+index 0000000..de9ad31
+--- /dev/null
++++ b/unittests/test_qubes_vm_state.py
+@@ -0,0 +1,48 @@
++"""Render update/qubes-vm.sls for the operating systems of templates"""
++
++import os
++import unittest
++
++import jinja2
++import yaml
++
++SLS = os.path.join(
++    os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
++    "update",
++    "qubes-vm.sls",
++)
++
++
++def render(**grains):
++    grains.setdefault("oscodename", "")
++    with open(SLS) as sls:
++        return yaml.safe_load(jinja2.Template(sls.read()).render(grains=grains))
++
++
++class TestQubesVmState(unittest.TestCase):
++    def test_debian(self):
++        state = render(os="Debian", os_family="Debian")
++        self.assertIn("dsa-6607-update", state)
++        self.assertIn({"dist_upgrade": True}, state["update"]["pkg.uptodate"])
++        self.assertIn(
++            {"require": [{"cmd": "dsa-6607-update"}]},
++            state["update"]["pkg.uptodate"],
++        )
++
++    def test_ubuntu_gets_the_mitigation_without_dist_upgrade(self):
++        state = render(os="Ubuntu", os_family="Debian")
++        self.assertIn("dsa-6607-update", state)
++        self.assertNotIn({"dist_upgrade": True}, state["update"]["pkg.uptodate"])
++        self.assertIn(
++            {"require": [{"cmd": "dsa-6607-update"}]},
++            state["update"]["pkg.uptodate"],
++        )
++
++    def test_fedora_is_not_changed(self):
++        state = render(os="Fedora", os_family="RedHat", osmajorrelease=42)
++        self.assertNotIn("dsa-6607-update", state)
++        self.assertIn("dnf-makecache", state)
++
++
++if __name__ == "__main__":
++    unittest.main()

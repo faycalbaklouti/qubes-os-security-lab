@@ -1,0 +1,181 @@
+From 9dda8289d685ca30c11f1e2f296bb6c87eed53ed Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 12:17:04 +0000
+Subject: [PATCH] tests: run bind_dirs and the qsvc line list on localhost
+
+Render the bind-dirs config for a path with a single quote and source
+it with bash. Check that a relative path fails the assert of the role.
+Evaluate the rc_local_lines expression of qsvc.yml for a string with
+commas and for a list.
+---
+ tests/test_local.py | 161 ++++++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 161 insertions(+)
+ create mode 100644 tests/test_local.py
+
+diff --git a/tests/test_local.py b/tests/test_local.py
+new file mode 100644
+index 0000000..3f6e41f
+--- /dev/null
++++ b/tests/test_local.py
+@@ -0,0 +1,161 @@
++"""Run the bind_dirs role and the qsvc playbook expressions on localhost.
++
++Needs ansible-playbook in PATH or in ANSIBLE_PLAYBOOK, and PyYAML:
++
++    python3 -m unittest discover -s tests -p 'test_local*.py'
++"""
++
++import json
++import os
++import shutil
++import subprocess
++import tempfile
++import unittest
++
++import yaml
++
++TOP = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
++ANSIBLE_PLAYBOOK = os.environ.get("ANSIBLE_PLAYBOOK") or shutil.which(
++    "ansible-playbook"
++)
++
++
++def find_key(node, key):
++    """Return the value of the first mapping key found in a YAML tree"""
++    if isinstance(node, dict):
++        if key in node:
++            return node[key]
++        node = list(node.values())
++    if isinstance(node, list):
++        for item in node:
++            found = find_key(item, key)
++            if found is not None:
++                return found
++    return None
++
++
++class LocalPlay(unittest.TestCase):
++    def setUp(self):
++        self.tmp = tempfile.mkdtemp()
++        self.addCleanup(shutil.rmtree, self.tmp)
++
++    def run_tasks(self, tasks, **variables):
++        """Run tasks on localhost, return the exit status"""
++        playbook = os.path.join(self.tmp, "play.yml")
++        with open(playbook, "w", encoding="utf-8") as play:
++            json.dump(
++                [
++                    {
++                        "hosts": "localhost",
++                        "connection": "local",
++                        "gather_facts": False,
++                        "vars": variables,
++                        "tasks": tasks,
++                    }
++                ],
++                play,
++            )
++        return subprocess.run(
++            [ANSIBLE_PLAYBOOK, "-i", "localhost,", playbook],
++            check=False,
++            capture_output=True,
++            text=True,
++            env={**os.environ, "ANSIBLE_LOCALHOST_WARNING": "false"},
++        )
++
++    def evaluate(self, expression, **variables):
++        """Evaluate a Jinja expression of a playbook with Ansible"""
++        out = os.path.join(self.tmp, "value.json")
++        result = self.run_tasks(
++            [
++                {
++                    "ansible.builtin.copy": {
++                        "dest": out,
++                        "content": "{{ (" + expression + ") | to_json }}",
++                    }
++                }
++            ],
++            **variables,
++        )
++        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
++        with open(out, encoding="utf-8") as value:
++            return json.load(value)
++
++
++class TestBindDirs(LocalPlay):
++    def tasks(self):
++        with open(
++            os.path.join(TOP, "roles/bind_dirs/tasks/main.yml"),
++            encoding="utf-8",
++        ) as tasks:
++            return yaml.safe_load(tasks)
++
++    def test_paths_are_quoted_for_the_shell(self):
++        paths = ["/var/lib/docker", "/etc/it's here", "/srv/$(id)"]
++        conf = os.path.join(self.tmp, "50-test.conf")
++        result = self.run_tasks(
++            [
++                {
++                    "ansible.builtin.template": {
++                        "src": os.path.join(
++                            TOP, "roles/bind_dirs/templates/bind-dirs.conf.j2"
++                        ),
++                        "dest": conf,
++                    }
++                }
++            ],
++            bind_dirs_paths=paths,
++        )
++        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
++        shell = subprocess.run(
++            [
++                "bash",
++                "-c",
++                'binds=(); . "$1"; printf "%s\\n" "${binds[@]}"',
++                "_",
++                conf,
++            ],
++            check=False,
++            capture_output=True,
++            text=True,
++        )
++        self.assertEqual(shell.stderr, "")
++        self.assertEqual(shell.stdout.splitlines(), paths)
++
++    def test_relative_path_is_refused(self):
++        validate = self.tasks()[:1]
++        self.assertEqual(
++            self.run_tasks(validate, bind_dirs_paths=["/etc/app"]).returncode,
++            0,
++        )
++        self.assertNotEqual(
++            self.run_tasks(validate, bind_dirs_paths=["etc/app"]).returncode,
++            0,
++        )
++
++
++class TestQsvc(LocalPlay):
++    def rc_local_lines(self, **variables):
++        with open(
++            os.path.join(TOP, "playbooks/qsvc.yml"), encoding="utf-8"
++        ) as playbook:
++            expression = find_key(
++                yaml.safe_load(playbook), "qsvc_rc_local_lines"
++            )
++        return self.evaluate(expression.strip().strip("{}"), **variables)
++
++    def test_string_is_one_line(self):
++        command = (
++            "mount /var/lib/docker -o dev,suid,remount 2>/dev/null || true"
++        )
++        self.assertEqual(self.rc_local_lines(rc_local_lines=command), [command])
++
++    def test_list_keeps_its_lines(self):
++        self.assertEqual(
++            self.rc_local_lines(rc_local_lines=["echo a, b ", "echo ready"]),
++            ["echo a, b", "echo ready"],
++        )
++
++
++if __name__ == "__main__":
++    unittest.main()

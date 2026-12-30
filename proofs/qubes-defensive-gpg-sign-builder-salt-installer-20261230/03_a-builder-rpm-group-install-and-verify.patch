@@ -1,0 +1,50 @@
+From 495406aa0f601492d3f7706cd0cdae829d7981d8 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 11:37:58 +0000
+Subject: [PATCH] template: fix yumGroupInstall and verifyPackages
+
+yumGroupInstall downloaded the groups with "dnf group install" but then
+ran "dnf install --cacheonly" on the same names, which are not package
+names, and dropped the optional-packages argument. Run the second step
+as "group install $optional" too.
+
+verifyPackages looked for a lowercase "pgp" in the "rpm --checksig"
+output. RPM 4.14 and later print "digests signatures OK" for a signed
+package, so every valid package was rejected as unsigned. Require that
+exact result, as scripts/prepare-chroot-base already does.
+---
+ template_rpm/distribution.sh | 11 +++--------
+ 1 file changed, 3 insertions(+), 8 deletions(-)
+
+diff --git a/template_rpm/distribution.sh b/template_rpm/distribution.sh
+index 9916390..6700d19 100644
+--- a/template_rpm/distribution.sh
++++ b/template_rpm/distribution.sh
+@@ -185,7 +185,7 @@ function yumGroupInstall() {
+         # set http proxy to invalid one, to prevent any connection in case of
+         # --cacheonly being buggy: better fail the build than install something
+         # else than the logged one
+-        chroot_cmd $DNF install "${DNF_OPTS[@]}" --cacheonly --setopt=proxy=http://127.0.0.1:1/ "${files[@]}" || exit 1
++        chroot_cmd $DNF group install $optional "${DNF_OPTS[@]}" --cacheonly --setopt=proxy=http://127.0.0.1:1/ "${files[@]}" || exit 1
+     else
+         echo "$DNF not installed in $INSTALL_DIR, exiting!"
+         exit 1
+@@ -229,16 +229,11 @@ function yumUpdate() {
+ # ==============================================================================
+ function verifyPackages() {
+     for file in "$@"; do
+-        result=$(rpm --root="${INSTALL_DIR}" --checksig "${file}") || {
++        result=$(LC_ALL=C rpm --root="${INSTALL_DIR}" --checksig "${file}") || {
+             echo "Filename: ${file} failed verification.  Exiting!"
+             exit 1
+         }
+-        result_status="${result##*:}"
+-        echo "${result_status}" | grep -q 'PGP' && {
+-            echo "Filename: ${file} contains an invalid PGP signature.  Exiting!"
+-            exit 1
+-        }
+-        echo "${result_status}" | grep -q 'pgp' || {
++        [[ "${result##*: }" == "digests signatures OK" ]] || {
+             echo "Filename: ${file} is not signed.  Exiting!"
+             exit 1
+         }

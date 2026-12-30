@@ -1,0 +1,47 @@
+From 98dad4f9873259b0974fafab59a0a5cccf3a8622 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 11:34:50 +0000
+Subject: [PATCH] Reject lowercase hex in the key fingerprint
+
+qubes-gpg-signer upper-cased a-f in the fingerprint argument before
+passing it to gpg. qrexec policy compares the argument case-sensitively.
+A deny or ask rule for one upper-case fingerprint did not match the
+lower-case spelling of the same key, so a later wildcard allow rule
+signed with it.
+
+Accept only the canonical upper-case form, as gpg prints it.
+---
+ qubes-gpg-signer.c | 8 +++-----
+ 1 file changed, 3 insertions(+), 5 deletions(-)
+
+diff --git a/qubes-gpg-signer.c b/qubes-gpg-signer.c
+index 19758cb..e82d627 100644
+--- a/qubes-gpg-signer.c
++++ b/qubes-gpg-signer.c
+@@ -68,7 +68,8 @@ int main(int argc, char **argv) {
+     validate_argv0(progname, &cleartext, &flag);
+ 
+     /*
+-     * Sanitize the fingerprint and convert it to uppercase.  The argument is
++     * Sanitize the fingerprint.  Only uppercase hex digits are accepted, as
++     * qrexec policy matches the argument case-sensitively.  The argument is
+      * already somewhat sanitized by qrexec.  It cannot be passed directly
+      * to GnuPG, but it *is* safe to print.
+      */
+@@ -89,15 +90,12 @@ int main(int argc, char **argv) {
+      */
+     memcpy(untrusted_uid + arg_len, "!", 2);
+ 
+-    /* Sanitize and uppercase the user ID */
++    /* Sanitize the user ID */
+     for (size_t i = 0; i < arg_len; ++i) {
+         switch (untrusted_uid[i]) {
+         case '0' ... '9':
+         case 'A' ... 'F':
+             break;
+-        case 'a' ... 'f':
+-            untrusted_uid[i] -= 0x20;
+-            break;
+         default:
+             errx(BAD_ARG_EXIT_STATUS, "Invalid character '%c' at position %zu in argument \"%s\"",
+                  untrusted_uid[i], i + 1, untrusted_arg);

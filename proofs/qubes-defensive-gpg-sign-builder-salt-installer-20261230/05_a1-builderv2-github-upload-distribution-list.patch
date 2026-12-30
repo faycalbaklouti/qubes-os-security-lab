@@ -1,0 +1,70 @@
+From b90519fc949c4af1bf158b54a3f5762315c8f2c6 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 11:48:22 +0000
+Subject: [PATCH] parse-command: accept the Upload-component distribution list
+
+updates-upload-repo and the build report templates write several
+distributions as one comma-separated argument, and github-command.py
+splits it at commas. But parse-command refused commas and read the
+distributions as separate space-separated arguments, so no signed
+Upload-component command for more than one distribution got through.
+It also accepted any words after "all".
+
+Allow commas in Upload-component commands, require exactly five
+arguments and check each distribution of the list. Report a missing
+signature as a bad command instead of failing with a traceback.
+---
+ utils/parse-command | 18 +++++++++++++-----
+ 1 file changed, 13 insertions(+), 5 deletions(-)
+
+diff --git a/utils/parse-command b/utils/parse-command
+index 3c9625f..69fcb91 100755
+--- a/utils/parse-command
++++ b/utils/parse-command
+@@ -45,10 +45,10 @@ def validate_upload_component_command(untrusted_command: bytes) -> None:
+     Validate an upload command.
+     """
+     untrusted_args = untrusted_command.split(b" ")
+-    if len(untrusted_args) < 6:
++    if len(untrusted_args) != 6:
+         raise BadCommandError(
+-            "Upload takes at least five arguments: component name, commit sha, "
+-            'release name, repo name, "all" or distributions'
++            "Upload takes five arguments: release name, component name, "
++            'commit sha, repo name, "all" or comma-separated distributions'
+         )
+     if untrusted_args[0] != b"Upload-component":
+         raise AssertionError("Wrong command passed to validate_upload_component_command")
+@@ -85,7 +85,7 @@ def validate_upload_component_command(untrusted_command: bytes) -> None:
+ 
+     if untrusted_args[5] == b"all":
+         return
+-    for untrusted_dist_pair in untrusted_args[5:]:
++    for untrusted_dist_pair in untrusted_args[5].split(b","):
+         # all other metacharacters caught sooner
+         if b"." in untrusted_dist_pair:
+             raise BadCommandError('Dist pair cannot contain "."')
+@@ -228,6 +228,9 @@ def check_command(untrusted_command: bytes) -> None:
+         elif (i == 0x2D) or (i == 0x20):  # '-'  # ' '
+             if last_c == 0x20:
+                 raise BadCommandError("Double spaces or space-dash in command")
++        elif i == 0x2C and untrusted_command.startswith(b"Upload-component "):
++            # separates the distributions
++            pass
+         else:
+             raise BadCommandError("invalid character in command")
+         last_c = i
+@@ -390,7 +393,12 @@ def main(command_file, sig_file) -> None:
+         raise BadCommandError("bad hash algorithm")
+     hash_str = untrusted_input[41:47]
+ 
+-    untrusted_command, untrusted_sig = untrusted_input[49:].split(b"\n-----", 1)
++    try:
++        untrusted_command, untrusted_sig = untrusted_input[49:].split(
++            b"\n-----", 1
++        )
++    except ValueError:
++        raise BadCommandError("No signature after the command")
+     untrusted_sig = b"-----" + untrusted_sig
+     check_command(untrusted_command.rstrip(b"\n"))
+ 

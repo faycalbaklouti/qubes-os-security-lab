@@ -1,0 +1,74 @@
+From 6d02b812480271a322a27f187319868693189c36 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 12:14:26 +0000
+Subject: [PATCH] tests: disable a top file that exists in two file roots
+
+Put the same disabled top file in two file roots and expect disable()
+to report it for both without raising.
+---
+ tests/test_toputils.py | 56 ++++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 56 insertions(+)
+ create mode 100644 tests/test_toputils.py
+
+diff --git a/tests/test_toputils.py b/tests/test_toputils.py
+new file mode 100644
+index 0000000..40cf60c
+--- /dev/null
++++ b/tests/test_toputils.py
+@@ -0,0 +1,56 @@
++# -*- coding: utf-8 -*-
++# vim: set ts=4 sw=4 sts=4 et :
++'''
++Tests of TopUtils in _utils/toputils.py
++
++Run with a Python that has Salt installed:
++    python3 -m unittest discover -s tests -v
++'''
++
++from __future__ import absolute_import
++
++import os
++import shutil
++import sys
++import tempfile
++import unittest
++
++import salt.config
++
++ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
++sys.path[:0] = [os.path.join(ROOT, '_utils'), os.path.join(ROOT, '_modules')]
++
++import toputils  # pylint: disable=wrong-import-position
++
++
++class TestDisable(unittest.TestCase):
++    def setUp(self):
++        self.base = tempfile.mkdtemp()
++        self.addCleanup(shutil.rmtree, self.base)
++        self.roots = [os.path.join(self.base, name) for name in ('a', 'b')]
++        for root in self.roots:
++            os.makedirs(os.path.join(root, 'my'))
++            with open(os.path.join(root, 'my', 'dup.top'), 'w') as top:
++                top.write("base:\n  '*':\n    - my.dup\n")
++        opts = salt.config.minion_config(None)
++        opts.update(
++            file_client='local',
++            file_roots={'base': self.roots},
++            pillar_roots={'base': []},
++            cachedir=os.path.join(self.base, 'cache'),
++            pki_dir=os.path.join(self.base, 'pki'),
++            topd_base_state=self.roots[0],
++            topd_dir='_tops',
++        )
++        self.toputils = toputils.TopUtils(opts, pillar=False)
++
++    def test_000_top_file_in_two_roots(self):
++        results = self.toputils.disable(paths=['my.dup'], saltenv='base')
++        self.assertEqual(
++            list(results['unchanged']), ['my.dup.top', 'my.dup.top']
++        )
++        self.assertNotIn('error', results)
++
++
++if __name__ == '__main__':
++    unittest.main()

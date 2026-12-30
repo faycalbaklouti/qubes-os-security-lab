@@ -1,0 +1,41 @@
+From a032d8fee7e9bdd376a568edec98b364ee266190 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 11:48:22 +0000
+Subject: [PATCH] cleanup-updates-status: check testing labels of the old issue
+
+The labels were stripped of "-cur-test" before the check that an older
+issue is covered by the newer one looked for labels ending in
+"cur-test". None did, so the check always passed and the older issue
+was closed as superseded even when the newer build had failed. Test the
+names as they are on the issue and compare the stripped ones.
+---
+ utils/cleanup-updates-status | 11 ++++-------
+ 1 file changed, 4 insertions(+), 7 deletions(-)
+
+diff --git a/utils/cleanup-updates-status b/utils/cleanup-updates-status
+index 3f72a8d..ef8aff9 100755
+--- a/utils/cleanup-updates-status
++++ b/utils/cleanup-updates-status
+@@ -148,18 +148,15 @@ def main():
+         issue_no = issue["number"]
+         component = issue["title"].split(" ")[0]
+         release = issue["title"].split("(")[-1].rstrip(")")
+-        labels = [
+-            l["name"].replace("-cur-test", "").replace("-stable", "")
+-            for l in issue["labels"]["nodes"]
+-            if l["name"] != "buggy"
+-        ]
++        names = [l["name"] for l in issue["labels"]["nodes"] if l["name"] != "buggy"]
++        labels = [n.replace("-cur-test", "").replace("-stable", "") for n in names]
+         key = "{}-{}".format(component, release)
+         if key in latest_updates:
+             latest_issue, latest_title, latest_labels = latest_updates[key]
+             if all(
+                 label in latest_labels
+-                for label in labels
+-                if label.endswith("cur-test") or label.endswith("-testing")
++                for name, label in zip(names, labels)
++                if name.endswith("cur-test") or name.endswith("-testing")
+             ):
+                 print(
+                     "Closing {} (superseded by {}): {}".format(

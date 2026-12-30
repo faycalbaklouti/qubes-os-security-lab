@@ -1,0 +1,34 @@
+From 40c8cc2e59a3aef7a291b5f106ac754981b7ed24 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 11:53:27 +0000
+Subject: [PATCH] qubesbuilder.BuildLog: remove the log name if .xz is taken
+
+The service creates the plain log name and the .xz name together and
+tries the next number when one exists. If the .xz name existed, the
+plain file it had just created stayed behind empty, and its descriptor
+stayed open. Close and remove the plain file before the next try.
+---
+ rpc-services/qubesbuilder.BuildLog | 4 ++++
+ 1 file changed, 4 insertions(+)
+
+diff --git a/rpc-services/qubesbuilder.BuildLog b/rpc-services/qubesbuilder.BuildLog
+index a91e6fd..bfb564f 100755
+--- a/rpc-services/qubesbuilder.BuildLog
++++ b/rpc-services/qubesbuilder.BuildLog
+@@ -80,12 +80,16 @@ while True:
+     if try_no > 0:
+         file_name = "{}.{}".format(file_name_base, try_no)
+ 
++    fd = None
+     try:
+         # check both compressed and uncompressed files availability, continue
+         # only if both are unused at the same time
+         fd = os.open(file_name, os.O_CREAT | os.O_EXCL, 0o664)
+         fd2 = os.open(file_name + ".xz", os.O_CREAT | os.O_EXCL, 0o664)
+     except OSError as err:
++        if fd is not None:
++            os.close(fd)
++            os.unlink(file_name)
+         if err.errno == errno.EEXIST:
+             try_no += 1
+             continue

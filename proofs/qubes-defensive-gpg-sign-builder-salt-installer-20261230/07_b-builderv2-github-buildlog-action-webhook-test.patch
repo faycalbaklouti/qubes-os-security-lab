@@ -1,0 +1,156 @@
+From c527c5a7ddbbdb34bf41f567521451102df3e039 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 12:25:01 +0000
+Subject: [PATCH] tests: check BuildLog, failed builds and webhook secrets
+
+Take the compressed log name before BuildLog runs and expect no empty
+log file left behind. Fail a build that writes bytes that are not UTF-8
+and expect AutoActionError. Post to the webhooks with right and wrong
+GitHub and GitLab secrets and expect each to go through compare_digest.
+---
+ tests/test_buildlog_webhooks.py | 136 ++++++++++++++++++++++++++++++++
+ 1 file changed, 136 insertions(+)
+ create mode 100644 tests/test_buildlog_webhooks.py
+
+diff --git a/tests/test_buildlog_webhooks.py b/tests/test_buildlog_webhooks.py
+new file mode 100644
+index 0000000..3354ae0
+--- /dev/null
++++ b/tests/test_buildlog_webhooks.py
+@@ -0,0 +1,136 @@
++import datetime
++import hashlib
++import hmac
++import json
++import subprocess
++from pathlib import Path
++
++import pytest
++
++from conftest import load_action_module, load_module, run_cmd
++
++
++def test_qubesbuilder_buildlog_keeps_no_empty_file_on_collision(workdir):
++    tmpdir, env = workdir
++    tmpdir = Path(tmpdir)
++    home = tmpdir / "buildlog-home"
++    log_dir = home / "QubesIncomingBuildLog/testvm"
++    log_dir.mkdir(parents=True)
++    # the name of the log is its start time, in the second of the run or
++    # around it: make the compressed name taken for all of them
++    now = datetime.datetime.now(datetime.UTC)
++    for delta in range(-1, 4):
++        stamp = now + datetime.timedelta(seconds=delta)
++        (log_dir / f"log_{stamp:%Y-%m-%d_%H-%M-%S}.xz").write_bytes(b"old")
++    taken = set(log_dir.iterdir())
++
++    p = run_cmd(
++        [
++            "python3",
++            str(
++                tmpdir
++                / "qubes-builder-github/rpc-services/qubesbuilder.BuildLog"
++            ),
++        ],
++        stdout=subprocess.PIPE,
++        stderr=subprocess.PIPE,
++        input="build-vm-42",
++        check=True,
++        text=True,
++        env={**env, "HOME": str(home), "QREXEC_REMOTE_DOMAIN": "testvm"},
++    )
++
++    created = set(log_dir.iterdir()) - taken
++    assert created == {home / "QubesIncomingBuildLog" / p.stdout.strip()}
++    assert all(path.stat().st_size > 0 for path in created)
++
++
++def test_make_with_log_local_raises_on_binary_log(workdir, monkeypatch):
++    tmpdir, env = workdir
++    mod = load_action_module(env, tmpdir / "qubes-builder-github", monkeypatch)
++    log_file = Path(tmpdir) / "binary-build.log"
++
++    class Action(mod.BaseAutoAction):
++        def build(self):
++            pass
++
++        def upload(self):
++            pass
++
++        def notify_build_status(self, *args, **kwargs):
++            pass
++
++    action = Action.__new__(Action)
++    action.local_log_file = log_file
++    action.on_error_lines_to_report = 30
++
++    def failing_build():
++        with open(log_file, "ab") as fh:
++            fh.write(b"\xff\xfe not utf-8\n")
++        raise RuntimeError("compilation failed")
++
++    with pytest.raises(mod.AutoActionError, match="compilation failed"):
++        action.make_with_log_local(failing_build)
++
++
++def _load_webhooks(workdir, monkeypatch, tmp_path):
++    tmpdir, env = workdir
++    config = tmp_path / "webhooks.conf"
++    config.write_text(
++        json.dumps({"services": ["trigger_build"], "webhook_secret": "s3cret"})
++    )
++    monkeypatch.setenv("WEBHOOKS_CONFIG", str(config))
++    monkeypatch.syspath_prepend(str(tmpdir / "qubes-builder-github/webhooks"))
++    return load_module(
++        "webhooks_under_test",
++        tmpdir / "qubes-builder-github/webhooks/webhooks.py",
++    )
++
++
++def test_webhooks_compare_secrets_in_constant_time(
++    workdir, monkeypatch, tmp_path
++):
++    mod = _load_webhooks(workdir, monkeypatch, tmp_path)
++    compared = []
++    real_compare = hmac.compare_digest
++    monkeypatch.setattr(
++        mod.hmac,
++        "compare_digest",
++        lambda a, b: compared.append((a, b)) or real_compare(a, b),
++    )
++    client = mod.app.test_client()
++    body = b"{}"
++    good_hmac = (
++        "sha256=" + hmac.new(b"s3cret", body, hashlib.sha256).hexdigest()
++    )
++
++    # a request with the right secret gets past the check and finds no service
++    github_ok = client.post(
++        "/api/services/missing",
++        data=body,
++        headers={"X-GitHub-Event": "push", "X-Hub-Signature-256": good_hmac},
++    )
++    github_bad = client.post(
++        "/api/services/missing",
++        data=body,
++        headers={"X-GitHub-Event": "push", "X-Hub-Signature-256": "sha256=0"},
++    )
++    github_none = client.post(
++        "/api/services/missing", data=body, headers={"X-GitHub-Event": "push"}
++    )
++    gitlab_ok = client.post(
++        "/api/services/missing",
++        data=body,
++        headers={"X-Gitlab-Event": "Job Hook", "X-Gitlab-Token": "s3cret"},
++    )
++    gitlab_bad = client.post(
++        "/api/services/missing",
++        data=body,
++        headers={"X-Gitlab-Event": "Job Hook", "X-Gitlab-Token": "other"},
++    )
++
++    assert [
++        r.status_code
++        for r in (github_ok, github_bad, github_none, gitlab_ok, gitlab_bad)
++    ] == [404, 403, 403, 404, 403]
++    assert len(compared) == 5

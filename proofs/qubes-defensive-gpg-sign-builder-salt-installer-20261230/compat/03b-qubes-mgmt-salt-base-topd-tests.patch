@@ -1,0 +1,135 @@
+From 3f96d363a3aff37b378d673ab6f014b2b998ebef Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 00:56:46 +0000
+Subject: [PATCH] Add tests for rendering and merging top files
+
+Cover render_top() with an explicit environment, the renderer cache
+for states and pillars, and merge_tops() for the order of the states
+and for targets with different match types. They need Salt installed
+and run with python3 -m unittest discover -s tests.
+---
+ tests/test_topd.py | 115 +++++++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 115 insertions(+)
+ create mode 100644 tests/test_topd.py
+
+diff --git a/tests/test_topd.py b/tests/test_topd.py
+new file mode 100644
+index 0000000..37164e7
+--- /dev/null
++++ b/tests/test_topd.py
+@@ -0,0 +1,115 @@
++# -*- coding: utf-8 -*-
++# vim: set ts=4 sw=4 sts=4 et :
++'''
++Tests of the top file rendering and merging in _modules/topd.py
++
++Run with a Python that has Salt installed:
++    python3 -m unittest discover -s tests -v
++'''
++
++from __future__ import absolute_import
++
++import os
++import sys
++import unittest
++from unittest import mock
++
++from salt.exceptions import SaltRenderError
++from salt.utils.datastructures import OrderedDict
++
++ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
++sys.path[:0] = [os.path.join(ROOT, '_utils'), os.path.join(ROOT, '_modules')]
++
++import topd  # pylint: disable=wrong-import-position
++
++
++def top_file(saltenv, targets):
++    return OrderedDict([(saltenv, OrderedDict(targets))])
++
++
++class TestRenderTop(unittest.TestCase):
++    def test_000_explicit_environment(self):
++        opts = {
++            'top_file_merging_strategy': 'merge',
++            'environment': 'base',
++            'default_top': 'base',
++            'state_top': 'salt://top.sls',
++        }
++        compiled = top_file('base', [('dom0', ['qubes.user-dirs'])])
++        with mock.patch.object(topd, 'render', return_value=compiled):
++            tops = topd.render_top(opts, None, pillar=False)
++        self.assertEqual(tops['base'], [compiled])
++        self.assertEqual(
++            dict(topd.merge_tops([tops])), {'base': {'dom0': ['qubes.user-dirs']}}
++        )
++
++
++class TestGetRenderers(unittest.TestCase):
++    def test_000_cache_per_pillar_flag(self):
++        opts = {'renderer': 'jinja|yaml'}
++        with mock.patch.dict(topd.__context__, clear=True), \
++                mock.patch.object(topd.salt.loader, 'minion_mods'), \
++                mock.patch.object(
++                    topd.salt.loader, 'render',
++                    side_effect=lambda opts, mods, pillar: {'pillar': pillar}
++                ) as render:
++            states = topd.get_renderers(opts, pillar=False)
++            pillars = topd.get_renderers(opts, pillar=True)
++            self.assertEqual(states, {'pillar': False})
++            self.assertEqual(pillars, {'pillar': True})
++            self.assertIs(topd.get_renderers(opts, pillar=False), states)
++            self.assertIs(topd.get_renderers(opts, pillar=True), pillars)
++            self.assertEqual(render.call_count, 2)
++
++
++class TestMergeTops(unittest.TestCase):
++    first = ['state_{0:02d}'.format(number) for number in range(0, 20, 2)]
++    second = ['state_{0:02d}'.format(number) for number in range(1, 20, 2)]
++
++    @staticmethod
++    def merge(*compiled_tops):
++        return topd.merge_tops(
++            [OrderedDict([('base', [ctop])]) for ctop in compiled_tops]
++        )
++
++    def test_000_state_order(self):
++        merged = self.merge(
++            top_file('base', [('dom0', self.first)]),
++            top_file('base', [('dom0', self.second + self.first[:3])]),
++        )
++        self.assertEqual(merged['base']['dom0'], self.first + self.second)
++
++    def test_001_same_match_type(self):
++        nodegroup = {'match': 'nodegroup'}
++        merged = self.merge(
++            top_file('base', [('dom0', [nodegroup] + self.first)]),
++            top_file('base', [('dom0', [nodegroup] + self.second)]),
++        )
++        self.assertEqual(
++            merged['base']['dom0'], [nodegroup] + self.first + self.second
++        )
++
++    def test_002_glob_is_the_default_match_type(self):
++        glob = {'match': 'glob'}
++        merged = self.merge(
++            top_file('base', [('dom0', self.first)]),
++            top_file('base', [('dom0', [glob] + self.second)]),
++        )
++        self.assertEqual(
++            merged['base']['dom0'], [glob] + self.first + self.second
++        )
++
++    def test_003_different_match_types(self):
++        with self.assertRaises(SaltRenderError) as context:
++            self.merge(
++                top_file(
++                    'base', [('dom0', [{'match': 'nodegroup'}, 'state_a'])]
++                ),
++                top_file('base', [('dom0', ['state_b'])]),
++            )
++        self.assertIn('dom0', str(context.exception))
++        self.assertIn('base', str(context.exception))
++
++
++if __name__ == '__main__':
++    unittest.main()

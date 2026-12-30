@@ -1,0 +1,107 @@
+From 1dc75cdbd75c1329220600270a7edf65b17a9711 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 12:04:02 +0000
+Subject: [PATCH] tests: set_ws_dispvm with a clearnet default disposable
+
+Run set_ws_dispvm() on a disposable template whose template has a
+default disposable without the whonix-ws feature. The new disposable
+template must become the default disposable of its template.
+---
+ tests/test_extension.py | 88 +++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 88 insertions(+)
+ create mode 100644 tests/test_extension.py
+
+diff --git a/tests/test_extension.py b/tests/test_extension.py
+new file mode 100644
+index 0000000..70358f1
+--- /dev/null
++++ b/tests/test_extension.py
+@@ -0,0 +1,88 @@
++"""Tests of the default netvm and disposable selection of the extension"""
++
++import unittest
++
++import qubes.ext
++import qubes.vm
++import qubes.vm.templatevm
++
++# the stub of test-packages only serves pylint and does not return the method
++qubes.ext.handler = lambda *events, **kwargs: lambda func: func
++
++from qubeswhonix import QubesWhonixExtension
++
++
++class FakeFeatures(dict):
++    """Features of a fake qube, with the template lookup of the real ones"""
++
++    def __init__(self, vm, **features):
++        super().__init__(features)
++        self.vm = vm
++
++    def check_with_template(self, feature, *default):
++        vm = self.vm
++        while vm is not None:
++            if feature in vm.features:
++                return vm.features[feature]
++            vm = getattr(vm, "template", None)
++        if default:
++            return default[0]
++        raise KeyError(feature)
++
++
++class FakeLog:
++    def __init__(self):
++        self.errors = []
++
++    def error(self, message, *args):
++        self.errors.append(message % args)
++
++
++class FakeVM(qubes.vm.LocalVM):
++    def __init__(self, name, template=None, features=None, **attrs):
++        self.name = name
++        if template is not None:
++            self.template = template
++        self.features = FakeFeatures(self, **(features or {}))
++        self.log = FakeLog()
++        self.netvm = None
++        self.default_dispvm = None
++        self.template_for_dispvms = False
++        self.__dict__.update(attrs)
++
++
++class FakeTemplate(FakeVM, qubes.vm.templatevm.TemplateVM):
++    pass
++
++
++class FakeApp:
++    def __init__(self, *vms):
++        self.domains = {vm.name: vm for vm in vms}
++
++
++class TestDefaultSettings(unittest.TestCase):
++    def setUp(self):
++        self.ws_template = FakeTemplate(
++            "whonix-workstation-18", features={"whonix-ws": True}
++        )
++        self.gw_template = FakeTemplate(
++            "whonix-gateway-18", features={"whonix-gw": True}
++        )
++        self.clearnet_dvm = FakeVM("default-dvm")
++
++    def test_dispvm_template_replaces_clearnet_default_of_template(self):
++        self.ws_template.default_dispvm = self.clearnet_dvm
++        dvm = FakeVM(
++            "whonix-workstation-18-dvm",
++            template=self.ws_template,
++            template_for_dispvms=True,
++        )
++        app = FakeApp(self.ws_template, self.clearnet_dvm, dvm)
++
++        QubesWhonixExtension.set_ws_dispvm(app, dvm)
++
++        self.assertIs(self.ws_template.default_dispvm, dvm)
++
++
++if __name__ == "__main__":
++    unittest.main()

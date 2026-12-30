@@ -1,0 +1,58 @@
+From 8416a00afa3421a03410f494d56b0195e0afa78b Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 11:34:50 +0000
+Subject: [PATCH] Test that only upper-case fingerprints reach gpg
+
+Build qubes-gpg-signer with ASan and UBSan and run it against a fake
+gpg. An upper-case fingerprint must reach gpg. Lower-case and mixed-case
+spellings must fail with status 16.
+---
+ tests/test-fingerprint-case.sh | 39 ++++++++++++++++++++++++++++++++++
+ 1 file changed, 39 insertions(+)
+ create mode 100755 tests/test-fingerprint-case.sh
+
+diff --git a/tests/test-fingerprint-case.sh b/tests/test-fingerprint-case.sh
+new file mode 100755
+index 0000000..6eb80d6
+--- /dev/null
++++ b/tests/test-fingerprint-case.sh
+@@ -0,0 +1,39 @@
++#!/bin/sh
++# Build qubes-gpg-signer with sanitizers and check which fingerprints reach gpg.
++set -eu
++
++here=$(dirname -- "$(readlink -f -- "$0")")
++tmp=$(mktemp -d)
++trap 'rm -rf -- "$tmp"' EXIT
++
++cc -Wall -Wextra -Werror -Wno-gnu-case-range -D_GNU_SOURCE \
++    -fsanitize=address,undefined -fno-sanitize-recover=all \
++    -o "$tmp/qubes.GpgBinarySign" "$here/../qubes-gpg-signer.c"
++
++# Stand-in for gpg that records its arguments.
++mkdir "$tmp/bin"
++cat > "$tmp/bin/gpg" <<'EOF'
++#!/bin/sh
++printf '%s\n' "$@" > "$GPG_ARGS"
++EOF
++chmod +x "$tmp/bin/gpg"
++export GPG_ARGS="$tmp/args"
++PATH="$tmp/bin:$PATH"
++
++upper=678DA95F85CC0BC939C6C05B6A065FAD5C897725
++lower=678da95f85cc0bc939c6c05b6a065fad5c897725
++mixed=678DA95F85CC0BC939C6C05B6A065FAD5C89772a
++
++"$tmp/qubes.GpgBinarySign" "$upper"
++grep -qx -- "$upper!" "$GPG_ARGS"
++
++for fpr in "$lower" "$mixed"; do
++    rm -f -- "$GPG_ARGS"
++    rc=0
++    "$tmp/qubes.GpgBinarySign" "$fpr" 2> "$tmp/err" || rc=$?
++    if [ "$rc" -ne 16 ] || [ -e "$GPG_ARGS" ]; then
++        echo "FAIL: $fpr was not rejected (exit status $rc)" >&2
++        exit 1
++    fi
++done
++echo "PASS"

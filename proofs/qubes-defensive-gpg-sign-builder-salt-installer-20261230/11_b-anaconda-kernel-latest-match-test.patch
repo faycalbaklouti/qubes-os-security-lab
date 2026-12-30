@@ -1,0 +1,77 @@
+From a8dedbffc7923f3a149a1d66aa9001a64f4b271e Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 12:10:03 +0000
+Subject: [PATCH] tests: check when the installer requires kernel-latest
+
+Take collect_kernel_requirements() from the patch and run it with a
+fake lorax-packages.log: the latest kernel pulls in kernel-latest, an
+LTS kernel whose version starts the latest one does not.
+---
+ tests/test_kernel_requirements.py | 58 +++++++++++++++++++++++++++++++
+ 1 file changed, 58 insertions(+)
+ create mode 100644 tests/test_kernel_requirements.py
+
+diff --git a/tests/test_kernel_requirements.py b/tests/test_kernel_requirements.py
+new file mode 100644
+index 0000000..52ab318
+--- /dev/null
++++ b/tests/test_kernel_requirements.py
+@@ -0,0 +1,58 @@
++#!/usr/bin/python3
++"""Run collect_kernel_requirements() as the patch "Install kernel-latest
++package via requirements" adds it, with a fake kernel version and a fake
++lorax-packages.log. Run it with: python3 -m unittest discover -s tests"""
++
++import glob
++import os
++import types
++import unittest
++from unittest import mock
++
++TOP = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
++PATCH = glob.glob(os.path.join(TOP, "0*-Install-kernel-latest-package-*.patch"))[0]
++
++
++def load_collect_kernel_requirements():
++    """Take the function from the added lines of the patch"""
++    with open(PATCH) as patch:
++        lines = patch.read().splitlines()
++    start = lines.index("+def collect_kernel_requirements():")
++    body = []
++    for line in lines[start:]:
++        if not line.startswith("+"):
++            break
++        body.append(line[1:])
++    namespace = {
++        "Requirement": types.SimpleNamespace(
++            for_package=lambda package_name, reason: package_name
++        )
++    }
++    exec("\n".join(body), namespace)  # pylint: disable=exec-used
++    return namespace
++
++
++class TestKernelRequirements(unittest.TestCase):
++    def collect(self, release, packages):
++        namespace = load_collect_kernel_requirements()
++        namespace["os"] = types.SimpleNamespace(
++            uname=lambda: types.SimpleNamespace(release=release),
++            path=types.SimpleNamespace(exists=lambda path: True),
++        )
++        with mock.patch("builtins.open", mock.mock_open(read_data=packages)):
++            return namespace["collect_kernel_requirements"]()
++
++    def test_kernel_latest_is_the_running_kernel(self):
++        packages = "kernel-6.12.14-1.qubes.fc41.x86_64\nkernel-latest-6.13.2-1.qubes.fc41.x86_64\n"
++        self.assertEqual(
++            self.collect("6.13.2-1.qubes.fc41.x86_64", packages),
++            ["kernel-latest", "kernel-latest-qubes-vm"],
++        )
++
++    def test_lts_kernel_whose_version_starts_the_latest_one(self):
++        packages = "kernel-6.12.1-1.qubes.fc41.x86_64\nkernel-latest-6.12.14-1.qubes.fc41.x86_64\n"
++        self.assertEqual(self.collect("6.12.1-1.qubes.fc41.x86_64", packages), [])
++
++
++if __name__ == "__main__":
++    unittest.main()

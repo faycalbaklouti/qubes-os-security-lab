@@ -1,0 +1,54 @@
+From 90cb15ee3e8dae3fab15035bd2323ae5081b05a6 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 12:04:02 +0000
+Subject: [PATCH] tests: name AppVMs in whonix-default-gw and -dispvm
+
+Name a gateway and a disposable template that have whonix-gw or
+whonix-ws only through their template. set_ws_netvm() and
+set_ws_dispvm() must select them.
+---
+ tests/test_extension.py | 31 +++++++++++++++++++++++++++++++
+ 1 file changed, 31 insertions(+)
+
+diff --git a/tests/test_extension.py b/tests/test_extension.py
+index 70358f1..42b9b93 100644
+--- a/tests/test_extension.py
++++ b/tests/test_extension.py
+@@ -83,6 +83,37 @@ class TestDefaultSettings(unittest.TestCase):
+ 
+         self.assertIs(self.ws_template.default_dispvm, dvm)
+ 
++    def test_default_gateway_can_be_an_appvm(self):
++        my_gw = FakeVM("my-gw", template=self.gw_template)
++        sys_whonix = FakeVM("sys-whonix", template=self.gw_template)
++        vm = FakeVM(
++            "work",
++            template=self.ws_template,
++            features={"whonix-default-gw": "my-gw"},
++        )
++        vm.netvm = FakeVM("sys-firewall")
++        app = FakeApp(self.ws_template, my_gw, sys_whonix, vm)
++
++        QubesWhonixExtension.set_ws_netvm(app, vm)
++
++        self.assertEqual(vm.netvm, "my-gw")
++
++    def test_default_dispvm_can_be_an_appvm(self):
++        my_dvm = FakeVM(
++            "my-dvm", template=self.ws_template, template_for_dispvms=True
++        )
++        vm = FakeVM(
++            "work",
++            template=self.ws_template,
++            features={"whonix-default-dispvm": "my-dvm"},
++        )
++        vm.default_dispvm = self.clearnet_dvm
++        app = FakeApp(self.ws_template, self.clearnet_dvm, my_dvm, vm)
++
++        QubesWhonixExtension.set_ws_dispvm(app, vm)
++
++        self.assertEqual(vm.default_dispvm, "my-dvm")
++
+ 
+ if __name__ == "__main__":
+     unittest.main()
