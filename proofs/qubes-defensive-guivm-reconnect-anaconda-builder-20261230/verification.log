@@ -1,0 +1,124 @@
+# Output of verify.sh, run on 2026-12-30
+
+===== 1 qubes-mgmt-salt-dom0-virtual-machines: clipboard paste with +text and +image =====
+tree after the patches matches trees.json: 8fb35e29bf77595556d4f96c394225768c13bd18
+$ test_template_gui_clipboard_policy.py on the original template (qubes-mgmt-salt-dom0-virtual-machines e0836d5424d984fa4e3ba69509889efd44bb7dfe)
+[PASS] qubes.ClipboardPaste+ sys-gui -> work: AllowResolution by 50-gui-sys-gui.policy
+[FAIL] qubes.ClipboardPaste+text sys-gui -> work: AskResolution by 90-default-gui-daemon.policy
+[FAIL] qubes.ClipboardPaste+image sys-gui -> work: AskResolution by 90-default-gui-daemon.policy
+[PASS] qubes.ClipboardPaste+other sys-gui -> work: AskResolution by 90-default-gui-daemon.policy
+-> failed as expected (exit 1)
+
+$ test_template_gui_clipboard_policy.py on the patched template
+[PASS] qubes.ClipboardPaste+ sys-gui -> work: AllowResolution by 50-gui-sys-gui.policy
+[PASS] qubes.ClipboardPaste+text sys-gui -> work: AllowResolution by 50-gui-sys-gui.policy
+[PASS] qubes.ClipboardPaste+image sys-gui -> work: AllowResolution by 50-gui-sys-gui.policy
+[PASS] qubes.ClipboardPaste+other sys-gui -> work: AskResolution by 90-default-gui-daemon.policy
+-> passed
+
+===== 2 qubes-gui-agent-linux: the reconnect to a restarted gui-daemon =====
+tree after the patches matches trees.json: 1c4530356ce1f614cbba4c658c039cbe52d7fbde
+$ test_gui_agent_reconnect.c on the original agent (qubes-gui-agent-linux da90c4ff73e9db5f6a25971af29737cce039d149)
+[FAIL] replay sends a parent window before its dialog: exit status 3, wanted 0
+[FAIL] agent keeps running after the gui-daemon reconnects: exit status 1, wanted 0
+[FAIL] agent keeps running when the new connection breaks too: exit status 1, wanted 0
+[FAIL] a clipboard cut short by the restart leaves the old one: exit status 3, wanted 0
+[FAIL] agent exits with an error when the vchan cannot be recreated: dereferenced a NULL vchan
+[FAIL] status file descriptor is closed once: exit status 3, wanted 0
+6 check(s) failed
+-> failed as expected (exit 1)
+
+$ test_gui_agent_reconnect.c on the patched agent
+[PASS] replay sends a parent window before its dialog
+[PASS] agent keeps running after the gui-daemon reconnects
+[PASS] agent keeps running when the new connection breaks too
+[PASS] a clipboard cut short by the restart leaves the old one
+[PASS] agent exits with an error when the vchan cannot be recreated
+[PASS] status file descriptor is closed once
+all checks passed
+-> passed
+
+$ vmside.c and txrx-vchan.c build with the Makefile warnings as errors, at -O2
+-> passed
+
+$ with only 02a: 'a clipboard cut short by the restart leaves the old one' passes and 'agent keeps running after the gui-daemon reconnects' fails
+-> passed
+
+$ with only 02b: 'agent keeps running after the gui-daemon reconnects' passes and 'a clipboard cut short by the restart leaves the old one' fails
+-> passed
+
+$ with only 02c: the replay order check passes
+-> passed
+
+$ with only 02d: the server init check passes
+-> passed
+
+$ with only 02e: the status file check passes
+-> passed
+
+===== 3a qubes-anaconda: repeated boot options reach the installed system =====
+tree after the patches matches trees.json: c8cb159895d7982c457d7dd00661abc7dc526ffc
+Anaconda tree with the patched queue matches trees.json: b51b8a8248e3545e764be08a037c9f0c13e0b1f7
+$ test_preserve_boot_args.py on Anaconda 41.35 with the original patch queue (qubes-anaconda 388f85b243a922c3f3efd08f9a3c0d64f351eedd)
+[FAIL] two blacklisted modules stay two options: ['modprobe.blacklist=nouveau amdgpu']
+[FAIL] two hidden PCI devices stay two options: ['rd.qubes.hide_pci=00:1f.0']
+[PASS] single options and flags are copied as before: ['quiet', 'nomodeset', 'pci=noaer', 'modprobe.blacklist=nouveau']
+[PASS] installer only and denied options are still left out: []
+-> failed as expected (exit 1)
+
+$ test_preserve_boot_args.py on Anaconda 41.35 with the patched queue
+[PASS] two blacklisted modules stay two options: ['modprobe.blacklist=nouveau', 'modprobe.blacklist=amdgpu']
+[PASS] two hidden PCI devices stay two options: ['rd.qubes.hide_pci=00:14.0', 'rd.qubes.hide_pci=00:1f.0']
+[PASS] single options and flags are copied as before: ['quiet', 'nomodeset', 'pci=noaer', 'modprobe.blacklist=nouveau']
+[PASS] installer only and denied options are still left out: []
+-> passed
+
+$ upstream tests/unit_tests/pyanaconda_tests/core/test_kernel.py with the patched queue
+----------------------------------------------------------------------
+Ran 6 tests in 0.002s
+
+OK
+-> passed
+
+===== 3b qubes-anaconda-addon: volume group of a plain LVM root =====
+tree after the patches matches trees.json: ce9148686c9774f30fc1d6a4cafb71cac188fb0c
+$ test_get_default_tpool.py on the original addon (qubes-anaconda-addon 60965dbc265fd3cca55f0642051eb110052a6fd6)
+[FAIL] root in a thin pool, device minor above 255: None
+[PASS] root in the default root pool creates vm-pool: ('qubes_dom0', 'vm-pool', True)
+[FAIL] plain LVM root on an encrypted disk: ('luks-11111111-2222-3333-4444', 'vm-pool', True)
+[FAIL] plain LVM root on a partition: FileNotFoundError: /sys/dev/block/259:3/dm/name
+[FAIL] plain LVM root whose volume name ends in -tpool: FileNotFoundError: /sys/dev/block/259:3/dm/name
+[FAIL] plain LVM root that has a vm-pool already: ValueError: too many values to unpack (expected 2)
+-> failed as expected (exit 1)
+
+$ test_get_default_tpool.py on the patched addon
+[PASS] root in a thin pool, device minor above 255: ('qubes_dom0', 'vm-pool', False)
+[PASS] root in the default root pool creates vm-pool: ('qubes_dom0', 'vm-pool', True)
+[PASS] plain LVM root on an encrypted disk: ('qubes_dom0', 'vm-pool', True)
+[PASS] plain LVM root on a partition: ('qubes_dom0', 'vm-pool', True)
+[PASS] plain LVM root whose volume name ends in -tpool: ('qubes_dom0', 'vm-pool', True)
+[PASS] plain LVM root that has a vm-pool already: ('qubes_dom0', 'vm-pool', False)
+-> passed
+
+$ py_compile of the patched utils.py
+-> passed
+
+===== 4 qubes-builderv2: update-templates-cache =====
+tree after the patches matches trees.json: bb9f4d91ea4feede425b7b68a45e0d805b841c94
+$ new tests in tests/test_scripts.py on the original script (qubes-builderv2 2dfa6e104f91eceb8e46bd37ed4d2a80be593f03)
+E       AssertionError: xargs: unmatched single quote; by default quotes are special to xargs unless you use the -0 option
+E        +  where 1 = CompletedProcess(args=['<work>/qubes-builderv2-t...dest\n', stderr='xargs: unmatched single quote; by default quotes are special to xargs unless you use the -0 option\n').returncode
+FAILED tests/test_scripts.py::test_update_templates_cache_prunes_every_template
+FAILED tests/test_scripts.py::test_update_templates_cache_prunes_unusual_file_name
+FAILED tests/test_scripts.py::test_update_templates_cache_missing_template - ...
+3 failed, 20 deselected in 0.27s
+-> failed as expected (exit 1)
+
+$ new tests in tests/test_scripts.py on the patched script
+3 passed, 20 deselected in 0.23s
+-> passed
+
+$ shellcheck -x -e SC1117 on the patched script
+-> passed
+
+ALL CHECKS BEHAVED AS EXPECTED

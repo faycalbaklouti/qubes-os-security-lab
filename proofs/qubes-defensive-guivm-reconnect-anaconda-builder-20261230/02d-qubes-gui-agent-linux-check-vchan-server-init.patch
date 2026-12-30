@@ -1,0 +1,31 @@
+From 28824ce08f8cc9934a56cfde6b0c1f689ca17146 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 01:25:55 +0000
+Subject: [PATCH] vmside: check the vchan after reinitializing it
+
+handle_guid_disconnect() passed the result of libvchan_server_init()
+straight to libvchan_is_open(). When the server cannot be created, this
+crashed on a NULL pointer. Exit with a message, as main() does for the
+first connection.
+---
+ gui-agent/vmside.c | 4 ++++
+ 1 file changed, 4 insertions(+)
+
+diff --git a/gui-agent/vmside.c b/gui-agent/vmside.c
+index e0cecc8..833d5ff 100644
+--- a/gui-agent/vmside.c
++++ b/gui-agent/vmside.c
+@@ -2857,6 +2857,10 @@ static void handle_guid_disconnect(void)
+     write_status_file("started\n");
+     libvchan_close(g->vchan);
+     g->vchan = libvchan_server_init(g->domid, 6000, 4096, 4096);
++    if (!g->vchan) {
++        fprintf(stderr, "vchan reinitialization failed\n");
++        exit(1);
++    }
+     /* wait for gui daemon */
+     while (libvchan_is_open(g->vchan) == VCHAN_WAITING)
+         libvchan_wait(g->vchan);
+-- 
+2.43.0
+

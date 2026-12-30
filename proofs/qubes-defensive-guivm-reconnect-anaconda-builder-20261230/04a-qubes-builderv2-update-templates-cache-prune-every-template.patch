@@ -1,0 +1,56 @@
+From b3ec3fb653751f5714b3614565c445e96259b606 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 01:37:51 +0000
+Subject: [PATCH] installer: prune every template in the templates cache
+
+update-templates-cache kept only the newest file of the last template
+in TEMPLATE_PACKAGES. The find that removes the older ones ran after the
+loop, so the older files of the other templates stayed in the cache.
+
+Prune inside the loop. Also use nullglob, so a template that has no
+file is reported and not passed to mv as a pattern. Pass the names from
+find to xargs separated by NUL.
+---
+ .../installer/scripts/update-templates-cache  | 20 +++++++++++++------
+ 1 file changed, 14 insertions(+), 6 deletions(-)
+
+diff --git a/qubesbuilder/plugins/installer/scripts/update-templates-cache b/qubesbuilder/plugins/installer/scripts/update-templates-cache
+index d62c89b..4e65fbd 100755
+--- a/qubesbuilder/plugins/installer/scripts/update-templates-cache
++++ b/qubesbuilder/plugins/installer/scripts/update-templates-cache
+@@ -41,8 +41,16 @@ fi
+ 
+ read -r -a TEMPLATE_PACKAGES <<< "$TEMPLATE_PACKAGES"
+ 
++shopt -s nullglob
++
+ for template_name in "${TEMPLATE_PACKAGES[@]}"; do
+-    for rpm_file in "$orig_dir"/"$template_name"-*.rpm; do
++    rpm_files=("$orig_dir"/"$template_name"-*.rpm)
++    if [ "${#rpm_files[@]}" -eq 0 ]; then
++        echo "ERROR: No template $template_name in $orig_dir."
++        exit 1
++    fi
++
++    for rpm_file in "${rpm_files[@]}"; do
+         # Check if there are any files with the same base name in dest_dir
+         template_filename=$(basename "$rpm_file")
+         if [ ! -e "$dest_dir/$template_filename" ]; then
+@@ -52,9 +60,9 @@ for template_name in "${TEMPLATE_PACKAGES[@]}"; do
+             echo "INFO: Ignoring existing template $rpm_file into $dest_dir"
+         fi
+     done
+-done
+ 
+-find "$dest_dir" -name "$template_name-*.rpm" | \
+-sort -r | \
+-tail -n +2 | \
+-xargs -I '{}' rm -f '{}'
++    find "$dest_dir" -name "$template_name-*.rpm" -print0 | \
++    sort -rz | \
++    tail -zn +2 | \
++    xargs -0 -r rm -f --
++done
+-- 
+2.43.0
+

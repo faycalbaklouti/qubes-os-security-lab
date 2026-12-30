@@ -1,0 +1,90 @@
+From 6866910eb7e620f84f7f9e80a5969f246b6fc093 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 01:38:25 +0000
+Subject: [PATCH] tests: check that update-templates-cache prunes every
+ template
+
+Cover the cases the script got wrong. These are older files of a
+template that is not the last one and a file name with a quote in it.
+Also check that a template with no file in the new directory fails.
+---
+ tests/test_scripts.py | 61 +++++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 61 insertions(+)
+
+diff --git a/tests/test_scripts.py b/tests/test_scripts.py
+index 020c10c..19a1cfc 100644
+--- a/tests/test_scripts.py
++++ b/tests/test_scripts.py
+@@ -1,4 +1,5 @@
+ import importlib
++import os
+ import random
+ import shutil
+ import string
+@@ -718,3 +719,63 @@ def test_repository_shallow_clone(temp_directory):
+         == "true"
+     )
+     assert (temp_directory / "version").exists()
++
++
++UPDATE_TEMPLATES_CACHE = (
++    PROJECT_PATH
++    / "qubesbuilder/plugins/installer/scripts/update-templates-cache"
++)
++FEDORA = "qubes-template-fedora-43-xfce-4.3.0"
++DEBIAN = "qubes-template-debian-13-xfce-4.3.0"
++
++
++def update_templates_cache(temp_directory, old, new, templates):
++    orig = temp_directory / "orig"
++    dest = temp_directory / "dest"
++    orig.mkdir()
++    dest.mkdir()
++    for name in old:
++        (dest / name).touch()
++    for name in new:
++        (orig / name).touch()
++    result = subprocess.run(
++        [str(UPDATE_TEMPLATES_CACHE), str(orig), str(dest)],
++        env=dict(os.environ, TEMPLATE_PACKAGES=" ".join(templates)),
++        capture_output=True,
++        text=True,
++    )
++    return result, sorted(path.name for path in dest.iterdir())
++
++
++def test_update_templates_cache_prunes_every_template(temp_directory):
++    templates = (FEDORA, DEBIAN)
++    result, cached = update_templates_cache(
++        temp_directory,
++        [f"{t}-202601010000.noarch.rpm" for t in templates],
++        [f"{t}-202612010000.noarch.rpm" for t in templates],
++        templates,
++    )
++    assert result.returncode == 0, result.stderr
++    assert cached == sorted(f"{t}-202612010000.noarch.rpm" for t in templates)
++
++
++def test_update_templates_cache_prunes_unusual_file_name(temp_directory):
++    result, cached = update_templates_cache(
++        temp_directory,
++        [f"{FEDORA}-0'1.noarch.rpm"],
++        [f"{FEDORA}-202612010000.noarch.rpm"],
++        [FEDORA],
++    )
++    assert result.returncode == 0, result.stderr
++    assert cached == [f"{FEDORA}-202612010000.noarch.rpm"]
++
++
++def test_update_templates_cache_missing_template(temp_directory):
++    result, _cached = update_templates_cache(
++        temp_directory,
++        [],
++        [f"{FEDORA}-202612010000.noarch.rpm"],
++        [FEDORA, DEBIAN],
++    )
++    assert result.returncode != 0
++    assert f"ERROR: No template {DEBIAN} in" in result.stdout
+-- 
+2.43.0
+

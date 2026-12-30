@@ -1,0 +1,116 @@
+From 59300cb5a41bdace274bdf65da86c4e6e084998b Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 01:25:36 +0000
+Subject: [PATCH] vmside: stay running after the gui-daemon reconnects
+
+When the vchan breaks in the middle of a message, handle_vchan_error()
+runs the reconnect callback, which connects to the new gui-daemon and
+replays all windows. Then it calls errx(1) anyway, so qubes-gui exits
+and the reconnect was for nothing.
+
+The message that was being sent or received is lost, so the caller must
+not go on with it on the new connection. Jump back to the main loop
+instead. The jump leaves automatic variables that changed since
+sigsetjmp() indeterminate, so make the ones that main() uses static.
+---
+ gui-agent/txrx-vchan.c | 13 ++++++++++++-
+ gui-agent/vmside.c     | 16 ++++++++++------
+ include/txrx.h         |  2 ++
+ 3 files changed, 24 insertions(+), 7 deletions(-)
+
+diff --git a/gui-agent/txrx-vchan.c b/gui-agent/txrx-vchan.c
+index e3d8edd..3b36123 100644
+--- a/gui-agent/txrx-vchan.c
++++ b/gui-agent/txrx-vchan.c
+@@ -30,16 +30,27 @@
+ #include "txrx.h"
+ 
+ static void (*vchan_at_eof)(void) = NULL;
++static sigjmp_buf *vchan_restart_point = NULL;
+ 
+ void vchan_register_at_eof(void (*new_vchan_at_eof)(void))
+ {
+     vchan_at_eof = new_vchan_at_eof;
+ }
+ 
++void vchan_register_restart_point(sigjmp_buf *new_restart_point)
++{
++    vchan_restart_point = new_restart_point;
++}
++
+ static _Noreturn void handle_vchan_error(libvchan_t *vchan, const char *op)
+ {
+-    if (!libvchan_is_open(vchan) && vchan_at_eof)
++    if (!libvchan_is_open(vchan) && vchan_at_eof) {
+         vchan_at_eof();
++        /* The message that was being sent or received is lost, so do not
++         * return to the caller to finish it on the new connection. */
++        if (vchan_restart_point)
++            siglongjmp(*vchan_restart_point, 1);
++    }
+     errx(1, "Error while vchan %s\n, terminating", op);
+ }
+ 
+diff --git a/gui-agent/vmside.c b/gui-agent/vmside.c
+index 5ee08bc..f62d921 100644
+--- a/gui-agent/vmside.c
++++ b/gui-agent/vmside.c
+@@ -2948,7 +2948,7 @@ int main(int argc, char **argv)
+ {
+     int i;
+     int xfd;
+-    Ghandles g = { .x_pid = -1 };
++    static Ghandles g = { .x_pid = -1 };
+ 
+     write_status_file("starting\n");
+     atexit(cleanup_status_file);
+@@ -3122,11 +3122,14 @@ int main(int argc, char **argv)
+     write_status_file("connected\n");
+ 
+     xfd = ConnectionNumber(g.display);
+-    struct pollfd fds[] = {
+-        { .fd = -1, .events = POLLIN | POLLHUP, .revents = 0 },
+-        { .fd = xfd, .events = POLLIN | POLLHUP, .revents = 0 },
+-        { .fd = g.xserver_fd, .events = POLLIN | POLLHUP, .revents = 0 },
+-    };
++    static sigjmp_buf restart_point;
++    static struct pollfd fds[3];
++    fds[0].events = fds[1].events = fds[2].events = POLLIN | POLLHUP;
++    fds[1].fd = xfd;
++    fds[2].fd = g.xserver_fd;
++    if (sigsetjmp(restart_point, 0))
++        goto process_events;
++    vchan_register_restart_point(&restart_point);
+     for (;;) {
+         int busy;
+ 
+@@ -3162,6 +3165,7 @@ int main(int argc, char **argv)
+             }
+         }
+ 
++process_events:
+         do {
+             busy = 0;
+             if (XPending(g.display)) {
+diff --git a/include/txrx.h b/include/txrx.h
+index e1be1ea..eeaf671 100644
+--- a/include/txrx.h
++++ b/include/txrx.h
+@@ -23,6 +23,7 @@
+ #define QUBES_TXRX_H
+ 
+ #include <poll.h>
++#include <setjmp.h>
+ #include <libvchan.h>
+ 
+ int write_data(libvchan_t *vchan, char *buf, int size);
+@@ -36,5 +37,6 @@ int read_data(libvchan_t *vchan, char *buf, int size);
+     } while(0)
+ int wait_for_vchan_or_argfd(libvchan_t *vchan, struct pollfd *fds, size_t nfds);
+ void vchan_register_at_eof(void (*new_vchan_at_eof)(void));
++void vchan_register_restart_point(sigjmp_buf *new_restart_point);
+ 
+ #endif /* QUBES_TXRX_H */
+-- 
+2.43.0
+

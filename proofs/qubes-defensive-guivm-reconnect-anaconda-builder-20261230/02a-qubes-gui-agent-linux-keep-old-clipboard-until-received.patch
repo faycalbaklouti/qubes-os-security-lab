@@ -1,0 +1,47 @@
+From 167cc6e9f7b9c684290445c49116e5f1b49a44b0 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 01:46:47 +0000
+Subject: [PATCH] vmside: keep the old clipboard until the new one is read
+
+handle_clipboard_data() freed the old clipboard and published the new
+buffer before it read the data. If a gui-daemon restart cuts the read
+short, a program in the qube could paste uninitialized memory. Read into
+a new buffer and replace the old clipboard when the read is complete, so
+an interrupted read leaves the old clipboard in place.
+---
+ gui-agent/vmside.c | 13 +++++++------
+ 1 file changed, 7 insertions(+), 6 deletions(-)
+
+diff --git a/gui-agent/vmside.c b/gui-agent/vmside.c
+index c40c604..5ee08bc 100644
+--- a/gui-agent/vmside.c
++++ b/gui-agent/vmside.c
+@@ -2628,18 +2628,19 @@ static void handle_clipboard_req(Ghandles * g, XID winid)
+ static void handle_clipboard_data(Ghandles * g, XID UNUSED(winid),
+         unsigned int len)
+ {
+-    if (g->clipboard_data)
+-        free(g->clipboard_data);
+     // qubes_guid will not bother to send len==-1, really
+-    g->clipboard_data = malloc(len + 1);
+-    if (!g->clipboard_data) {
++    unsigned char *data = malloc(len + 1);
++    if (!data) {
+         perror("malloc");
+         exit(1);
+     }
++    read_data(g->vchan, (char *) data, len);
++    data[len] = 0;
++    if (g->clipboard_data)
++        free(g->clipboard_data);
++    g->clipboard_data = data;
+     g->clipboard_data_len = len;
+     g->clipboard_is_image = false;
+-    read_data(g->vchan, (char *) g->clipboard_data, len);
+-    g->clipboard_data[len] = 0;
+     g->clipboard_last_access = g->time;
+     XSetSelectionOwner(g->display, XA_PRIMARY, g->stub_win, g->time);
+     XSetSelectionOwner(g->display, g->clipboard, g->stub_win, g->time);
+-- 
+2.43.0
+

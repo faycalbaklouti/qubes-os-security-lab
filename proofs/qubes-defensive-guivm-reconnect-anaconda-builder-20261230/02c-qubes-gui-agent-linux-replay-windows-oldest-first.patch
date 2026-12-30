@@ -1,0 +1,51 @@
+From 308ebbf6b6c44e5692636bc4ff12cd9c43344745 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 01:25:44 +0000
+Subject: [PATCH] vmside: replay windows oldest first after a reconnect
+
+New windows are inserted at the front of windows_list, so the replay
+sent the newest window first. A dialog was mapped before its parent
+existed in the new gui-daemon, which then dropped its transient-for
+hint.
+
+Walk the list from the end instead.
+---
+ gui-agent/vmside.c | 13 ++++++++-----
+ 1 file changed, 8 insertions(+), 5 deletions(-)
+
+diff --git a/gui-agent/vmside.c b/gui-agent/vmside.c
+index f62d921..e0cecc8 100644
+--- a/gui-agent/vmside.c
++++ b/gui-agent/vmside.c
+@@ -1970,20 +1970,23 @@ static int send_full_window_info(Ghandles *g, XID w, struct window_data *wd)
+ }
+ 
+ static void send_all_windows_info(Ghandles *g) {
+-    struct genlist *curr = windows_list->next;
++    /* new windows are inserted at the front, so start from the end to send
++     * a parent window before its transient windows */
++    struct genlist *curr = windows_list->prev;
+     int ret;
+ 
+     feed_xdriver(g, 'A', 0, 0);
+     while (curr != windows_list) {
++        struct genlist *prev = curr->prev;
+         ret = send_full_window_info(g, curr->key, (struct window_data *)curr->data);
+-        curr = curr->next;
+         if (!ret) {
+             /* gui-daemon did not received this window, so prevent further
+              * updates on it */
+-            if (curr->prev->data)
+-                free(curr->prev->data);
+-            list_remove(curr->prev);
++            if (curr->data)
++                free(curr->data);
++            list_remove(curr);
+         }
++        curr = prev;
+     }
+ }
+ 
+-- 
+2.43.0
+
