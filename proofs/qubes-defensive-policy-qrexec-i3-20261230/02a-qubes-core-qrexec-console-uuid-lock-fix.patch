@@ -1,0 +1,32 @@
+From 09b5a30ec9af6afb8d2e2e9b82bcf8a446d62caa Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Tue, 29 Dec 2026 23:36:23 +0000
+Subject: [PATCH] policy: report the qube name as requested target for dom0
+
+A service redirected to dom0 got the target as the caller wrote it,
+so a call to `uuid:<uuid>` reached the dom0 handler as that
+literal string. A handler that derives a file name from it, such as
+the lock file of admin.vm.Console, then saw a different name than for
+a call to the qube name and did not exclude the other caller.
+
+Report the qube name in requested_target.
+---
+ qrexec/policy/parser.py | 5 ++++-
+ 1 file changed, 4 insertions(+), 1 deletion(-)
+
+diff --git a/qrexec/policy/parser.py b/qrexec/policy/parser.py
+index 4da47f6..f2213e6 100644
+--- a/qrexec/policy/parser.py
++++ b/qrexec/policy/parser.py
+@@ -813,7 +813,10 @@ class AllowResolution(AbstractResolution):
+                     "result=allow",
+                     "target=dom0",
+                     f"autostart={self.autostart}",
+-                    f"requested_target={request.target}",
++                    "requested_target="
++                    + uuid_to_name(
++                        request.system_info["domains"], request.target
++                    ),
+                 ]
+             )
+             return "\n".join(lines)

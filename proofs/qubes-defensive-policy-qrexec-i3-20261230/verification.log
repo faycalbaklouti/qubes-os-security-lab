@@ -1,0 +1,227 @@
+# Verification output, run 2026-12-30 (after the review fixes)
+
+===== Item 1 qubes-desktop-linux-manager: policy order, test_policy_handler.py =====
+base commit 29328b587ebc
+$ pytest -q qubes_config/tests/test_policy_handler.py   (base production code, new tests)
+FAILED qubes_config/tests/test_policy_handler.py::test_policy_handler_add_rule
+FAILED qubes_config/tests/test_policy_handler.py::test_policy_handler_reset
+FAILED qubes_config/tests/test_policy_handler.py::test_policy_handler_keeps_rule_order
+FAILED qubes_config/tests/test_policy_handler.py::test_subset_handler - Asser...
+4 failed, 22 passed, 26 warnings in 1.11s
+
+$ pytest -q qubes_config/tests/test_policy_handler.py   (fix applied (both commits), new tests)
+26 passed, 26 warnings in 1.24s
+
+$ pytest -q qubes_config/tests/test_policy_handler.py   (fix commit alone (commit 1), old tests)
+FAILED qubes_config/tests/test_policy_handler.py::test_policy_handler_add_rule
+FAILED qubes_config/tests/test_policy_handler.py::test_policy_handler_reset
+FAILED qubes_config/tests/test_policy_handler.py::test_policy_handler_sorting
+FAILED qubes_config/tests/test_policy_handler.py::test_subset_handler - Asser...
+4 failed, 22 passed, 26 warnings in 1.23s
+
+
+===== Item 1 full qubes_config suite on the fix head (test_screenshots ignored: needs a display theme setup) =====
+$ pytest -q qubes_config/tests --ignore=qubes_config/tests/test_screenshots.py
+309 passed, 278 warnings in 33.40s
+
+$ black -l88 --check qubes_config
+All done! ✨ 🍰 ✨
+60 files would be left unchanged.
+
+pylint on the two changed modules, message counts by id (no gi stubs here):
+  base: 25 E1101
+  fix:  25 E1101
+
+
+===== Item 2 qubes-core-qrexec: requested_target for uuid target redirected to dom0 =====
+base commit e0e9458a9e3a
+$ pytest -q qrexec/tests/policy/parser.py   (base production code, new test)
+E   AssertionError: 'user[49 chars]ue\nrequested_target=uuid:b3eb69d0-f9d9-4c3c-ad5c-454500303ea4' != 'user[49 chars]ue\nrequested_target=test-vm2'
+FAILED qrexec/tests/policy/parser.py::TC_40_evaluate::test_121_execute_dom0_uuid
+1 failed, 108 passed in 0.20s
+
+$ pytest -q qrexec/tests/policy/parser.py   (fix applied, new test)
+109 passed in 0.13s
+
+$ pytest -q qrexec/tests/policy/parser.py   (fix commit alone)
+108 passed in 0.14s
+
+$ black -l80 --check qrexec
+43 files would be left unchanged.
+
+$ pylint qrexec/policy/parser.py
+--------------------------------------------------------------------
+Your code has been rated at 10.00/10 (previous run: 10.00/10, +0.00)
+
+$ pytest qrexec/tests/policy qrexec/tests/tools --ignore=qrexec/tests/policy/qrexec_policy_daemon.py (that module needs pytest_asyncio, not installed here)
+
+
+$ pytest -q policy/admin_client.py policy/admin.py policy/parser.py tools/qrexec_legacy_convert.py tools/qrexec_policy_exec.py tools/qrexec_policy_graph.py tools/qubes_policy_admin.py tools/qubes_policy.py   (qrexec_policy_daemon.py left out: it needs pytest_asyncio, not installed here)
+174 passed, 4 warnings in 2.87s
+
+
+===== Item 3 qubes-core-qrexec vchan wait and logger descriptor (test_vchan_xen_fixes.c, ASan and UBSan) =====
+base commit e0e9458a9e3a (the code lives in qubes-core-qrexec, not in qubes-core-vchan-xen)
+$ gcc -std=gnu11 -D_GNU_SOURCE=1 -Wall -Wextra -Werror -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -I libqrexec -I agent -I $VCHAN_DIR test_vchan_xen_fixes.c libqrexec/{buffer,ioall,log,replace}.c -o t   (base sources)
+[ok]   ret == 0
+[FAIL] ppoll_calls == 2: gave up after 1 wake up(s) while the client had not connected
+[ok]   ret == 0
+[ok]   ppoll_calls == 1
+[ok]   ret == -1
+[FAIL] ppoll_calls == 1: polled 1001 times on a hung up descriptor
+[FAIL] ret == -1: returned 0 when the vchan wait failed
+[ok]   ppoll_calls == 1
+[FAIL] ret == -1: returned 0 for a closed vchan
+[ok]   ppoll_calls == 1
+[FAIL] ret == -1: returned 0
+[ok]   ppoll_calls == 1
+[ok]   ret == 0
+[ok]   ppoll_calls == 1
+[ok]   ret == 0
+[ok]   ppoll_calls == 1
+[ok]   ret == -1
+[FAIL] ppoll_calls == 1: polled 1001 times on POLLIN | POLLHUP
+[ok]   ret == 0
+[FAIL] seen_logger_fd == -1: logger_fd is 0, so stderr is copied into that descriptor
+7 check(s) failed
+exit=1
+
+$ gcc -std=gnu11 -D_GNU_SOURCE=1 -Wall -Wextra -Werror -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -I libqrexec -I agent -I $VCHAN_DIR test_vchan_xen_fixes.c libqrexec/{buffer,ioall,log,replace}.c -o t   (fix applied)
+[ok]   ret == 0
+[ok]   ppoll_calls == 2
+[ok]   ret == 0
+[ok]   ppoll_calls == 1
+[ok]   ret == -1
+[ok]   ppoll_calls == 1
+[ok]   ret == -1
+[ok]   ppoll_calls == 1
+[ok]   ret == -1
+[ok]   ppoll_calls == 1
+[ok]   ret == -1
+[ok]   ppoll_calls == 1
+[ok]   ret == 0
+[ok]   ppoll_calls == 1
+[ok]   ret == 0
+[ok]   ppoll_calls == 1
+[ok]   ret == -1
+[ok]   ppoll_calls == 1
+[ok]   ret == 0
+[ok]   seen_logger_fd == -1
+all checks passed
+exit=0
+
+
+===== Item 3 real qubes-core-qrexec C sources, the compiler flags of the package Makefiles, -Werror (syntax-only, libvchan headers from qubes-core-vchan-xen 866285adb878) =====
+$ gcc -Wall -Wextra -Werror ... -fsyntax-only libqrexec/*.c agent/*.c daemon/*.c   (base)
+build_rc=done
+
+$ gcc -Wall -Wextra -Werror ... -fsyntax-only libqrexec/*.c agent/*.c daemon/*.c   (fix applied)
+build_rc=done
+
+$ clang -fsyntax-only -Wall -Wextra -Werror libqrexec/vchan_timeout.c agent/qrexec-agent-data.c   (fix applied)
+rc=done
+
+
+===== Item 4 qubes-desktop-linux-i3: label read and floating window clamp (test_i3_qubes_patch.c, ASan and UBSan) =====
+base commit 40bb085eec2b
+$ sha512sum -c i3-4.25.1.tar.xz.sha512   (packaged checksum against the tarball used here)
+i3-4.25.1.tar.xz: OK
+
+$ patch -p1 --dry-run -F0 < 0001-Show-qubes-domain-in-configurable-colored-borders.patch   (fresh i3 4.25.1 tarball, intermediate patch, commit 1)
+applies
+
+$ patch -p1 --dry-run -F0 < 0001-Show-qubes-domain-in-configurable-colored-borders.patch   (fresh i3 4.25.1 tarball, final patch, commit 2)
+applies
+
+$ test run on the tree with the original package patch (before commit 1)
+0 clamp_func.inc
+  0 enable_func.inc
+ 18 label_func.inc
+ 12 qube_label.inc
+ 30 total
+==563064==ERROR: AddressSanitizer: heap-buffer-overflow on address 0x504000000030 at pc 0x5ccec3d92815 bp 0x7ffefe28cff0 sp 0x7ffefe28cfe0
+READ of size 4 at 0x504000000030 thread T0
+SUMMARY: AddressSanitizer: heap-buffer-overflow /tmp/i3t_x/label_func.inc:8 in window_update_qubes_label
+[FAIL] one byte _QUBES_LABEL is read without overrun (exit 1)
+[FAIL] out of range _QUBES_LABEL becomes red (exit 1)
+[ok]   valid and missing labels are unchanged
+[FAIL] floating window is kept on the workspace (exit 1)
+[FAIL] floating_enable() keeps a new window on the workspace (exit 1)
+4 check(s) failed
+exit=1
+
+$ test run on the tree after commit 1 only (labels fixed, no clamp)
+0 clamp_func.inc
+  0 enable_func.inc
+ 23 label_func.inc
+ 12 qube_label.inc
+ 35 total
+[ok]   one byte _QUBES_LABEL is read without overrun
+[ok]   out of range _QUBES_LABEL becomes red
+[ok]   valid and missing labels are unchanged
+[FAIL] floating window is kept on the workspace (exit 1)
+[FAIL] floating_enable() keeps a new window on the workspace (exit 1)
+2 check(s) failed
+exit=1
+
+$ test run on the tree after the first round of this fix (clamp only in handle_configure_request)
+7 clamp_func.inc
+   0 enable_func.inc
+  23 label_func.inc
+  12 qube_label.inc
+  42 total
+[ok]   one byte _QUBES_LABEL is read without overrun
+[ok]   out of range _QUBES_LABEL becomes red
+[ok]   valid and missing labels are unchanged
+[ok]   request over the bar is kept on the workspace
+[ok]   window on the workspace is not moved
+[ok]   window on the second output stays there
+[FAIL] floating_enable() keeps a new window on the workspace (exit 1)
+1 check(s) failed
+exit=1
+
+$ test run on the tree with the final patch (post-fix)
+7 clamp_func.inc
+  10 enable_func.inc
+  23 label_func.inc
+  12 qube_label.inc
+  52 total
+[ok]   one byte _QUBES_LABEL is read without overrun
+[ok]   out of range _QUBES_LABEL becomes red
+[ok]   valid and missing labels are unchanged
+[ok]   request over the bar is kept on the workspace
+[ok]   window on the workspace is not moved
+[ok]   window on the second output stays there
+[ok]   new window over the bar is kept on the workspace
+[ok]   new window on a workspace without size uses its parent
+[ok]   new window on the workspace is not moved
+[ok]   internal or unsized workspace leaves the window alone
+all checks passed
+exit=0
+
+
+===== Patch files apply with git am to their base, with no whitespace warning, and give the recorded tree =====
+patch 01: git am output
+Applying: global config: keep policy rules in file order
+Applying: tests: check that policy page keeps the rule order
+8d35d947791b229401dbb61f87837840bfc23266
+recorded tree 8d35d947791b229401dbb61f87837840bfc23266: MATCH
+
+patch 02: git am output
+Applying: policy: report the qube name as requested target for dom0
+Applying: tests: check dom0 requested target for a uuid target
+e6c1cc6d3d56fd8f1d1a6c6360f303ff747cffee
+recorded tree e6c1cc6d3d56fd8f1d1a6c6360f303ff747cffee: MATCH
+
+patch 03: git am output
+Applying: libqrexec: wait for the vchan client to connect
+Applying: agent: start with no logger descriptor
+12e03f62ffbcd734cc9706468b2c22b1a4c8a2f0
+recorded tree 12e03f62ffbcd734cc9706468b2c22b1a4c8a2f0: MATCH
+
+patch 04: git am output
+Applying: Keep Qubes label reads inside the property
+Applying: Keep floating Qubes windows on the workspace
+d3b2ac2ccc024015367263a59085c98a869b8833
+recorded tree d3b2ac2ccc024015367263a59085c98a869b8833: MATCH
+

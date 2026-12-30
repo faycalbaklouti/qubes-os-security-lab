@@ -1,0 +1,83 @@
+From 2426410a05970e3224e6b31e7936659bc39e6f9f Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Tue, 29 Dec 2026 23:40:07 +0000
+Subject: [PATCH 1/2] libqrexec: wait for the vchan client to connect
+
+qubes_wait_for_vchan_connection_with_timeout() returned as soon as the
+server vchan woke up, although the client may not have connected yet.
+The caller then read from a vchan with no peer. A closed or failed
+descriptor, reported without POLLIN, made the loop poll again at once
+and spin until the timeout.
+
+Keep waiting while the server vchan is still waiting for its client.
+Fail when the wait fails, when the vchan is closed, and on a poll
+error or hangup that does not end the wait.
+---
+ libqrexec/vchan_timeout.c | 21 +++++++++++++++++++--
+ 1 file changed, 19 insertions(+), 2 deletions(-)
+
+diff --git a/libqrexec/vchan_timeout.c b/libqrexec/vchan_timeout.c
+index 5d346ac..684bf81 100644
+--- a/libqrexec/vchan_timeout.c
++++ b/libqrexec/vchan_timeout.c
+@@ -52,8 +52,20 @@ int qubes_wait_for_vchan_connection_with_timeout(
+         }
+         if (fds.revents & POLLIN) {
+             if (is_server) {
+-                libvchan_wait(conn);
+-                return 0;
++                if (libvchan_wait(conn) < 0) {
++                    LOG(ERROR, "vchan connection error");
++                    return -1;
++                }
++                /* a wake up does not mean that the client connected */
++                switch (libvchan_is_open(conn)) {
++                    case VCHAN_CONNECTED:
++                        return 0;
++                    case VCHAN_WAITING:
++                        break;
++                    default:
++                        LOG(ERROR, "vchan connection closed");
++                        return -1;
++                }
+             } else {
+                 int connect_ret = libvchan_client_init_async_finish(conn, true);
+ 
+@@ -65,5 +77,10 @@ int qubes_wait_for_vchan_connection_with_timeout(
+                 }
+             }
+         }
++        /* POLLIN comes first, a connected client may hang up right away */
++        if (fds.revents & ~POLLIN) {
++            LOG(ERROR, "vchan connection error");
++            return -1;
++        }
+     }
+ }
+
+From 9cdc6743f740319567e7598cf459591eef488388 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Tue, 29 Dec 2026 23:40:07 +0000
+Subject: [PATCH 2/2] agent: start with no logger descriptor
+
+handle_new_process_common() set logger_fd only for services. For any
+other command it stayed 0, so the stderr of the command was copied
+into the standard input descriptor of the agent. Start with -1, the
+value for no logger.
+---
+ agent/qrexec-agent-data.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/agent/qrexec-agent-data.c b/agent/qrexec-agent-data.c
+index a37c543..6fe0caf 100644
+--- a/agent/qrexec-agent-data.c
++++ b/agent/qrexec-agent-data.c
+@@ -209,7 +209,7 @@ static int handle_new_process_common(
+     int exit_code;
+     int data_protocol_version;
+     struct buffer stdin_buf;
+-    struct process_io_request req = { 0 };
++    struct process_io_request req = { .logger_fd = -1 };
+     int stdin_fd, stdout_fd, stderr_fd;
+     int wait_fd;
+     pid_t pid;

@@ -1,0 +1,147 @@
+From 9329d3e7f35c2cfe7fad85d6e626a8e23bbe1eca Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Tue, 29 Dec 2026 23:43:48 +0000
+Subject: [PATCH 1/2] Keep Qubes label reads inside the property
+
+window_update_qubes_label() read four bytes whatever the length of
+_QUBES_LABEL, and a label of nine or more showed the white dom0 colour.
+Read only a complete value, and show red for a short or out of range
+label. A window without the property stays dom0.
+---
+ ...qubes-domain-in-configurable-colored-borders.patch | 11 ++++++++---
+ 1 file changed, 8 insertions(+), 3 deletions(-)
+
+diff --git a/0001-Show-qubes-domain-in-configurable-colored-borders.patch b/0001-Show-qubes-domain-in-configurable-colored-borders.patch
+index 3af15be..bb92e8a 100644
+--- a/0001-Show-qubes-domain-in-configurable-colored-borders.patch
++++ b/0001-Show-qubes-domain-in-configurable-colored-borders.patch
+@@ -461,10 +461,10 @@ index 6992f93a..e70f2b0a 100644
+      mask |= XCB_CW_OVERRIDE_REDIRECT;
+      values[1] = 1;
+ diff --git a/src/window.c b/src/window.c
+-index 0106c6c4..7de74aa4 100644
++index 0106c6c4..25ac0438 100644
+ --- a/src/window.c
+ +++ b/src/window.c
+-@@ -136,6 +136,63 @@ void window_update_name_legacy(i3Window *win, xcb_get_property_reply_t *prop) {
++@@ -136,6 +136,68 @@ void window_update_name_legacy(i3Window *win, xcb_get_property_reply_t *prop) {
+      free(prop);
+  }
+  
+@@ -512,7 +512,12 @@ index 0106c6c4..7de74aa4 100644
+ +        return;
+ +    }
+ +
+-+    win->qubes_label = *(int*) xcb_get_property_value(prop);
+++    /* A label that is too short or out of range must not look like dom0. */
+++    uint32_t label = QUBE_RED;
+++    if ((size_t)xcb_get_property_value_length(prop) >= sizeof(label)) {
+++        memcpy(&label, xcb_get_property_value(prop), sizeof(label));
+++    }
+++    win->qubes_label = (label < QUBE_NUM_LABELS) ? (int)label : QUBE_RED;
+ +
+ +    if (before_mgmt) {
+ +        free(prop);
+
+From 504d6df384b7ecb20a3c01ad32fe19ef270f06f1 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Tue, 29 Dec 2026 23:43:48 +0000
+Subject: [PATCH 2/2] Keep floating Qubes windows on the workspace
+
+A floating window could ask for a position above or beside the screen,
+and so hide its title bar and the coloured border under the bar. Move
+and shrink the rectangle to the workspace, which does not include the
+bar, both when the window asks for a new rectangle and when it is first
+mapped as a floating window.
+---
+ ...main-in-configurable-colored-borders.patch | 70 +++++++++++++++++++
+ 1 file changed, 70 insertions(+)
+
+diff --git a/0001-Show-qubes-domain-in-configurable-colored-borders.patch b/0001-Show-qubes-domain-in-configurable-colored-borders.patch
+index bb92e8a..5d28cec 100644
+--- a/0001-Show-qubes-domain-in-configurable-colored-borders.patch
++++ b/0001-Show-qubes-domain-in-configurable-colored-borders.patch
+@@ -66,6 +66,25 @@ index f448d263..3d4ae235 100644
+      /** The WM_WINDOW_ROLE of this window (for example, the pidgin buddy window
+       * sets "buddy list"). Useful to match specific windows in assignments or
+       * for_window. */
++diff --git a/include/floating.h b/include/floating.h
++index 781bb130..cd6e74c0 100644
++--- a/include/floating.h
+++++ b/include/floating.h
++@@ -19,6 +19,14 @@ typedef enum { BORDER_LEFT = (1 << 0),
++                BORDER_TOP = (1 << 2),
++                BORDER_BOTTOM = (1 << 3) } border_t;
++
+++/**
+++ * Moves and shrinks the rectangle of a floating window until its title bar and
+++ * borders are inside the workspace, so that a window cannot hide its Qubes
+++ * colour under the bar or off the screen.
+++ *
+++ */
+++Rect qubes_keep_on_workspace(Rect rect, Rect workspace);
+++
++ /**
++  * Enables floating mode for the given container by detaching it from its
++  * parent, creating a new container around it and storing this container in the
+ diff --git a/include/i3-atoms_rest.xmacro.h b/include/i3-atoms_rest.xmacro.h
+ index fa915fd6..cd6f8015 100644
+ --- a/include/i3-atoms_rest.xmacro.h
+@@ -379,6 +398,57 @@ index 52ab6e14..dc236918 100644
+  
+  #undef APPLY_COLORS
+  }
++diff --git a/src/floating.c b/src/floating.c
++index d6f3682d..2a6d674e 100644
++--- a/src/floating.c
+++++ b/src/floating.c
++@@ -62,6 +62,14 @@ static void floating_set_hint_atom(Con *con, bool floating) {
++     xcb_flush(conn);
++ }
++
+++Rect qubes_keep_on_workspace(Rect rect, Rect workspace) {
+++    rect.width = (uint32_t)min((int)rect.width, (int)workspace.width);
+++    rect.height = (uint32_t)min((int)rect.height, (int)workspace.height);
+++    rect.x = max(workspace.x, min(rect.x, workspace.x + (int)workspace.width - (int)rect.width));
+++    rect.y = max(workspace.y, min(rect.y, workspace.y + (int)workspace.height - (int)rect.height));
+++    return rect;
+++}
+++
++ /*
++  * Called when a floating window is created or resized.  This function resizes
++  * the window if its size is higher or lower than the configured maximum/minimum
++@@ -404,6 +412,17 @@ bool floating_enable(Con *con, bool automatic) {
++
++     DLOG("Floating rect: (%d, %d) with %d x %d\n", nc->rect.x, nc->rect.y, nc->rect.width, nc->rect.height);
++
+++    /* Keep the title bar and the coloured border of a window of a Qubes
+++     * qube on the workspace, also when it never sends a configure request.
+++     * A workspace that was not rendered yet has no size, then use the
+++     * rectangle of its parent. */
+++    if (ws != NULL && !con_is_internal(ws)) {
+++        Rect area = (ws->rect.width > 0 && ws->rect.height > 0) ? ws->rect : ws->parent->rect;
+++        if (area.width > 0 && area.height > 0) {
+++            nc->rect = qubes_keep_on_workspace(nc->rect, area);
+++        }
+++    }
+++
++     /* render the cons to get initial window_rect correct */
++     render_con(nc);
++
++diff --git a/src/handlers.c b/src/handlers.c
++index 384005b9..cecd9449 100644
++--- a/src/handlers.c
+++++ b/src/handlers.c
++@@ -371,6 +371,9 @@ static void handle_configure_request(xcb_configure_request_event_t *event) {
++         }
++
++         DLOG("Container is a floating leaf node, will do that.\n");
+++        if (workspace != NULL && workspace->rect.width > 0 && workspace->rect.height > 0) {
+++            newrect = qubes_keep_on_workspace(newrect, workspace->rect);
+++        }
++         floating_reposition(floatingcon, newrect);
++         return;
++     }
+ diff --git a/src/manage.c b/src/manage.c
+ index 3347d590..3de5f03e 100644
+ --- a/src/manage.c

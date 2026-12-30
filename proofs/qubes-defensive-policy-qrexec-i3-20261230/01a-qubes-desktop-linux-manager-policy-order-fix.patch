@@ -1,0 +1,97 @@
+From 45fff524fe21fc13dd362cd2a3f48843ffe50a0d Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Tue, 29 Dec 2026 23:33:52 +0000
+Subject: [PATCH] global config: keep policy rules in file order
+
+qrexec uses the first rule that matches, but the policy editor sorted
+its rows, so saving moved an allow rule for one qube above a deny rule
+for a target and changed what the policy permits. The raw text view
+still showed the old order.
+
+Stop sorting the rows and keep the order of the file. The key qube
+list of the split policy pages added its rows in reverse and relied on
+the sorting to hide it, so it now adds them in file order too.
+---
+ qubes_config/global_config/policy_handler.py  | 35 ++-----------------
+ .../global_config/rule_list_widgets.py        |  1 -
+ 2 files changed, 2 insertions(+), 34 deletions(-)
+
+diff --git a/qubes_config/global_config/policy_handler.py b/qubes_config/global_config/policy_handler.py
+index 8e867ce..bf00b54 100644
+--- a/qubes_config/global_config/policy_handler.py
++++ b/qubes_config/global_config/policy_handler.py
+@@ -132,9 +132,6 @@ class PolicyHandler(PageHandler):
+         self.enable_radio.connect("toggled", self._custom_toggled)
+         self.disable_radio.connect("toggled", self._custom_toggled)
+ 
+-        self.exception_list_box.set_sort_func(self.rule_sorting_function)
+-        self.main_list_box.set_sort_func(self.rule_sorting_function)
+-
+         self.conflict_handler = ConflictFileHandler(
+             gtk_builder=gtk_builder,
+             prefix=prefix,
+@@ -285,34 +282,6 @@ class PolicyHandler(PageHandler):
+         self.main_list_box.set_sensitive(state)
+         self.exception_list_box.set_sensitive(state)
+ 
+-    @staticmethod
+-    def cmp_token(token_1, token_2):
+-        """Helper method to compare VMTokens in a format Gtk likes."""
+-        # @anyvm goes at the end, then other generic tokens,
+-        # otherwise compare lexically
+-        if token_1 == token_2:
+-            return 0
+-        if token_1 == "@anyvm":
+-            return 1
+-        if token_2 == "@anyvm":
+-            return -1
+-        is_token_1_keyword = token_1.startswith("@")
+-        is_token_2_keyword = token_2.startswith("@")
+-        if is_token_1_keyword == is_token_2_keyword:
+-            if token_1 < token_2:
+-                return -1
+-            return 1
+-        if is_token_1_keyword:
+-            return 1
+-        return -1
+-
+-    def rule_sorting_function(self, row_1: RuleListBoxRow, row_2: RuleListBoxRow):
+-        """Sorting function for exceptions."""
+-        source_cmp = self.cmp_token(row_1.rule.source, row_2.rule.source)
+-        if source_cmp != 0:
+-            return source_cmp
+-        return self.cmp_token(row_1.rule.target, row_2.rule.target)
+-
+     def check_custom_rules(self, rules: List[Rule]):
+         """
+         Check if the provided set of rules is the same as the default set,
+@@ -704,7 +673,7 @@ class VMSubsetPolicyHandler(PolicyHandler):
+ 
+         # we have to first populate select qubes, then the rest of them
+ 
+-        for rule in reversed(rules):
++        for rule in rules:
+             try:
+                 if rule.source == "@anyvm":
+                     if rule.target.type == "keyword":
+@@ -720,7 +689,7 @@ class VMSubsetPolicyHandler(PolicyHandler):
+             row.rule.target for row in self.main_list_box.get_children()
+         }
+ 
+-        for rule in reversed(rules):
++        for rule in rules:
+             try:
+                 if rule.target != "@default":
+                     if self._has_partial_duplicate(rule, rules):
+diff --git a/qubes_config/global_config/rule_list_widgets.py b/qubes_config/global_config/rule_list_widgets.py
+index eedc443..2930ed0 100644
+--- a/qubes_config/global_config/rule_list_widgets.py
++++ b/qubes_config/global_config/rule_list_widgets.py
+@@ -541,7 +541,6 @@ class RuleListBoxRow(Gtk.ListBoxRow):
+ 
+         self.is_new_row = False
+         self.set_edit_mode(False)
+-        self.get_parent().invalidate_sort()
+ 
+         self.get_parent().emit("rules-changed", None)
+         return True

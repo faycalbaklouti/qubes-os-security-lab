@@ -1,0 +1,109 @@
+From 97582dd0b90e04a59d2108e3cd591740bc230c3d Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Tue, 29 Dec 2026 23:33:52 +0000
+Subject: [PATCH] tests: check that policy page keeps the rule order
+
+Replace the test that expected sorted rules with one that saves a deny
+rule followed by an allow rule and expects the file to keep that
+order. Adjust the add rule tests, which expected the new rule on top.
+---
+ qubes_config/tests/test_policy_handler.py | 43 ++++++++++-------------
+ 1 file changed, 19 insertions(+), 24 deletions(-)
+
+diff --git a/qubes_config/tests/test_policy_handler.py b/qubes_config/tests/test_policy_handler.py
+index 44bc5e1..7141df4 100644
+--- a/qubes_config/tests/test_policy_handler.py
++++ b/qubes_config/tests/test_policy_handler.py
+@@ -219,8 +219,8 @@ TestService * @anyvm @anyvm deny"""
+ 
+     add_rule(handler, source="test-red", action="allow")
+ 
+-    expected_policy = """TestService * test-red @anyvm allow
+-TestService * test-vm test-blue allow
++    expected_policy = """TestService * test-vm test-blue allow
++TestService * test-red @anyvm allow
+ TestService * @anyvm @anyvm deny"""
+     expected_policy_rules = test_policy_manager.text_to_rules(expected_policy)
+ 
+@@ -570,8 +570,8 @@ TestService * @anyvm @anyvm deny"""
+ 
+     add_rule(handler, source="test-red", action="allow")
+ 
+-    expected_policy = """TestService * test-red @anyvm allow
+-TestService * test-vm test-blue allow
++    expected_policy = """TestService * test-vm test-blue allow
++TestService * test-red @anyvm allow
+ TestService * @anyvm @anyvm deny"""
+     expected_policy_rules = test_policy_manager.text_to_rules(expected_policy)
+ 
+@@ -750,11 +750,11 @@ def test_policy_handler_edit_raw_close(
+     assert handler.raw_handler.raw_box.get_visible()
+ 
+ 
+-def test_policy_handler_sorting(
++def test_policy_handler_keeps_rule_order(
+     test_builder, test_qapp, test_policy_manager: PolicyManager
+ ):
+     default_policy = """TestService * test-vm test-blue allow
+-    TestService * @anyvm @anyvm deny"""
++TestService * @anyvm @anyvm deny"""
+     handler = PolicyHandler(
+         qapp=test_qapp,
+         gtk_builder=test_builder,
+@@ -767,34 +767,29 @@ def test_policy_handler_sorting(
+         rule_class=RuleSimple,
+     )
+ 
++    # qrexec uses the first matching rule, so a deny for a target has to stay
++    # above a later allow for a source
+     raw_policy = """
+-TestService * @anyvm @anyvm deny
+-TestService * @type:TemplateVM @anyvm ask
+-TestService * test-vm @anyvm deny
+-TestService * test-vm test-red allow
+-TestService * test-vm @type:TemplateVM ask
+-TestService * test-red test-vm deny
++TestService * @anyvm vault deny
+ TestService * test-red @anyvm allow
+-"""
+-    sensibly_sorted_policy = """
+-TestService * test-red test-vm deny
+-TestService * test-red @anyvm allow
+-TestService * test-vm test-red allow
+-TestService * test-vm @type:TemplateVM ask
+-TestService * test-vm @anyvm deny
++TestService * test-vm @anyvm ask
+ TestService * @type:TemplateVM @anyvm ask
+ TestService * @anyvm @anyvm deny
+ """
+-    expected_rules = test_policy_manager.text_to_rules(sensibly_sorted_policy)
++    expected_rules = test_policy_manager.text_to_rules(raw_policy)
+ 
+     handler.raw_handler.text_buffer.set_text(raw_policy)
+     handler.raw_handler.raw_save.clicked()
+ 
+     assert compare_rule_lists(handler.current_rules, expected_rules)
+-
+-    # but also raw should have been updated
+     assert compare_rule_lists(get_raw_rules(handler), expected_rules)
+ 
++    handler.save()
++    assert compare_rule_lists(
++        test_policy_manager.get_rules_from_filename("c-test", "")[0],
++        expected_rules,
++    )
++
+ 
+ def test_policy_handler_get_unsaved(
+     test_builder, test_qapp, test_policy_manager: PolicyManager
+@@ -928,8 +923,8 @@ TestService * @anyvm vault ask"""
+ 
+     expected_policy = """
+ TestService * @anyvm test-blue allow
+-TestService * @anyvm test-red ask
+-TestService * @anyvm vault ask"""
++TestService * @anyvm vault ask
++TestService * @anyvm test-red ask"""
+     expected_policy_rules = test_policy_manager.text_to_rules(expected_policy)
+     assert compare_rule_lists(handler.current_rules, expected_policy_rules)
+ 
