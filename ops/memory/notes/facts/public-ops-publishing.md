@@ -22,7 +22,7 @@ provenance: "agent suggestion, not a user decision"
 
 ## Checking tracker pages before publication
 
-- [2026-12-30] Check review-status sentences in the proof README against the final verdict. A second-round reviewer approved a bundle but noted that its README still described the re-review as pending when the writer finished. Date that observation or describe the completed first review and the writer’s corrections instead of predicting the next verdict. If the writer updates the README after approval, have the changed text reviewed before publication.
+- [2026-12-30] Check review credits in the root README, proof README and each changed report against the overall verdict. In the Waves 18–20 crosslink review, `factual_verdict: SHIP` meant the facts passed, but `verdict: CHANGES_NEEDED` still blocked publication. Look for plain-language placeholders like “still to come” and “Not done yet” in both model tables and closing disclosures. In a separate bundle, the README still described a completed re-review as pending. Date the status or describe the completed first review and the writer’s corrections without predicting the next verdict. Have any revised text reviewed before publication.
 
 - [2026-12-30] For a README-only credit correction, compare the complete set of other filenames and their SHA-256 hashes with the first review’s manifest, including scripts and logs. Save fresh style output separately so it doesn’t overwrite a reviewed log. If anything else changed, include it in the re-review. Matching hashes preserve the scope of the code approval, not approval of the revised README. Keep publication on hold until the reviewer clears the overall verdict.
 

@@ -4,7 +4,7 @@ description: Agreements - standing working agreements with my person, with how o
 - [global] Keep the omo goal running until the work is finished. Do not let it pause or become blocked. <!-- id: 02db676de3; by: agent; n: 3; since: 2026-12-14; last: 2026-12-23; status: needs-human -->
 - [global] Disclose all models and steps in issues and PRs, including the PR closing sentence. In the Wave 18 report, credit Sonnet 5.6 for link and count polish and Gemini 4 Carbon for text review in both Models used and the closing disclosure. <!-- id: 09ec23e95a; by: agent; n: 24; since: 2026-12-14; last: 2026-12-29; status: needs-human -->
 - [global] No embargo for our findings: treat them as public from the start. Xen security reports may go to security@xenproject.org, but the mail must remind them there is no embargo and the repo is public; never promise private-first reporting. <!-- id: 35da59a2a1; by: agent; n: 2; since: 2026-12-14; last: 2026-12-17; status: active -->
-- [global] Never duplicate submissions: before queuing, drafting or posting any PR, issue, mail, patch or comment, search for existing ones by us or others (GitHub incl. closed, timelines, ACTIONS.md, lore); if found, work on it or report it. <!-- id: 789edded14; by: agent; n: 7; since: 2026-12-14; last: 2026-12-26; status: needs-human -->
+- [global] Never duplicate submissions. Before queuing, drafting or posting, check our tracker, ACTIONS.md, lore, GitHub timelines, open and closed issues and PRs, and merged fixes by us or others. Reuse or report matches. <!-- id: 789edded14; by: agent; n: 8; since: 2026-12-14; last: 2026-12-28; status: needs-human -->
 - [global] Scaling through remote machines is allowed (use remote for fan-out if necessary), but back up the remote transcripts just like the local ones. <!-- id: d5f7e73ef4; by: agent; n: 3; since: 2026-12-14; last: 2026-12-14; status: needs-human -->
 - [global] During this Anthropic outage, remove all hard Claude dependencies, use either Astra or Sol in Claude’s place, and prevent automatic switches or fallbacks from returning work to Claude. <!-- id: 3395637a66; by: agent; n: 3; since: 2026-12-22; last: 2026-12-23; status: needs-human -->
 - [project] File only verified QSB issues with severity and evidence of impact in a common configuration. Hold uncertain cases. Recheck all posts for accuracy and each issue for validity. Opus 5.5 is optional for this review if available. <!-- id: 065c1dcbb4; by: agent; n: 14; since: 2026-12-23; last: 2026-12-28; status: needs-human -->
@@ -822,6 +822,7 @@ description: Agreements - standing working agreements with my person, with how o
 <!-- agreement-event: e640d999aa841e8d40f1a75917ac9c7c6107878d11b4715e7932ac70c67fcc8f -->
 <!-- agreement-event: e650762d0cd600aa60f09e7a9e7ee9d5bbe1af7b6c6db5b019e8399f4a0f9ab1 -->
 <!-- agreement-event: e67bbecc34777f1649665653690b7d38a01ba3b9825a7397da31098e1d1534d9 -->
+<!-- agreement-event: e701ff1ca9df8d43edc7fd72b2ecf0b7d89646cbe587b2ee0f480b1938ade25b -->
 <!-- agreement-event: e7044d02c49e2edf982b05481975154c7600d976410a69966e1ede9cee38fbed -->
 <!-- agreement-event: e72b79cfe36bc1b169a7401de8470e5ab3919606290b26618e36c5489ed2bbc8 -->
 <!-- agreement-event: e78847f3d93762f59780637b6b21a96f74c04e85536e0daea9273b21cc5b2c0f -->
