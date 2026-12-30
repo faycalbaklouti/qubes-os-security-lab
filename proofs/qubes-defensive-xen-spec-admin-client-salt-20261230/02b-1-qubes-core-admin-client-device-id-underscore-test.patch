@@ -1,0 +1,78 @@
+From b367df1bba976c115758c2246ff11c19e3eab749 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 01:07:45 +0000
+Subject: [PATCH] tests: keep underscore padding in the device serial
+
+Parse a device id with a serial that ends in "_" characters from a
+string, from a qrexec argument and from the Admin API, and check that
+the id does not change.
+---
+ qubesadmin/tests/devices.py | 51 +++++++++++++++++++++++++++++++++++--
+ 1 file changed, 49 insertions(+), 2 deletions(-)
+
+diff --git a/qubesadmin/tests/devices.py b/qubesadmin/tests/devices.py
+index 9eacc04..85d8ce4 100644
+--- a/qubesadmin/tests/devices.py
++++ b/qubesadmin/tests/devices.py
+@@ -26,8 +26,8 @@ import qubesadmin.tests
+ import qubesadmin.device_protocol
+ 
+ from qubesadmin.device_protocol import (
+-    DeviceAssignment, DeviceInfo, UnknownDevice,
+-    AssignmentMode)
++    DeviceAssignment, DeviceInfo, DeviceInterface, Port, UnknownDevice,
++    VirtualDevice, AssignmentMode)
+ from qubesadmin.events import EventsDispatcher
+ 
+ serialized_test_device = (
+@@ -587,3 +587,50 @@ class TC_00_DeviceCollection(qubesadmin.tests.QubesTestCase):
+             "8765:4321:0123456789:?*******",
+         )
+         self.assertAllCalled()
++
++
++class TC_01_VirtualDevice(qubesadmin.tests.QubesTestCase):
++    def setUp(self):
++        super().setUp()
++        self.app.expected_calls[('dom0', 'admin.vm.List', None, None)] = \
++            b'0\0test-vm class=AppVM state=Running\n'
++        self.vm = self.app.domains['test-vm']
++
++    def test_000_from_str_keeps_underscores_in_serial(self):
++        dev = VirtualDevice.from_str(
++            'test-vm:1-1:1234:5678:SN_______:u030101',
++            'usb', self.app.domains)
++        self.assertEqual(dev.device_id, '1234:5678:SN_______:u030101')
++
++    def test_001_qarg_roundtrip_serial_underscores(self):
++        dev = VirtualDevice(
++            Port(self.vm, '1-1', 'usb'), '1234:5678:SN_______:u030101')
++        parsed = VirtualDevice.from_qarg(
++            dev.repr_for_qarg, 'usb', self.app.domains)
++        self.assertEqual(parsed.device_id, dev.device_id)
++
++    def test_002_qarg_roundtrip_unknown_interfaces(self):
++        dev = VirtualDevice(
++            Port(self.vm, '1-1', 'usb'), '1234:5678:SN_______:?******')
++        self.assertEqual(
++            dev.repr_for_qarg, 'test-vm+1-1+1234+5678+SN_______+_______')
++        parsed = VirtualDevice.from_qarg(
++            dev.repr_for_qarg, 'usb', self.app.domains)
++        self.assertEqual(parsed.device_id, dev.device_id)
++
++    def test_003_deserialize_serial_underscores(self):
++        dev = DeviceInfo(
++            Port(self.vm, '1-1', 'usb'),
++            device_id='1234:5678:SN_______:u030101',
++            vendor='itl',
++            product='test-device',
++            interfaces=[DeviceInterface('u030101')],
++        )
++        serialized = (f'{dev.port_id}:{dev.device_id} '.encode('ascii')
++                      + dev.serialize())
++        parsed = DeviceInfo.deserialize(
++            serialized, expected_backend_domain=self.vm,
++            expected_devclass='usb')
++        self.assertNotIsInstance(parsed, UnknownDevice)
++        self.assertEqual(parsed.device_id, '1234:5678:SN_______:u030101')
++        self.assertEqual(parsed.interfaces, [DeviceInterface('u030101')])

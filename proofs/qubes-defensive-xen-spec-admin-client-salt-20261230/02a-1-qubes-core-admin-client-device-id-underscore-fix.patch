@@ -1,0 +1,35 @@
+From 0c0c9e4023d3ce5cb4059867da8d438d0683279b Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 01:07:45 +0000
+Subject: [PATCH] q-dev: keep underscore padding in the device serial
+
+repr_for_qarg writes the unknown interface as seven "_" characters.
+VirtualDevice parsing turned every run of seven "_" back into ?******
+in the whole device id. USB serial numbers are padded with "_", so a
+device with such a serial got a wrong id and was shown as an unknown
+device.
+
+Undo the substitution only in the interfaces, the last part of the
+device id.
+---
+ qubesadmin/device_protocol.py | 6 +++++-
+ 1 file changed, 5 insertions(+), 1 deletion(-)
+
+diff --git a/qubesadmin/device_protocol.py b/qubesadmin/device_protocol.py
+index ddbc21b..a9a6d53 100644
+--- a/qubesadmin/device_protocol.py
++++ b/qubesadmin/device_protocol.py
+@@ -612,8 +612,12 @@ class VirtualDevice:
+             port_id = "*"
+         if devid == "_":
+             devid = "*"
++        # only the interfaces, the last part of a device id, can be unknown
+         unknown_dev = repr(DeviceInterface.unknown())
+-        devid = devid.replace("_" * len(unknown_dev), unknown_dev)
++        head, colon, interfaces = devid.rpartition(":")
++        if colon:
++            interfaces = interfaces.replace("_" * len(unknown_dev), unknown_dev)
++            devid = head + colon + interfaces
+         return cls(
+             Port(backend_domain=backend, port_id=port_id, devclass=devclass),
+             device_id=devid or None,

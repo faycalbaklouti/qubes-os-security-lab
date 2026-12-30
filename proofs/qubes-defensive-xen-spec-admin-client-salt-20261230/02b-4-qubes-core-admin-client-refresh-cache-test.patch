@@ -1,0 +1,33 @@
+From 39148cdd17cee77f01a10ecfe55a6c5d0a5c0043 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 01:07:45 +0000
+Subject: [PATCH] tests: refresh the object cache after a pool is removed
+
+Check that refresh_cache() drops a removed pool from the cache.
+---
+ qubesadmin/tests/storage.py | 12 ++++++++++++
+ 1 file changed, 12 insertions(+)
+
+diff --git a/qubesadmin/tests/storage.py b/qubesadmin/tests/storage.py
+index 8bf8c4f..bd96965 100644
+--- a/qubesadmin/tests/storage.py
++++ b/qubesadmin/tests/storage.py
+@@ -274,6 +274,18 @@ class TestPool(qubesadmin.tests.QubesTestCase):
+         self.assertTrue(self.app.pools['lvm'].ephemeral_volatile)
+         self.assertAllCalled()
+ 
++    def test_014_refresh_cache_removed_pool(self):
++        self.app.expected_calls[('dom0', 'admin.pool.List', None, None)] = \
++            b'0\x00file\nlvm\n'
++        self.assertEqual(
++            sorted(pool.name for pool in self.app.pools.values()),
++            ['file', 'lvm'])
++        self.app.expected_calls[('dom0', 'admin.pool.List', None, None)] = \
++            b'0\x00file\n'
++        self.app.pools.refresh_cache(force=True)
++        self.assertEqual(list(self.app.pools), ['file'])
++        self.assertAllCalled()
++
+     def test_020_volumes(self):
+         self.app.expected_calls[('dom0', 'admin.pool.List', None, None)] = \
+             b'0\x00file\nlvm\n'

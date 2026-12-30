@@ -1,0 +1,69 @@
+From 0273e1481f4d6bb746146afbef4b53400f5045d2 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 00:56:04 +0000
+Subject: [PATCH] Merge top files in a stable order and by match type
+
+merge_tops() collected the states of a target in a set, so their order
+changed from one run to the next. It also merged the states of a target
+into a target with the same name but another match type, such as a
+nodegroup with the name of a minion. Those states then ran on the wrong
+minions.
+
+Keep the order of the states in the top files. Refuse to merge targets
+with different match types and say which target it is.
+---
+ _modules/topd.py | 26 +++++++++++++++++++++++---
+ 1 file changed, 23 insertions(+), 3 deletions(-)
+
+diff --git a/_modules/topd.py b/_modules/topd.py
+index a3f88b2..4454a0d 100644
+--- a/_modules/topd.py
++++ b/_modules/topd.py
+@@ -259,6 +259,18 @@ def render_top(opts, toputils, pillar=False):  # pylint: disable=W0621
+     return tops
+ 
+ 
++def _match_type(target):
++    '''
++    Return the match type of a target from a top file, glob by default
++
++    :param target: list of the states and the matches of a target
++    '''
++    for comp in target:
++        if isinstance(comp, dict) and 'match' in comp:
++            return comp['match']
++    return 'glob'
++
++
+ def merge_tops(tops):
+     '''
+     Cleanly merge the top files
+@@ -287,17 +299,25 @@ def merge_tops(tops):
+                             if tgt not in top[saltenv]:
+                                 top[saltenv][tgt] = ctop[saltenv][tgt]
+                                 continue
++                            if _match_type(top[saltenv][tgt]) != _match_type(
++                                ctop[saltenv][tgt]
++                            ):
++                                raise SaltRenderError(
++                                    'Unable to merge top files. Target {0} '
++                                    'in environment {1} has different match '
++                                    'types.'.format(tgt, saltenv)
++                                )
+                             matches = []
+-                            states = set()
++                            states = OrderedDict()
+                             for comp in top[saltenv][tgt] + ctop[saltenv][tgt]:
+                                 if isinstance(
+                                     comp, dict
+                                 ) and comp not in matches:
+                                     matches.append(comp)
+                                 if isinstance(comp, str):
+-                                    states.add(comp)
++                                    states[comp] = None
+                             top[saltenv][tgt] = matches
+-                            top[saltenv][tgt].extend(list(states))
++                            top[saltenv][tgt].extend(states)
+                     except TypeError:
+                         raise SaltRenderError(
+                             'Unable to render top file. No targets found.'

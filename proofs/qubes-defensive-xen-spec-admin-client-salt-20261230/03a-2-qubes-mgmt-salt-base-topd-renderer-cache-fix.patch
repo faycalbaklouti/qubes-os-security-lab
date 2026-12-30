@@ -1,0 +1,39 @@
+From d67484038b1670bc0c2ef831e4d8682fbc64ac39 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 00:56:04 +0000
+Subject: [PATCH] Keep separate renderers for states and pillars
+
+get_renderers() cached the first set of renderers it built, whatever
+the pillar argument was. A later call for the other kind got the wrong
+renderers.
+
+Cache the renderers per pillar value.
+---
+ _modules/topd.py | 7 ++++---
+ 1 file changed, 4 insertions(+), 3 deletions(-)
+
+diff --git a/_modules/topd.py b/_modules/topd.py
+index c280a5b..a3f88b2 100644
+--- a/_modules/topd.py
++++ b/_modules/topd.py
+@@ -106,8 +106,9 @@ def get_opts(opts=None):
+ 
+ 
+ def get_renderers(opts=None, pillar=False):
+-    if 'renderers' in __context__:
+-        return __context__['renderers']
++    cache_key = 'renderers.pillar' if pillar else 'renderers.state'
++    if cache_key in __context__:
++        return __context__[cache_key]
+ 
+     opts = get_opts(opts)
+     renderers = salt.loader.render(opts, salt.loader.minion_mods(opts), pillar)
+@@ -118,7 +119,7 @@ def get_renderers(opts=None, pillar=False):
+         if jinja and not jinja.__globals__.get('__grains__', None):
+             jinja.__globals__['__grains__'] = __grains__
+ 
+-    __context__['renderers'] = renderers
++    __context__[cache_key] = renderers
+     return renderers
+ 
+ 
