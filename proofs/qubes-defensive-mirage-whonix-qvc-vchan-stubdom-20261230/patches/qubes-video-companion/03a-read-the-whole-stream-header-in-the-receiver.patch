@@ -1,0 +1,31 @@
+From 0fa2df479c2e0bdc04961a11e319e4a97bfc0917 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 12:09:36 +0000
+Subject: [PATCH] Read the whole stream header in the receiver
+
+The sender writes the 6-byte header to a pipe or vchan, which may
+deliver it in more than one read. A short first read made the receiver
+fail with "wrong number of bytes read". Read until the header is
+complete or the stream ends.
+---
+ receiver/receiver.py | 7 ++++++-
+ 1 file changed, 6 insertions(+), 1 deletion(-)
+
+diff --git a/receiver/receiver.py b/receiver/receiver.py
+index 9da6a5c..122bbd1 100644
+--- a/receiver/receiver.py
++++ b/receiver/receiver.py
+@@ -76,7 +76,12 @@ def read_video_parameters() -> (int, int, int):
+     if sstruct.size != input_size:
+         raise AssertionError("bug")
+ 
+-    untrusted_input = os.read(0, input_size)
++    untrusted_input = b""
++    while len(untrusted_input) < input_size:
++        chunk = os.read(0, input_size - len(untrusted_input))
++        if not chunk:
++            break
++        untrusted_input += chunk
+ 
+     if len(untrusted_input) == 0:
+         print("Operation canceled by sender", file=sys.stderr)

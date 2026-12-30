@@ -1,0 +1,70 @@
+From 5819ef1146501be8470204b301afc1926a259853 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 12:30:35 +0000
+Subject: [PATCH] libxl: keep the reboot stopped reason inside the enum range
+
+Patch 0020 put VIR_DOMAIN_EVENT_STOPPED_REBOOT = 8 before
+VIR_DOMAIN_EVENT_STOPPED_SHUTDOWN. The last entry, RECREATED = 7, then
+makes VIR_DOMAIN_EVENT_STOPPED_LAST equal to REBOOT, so code that
+bounds the detail by LAST, like virsh, treated the reboot reason as
+unknown. Add the value after RECREATED and give virsh its name.
+---
+ ...ibxl-Propagate-reboot-stopped-reason.patch | 33 ++++++++++++++-----
+ 1 file changed, 24 insertions(+), 9 deletions(-)
+
+diff --git a/0020-libxl-Propagate-reboot-stopped-reason.patch b/0020-libxl-Propagate-reboot-stopped-reason.patch
+index 1d278c3..33523e2 100644
+--- a/0020-libxl-Propagate-reboot-stopped-reason.patch
++++ b/0020-libxl-Propagate-reboot-stopped-reason.patch
+@@ -17,20 +17,21 @@ Signed-off-by: Ben Grande <ben@invisiblethingslab.com>
+  include/libvirt/libvirt-domain.h | 1 +
+  src/libvirt-domain.c             | 4 +++-
+  src/libxl/libxl_domain.c         | 2 +-
+- 3 files changed, 5 insertions(+), 2 deletions(-)
++ tools/virsh-domain-event.c       | 3 ++-
++ 4 files changed, 7 insertions(+), 3 deletions(-)
+ 
+ diff --git a/include/libvirt/libvirt-domain.h b/include/libvirt/libvirt-domain.h
+-index 8f00e9e959..c5876e6261 100644
++index 99208137c3..31fa16b67c 100644
+ --- a/include/libvirt/libvirt-domain.h
+ +++ b/include/libvirt/libvirt-domain.h
+-@@ -3889,6 +3889,7 @@ typedef enum {
+-  * Since: 0.5.0
+-  */
+- typedef enum {
++@@ -5777,6 +5777,7 @@ typedef enum {
++     VIR_DOMAIN_EVENT_STOPPED_FAILED = 5,    /* Host emulator/mgmt failed (Since: 0.5.0) */
++     VIR_DOMAIN_EVENT_STOPPED_FROM_SNAPSHOT = 6, /* offline snapshot loaded (Since: 0.8.0) */
++     VIR_DOMAIN_EVENT_STOPPED_RECREATED = 7,    /* Secure guest recreation (Since: 11.6.0) */
+ +    VIR_DOMAIN_EVENT_STOPPED_REBOOT = 8,    /* Host or guest requested reboot (Since: 10.5.0) */
+-     VIR_DOMAIN_EVENT_STOPPED_SHUTDOWN = 0,  /* Normal shutdown (Since: 0.5.0) */
+-     VIR_DOMAIN_EVENT_STOPPED_DESTROYED = 1, /* Forced poweroff from host (Since: 0.5.0) */
+-     VIR_DOMAIN_EVENT_STOPPED_CRASHED = 2,   /* Guest crashed (Since: 0.5.0) */
++ 
++ # ifdef VIR_ENUM_SENTINELS
++     VIR_DOMAIN_EVENT_STOPPED_LAST /* (Since: 0.9.10) */
+ diff --git a/src/libvirt-domain.c b/src/libvirt-domain.c
+ index 7c6b93963c..c22dbc0f54 100644
+ --- a/src/libvirt-domain.c
+@@ -59,6 +60,20 @@ index 0f129ec69c..bbf5a55ae7 100644
+          switch ((virDomainLifecycleAction) vm->def->onReboot) {
+          case VIR_DOMAIN_LIFECYCLE_ACTION_DESTROY:
+              libxlDomainShutdownHandleDestroy(driver, vm);
++diff --git a/tools/virsh-domain-event.c b/tools/virsh-domain-event.c
++index a541b155f4..3a1e7ea429 100644
++--- a/tools/virsh-domain-event.c
+++++ b/tools/virsh-domain-event.c
++@@ -107,7 +107,8 @@ VIR_ENUM_IMPL(virshDomainEventStopped,
++               N_("Saved"),
++               N_("Failed"),
++               N_("Snapshot"),
++-              N_("Recreated"));
+++              N_("Recreated"),
+++              N_("Reboot"));
++ 
++ VIR_ENUM_DECL(virshDomainEventShutdown);
++ VIR_ENUM_IMPL(virshDomainEventShutdown,
+ -- 
+ Benjamin Grande
+ 

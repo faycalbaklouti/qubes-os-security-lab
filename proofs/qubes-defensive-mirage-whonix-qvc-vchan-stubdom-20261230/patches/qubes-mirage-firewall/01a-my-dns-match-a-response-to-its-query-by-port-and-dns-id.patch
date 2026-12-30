@@ -1,0 +1,85 @@
+From ee860d30f2c8b2a07808683942bb61363730b260 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 12:40:43 +0000
+Subject: [PATCH] my_dns: match a response to its query by port and DNS id
+
+The resolver for dsthost= rules picks a random source port for every
+query, but it matched responses to queries by the 16-bit DNS id alone.
+Any packet to one of the open query ports with a guessed id was
+accepted, whatever port it went to or came from, and two queries with
+the same id replaced each other. Key the pending queries by the port and
+the id, and ignore a response that does not come from the nameserver
+port. A query that is cancelled, for example when its client goes away,
+now also releases its port and its entry: the cleanup was skipped
+because it ran in a plain continuation.
+---
+ my_dns.ml | 42 ++++++++++++++++++++++++++----------------
+ 1 file changed, 26 insertions(+), 16 deletions(-)
+
+diff --git a/my_dns.ml b/my_dns.ml
+index e3bb267..665b6d5 100644
+--- a/my_dns.ml
++++ b/my_dns.ml
+@@ -12,7 +12,12 @@ type stack =
+     (unit, [ `Msg of string ]) result Lwt.t)
+   * (Udp_packet.t * string) Lwt_mvar.t
+ 
+-module IM = Map.Make (Int)
++(* A query is identified by the source port we picked for it and its DNS id *)
++module IM = Map.Make (struct
++  type t = int * int
++
++  let compare = compare
++end)
+ 
+ type t = {
+   protocol : Dns.proto;
+@@ -30,9 +35,11 @@ let clock = Mirage_mtime.elapsed_ns
+ 
+ let rec read t =
+   let _, _, answer = t.stack in
+-  Lwt_mvar.take answer >>= fun (_, data) ->
+-  (if String.length data > 2 then
+-     match IM.find_opt (String.get_uint16_be data 0) t.requests with
++  Lwt_mvar.take answer >>= fun (header, data) ->
++  (if String.length data > 2 && header.Udp_packet.src_port = snd t.nameserver
++   then
++     let key = (header.Udp_packet.dst_port, String.get_uint16_be data 0) in
++     match IM.find_opt key t.requests with
+      | Some cond -> Lwt_condition.broadcast cond data
+      | None -> ());
+   read t
+@@ -63,18 +70,21 @@ let send_recv (ctx : context) buf : (string, [> `Msg of string ]) result Lwt.t =
+   let src_port, evict =
+     My_nat.free_udp_port router.nat ~src:router.config.our_ip ~dst ~dst_port:53
+   in
+-  let id = String.get_uint16_be buf 0 in
+-  with_timeout ctx.timeout_ns
+-    (let cond = Lwt_condition.create () in
+-     ctx.requests <- IM.add id cond ctx.requests;
+-     send_udp ~src_port ~dst ~dst_port buf >|= Rresult.R.open_error_msg
+-     >>= function
+-     | Ok () -> Lwt_condition.wait cond >|= fun dns_response -> Ok dns_response
+-     | Error _ as e -> Lwt.return e)
+-  >|= fun result ->
+-  ctx.requests <- IM.remove id ctx.requests;
+-  evict ();
+-  result
++  let key = (src_port, String.get_uint16_be buf 0) in
++  Lwt.finalize
++    (fun () ->
++      with_timeout ctx.timeout_ns
++        (let cond = Lwt_condition.create () in
++         ctx.requests <- IM.add key cond ctx.requests;
++         send_udp ~src_port ~dst ~dst_port buf >|= Rresult.R.open_error_msg
++         >>= function
++         | Ok () ->
++             Lwt_condition.wait cond >|= fun dns_response -> Ok dns_response
++         | Error _ as e -> Lwt.return e))
++    (fun () ->
++      ctx.requests <- IM.remove key ctx.requests;
++      evict ();
++      Lwt.return_unit)
+ 
+ let close _ = Lwt.return_unit
+ let bind = Lwt.bind

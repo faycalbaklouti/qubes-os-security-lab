@@ -1,0 +1,79 @@
+From 208b56cace717cf89fe3d6b874a50dda5da2fcea Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 12:19:52 +0000
+Subject: [PATCH] Receive and send data larger than the ring
+
+libvchan_recv() and libvchan_send() asked the ring for the whole size
+at once. A size above the ring size can never be available, so the call
+blocked forever, or spun in the simple variant. Move the data in parts
+instead, as libxenvchan does. The simple variant has no write ring, so
+only its receive side needs it.
+---
+ vchan-simple/io.c | 12 +++++++++++-
+ vchan/io.c        | 21 +++++++++++++++++++--
+ 2 files changed, 30 insertions(+), 3 deletions(-)
+
+diff --git a/vchan-simple/io.c b/vchan-simple/io.c
+index bf77bf0..21f8a23 100644
+--- a/vchan-simple/io.c
++++ b/vchan-simple/io.c
+@@ -45,8 +45,18 @@ int libvchan_read(libvchan_t *ctrl, void *data, size_t size) {
+     return do_read(ctrl, data, 1, size);
+ }
+ 
++/*
++ * Like libxenvchan, move the data in parts when it is larger than the ring.
++ */
+ int libvchan_recv(libvchan_t *ctrl, void *data, size_t size) {
+-    return do_read(ctrl, data, size, size);
++    size_t done = 0;
++    while (done < size) {
++        int ret = do_read(ctrl, (char *)data + done, 1, size - done);
++        if (ret < 0)
++            return -1;
++        done += ret;
++    }
++    return size;
+ }
+ 
+ int libvchan_write(libvchan_t *ctrl, const void *data, size_t size) {
+diff --git a/vchan/io.c b/vchan/io.c
+index 25ec2fd..e7842ff 100644
+--- a/vchan/io.c
++++ b/vchan/io.c
+@@ -36,8 +36,18 @@ int libvchan_read(libvchan_t *ctrl, void *data, size_t size) {
+     return do_read(ctrl, data, 1, size);
+ }
+ 
++/*
++ * Like libxenvchan, move the data in parts when it is larger than the ring.
++ */
+ int libvchan_recv(libvchan_t *ctrl, void *data, size_t size) {
+-    return do_read(ctrl, data, size, size);
++    size_t done = 0;
++    while (done < size) {
++        int ret = do_read(ctrl, (char *)data + done, 1, size - done);
++        if (ret < 0)
++            return -1;
++        done += ret;
++    }
++    return size;
+ }
+ 
+ int libvchan_write(libvchan_t *ctrl, const void *data, size_t size) {
+@@ -45,7 +55,14 @@ int libvchan_write(libvchan_t *ctrl, const void *data, size_t size) {
+ }
+ 
+ int libvchan_send(libvchan_t *ctrl, const void *data, size_t size) {
+-    return do_write(ctrl, data, size, size);
++    size_t done = 0;
++    while (done < size) {
++        int ret = do_write(ctrl, (const char *)data + done, 1, size - done);
++        if (ret < 0)
++            return -1;
++        done += ret;
++    }
++    return size;
+ }
+ 
+ static int do_read(libvchan_t *ctrl, void *data, size_t min_size, size_t max_size) {

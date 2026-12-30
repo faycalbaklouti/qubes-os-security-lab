@@ -1,0 +1,43 @@
+From 159004055d1e5bd1afad9b7747b782a951510b97 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 12:23:29 +0000
+Subject: [PATCH] Check the remote domain on an empty entry
+
+libvchan_client_init_async_finish() drains the @releaseDomain watch
+before it reads the event-channel entry. An empty entry then counted
+as "wait more" without a check that the remote domain is alive. The
+watch event that announced its death was lost, and
+libvchan_client_init() waited until Xenstore removed the domain's
+directory. Treat an empty entry like a missing one.
+---
+ vchan/init.c | 10 +++++-----
+ 1 file changed, 5 insertions(+), 5 deletions(-)
+
+diff --git a/vchan/init.c b/vchan/init.c
+index 5f6c2e3..5f19b41 100644
+--- a/vchan/init.c
++++ b/vchan/init.c
+@@ -207,6 +207,11 @@ int libvchan_client_init_async_finish(libvchan_t *ctrl, bool blocking) {
+     }
+ 
+     tmp_str = xs_read(ctrl->xs, 0, ctrl->xs_path, &len);
++    if (tmp_str && !len) {
++        /* an empty entry is as good as none */
++        free(tmp_str);
++        tmp_str = NULL;
++    }
+     if (tmp_str)
+         free(tmp_str);
+     else {
+@@ -218,11 +223,6 @@ int libvchan_client_init_async_finish(libvchan_t *ctrl, bool blocking) {
+         return 1;
+     }
+ 
+-    if (!len) {
+-        /* empty entry, wait more */
+-        return 1;
+-    }
+-
+     /* when got here, wait is over, attempt to connect */
+     xs_close(ctrl->xs);
+     ctrl->xs = NULL;

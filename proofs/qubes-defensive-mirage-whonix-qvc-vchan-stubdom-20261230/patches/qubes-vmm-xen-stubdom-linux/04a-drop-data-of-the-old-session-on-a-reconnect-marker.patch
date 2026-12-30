@@ -1,0 +1,35 @@
+From e76f813cb7a634606ef62ade4f576329eb3f7c26 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 12:24:58 +0000
+Subject: [PATCH] Drop data of the old session on a reconnect marker
+
+On a reconnect marker vchan-socket-proxy starts a new client. It kept
+the bytes that the old UNIX socket had sent and the vchan had not
+taken yet, so the new peer received them. Clear them. Also accept the
+short option -r that the usage text lists.
+---
+ helpers/vchan-socket-proxy.c | 4 +++-
+ 1 file changed, 3 insertions(+), 1 deletion(-)
+
+diff --git a/helpers/vchan-socket-proxy.c b/helpers/vchan-socket-proxy.c
+index bb984f4..fee523c 100644
+--- a/helpers/vchan-socket-proxy.c
++++ b/helpers/vchan-socket-proxy.c
+@@ -393,6 +393,8 @@ int data_loop(struct vchan_proxy_state *state)
+                      * marker */
+                     memmove(outbuf, reconnect_found + 1, newsiz);
+                     outsiz = newsiz;
++                    /* and what the old socket sent is not for the new peer */
++                    insiz = 0;
+                     /* then handle it as the client had just disconnected */
+                     close(state->output_fd);
+                     state->output_fd = -1;
+@@ -437,7 +439,7 @@ int main(int argc, char **argv)
+     int opt;
+     int ret;
+ 
+-    while ((opt = getopt_long(argc, argv, "m:vs:", options, NULL)) != -1) {
++    while ((opt = getopt_long(argc, argv, "m:vs:r:", options, NULL)) != -1) {
+         switch (opt) {
+             case 'm':
+                 if (strcmp(optarg, "server") == 0)

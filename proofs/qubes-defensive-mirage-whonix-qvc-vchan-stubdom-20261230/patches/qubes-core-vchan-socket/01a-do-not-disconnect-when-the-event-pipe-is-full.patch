@@ -1,0 +1,95 @@
+From 0d5a1b8b4dd7ca7bb64a068f8f07a814de65986b Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 12:19:37 +0000
+Subject: [PATCH] Do not disconnect when the event pipe is full
+
+Every flush of the communication thread wrote one byte to the
+non-blocking socket_event_pipe, and a caller that only writes never
+reads it. After about 64 KiB of such wake-ups write() failed with
+EAGAIN. The thread then stopped and the vchan became disconnected. A
+full pipe already holds a wake-up, so ignore EAGAIN there and for the
+user event pipe.
+---
+ vchan/io.c               | 17 +++++++++++++----
+ vchan/libvchan_private.h |  1 +
+ vchan/socket.c           |  6 ++----
+ 3 files changed, 16 insertions(+), 8 deletions(-)
+
+diff --git a/vchan/io.c b/vchan/io.c
+index 01f1e17..25ec2fd 100644
+--- a/vchan/io.c
++++ b/vchan/io.c
+@@ -80,8 +80,7 @@ static int do_read(libvchan_t *ctrl, void *data, size_t min_size, size_t max_siz
+ 
+     pthread_mutex_unlock(&ctrl->mutex);
+ 
+-    uint8_t byte = 0;
+-    if (write(ctrl->user_event_pipe[1], &byte, 1) != 1) {
++    if (libvchan__notify_pipe(ctrl->user_event_pipe[1]) < 0) {
+         perror("write user pipe");
+         return -1;
+     }
+@@ -120,8 +119,7 @@ static int do_write(libvchan_t *ctrl, const void *data,
+ 
+     pthread_mutex_unlock(&ctrl->mutex);
+ 
+-    uint8_t byte = 0;
+-    if (write(ctrl->user_event_pipe[1], &byte, 1) != 1) {
++    if (libvchan__notify_pipe(ctrl->user_event_pipe[1]) < 0) {
+         perror("write user pipe");
+         return -1;
+     }
+@@ -144,6 +142,17 @@ int libvchan_wait(libvchan_t *ctrl) {
+     return 0;
+ }
+ 
++/*
++ * Wake up the thread at the other end of the pipe. A full pipe already holds
++ * a wake-up that was not read yet, so that is not an error.
++ */
++int libvchan__notify_pipe(int fd) {
++    uint8_t byte = 0;
++    if (write(fd, &byte, 1) != 1 && errno != EAGAIN && errno != EWOULDBLOCK)
++        return -1;
++    return 0;
++}
++
+ int libvchan__drain_pipe(int fd) {
+     const int BUF_SIZE = 16;
+ 
+diff --git a/vchan/libvchan_private.h b/vchan/libvchan_private.h
+index a46e292..5b9c055 100644
+--- a/vchan/libvchan_private.h
++++ b/vchan/libvchan_private.h
+@@ -65,6 +65,7 @@ struct libvchan {
+ void *libvchan__server(void *arg);
+ void *libvchan__client(void *arg);
+ int libvchan__drain_pipe(int fd);
++int libvchan__notify_pipe(int fd);
+ int libvchan__listen(const char *socket_path);
+ int libvchan__connect(const char *socket_path);
+ 
+diff --git a/vchan/socket.c b/vchan/socket.c
+index 65a4ebb..4b2eca8 100644
+--- a/vchan/socket.c
++++ b/vchan/socket.c
+@@ -254,8 +254,7 @@ static void comm_loop(libvchan_t *ctrl, int socket_fd) {
+         }
+ 
+         if (notify) {
+-            uint8_t byte = 0;
+-            if (write(ctrl->socket_event_pipe[1], &byte, 1) != 1) {
++            if (libvchan__notify_pipe(ctrl->socket_event_pipe[1]) < 0) {
+                 perror("write");
+                 pthread_mutex_unlock(&ctrl->mutex);
+                 return;
+@@ -274,8 +273,7 @@ static void comm_loop(libvchan_t *ctrl, int socket_fd) {
+ void change_state(libvchan_t *ctrl, int state) {
+     pthread_mutex_lock(&ctrl->mutex);
+     ctrl->state = state;
+-    uint8_t byte = 0;
+-    if (write(ctrl->socket_event_pipe[1], &byte, 1) != 1)
++    if (libvchan__notify_pipe(ctrl->socket_event_pipe[1]) < 0)
+         perror("write");
+     pthread_mutex_unlock(&ctrl->mutex);
+ }

@@ -1,0 +1,67 @@
+From df1028df077e05247d1f224c0947940d7715a5a8 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 12:12:51 +0000
+Subject: [PATCH] whonix-firewall-restarter: do not miss the first success
+
+The fifo redirection blocked the background shell until the main loop
+opened the fifo. So inotifywait only started watching after the
+initial check for /run/sdwdate/first_success. A file created in
+between was never reported, and the firewall stayed in
+timesync-fail-closed mode. A file renamed into place was ignored too.
+Run the initial check once inotifywait has set up its watches, and
+watch moved_to as well as create.
+---
+ .../whonix-firewall/firewall-restarter        | 26 ++++++++++++-------
+ 1 file changed, 16 insertions(+), 10 deletions(-)
+
+diff --git a/usr/libexec/whonix-firewall/firewall-restarter b/usr/libexec/whonix-firewall/firewall-restarter
+index 2868e4b..8718666 100755
+--- a/usr/libexec/whonix-firewall/firewall-restarter
++++ b/usr/libexec/whonix-firewall/firewall-restarter
+@@ -35,30 +35,36 @@ inotifywait_subshell_fifo="$(mktemp)"
+ safe-rm --force -- "${inotifywait_subshell_fifo}"
+ mkfifo "${inotifywait_subshell_fifo}"
+ 
++## inotifywait reports 'Watches established.' on stderr, which is sent to the
++## fifo too. A file that exists by then is not reported as an event, and one
++## created after that is, so checking only at that point misses nothing.
+ {
+-  inotifywait --quiet --recursive --monitor --event create --format "%w%f" "/run/sdwdate/" "/run/updatesproxycheck/" &
++  inotifywait --recursive --monitor --event create,moved_to --format "%w%f" "/run/sdwdate/" "/run/updatesproxycheck/" 2>&1 &
+   wait "$!"
+ 
+ } > "${inotifywait_subshell_fifo}" &
+ 
+ inotifywait_subshell_pid="$!"
+ 
+-if [ -f "/run/sdwdate/first_success" ] || [ -f "/run/updatesproxycheck/whonix-secure-proxy" ]; then
++restart_firewall() {
+   ## Intentionally only restart if whonix-firewall is currently active.
+   ## If the firewall is in a failed or inactive state, do not restart it here.
+   if systemctl --no-pager --no-block status whonix-firewall; then
+     systemctl --no-pager --no-block restart whonix-firewall || true
+   fi
+-fi
++}
+ 
+ while read -r file_name; do
+-  if [ "${file_name}" = "/run/sdwdate/first_success" ] || [ "${file_name}" = "/run/updatesproxycheck/whonix-secure-proxy" ]; then
+-    ## Intentionally only restart if whonix-firewall is currently active.
+-    ## If the firewall is in a failed or inactive state, do not restart it here.
+-    if systemctl --no-pager --no-block status whonix-firewall; then
+-      systemctl --no-pager --no-block restart whonix-firewall || true
+-    fi
+-  fi
++  case "${file_name}" in
++    "Watches established.")
++      if [ -f "/run/sdwdate/first_success" ] || [ -f "/run/updatesproxycheck/whonix-secure-proxy" ]; then
++        restart_firewall
++      fi
++      ;;
++    "/run/sdwdate/first_success" | "/run/updatesproxycheck/whonix-secure-proxy")
++      restart_firewall
++      ;;
++  esac
+ done < "${inotifywait_subshell_fifo}"
+ 
+ wait "${inotifywait_subshell_pid}"

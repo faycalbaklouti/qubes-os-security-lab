@@ -1,0 +1,90 @@
+From fc2cbcc8087edd17f585e1a9eec5577bcc731aa9 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 12:38:01 +0000
+Subject: [PATCH] tests: restore log, stopped disposable, pci_strictreset
+
+---
+ .../tests/backup/backupcompatibility.py       | 21 +++++++++++
+ qubesadmin/tests/backup/dispvm.py             | 37 +++++++++++++++++++
+ 2 files changed, 58 insertions(+)
+
+diff --git a/qubesadmin/tests/backup/backupcompatibility.py b/qubesadmin/tests/backup/backupcompatibility.py
+index e5438cb..b6c2668 100644
+--- a/qubesadmin/tests/backup/backupcompatibility.py
++++ b/qubesadmin/tests/backup/backupcompatibility.py
+@@ -771,6 +771,27 @@ class TC_00_QubesXML(qubesadmin.tests.QubesTestCase):
+             backup_app = qubesadmin.backup.core2.Core2Qubes(qubes_xml.name)
+         self.assertCorrectlyConverted(backup_app, parsed_qubes_xml_r2)
+ 
++    def test_001_qubes_xml_r2_pci_strictreset(self):
++        xml = (
++            '<QubesVmCollection default_template="1">'
++            '<QubesTemplateVm qid="1" name="tpl" template_qid="none" '
++            'dir_path="/var/lib/qubes/vm-templates/tpl"/>'
++            '<QubesAppVm qid="2" name="relaxed" template_qid="1" '
++            'pci_strictreset="False" pcidevs="[\'00:14.0\']"/>'
++            '<QubesAppVm qid="3" name="strict" template_qid="1" '
++            'pci_strictreset="True" pcidevs="[\'00:15.0\']"/>'
++            '</QubesVmCollection>')
++        with tempfile.NamedTemporaryFile() as qubes_xml:
++            qubes_xml.file.write(xml.encode())
++            qubes_xml.file.flush()
++            backup_app = qubesadmin.backup.core2.Core2Qubes(qubes_xml.name)
++        self.assertEqual(
++            backup_app.domains['relaxed'].devices['pci'],
++            {('dom0', '00_14.0'): {'no-strict-reset': True, 'required': True}})
++        self.assertEqual(
++            backup_app.domains['strict'].devices['pci'],
++            {('dom0', '00_15.0'): {'required': True}})
++
+     def test_010_qubes_xml_r4(self):
+         self.maxDiff = None
+         xml_path = importlib.resources.files("qubesadmin") / \
+diff --git a/qubesadmin/tests/backup/dispvm.py b/qubesadmin/tests/backup/dispvm.py
+index d1f7e83..c19e4d4 100644
+--- a/qubesadmin/tests/backup/dispvm.py
++++ b/qubesadmin/tests/backup/dispvm.py
+@@ -442,6 +442,43 @@ class TC_00_RestoreInDispVM(qubesadmin.tests.QubesTestCase):
+         ])
+         obj.transfer_pass_file.assert_not_called()
+ 
++    def run_restore(self, backup_log, kill_error=None):
++        self.app.expected_calls[('dom0', 'admin.vm.List', None, None)] = (
++            b'0\0dom0 class=AdminVM state=Running\n'
++            b'disp123 class=DispVM state=Halted\n'
++        )
++        args = unittest.mock.Mock(backup_location='/backup/path',
++            pass_file=None,
++            appvm=None)
++        obj = RestoreInDisposableVM(self.app, args)
++        for m in ['create_dispvm', 'clear_old_tags', 'register_backup_source',
++                  'prepare_inner_args', 'extract_log', 'finalize_tags',
++                  'invalidate_backup_access']:
++            setattr(obj, m, unittest.mock.Mock())
++        obj.extract_log.return_value = backup_log
++        obj.prepare_inner_args.return_value = ['args']
++        obj.terminal_app = ('terminal',)
++        obj.dispvm = unittest.mock.Mock()
++        obj.dispvm.name = 'disp123'
++        obj.dispvm.kill.side_effect = kill_error
++        obj.storage_access_proc = unittest.mock.Mock()
++        with tempfile.NamedTemporaryFile() as tmp:
++            with unittest.mock.patch('qubesadmin.backup.dispvm.LOCKFILE',
++                    tmp.name):
++                obj.run()
++
++    def test_104_empty_log(self):
++        with self.assertRaisesRegex(qubesadmin.exc.BackupRestoreError,
++                'did not reported exit code'):
++            self.run_restore(b'')
++
++    def test_105_remove_disposable_that_is_not_running(self):
++        self.app.expected_calls[('disp123', 'admin.vm.Remove', None, None)] = \
++            b'0\0'
++        self.run_restore(b'Some logs\nexit code: 0\n',
++            kill_error=qubesadmin.exc.QubesVMNotStartedError('not started'))
++        self.assertAllCalled()
++
+     def test_103_missing_package(self):
+         self.app.expected_calls[('dom0', 'admin.vm.List', None, None)] = (
+             b'0\0dom0 class=AdminVM state=Running\n'

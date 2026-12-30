@@ -1,0 +1,34 @@
+From 5ef8db9913fbd69af913f55e9391c59a22a7f73a Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 12:12:29 +0000
+Subject: [PATCH] whonix-workstation-firewall: ignore an empty Qubes DNS entry
+
+If /qubes-primary-dns or /qubes-secondary-dns exists but is empty,
+qubesdb-read succeeds and the generated rule reads "ip daddr  udp dport
+53", which nft rejects, so the whole firewall fails to load. Only add
+the DNS rules for a non-empty address.
+---
+ usr/bin/whonix-workstation-firewall | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/usr/bin/whonix-workstation-firewall b/usr/bin/whonix-workstation-firewall
+index f140ac3..27f68aa 100755
+--- a/usr/bin/whonix-workstation-firewall
++++ b/usr/bin/whonix-workstation-firewall
+@@ -157,14 +157,14 @@ qubes_dns() {
+   ## Using '2>/dev/null' because 'qubesdb-read' DNS would fail in Qubes R4
+   ## TemplateVMs, because these are non-networked by default.
+ 
+-  if qubes_primary_dns="$(qubesdb-read /qubes-primary-dns 2> /dev/null)"; then
++  if qubes_primary_dns="$(qubesdb-read /qubes-primary-dns 2> /dev/null)" && [ -n "${qubes_primary_dns}" ]; then
+     ${nftables_cmd} add rule inet filter output ip daddr "${qubes_primary_dns}" udp dport 53 counter accept
+     ## TODO: IPv6 test
+     ${nftables_cmd} add rule inet filter output ip6 daddr "::ffff:${qubes_primary_dns}" udp dport 53 counter accept
+     counter=$((counter + 1))
+   fi
+ 
+-  if qubes_secondary_dns="$(qubesdb-read /qubes-secondary-dns 2> /dev/null)"; then
++  if qubes_secondary_dns="$(qubesdb-read /qubes-secondary-dns 2> /dev/null)" && [ -n "${qubes_secondary_dns}" ]; then
+     ${nftables_cmd} add rule inet filter output ip daddr "${qubes_secondary_dns}" udp dport 53 counter accept
+     ## TODO: IPv6 test
+     ${nftables_cmd} add rule inet filter output ip6 daddr "::ffff:${qubes_secondary_dns}" udp dport 53 counter accept

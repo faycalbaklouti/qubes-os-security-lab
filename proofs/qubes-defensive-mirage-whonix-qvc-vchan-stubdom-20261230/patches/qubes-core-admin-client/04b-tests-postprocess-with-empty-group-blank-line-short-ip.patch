@@ -1,0 +1,59 @@
+From f6ccf33fa0544908eff95569911cb1a798b02411 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 12:38:01 +0000
+Subject: [PATCH] tests: postprocess with empty group, blank line, short IP
+
+---
+ .../tests/tools/qvm_template_postprocess.py   | 32 +++++++++++++++++++
+ 1 file changed, 32 insertions(+)
+
+diff --git a/qubesadmin/tests/tools/qvm_template_postprocess.py b/qubesadmin/tests/tools/qvm_template_postprocess.py
+index 2e9d22a..1baeb80 100644
+--- a/qubesadmin/tests/tools/qvm_template_postprocess.py
++++ b/qubesadmin/tests/tools/qvm_template_postprocess.py
+@@ -404,6 +404,23 @@ class TC_00_qvm_template_postprocess(qubesadmin.tests.QubesTestCase):
+         self.assertEqual(mock_proc.mock_calls, [])
+         self.assertAllCalled()
+ 
++    @mock.patch('grp.getgrnam')
++    @mock.patch('os.getuid')
++    def test_013_import_appmenus_empty_qubes_group(self, mock_getuid,
++                                                   mock_getgrnam):
++        self.app.expected_calls[('dom0', 'admin.vm.List', None, None)] = \
++            b'0\0test-vm class=TemplateVM state=Halted\n'
++
++        mock_getuid.return_value = 0
++        mock_getgrnam.return_value = mock.Mock(gr_mem=[])
++
++        vm = self.app.domains['test-vm']
++        with mock.patch('subprocess.check_call') as mock_proc:
++            qubesadmin.tools.qvm_template_postprocess.import_appmenus(
++                vm, self.source_dir.name, skip_generate=False)
++        self.assertEqual(mock_proc.mock_calls, [])
++        self.assertAllCalled()
++
+     def add_new_vm_side_effect(self, *_args, **_kwargs):
+         self.app.expected_calls[('dom0', 'admin.vm.List', None, None)] = \
+             b'0\0test-vm class=TemplateVM state=Halted\n'
+@@ -656,6 +673,21 @@ kernel=
+             args, template_conf, vm)
+         self.assertAllCalled()
+ 
++    def test_053_template_config_blank_line(self):
++        template_conf = os.path.join(self.source_dir.name, 'template.conf')
++        with open(template_conf, 'w', encoding="utf-8") as f_conf:
++            f_conf.write("gui=1\n\nqrexec=1\n")
++        self.assertEqual(
++            qubesadmin.tools.qvm_template_postprocess.parse_template_config(
++                template_conf),
++            {'gui': '1', 'qrexec': '1'})
++
++    def test_054_validate_ip(self):
++        validate_ip = qubesadmin.tools.qvm_template_postprocess.validate_ip
++        self.assertTrue(validate_ip('10.137.0.1'))
++        for ip in ('10', '10.137.0', '10.137.0.1.2', '10.137.0.256', 'a.b.c.d'):
++            self.assertFalse(validate_ip(ip), ip)
++
+     def test_051_template_config_invalid(self):
+         self.app.expected_calls[('dom0', 'admin.vm.List', None, None)] = \
+             b'0\0test-vm class=TemplateVM state=Halted\n'

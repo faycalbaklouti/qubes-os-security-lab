@@ -1,0 +1,59 @@
+From e7442749359b5f074729154b6457a3f46bf53980 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 12:37:44 +0000
+Subject: [PATCH] tests: qvm-template repolist with enablerepo
+
+---
+ qubesadmin/tests/tools/qvm_template.py | 32 ++++++++++++++++++++++++++
+ 1 file changed, 32 insertions(+)
+
+diff --git a/qubesadmin/tests/tools/qvm_template.py b/qubesadmin/tests/tools/qvm_template.py
+index 4b6c54e..8260399 100644
+--- a/qubesadmin/tests/tools/qvm_template.py
++++ b/qubesadmin/tests/tools/qvm_template.py
+@@ -30,6 +30,7 @@ import datetime
+ import io
+ import os
+ import subprocess
++import sys
+ import tempfile
+ from shutil import which
+ 
+@@ -6293,6 +6294,37 @@ qubes-template-fedora-32
+ ''' + repo_str + '\n')
+         self.assertAllCalled()
+ 
++    def test_301_repolist_enablerepo_disablerepo(self):
++        repos = {name: mock.Mock(id=name, enabled=on)
++                 for name, on in (('repo1', False), ('repo2', True))}
++        for name, repo in repos.items():
++            repo.name = name
++
++        def get_matching(pattern):
++            found = mock.MagicMock()
++            found.__iter__.side_effect = lambda: iter([repos[pattern]])
++            found.enable.side_effect = \
++                lambda: setattr(repos[pattern], 'enabled', True)
++            found.disable.side_effect = \
++                lambda: setattr(repos[pattern], 'enabled', False)
++            return found
++
++        fake_dnf = mock.MagicMock()
++        fake_dnf.Base.return_value.repos.get_matching.side_effect = get_matching
++        args = argparse.Namespace(
++            repo_files=[], releasever='4.3', all=True, enabled=False,
++            disabled=False,
++            repos=[('enablerepo', 'repo1'), ('disablerepo', 'repo2')])
++        with mock.patch.dict(sys.modules, {
++                'dnf': fake_dnf, 'dnf.conf': fake_dnf.conf,
++                'dnf.repo': fake_dnf.repo}), \
++                mock.patch('qubesadmin.tools.print_table') as mock_table:
++            qubesadmin.tools.qvm_template.repolist(args, self.app)
++        mock_table.assert_called_once_with([
++            ('repo1', 'repo1', 'enabled'),
++            ('repo2', 'repo2', 'disabled'),
++        ])
++
+     @mock.patch('qubesadmin.tools.qvm_template.repolist')
+     def test_300_repo_files_glob(self, mock_repolist):
+         with tempfile.TemporaryDirectory() as temp_dir:

@@ -1,0 +1,36 @@
+From 4306aa3d2c5fb766f73237ce11b098167f4a5fa6 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 12:35:41 +0000
+Subject: [PATCH] Parse template.conf and IP addresses strictly
+
+A blank line in template.conf made the whole file fail to parse, and
+validate_ip() accepted "10" and "10.137.0" because it only split into
+at most four parts. Skip lines without "=" and require four parts.
+---
+ qubesadmin/tools/qvm_template_postprocess.py | 6 ++++--
+ 1 file changed, 4 insertions(+), 2 deletions(-)
+
+diff --git a/qubesadmin/tools/qvm_template_postprocess.py b/qubesadmin/tools/qvm_template_postprocess.py
+index ab2d47e..6f2b9b8 100644
+--- a/qubesadmin/tools/qvm_template_postprocess.py
++++ b/qubesadmin/tools/qvm_template_postprocess.py
+@@ -218,7 +218,8 @@ def import_appmenus(vm, source_dir, skip_generate=True):
+ def parse_template_config(path):
+     '''Parse template.conf from template package. (KEY=VALUE format)'''
+     with open(path, 'r', encoding='ascii') as fd:
+-        return dict(line.rstrip('\n').split('=', 1) for line in fd)
++        return dict(line.rstrip('\n').split('=', 1)
++                    for line in fd if '=' in line)
+ 
+ async def call_postinstall_service(vm):
+     '''Call qubes.PostInstall service
+@@ -256,7 +257,8 @@ async def call_postinstall_service(vm):
+ def validate_ip(ip):
+     """Check if given string has a valid IP address syntax"""
+     try:
+-        return all(0 <= int(part) <= 255 for part in ip.split('.', 3))
++        parts = ip.split('.')
++        return len(parts) == 4 and all(0 <= int(part) <= 255 for part in parts)
+     except ValueError:
+         return False
+ 

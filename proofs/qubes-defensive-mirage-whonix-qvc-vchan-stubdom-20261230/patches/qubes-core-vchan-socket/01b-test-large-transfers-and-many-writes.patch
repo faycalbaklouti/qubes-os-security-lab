@@ -1,0 +1,115 @@
+From df4ee120cddd4e760fdea662cd4409f6746d8202 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 12:21:59 +0000
+Subject: [PATCH] Test large transfers and many writes
+
+Cover a write stream longer than the event pipe holds, recv() and
+send() of more than the ring size, and the descriptors that
+libvchan_close() releases when stdin is closed.
+---
+ tests/test_vchan.py | 66 ++++++++++++++++++++++++++++++++++++++++++++-
+ 1 file changed, 65 insertions(+), 1 deletion(-)
+
+diff --git a/tests/test_vchan.py b/tests/test_vchan.py
+index 16088f8..d1c1813 100644
+--- a/tests/test_vchan.py
++++ b/tests/test_vchan.py
+@@ -18,12 +18,15 @@
+ # with this program; if not, see <http://www.gnu.org/licenses/>.
+ 
+ 
++import os
++import tempfile
++import threading
+ import unittest
+ import socket
+ from concurrent.futures import ThreadPoolExecutor
+ import time
+ 
+-from .vchan import VchanServer, VchanClient, \
++from .vchan import VchanServer, VchanClient, VchanException, \
+     VCHAN_WAITING, VCHAN_DISCONNECTED, VCHAN_CONNECTED
+ 
+ # default buffer size for server and client
+@@ -94,6 +97,17 @@ class VchanServerTest(unittest.TestCase, VchanTestMixin):
+         self.assertEqual(server.read(len(SAMPLE)), SAMPLE)
+         self.assertEqual(server.data_ready(), 0)
+ 
++    def test_write_many_times_without_waiting(self):
++        server = self.start_server()
++        sock = self.connect(server)
++        sock.settimeout(10)
++        # each write is flushed alone, so each one wakes the reader of the
++        # event pipe; more than the pipe holds must not break the connection
++        for _ in range(70000):
++            server.write(b'x')
++            self.assertEqual(sock.recv(1), b'x')
++        self.assertEqual(server.state(), VCHAN_CONNECTED)
++
+     def test_buffer_space(self):
+         server = self.start_server()
+         self.assertEqual(server.buffer_space(), BUF_SIZE)
+@@ -139,6 +153,40 @@ class VchanBufferTest(unittest.TestCase, VchanTestMixin):
+             sock.send(SAMPLE)
+             self.assertEqual(future.result(), SAMPLE * 2)
+ 
++    def test_recv_more_than_the_buffer(self):
++        server = self.start_server()
++        sock = self.connect(server)
++        received = []
++
++        def recv():
++            try:
++                received.append(server.recv(BUF_SIZE + 1))
++            except VchanException:
++                pass
++
++        thread = threading.Thread(target=recv)
++        thread.start()
++        sock.sendall(BIG_SAMPLE[:BUF_SIZE + 1])
++        thread.join(10)
++        # a recv that is still stuck ends when the peer disconnects
++        sock.close()
++        thread.join()
++        self.assertEqual(received, [BIG_SAMPLE[:BUF_SIZE + 1]])
++
++    def test_send_more_than_the_buffer(self):
++        server = self.start_server()
++        sock = self.connect(server)
++        sock.settimeout(10)
++        thread = threading.Thread(
++            target=lambda: server.send(BIG_SAMPLE), daemon=True)
++        thread.start()
++        data = b''
++        while len(data) < len(BIG_SAMPLE):
++            data += sock.recv(len(BIG_SAMPLE) - len(data))
++        thread.join(10)
++        self.assertFalse(thread.is_alive())
++        self.assertEqual(data, BIG_SAMPLE)
++
+     def test_send_big(self):
+         server = self.start_server()
+         sock = self.connect(server)
+@@ -161,6 +209,22 @@ class SimpleVchanBufferTest(VchanBufferTest):
+     lib = 'vchan-simple/libvchan-socket-simple.so'
+ 
+ 
++class VchanCloseTest(unittest.TestCase, VchanTestMixin):
++    def test_close_releases_every_descriptor_when_fd_0_is_free(self):
++        saved = os.dup(0)
++        os.close(0)
++        try:
++            with tempfile.TemporaryDirectory() as socket_dir:
++                before = len(os.listdir('/proc/self/fd'))
++                server = VchanServer(self.lib, 1, 2, 43, socket_dir)
++                server.close()
++                after = len(os.listdir('/proc/self/fd'))
++        finally:
++            os.dup2(saved, 0)
++            os.close(saved)
++        self.assertEqual(after, before)
++
++
+ class VchanClientTest(unittest.TestCase, VchanTestMixin):
+     def test_client_connect_and_send(self):
+         server = self.start_server()

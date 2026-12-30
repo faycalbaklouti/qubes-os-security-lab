@@ -1,0 +1,42 @@
+From c901ec65476935f8d0a13664418e17afe0fbe379 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 12:35:41 +0000
+Subject: [PATCH] Edit notes when the temporary path has a space
+
+A shell runs the editor command line, and the path of the temporary
+file went into it as it is. A TMPDIR with a space made the editor open
+the wrong files. Quote the path. An editor that exits with an error
+now also ends in an error message instead of a traceback.
+---
+ qubesadmin/tools/qvm_notes.py | 7 ++++++-
+ 1 file changed, 6 insertions(+), 1 deletion(-)
+
+diff --git a/qubesadmin/tools/qvm_notes.py b/qubesadmin/tools/qvm_notes.py
+index 4d85c57..4d36aaa 100644
+--- a/qubesadmin/tools/qvm_notes.py
++++ b/qubesadmin/tools/qvm_notes.py
+@@ -24,6 +24,7 @@
+ 
+ import logging
+ import os
++import shlex
+ import subprocess
+ import sys
+ import tempfile
+@@ -152,11 +153,15 @@ def main(args=None, app=None):
+                     temp.write(qube.get_notes())
+                     temp.close()
+                     last_modified = os.path.getmtime(temp.name)
+-                    edit_cmd = "${VISUAL:-${EDITOR:-vi}} " + temp.name
++                    edit_cmd = "${VISUAL:-${EDITOR:-vi}} " + shlex.quote(
++                        temp.name)
+                     subprocess.run(edit_cmd, shell=True, check=True)
+                     if last_modified != os.path.getmtime(temp.name):
+                         with open(temp.name, encoding="utf-8") as notes_file:
+                             qube.set_notes(notes_file.read())
++            except subprocess.CalledProcessError as e:
++                logging.error("The editor failed, notes not changed: %s", e)
++                exit_code = 1
+             except qubesadmin.exc.QubesException as e:
+                 logging.error("Failed to edit qube notes: %s", str(e))
+                 exit_code = 1

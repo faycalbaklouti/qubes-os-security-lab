@@ -1,0 +1,29 @@
+From f5460c6ac517756904dbd1aa7bc5939b7ef04f65 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 12:24:58 +0000
+Subject: [PATCH] Do not wait in the proxy after the last data
+
+When the socket reached EOF, the loop that flushes the buffered data
+always called libxenvchan_wait(), also after vchan_wr() had written
+the last of it. If the other side sent no event, the proxy then waited
+forever. Wait only while data is left.
+---
+ helpers/vchan-socket-proxy.c | 5 ++++-
+ 1 file changed, 4 insertions(+), 1 deletion(-)
+
+diff --git a/helpers/vchan-socket-proxy.c b/helpers/vchan-socket-proxy.c
+index 3d428e6..bb984f4 100644
+--- a/helpers/vchan-socket-proxy.c
++++ b/helpers/vchan-socket-proxy.c
+@@ -352,7 +352,10 @@ int data_loop(struct vchan_proxy_state *state)
+                  * state->input_fd socket */
+                 while (insiz) {
+                     vchan_wr(state->ctrl);
+-                    libxenvchan_wait(state->ctrl);
++                    /* the vchan may have taken everything, then no event
++                     * is coming */
++                    if (insiz)
++                        libxenvchan_wait(state->ctrl);
+                 }
+                 close(state->input_fd);
+                 if (state->input_fd == state->output_fd)

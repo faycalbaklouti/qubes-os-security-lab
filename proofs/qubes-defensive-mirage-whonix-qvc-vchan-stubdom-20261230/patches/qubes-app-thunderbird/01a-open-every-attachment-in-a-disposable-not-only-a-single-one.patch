@@ -1,0 +1,44 @@
+From 4f5e58e00ca6e4c19f4ff33382cf4a56e7d7c626 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 12:16:36 +0000
+Subject: [PATCH] Open every attachment in a disposable, not only a single one
+
+qvm-open-in-dvm accepts one file, so "Open in DispVM" on a message
+with several attachments failed with exit status 2 and opened
+nothing. Start it once for each file and wait for all of them before
+the temporary directory is removed.
+---
+ native/qubes-attachment-host | 13 ++++++++++++-
+ 1 file changed, 12 insertions(+), 1 deletion(-)
+
+diff --git a/native/qubes-attachment-host b/native/qubes-attachment-host
+index e26e699..6f82ced 100755
+--- a/native/qubes-attachment-host
++++ b/native/qubes-attachment-host
+@@ -36,6 +36,9 @@ COMMANDS = {
+     "send-to-vm": ["/usr/lib/qubes/qvm-copy-to-vm.gnome"],
+ }
+ 
++# qvm-open-in-dvm takes a single file, so it is started once for each file
++ONE_FILE_PER_COMMAND = {"open-in-dvm"}
++
+ 
+ def read_message():
+     raw_length = sys.stdin.buffer.read(4)
+@@ -92,7 +95,15 @@ def main():
+         directory = tempfile.mkdtemp(prefix="qubes-attachment-")
+         try:
+             paths = write_files(directory, files)
+-            subprocess.run(command + paths, check=True)
++            if message["action"] in ONE_FILE_PER_COMMAND:
++                processes = [subprocess.Popen(command + [path]) for path in paths]
++                failed = [p for p in processes if p.wait() != 0]
++                if failed:
++                    raise subprocess.CalledProcessError(
++                        failed[0].returncode, failed[0].args
++                    )
++            else:
++                subprocess.run(command + paths, check=True)
+         finally:
+             shutil.rmtree(directory, ignore_errors=True)
+         write_message({"ok": True})
