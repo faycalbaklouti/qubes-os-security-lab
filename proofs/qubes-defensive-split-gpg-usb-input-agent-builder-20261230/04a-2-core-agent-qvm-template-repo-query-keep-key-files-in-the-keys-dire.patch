@@ -1,0 +1,43 @@
+From e50531e35aa9c0ba163dad3038d03f7653b48774 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 09:23:24 +0000
+Subject: [PATCH] qvm-template-repo-query: keep key files in the keys directory
+
+The script writes each key file of the wrapper to the name given in
+the wrapper. That name is expected to be below the temporary keys
+directory after the sed rewrite, but nothing checked it. A name with
+.. or another absolute path wrote a file elsewhere in the UpdateVM
+with the rights of the qrexec service. Refuse such a name.
+---
+ qubes-rpc/qvm-template-repo-query | 11 ++++++++++-
+ 1 file changed, 10 insertions(+), 1 deletion(-)
+
+diff --git a/qubes-rpc/qvm-template-repo-query b/qubes-rpc/qvm-template-repo-query
+index da99d1f..6b95cd1 100644
+--- a/qubes-rpc/qvm-template-repo-query
++++ b/qubes-rpc/qvm-template-repo-query
+@@ -28,6 +28,7 @@ cat > "$repodir/template.repo"
+ 
+ # extract keys from wrapper in repo file
+ mkdir "$repodir/keys"
++keys_dir="$(realpath "$repodir/keys")"
+ sed -i "s~/etc/qubes/repo-templates/keys/~$repodir/keys/~g" "$repodir/template.repo"
+ in_wrapper=false
+ line_is_filename=true
+@@ -36,7 +37,15 @@ while read -r line; do
+     [[ "$line" == "###!Q!END-QUBES-WRAPPER!Q!###" ]] && in_wrapper=false && continue
+     $in_wrapper || continue
+     if $line_is_filename; then
+-        filename="${line:1}"
++        filename="$(realpath -m -- "${line:1}")"
++        case "$filename" in
++            "$keys_dir"/*)
++                ;;
++            *)
++                echo "ERROR: key file outside of $keys_dir: ${line:1}" >&2
++                exit 1
++                ;;
++        esac
+         line_is_filename=false
+     else
+         mkdir -p "$(dirname "$filename")"

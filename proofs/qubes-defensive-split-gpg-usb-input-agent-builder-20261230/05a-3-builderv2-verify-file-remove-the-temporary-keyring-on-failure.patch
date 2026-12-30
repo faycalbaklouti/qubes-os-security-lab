@@ -1,0 +1,34 @@
+From 9e61ef3ebfb687a92bdd9356d6914686498725ca Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 09:26:39 +0000
+Subject: [PATCH] verify-file: remove the temporary keyring on failure
+
+The keyring directory was removed only after a successful check. Under
+set -e a failed sq, sqv or gpgv left it in the temporary directory, one
+for each file that did not verify. Remove it on exit instead.
+---
+ qubesbuilder/plugins/fetch/scripts/verify-file | 4 +---
+ 1 file changed, 1 insertion(+), 3 deletions(-)
+
+diff --git a/qubesbuilder/plugins/fetch/scripts/verify-file b/qubesbuilder/plugins/fetch/scripts/verify-file
+index 82cab3a..57e6a48 100755
+--- a/qubesbuilder/plugins/fetch/scripts/verify-file
++++ b/qubesbuilder/plugins/fetch/scripts/verify-file
+@@ -117,6 +117,7 @@ elif [ -n "${UNTRUSTED_SIGNATURE_FILE}" ] && [ -n "${PUBKEY_FILE}" ]; then
+     SIGNATURE_FILE_NAME="${UNTRUSTED_SIGNATURE_FILE_NAME#untrusted_}"
+ 
+     keyring_dir="$(mktemp -d)"
++    trap 'rm -rf "$keyring_dir"' EXIT
+ 
+     # Import pubkey
+     if sq toolbox keyring merge </dev/null 2>/dev/null; then
+@@ -142,9 +143,6 @@ elif [ -n "${UNTRUSTED_SIGNATURE_FILE}" ] && [ -n "${PUBKEY_FILE}" ]; then
+ 
+     # Remove 'untrusted_' prefix
+     mv "${UNTRUSTED_SIGNATURE_FILE}" "${OUTPUT_DIR}/${SIGNATURE_FILE_NAME}"
+-
+-    # Remove temporary keyring
+-    rm -rf "$keyring_dir"
+ else
+     exit 1
+ fi

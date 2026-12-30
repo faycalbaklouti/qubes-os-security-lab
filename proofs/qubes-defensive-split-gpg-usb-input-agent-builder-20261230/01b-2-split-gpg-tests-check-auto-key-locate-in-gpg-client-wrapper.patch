@@ -1,0 +1,79 @@
+From 8ec472edf91a7d16192f645ff68ae9ca307a27db Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 09:09:50 +0000
+Subject: [PATCH] tests: check auto-key-locate in gpg-client-wrapper
+
+Run the wrapper with a fake qubes-gpg-client. The auto-key-locate
+option with the value local,wkd is dropped in both of its forms, and
+another value in the joined form is refused.
+---
+ tests/unit/test_wrapper_options.py | 60 ++++++++++++++++++++++++++++++
+ 1 file changed, 60 insertions(+)
+ create mode 100644 tests/unit/test_wrapper_options.py
+
+diff --git a/tests/unit/test_wrapper_options.py b/tests/unit/test_wrapper_options.py
+new file mode 100644
+index 0000000..e88650d
+--- /dev/null
++++ b/tests/unit/test_wrapper_options.py
+@@ -0,0 +1,60 @@
++#!/usr/bin/python3
++#
++# Run gpg-client-wrapper with a fake qubes-gpg-client that prints its
++# arguments, no Qubes OS needed:
++#
++#     python3 -m unittest tests/unit/test_wrapper_options.py
++
++import os
++import shutil
++import subprocess
++import tempfile
++import unittest
++
++ROOT = os.path.dirname(
++    os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
++)
++
++FAKE_CLIENT = """#!/bin/sh
++printf 'client:'
++printf ' %s' "$@"
++printf '\\n'
++"""
++
++
++@unittest.skipUnless(shutil.which("bash"), "needs bash")
++class TC_WrapperOptions(unittest.TestCase):
++    def setUp(self):
++        tmpdir = tempfile.mkdtemp()
++        self.addCleanup(shutil.rmtree, tmpdir)
++        client = os.path.join(tmpdir, "qubes-gpg-client")
++        with open(client, "w") as f:
++            f.write(FAKE_CLIENT)
++        os.chmod(client, 0o755)
++        self.env = dict(os.environ, PATH=tmpdir + os.pathsep + os.environ["PATH"])
++
++    def run_wrapper(self, *args):
++        return subprocess.run(
++            ["bash", os.path.join(ROOT, "gpg-client-wrapper"), *args],
++            env=self.env, capture_output=True, text=True)
++
++    def test_000_auto_key_locate_separate_value(self):
++        p = self.run_wrapper("--auto-key-locate", "local,wkd", "--list-keys")
++        self.assertEqual(p.stdout, "client: --list-keys\n")
++
++    def test_001_auto_key_locate_joined_value(self):
++        p = self.run_wrapper("--auto-key-locate=local,wkd", "--list-keys")
++        self.assertEqual(p.stdout, "client: --list-keys\n")
++
++    def test_002_auto_key_locate_joined_other_value(self):
++        p = self.run_wrapper("--auto-key-locate=keyserver", "--list-keys")
++        self.assertEqual(p.stdout, "")
++        self.assertEqual(p.returncode, 1)
++        self.assertEqual(
++            p.stderr,
++            "Unsupported --auto-key-locate keyserver "
++            "(only local,wkd value is allowed)\n")
++
++
++if __name__ == "__main__":
++    unittest.main()

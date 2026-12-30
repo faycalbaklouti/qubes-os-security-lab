@@ -1,0 +1,42 @@
+From 395f2cf09e8955e6ebd8422bb0fb5afe715762b6 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 09:12:47 +0000
+Subject: [PATCH] usb-reset: report a device that is gone
+
+When the device was unplugged, usb-reset ended with a Python traceback
+(FileNotFoundError, or IndexError when uevent has no DEVNAME) in the
+output of qubes.USBDetach. Print a one-line error instead. The exit
+status stays 1.
+---
+ src/usb-reset | 18 ++++++++++++------
+ 1 file changed, 12 insertions(+), 6 deletions(-)
+
+diff --git a/src/usb-reset b/src/usb-reset
+index d62dc41..b344008 100755
+--- a/src/usb-reset
++++ b/src/usb-reset
+@@ -14,12 +14,18 @@ def main():
+         print("Usage: usb-reset sysfs-devpath", file=sys.stderr)
+         exit(2)
+     devpath = sys.argv[1]
+-    uevent = (Path(devpath) / "uevent").read_text()
+-    devname = [line.partition("=")[2]
+-               for line in uevent.splitlines()
+-               if line.startswith("DEVNAME=")][0]
+-    with (Path("/dev") / devname).open("w") as dev_f:
+-        fcntl.ioctl(dev_f, USBDEVFS_RESET, 0)
++    try:
++        uevent = (Path(devpath) / "uevent").read_text()
++        devname = [line.partition("=")[2]
++                   for line in uevent.splitlines()
++                   if line.startswith("DEVNAME=")]
++        if not devname:
++            sys.exit(f"usb-reset: no DEVNAME in the uevent of {devpath}")
++        with (Path("/dev") / devname[0]).open("w") as dev_f:
++            fcntl.ioctl(dev_f, USBDEVFS_RESET, 0)
++    except OSError as e:
++        # for example, the device was unplugged
++        sys.exit(f"usb-reset: {devpath}: {e}")
+ 
+ if __name__ == "__main__":
+     main()

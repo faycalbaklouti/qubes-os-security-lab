@@ -1,0 +1,28 @@
+From 272f5da042ad6c7ab12d2c6d8223003834e71cde Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 09:13:40 +0000
+Subject: [PATCH] input-proxy-receiver: check the device name allocation
+
+calloc() for the device name was used without a check. When it
+failed, the receiver crashed with a NULL pointer write instead of
+refusing the device. Report the error and return -1 as for the other
+failures in receive_and_validate_caps().
+---
+ src/input-proxy-receiver.c | 4 ++++
+ 1 file changed, 4 insertions(+)
+
+diff --git a/src/input-proxy-receiver.c b/src/input-proxy-receiver.c
+index 2f9c14c..5d12657 100644
+--- a/src/input-proxy-receiver.c
++++ b/src/input-proxy-receiver.c
+@@ -141,6 +141,10 @@ int receive_and_validate_caps(struct options *opt) {
+         unsigned i;
+ 
+         opt->name = calloc(1, sizeof(untrusted_caps_msg.name));
++        if (!opt->name) {
++            perror("calloc");
++            return -1;
++        }
+         for (i = 0; i < sizeof(untrusted_caps_msg.name); i++) {
+             if (untrusted_caps_msg.name[i] == 0)
+                 /* opt->name initially zero-ed, so no need to copy that \0 */

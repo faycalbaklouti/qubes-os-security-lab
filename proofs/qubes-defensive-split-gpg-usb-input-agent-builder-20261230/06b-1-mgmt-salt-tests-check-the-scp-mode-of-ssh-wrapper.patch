@@ -1,0 +1,98 @@
+From b0ca5efba228691a99bab6c2fdd229a7926aa419 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 09:34:02 +0000
+Subject: [PATCH] tests: check the scp mode of ssh-wrapper
+
+Send a file to a target path that holds shell syntax and check that it
+is written under that name, and check the error for an scp option.
+---
+ tests/test_ssh_wrapper.py | 80 +++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 80 insertions(+)
+ create mode 100644 tests/test_ssh_wrapper.py
+
+diff --git a/tests/test_ssh_wrapper.py b/tests/test_ssh_wrapper.py
+new file mode 100644
+index 0000000..d99abda
+--- /dev/null
++++ b/tests/test_ssh_wrapper.py
+@@ -0,0 +1,80 @@
++#!/usr/bin/env python3
++# The Qubes OS Project, https://www.qubes-os.org/
++#
++# This program is free software; you can redistribute it and/or
++# modify it under the terms of the GNU General Public License
++# as published by the Free Software Foundation; either version 2
++# of the License, or (at your option) any later version.
++#
++# This program is distributed in the hope that it will be useful,
++# but WITHOUT ANY WARRANTY; without even the implied warranty of
++# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++# GNU General Public License for more details.
++#
++# You should have received a copy of the GNU General Public License
++# along with this program; if not, write to the Free Software
++# Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
++"""Run the scp mode of ssh-wrapper with a stub for qrexec-client-vm."""
++
++import importlib.machinery
++import importlib.util
++import os
++import shutil
++import subprocess
++import tempfile
++import unittest
++from unittest import mock
++
++WRAPPER_PATH = os.path.join(os.path.dirname(__file__), '..', 'ssh-wrapper')
++
++# keep what the wrapper sends to the service instead of running it
++QREXEC_CLIENT_VM = '''#!/bin/sh
++cat > "$TEST_DIR/stdin"
++'''
++
++
++@unittest.skipUnless(
++    os.path.exists(WRAPPER_PATH), 'ssh-wrapper not found')
++class TC_SshWrapperScp(unittest.TestCase):
++    def setUp(self):
++        self.tmpdir = tempfile.mkdtemp()
++        self.addCleanup(shutil.rmtree, self.tmpdir)
++        self.stub = os.path.join(self.tmpdir, 'qrexec-client-vm')
++        with open(self.stub, 'w') as f:
++            f.write(QREXEC_CLIENT_VM)
++        os.chmod(self.stub, 0o755)
++        loader = importlib.machinery.SourceFileLoader(
++            'ssh_wrapper', WRAPPER_PATH)
++        spec = importlib.util.spec_from_loader('ssh_wrapper', loader)
++        self.wrapper = importlib.util.module_from_spec(spec)
++        loader.exec_module(self.wrapper)
++        self.source = os.path.join(self.tmpdir, 'source')
++        with open(self.source, 'w') as f:
++            f.write('content\n')
++
++    def scp(self, *args):
++        env = dict(os.environ, TEST_DIR=self.tmpdir,
++                   PATH=self.tmpdir + ':' + os.environ['PATH'])
++        with mock.patch.dict(os.environ, env):
++            return self.wrapper.scp(list(args))
++
++    def test_000_target_path_is_one_word(self):
++        target = os.path.join(self.tmpdir, 'out')
++        os.mkdir(target)
++        name = 'x"; touch pwned; echo "y'
++        self.assertEqual(self.scp(self.source, 'vm:' + name), 0)
++        with open(os.path.join(self.tmpdir, 'stdin'), 'rb') as f:
++            command, _, content = f.read().partition(b'\n')
++        subprocess.run(['sh', '-c', command.decode()], input=content,
++                       cwd=target, check=True)
++        self.assertEqual(os.listdir(target), [name])
++        with open(os.path.join(target, name)) as f:
++            self.assertEqual(f.read(), 'content\n')
++
++    def test_001_unsupported_option(self):
++        with self.assertRaisesRegex(ValueError, 'unsupported scp arguments'):
++            self.scp('-P', '22', self.source, 'vm:/tmp/target')
++
++
++if __name__ == '__main__':
++    unittest.main()

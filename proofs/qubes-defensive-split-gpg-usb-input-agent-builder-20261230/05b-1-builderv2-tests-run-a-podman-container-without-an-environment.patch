@@ -1,0 +1,40 @@
+From f38c4a5fc3bde98d755c854be465bea9bc11ce33 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 09:35:22 +0000
+Subject: [PATCH] tests: run a podman container without an environment
+
+Call ContainerExecutor.run() for podman with a mocked client and no
+environment argument.
+---
+ tests/test_executors.py | 11 +++++++++++
+ 1 file changed, 11 insertions(+)
+
+diff --git a/tests/test_executors.py b/tests/test_executors.py
+index 9e500dc..3e2fddf 100644
+--- a/tests/test_executors.py
++++ b/tests/test_executors.py
+@@ -2,6 +2,7 @@ import os
+ import subprocess
+ import tempfile
+ from pathlib import Path
++from unittest import mock
+ 
+ import pytest
+ 
+@@ -299,6 +300,16 @@ def test_container_unknown_image():
+     assert str(e.value) == msg
+ 
+ 
++def test_container_podman_run_without_environment():
++    executor = ContainerExecutor("podman", "fedora:latest")
++    with mock.patch.object(executor, "_client") as client, mock.patch.object(
++        executor, "execute", return_value=0
++    ):
++        executor.run(["true"])
++    create = client.return_value.containers.create
++    assert create.call_args.kwargs["environment"] is None
++
++
+ def test_container_clean_on_error():
+     executor = ContainerExecutor(
+         "docker", "fedora:latest", user="root", group="root"

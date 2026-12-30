@@ -1,0 +1,182 @@
+From 1c57e6959df02a649b760c3bf2b7cbfdc8da17af Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 09:24:00 +0000
+Subject: [PATCH] tests: check qvm-template-repo-query with stubs
+
+Run the script with stubs for dnf, curl and dd. Three cases: a
+repository file that lists two keys, key file names that point outside
+of the keys directory, and a download that breaks once in a locale that
+is not English.
+---
+ qubesagent/test_qvm_template_repo_query.py | 149 +++++++++++++++++++++
+ rpm_spec/core-agent.spec.in                |   1 +
+ 2 files changed, 150 insertions(+)
+ create mode 100644 qubesagent/test_qvm_template_repo_query.py
+
+diff --git a/qubesagent/test_qvm_template_repo_query.py b/qubesagent/test_qvm_template_repo_query.py
+new file mode 100644
+index 0000000..bd7fee5
+--- /dev/null
++++ b/qubesagent/test_qvm_template_repo_query.py
+@@ -0,0 +1,149 @@
++#!/usr/bin/env python3
++# The Qubes OS Project, https://www.qubes-os.org/
++#
++# This program is free software; you can redistribute it and/or
++# modify it under the terms of the GNU General Public License
++# as published by the Free Software Foundation; either version 2
++# of the License, or (at your option) any later version.
++#
++# This program is distributed in the hope that it will be useful,
++# but WITHOUT ANY WARRANTY; without even the implied warranty of
++# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++# GNU General Public License for more details.
++#
++# You should have received a copy of the GNU General Public License
++# along with this program; if not, write to the Free Software
++# Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
++"""Run qubes-rpc/qvm-template-repo-query with stubs for dnf, curl and dd."""
++
++import base64
++import os
++import shutil
++import subprocess
++import tempfile
++import unittest
++
++SCRIPT_PATH = os.path.join(
++    os.path.dirname(__file__), '../qubes-rpc/qvm-template-repo-query')
++
++KEYS = '/etc/qubes/repo-templates/keys'
++
++DNF = '''#!/bin/sh
++echo "dnf5 $*" >> "$TEST_DIR/calls"
++for arg in "$@"; do
++    case "$arg" in
++        --setopt=reposdir=*) repodir="${arg#--setopt=reposdir=}" ;;
++    esac
++done
++if [ -n "$repodir" ]; then
++    cp "$repodir/template.repo" "$TEST_DIR/template.repo"
++    ls "$repodir/keys" > "$TEST_DIR/keys"
++fi
++case "$*" in
++    "download --help") echo "--allmirrors" ;;
++    download*) printf '%s' "http://mirror.invalid/template.rpm" ;;
++esac
++'''
++
++# the first transfer breaks after 100 bytes, the second one completes
++CURL = '''#!/bin/sh
++echo "curl $*" >> "$TEST_DIR/calls"
++echo x >> "$TEST_DIR/curl-runs"
++if [ "$(wc -l < "$TEST_DIR/curl-runs")" -eq 1 ]; then
++    head -c 100 /dev/zero
++    exit 22
++fi
++head -c 50 /dev/zero
++'''
++
++# GNU dd prints its summary line in the language of the locale
++DD = '''#!/bin/sh
++bytes="$(wc -c)"
++if [ "$LC_ALL" = C ]; then
++    echo "$bytes bytes copied, 0.1 s, 1 kB/s" >&2
++else
++    echo "$bytes octets copies, 0,1 s, 1 ko/s" >&2
++fi
++'''
++
++
++@unittest.skipUnless(
++    os.path.exists(SCRIPT_PATH), 'qubes-rpc/qvm-template-repo-query not found')
++class TC_QvmTemplateRepoQuery(unittest.TestCase):
++    def setUp(self):
++        self.tmpdir = tempfile.mkdtemp()
++        self.addCleanup(shutil.rmtree, self.tmpdir)
++        os.mkdir(os.path.join(self.tmpdir, 'bin'))
++        os.mkdir(os.path.join(self.tmpdir, 'tmp'))
++        for name, content in (('dnf5', DNF), ('curl', CURL), ('dd', DD)):
++            self.write('bin/' + name, content, 0o755)
++        with open(SCRIPT_PATH) as f:
++            self.write('qvm-template-repo-query', f.read().replace(
++                '"/tmp/qvm-template-', '"' + self.tmpdir + '/qvm-template-'))
++
++    def write(self, name, content, mode=0o644):
++        path = os.path.join(self.tmpdir, name)
++        with open(path, 'w') as f:
++            f.write(content)
++        os.chmod(path, mode)
++
++    def read(self, name):
++        with open(os.path.join(self.tmpdir, name)) as f:
++            return f.read()
++
++    def run_script(self, action, repo, **env):
++        env = dict(
++            os.environ,
++            TEST_DIR=self.tmpdir,
++            TMPDIR=os.path.join(self.tmpdir, 'tmp'),
++            PATH=os.path.join(self.tmpdir, 'bin') + ':' + os.environ['PATH'],
++            **env)
++        return subprocess.run(
++            ['bash', os.path.join(self.tmpdir, 'qvm-template-repo-query'),
++             action],
++            input='qubes-template-test\n---\n' + repo,
++            env=env, capture_output=True, text=True)
++
++    @staticmethod
++    def wrapper(*entries):
++        lines = ['###!Q!BEGIN-QUBES-WRAPPER!Q!###']
++        for name, content in entries:
++            lines.append('#' + name)
++            lines.append('#' + base64.b64encode(content).decode())
++        lines.append('###!Q!END-QUBES-WRAPPER!Q!###')
++        return '\n'.join(lines) + '\n'
++
++    def test_000_all_gpgkey_paths_rewritten(self):
++        repo = (
++            '[test]\n'
++            'gpgkey = file://{0}/key-a file://{0}/key-b\n'.format(KEYS) +
++            self.wrapper((KEYS + '/key-a', b'a'), (KEYS + '/key-b', b'b')))
++        proc = self.run_script('query', repo)
++        self.assertEqual(proc.returncode, 0, proc.stderr)
++        self.assertNotIn(KEYS, self.read('template.repo'))
++        self.assertEqual(self.read('keys'), 'key-a\nkey-b\n')
++
++    def test_001_key_outside_of_keys_directory(self):
++        outside = os.path.join(self.tmpdir, 'outside')
++        for name in (outside, KEYS + '/../escaped', KEYS + '/../keys-other/a'):
++            with self.subTest(name=name):
++                proc = self.run_script(
++                    'query', self.wrapper((name, b'key')))
++                self.assertEqual(proc.returncode, 1, proc.stderr)
++                self.assertIn('ERROR: key file outside of', proc.stderr)
++                self.assertFalse(os.path.exists(outside))
++                self.assertFalse(os.path.exists(
++                    os.path.join(self.tmpdir, 'calls')))
++
++    def test_002_download_resumed_in_any_locale(self):
++        proc = self.run_script('download', '', LC_ALL='fr_FR.UTF-8')
++        self.assertEqual(proc.returncode, 0, proc.stderr)
++        curl_calls = [call for call in self.read('calls').splitlines()
++                      if call.startswith('curl ')]
++        self.assertEqual(len(curl_calls), 2)
++        self.assertIn('--continue-at 0 ', curl_calls[0])
++        self.assertIn('--continue-at 100 ', curl_calls[1])
++
++
++if __name__ == '__main__':
++    unittest.main()
+diff --git a/rpm_spec/core-agent.spec.in b/rpm_spec/core-agent.spec.in
+index 1da12f4..6e70703 100644
+--- a/rpm_spec/core-agent.spec.in
++++ b/rpm_spec/core-agent.spec.in
+@@ -1097,6 +1097,7 @@ rm -f %{name}-%{version}
+ %{python3_sitelib}/qubesagent/__init__.py*
+ %{python3_sitelib}/qubesagent/firewall.py*
+ %{python3_sitelib}/qubesagent/test_firewall.py*
++%{python3_sitelib}/qubesagent/test_qvm_template_repo_query.py*
+ %{python3_sitelib}/qubesagent/vmexec.py*
+ %{python3_sitelib}/qubesagent/test_vmexec.py*
+ %{python3_sitelib}/qubesagent/xdg.py*

@@ -1,0 +1,66 @@
+From e78d589c9919c9993a110580759bc88340c21cb7 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 09:09:50 +0000
+Subject: [PATCH] gpg-server: read the whole command header
+
+gpg-server read the 1028-byte command header with a single read().
+When the header arrives in more than one piece, which a pipe or a
+vchan connection may do, the server stopped with "Invalid header size"
+and the request failed. process_in() in multiplex.c already reads its
+frame headers in a loop.
+
+Read until the header is complete, retry on EINTR, and keep rejecting
+a header that ends early.
+---
+ src/gpg-server.c | 25 +++++++++++++++++++------
+ 1 file changed, 19 insertions(+), 6 deletions(-)
+
+diff --git a/src/gpg-server.c b/src/gpg-server.c
+index 74fe117..6aed88b 100644
+--- a/src/gpg-server.c
++++ b/src/gpg-server.c
+@@ -1,5 +1,6 @@
+ #include <stdlib.h>
+ #include <stdio.h>
++#include <errno.h>
+ #include <unistd.h>
+ #include <signal.h>
+ #include <sys/stat.h>
+@@ -16,6 +17,7 @@ int main(int argc, char *argv[])
+ {
+     struct command_hdr untrusted_hdr;
+     int len;
++    size_t total_read_len;
+     int i;
+     int remote_argc, parsed_argc;
+     // use static both to reduce stack space and ensure NULL-termination
+@@ -35,12 +37,23 @@ int main(int argc, char *argv[])
+         exit(1);
+     }
+ 
+-    len = read(0, &untrusted_hdr, sizeof(untrusted_hdr));
+-    if (len < 0) {
+-        perror("read header");
+-        exit(1);
+-    } else if (len != sizeof(untrusted_hdr)) {
+-        fprintf(stderr, "ERROR: Invalid header size: %d\n", len);
++    // the header can arrive in more than one chunk
++    total_read_len = 0;
++    while (total_read_len < sizeof(untrusted_hdr)) {
++        len = read(0, (char *)&untrusted_hdr + total_read_len,
++                   sizeof(untrusted_hdr) - total_read_len);
++        if (len < 0) {
++            if (errno == EINTR)
++                continue;
++            perror("read header");
++            exit(1);
++        }
++        if (len == 0)
++            break;
++        total_read_len += len;
++    }
++    if (total_read_len != sizeof(untrusted_hdr)) {
++        fprintf(stderr, "ERROR: Invalid header size: %zu\n", total_read_len);
+         exit(1);
+     }
+     if (untrusted_hdr.len >= COMMAND_MAX_LEN) {

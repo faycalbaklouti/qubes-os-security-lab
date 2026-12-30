@@ -1,0 +1,118 @@
+From 087127274b3613ed4ff9fa559939c57e81d1dc4e Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 09:24:00 +0000
+Subject: [PATCH] tests: check bind-dirs with a symlink to a missing directory
+
+Run bind-dirs.sh on a scratch tree where the first entry is a symlink
+into a directory that does not exist. The second entry has to be
+bound.
+---
+ qubesagent/test_bind_dirs.py | 86 ++++++++++++++++++++++++++++++++++++
+ rpm_spec/core-agent.spec.in  |  1 +
+ 2 files changed, 87 insertions(+)
+ create mode 100644 qubesagent/test_bind_dirs.py
+
+diff --git a/qubesagent/test_bind_dirs.py b/qubesagent/test_bind_dirs.py
+new file mode 100644
+index 0000000..f9195ad
+--- /dev/null
++++ b/qubesagent/test_bind_dirs.py
+@@ -0,0 +1,86 @@
++#!/usr/bin/env python3
++# The Qubes OS Project, https://www.qubes-os.org/
++#
++# This program is free software; you can redistribute it and/or
++# modify it under the terms of the GNU General Public License
++# as published by the Free Software Foundation; either version 2
++# of the License, or (at your option) any later version.
++#
++# This program is distributed in the hope that it will be useful,
++# but WITHOUT ANY WARRANTY; without even the implied warranty of
++# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++# GNU General Public License for more details.
++#
++# You should have received a copy of the GNU General Public License
++# along with this program; if not, write to the Free Software
++# Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
++"""Run vm-systemd/bind-dirs.sh on a scratch tree with stubs for mount."""
++
++import os
++import shutil
++import subprocess
++import tempfile
++import unittest
++
++SCRIPT_PATH = os.path.join(
++    os.path.dirname(__file__), '../vm-systemd/bind-dirs.sh')
++
++FUNCTIONS = '''
++is_fully_persistent() { return 1; }
++is_custom_persist_enabled() { return 1; }
++'''
++
++STUB = '#!/bin/sh\necho "${0##*/} $*" >> "$TEST_CALLS"\n'
++
++
++@unittest.skipUnless(
++    os.path.exists(SCRIPT_PATH), 'vm-systemd/bind-dirs.sh not found')
++class TC_BindDirs(unittest.TestCase):
++    def setUp(self):
++        self.tmpdir = tempfile.mkdtemp()
++        self.addCleanup(shutil.rmtree, self.tmpdir)
++        for name in ('mount', 'umount'):
++            self.write('bin/' + name, STUB, 0o755)
++        self.write('functions', FUNCTIONS)
++        with open(SCRIPT_PATH) as f:
++            script = f.read()
++        for old, new in (
++                ('/usr/lib/qubes/init/functions', 'functions'),
++                ('/usr/lib/qubes-bind-dirs.d', 'conf.d'),
++                ('/etc/qubes-bind-dirs.d', 'etc.d'),
++                ('/rw/config/qubes-bind-dirs.d', 'rw.d'),
++                ('/var/run/', 'run/')):
++            script = script.replace(old, os.path.join(self.tmpdir, new))
++        self.write('bind-dirs.sh', script)
++
++    def write(self, name, content, mode=0o644):
++        path = os.path.join(self.tmpdir, name)
++        os.makedirs(os.path.dirname(path), exist_ok=True)
++        with open(path, 'w') as f:
++            f.write(content)
++        os.chmod(path, mode)
++
++    def test_000_symlink_to_missing_directory(self):
++        data = os.path.join(self.tmpdir, 'data')
++        os.makedirs(data)
++        os.symlink(os.path.join(self.tmpdir, 'missing', 'dir'),
++                   os.path.join(self.tmpdir, 'link'))
++        self.write('conf.d/test.conf', 'rw_dest_dir={}/rw\nbinds+=({} {})\n'
++                   .format(self.tmpdir, os.path.join(self.tmpdir, 'link'),
++                           data))
++        calls = os.path.join(self.tmpdir, 'calls')
++        env = dict(os.environ, TEST_CALLS=calls, PATH=os.path.join(
++            self.tmpdir, 'bin') + ':' + os.environ['PATH'])
++        proc = subprocess.run(
++            ['bash', '-e', os.path.join(self.tmpdir, 'bind-dirs.sh')],
++            env=env, capture_output=True, text=True)
++        self.assertEqual(proc.returncode, 0, proc.stderr)
++        with open(calls) as f:
++            self.assertIn(
++                'mount --bind -o x-gvfs-hide {}/rw{} {}'.format(
++                    self.tmpdir, data, data),
++                f.read().splitlines())
++
++
++if __name__ == '__main__':
++    unittest.main()
+diff --git a/rpm_spec/core-agent.spec.in b/rpm_spec/core-agent.spec.in
+index 6e70703..d90c410 100644
+--- a/rpm_spec/core-agent.spec.in
++++ b/rpm_spec/core-agent.spec.in
+@@ -1097,6 +1097,7 @@ rm -f %{name}-%{version}
+ %{python3_sitelib}/qubesagent/__init__.py*
+ %{python3_sitelib}/qubesagent/firewall.py*
+ %{python3_sitelib}/qubesagent/test_firewall.py*
++%{python3_sitelib}/qubesagent/test_bind_dirs.py*
+ %{python3_sitelib}/qubesagent/test_qvm_template_repo_query.py*
+ %{python3_sitelib}/qubesagent/vmexec.py*
+ %{python3_sitelib}/qubesagent/test_vmexec.py*

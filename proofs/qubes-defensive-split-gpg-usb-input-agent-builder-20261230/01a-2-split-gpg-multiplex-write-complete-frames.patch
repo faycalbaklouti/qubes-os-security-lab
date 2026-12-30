@@ -1,0 +1,83 @@
+From 459cb2736152b1c00acc8cd37fde9130e0e7f930 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 09:09:50 +0000
+Subject: [PATCH] multiplex: write complete frames
+
+process_out() sent each frame header and its data with a plain write()
+and only checked for an error. A short write, for example one cut off
+by a signal (the SIGCHLD and SIGPIPE handlers have no SA_RESTART),
+dropped the rest of the frame. The other side then read the following
+bytes as a frame header and the output was garbled.
+
+Write everything with a loop that retries on EINTR.
+---
+ src/multiplex.c | 28 ++++++++++++++++++++++++----
+ 1 file changed, 24 insertions(+), 4 deletions(-)
+
+diff --git a/src/multiplex.c b/src/multiplex.c
+index f36b708..28fbf5a 100644
+--- a/src/multiplex.c
++++ b/src/multiplex.c
+@@ -56,6 +56,26 @@ static void sigchld_handler(int arg __attribute__((__unused__)))
+ 
+ static void sigpipe_handler(int arg __attribute__((__unused__))) {}
+ 
++/* write() can transfer less than requested, for example when a signal
++ * arrives, and a partial frame desynchronizes the stream */
++static int write_all(int fd, const void *buf, size_t len)
++{
++    const char *p = buf;
++    ssize_t written;
++
++    while (len > 0) {
++        written = write(fd, p, len);
++        if (written < 0) {
++            if (errno == EINTR)
++                continue;
++            return -1;
++        }
++        p += written;
++        len -= written;
++    }
++    return 0;
++}
++
+ void setup_sigchld(void)
+ {
+     struct sigaction sa;
+@@ -199,7 +219,7 @@ static _Noreturn void *process_out(struct thread_args *args) {
+                     if (child_status >= 0) {
+                         hdr.fd_num = -(child_status + 1);
+                         hdr.len = 0;
+-                        if (write(fd_output, &hdr, sizeof(hdr)) < 0) {
++                        if (write_all(fd_output, &hdr, sizeof(hdr)) < 0) {
+                             perror("write");
+                             exit(EXIT_FAILURE);
+                         }
+@@ -224,7 +244,7 @@ static _Noreturn void *process_out(struct thread_args *args) {
+                 hdr.fd_num = i;
+                 hdr.len = read_len;
+                 // can block, but not a problem
+-                if (write(fd_output, &hdr, sizeof(hdr)) < 0) {
++                if (write_all(fd_output, &hdr, sizeof(hdr)) < 0) {
+                     perror("write");
+                     exit(EXIT_FAILURE);
+                 }
+@@ -238,7 +258,7 @@ static _Noreturn void *process_out(struct thread_args *args) {
+                     {
+                         hdr.fd_num = -(child_status + 1);
+                         hdr.len = 0;
+-                        if (write (fd_output, &hdr, sizeof(hdr)) < 0) {
++                        if (write_all(fd_output, &hdr, sizeof(hdr)) < 0) {
+                             perror("write");
+                             exit(EXIT_FAILURE);
+                         }
+@@ -246,7 +266,7 @@ static _Noreturn void *process_out(struct thread_args *args) {
+                     }
+                 } else {
+                     // can block, but not a problem
+-                    if (write(fd_output, buf, read_len) < 0) {
++                    if (write_all(fd_output, buf, read_len) < 0) {
+                         perror("write");
+                         exit(EXIT_FAILURE);
+                     }

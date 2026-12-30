@@ -1,0 +1,146 @@
+From dcc3eb82fdcdc7349cb67aa222f2d90d81804431 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 09:13:40 +0000
+Subject: [PATCH] tests: check receiver and qubes-input-trigger errors
+
+Make calloc() fail for the device name of the receiver, and run the
+trigger with an event and no action. Neither needs /dev/uinput.
+---
+ qubesinputproxy/test_receiver.py | 128 +++++++++++++++++++++++++++++++
+ 1 file changed, 128 insertions(+)
+ create mode 100644 qubesinputproxy/test_receiver.py
+
+diff --git a/qubesinputproxy/test_receiver.py b/qubesinputproxy/test_receiver.py
+new file mode 100644
+index 0000000..8ba87ed
+--- /dev/null
++++ b/qubesinputproxy/test_receiver.py
+@@ -0,0 +1,128 @@
++#!/usr/bin/python3
++#
++# Tests for input-proxy-receiver and qubes-input-trigger that need no Qubes OS
++# and no /dev/uinput:
++#
++#     python3 -m unittest qubesinputproxy.test_receiver
++
++import os
++import shutil
++import struct
++import subprocess
++import sys
++import tempfile
++import unittest
++
++ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
++
++FAIL_CALLOC_C = r"""
++#include <errno.h>
++#include <stdlib.h>
++
++void *__libc_calloc(size_t, size_t);
++
++void *calloc(size_t nmemb, size_t size)
++{
++    const char *fail_size = getenv("FAIL_CALLOC_SIZE");
++    if (fail_size && nmemb * size == (size_t)atoi(fail_size)) {
++        errno = ENOMEM;
++        return NULL;
++    }
++    return __libc_calloc(nmemb, size);
++}
++"""
++
++# number of bits in each capability array of struct input_proxy_device_caps
++# (the *_CNT constants of linux/input-event-codes.h)
++CAPS_BITS = (0x20, 0x20, 0x300, 0x10, 0x40, 0x08, 0x10, 0x08, 0x80, 0x11)
++NAME_SIZE = 128
++
++
++@unittest.skipUnless(
++    shutil.which("cc") and shutil.which("make"), "needs cc and make"
++)
++@unittest.skipUnless(
++    os.path.exists(os.path.join(ROOT, "src", "input-proxy-receiver.c")),
++    "needs the source tree",
++)
++class TC_00_Receiver(unittest.TestCase):
++    @classmethod
++    def setUpClass(cls):
++        cls.tmpdir = tempfile.mkdtemp()
++        shutil.copytree(
++            os.path.join(ROOT, "src"), os.path.join(cls.tmpdir, "src")
++        )
++        subprocess.run(
++            [
++                "make",
++                "-C",
++                os.path.join(cls.tmpdir, "src"),
++                "input-proxy-receiver",
++            ],
++            check=True,
++            capture_output=True,
++        )
++        cls.receiver = os.path.join(
++            cls.tmpdir, "src", "input-proxy-receiver"
++        )
++        source = os.path.join(cls.tmpdir, "fail_calloc.c")
++        with open(source, "w") as f:
++            f.write(FAIL_CALLOC_C)
++        cls.fail_calloc = os.path.join(cls.tmpdir, "fail_calloc.so")
++        subprocess.run(
++            ["cc", "-shared", "-fPIC", "-o", cls.fail_calloc, source],
++            check=True,
++            capture_output=True,
++        )
++
++    @classmethod
++    def tearDownClass(cls):
++        shutil.rmtree(cls.tmpdir)
++
++    def test_000_device_name_allocation_fails(self):
++        word = struct.calcsize("L")
++        caps_size = sum(-(-bits // (8 * word)) * word for bits in CAPS_BITS)
++        message = (
++            struct.pack("<II", 1, caps_size + NAME_SIZE)
++            + bytes(caps_size)
++            + b"name".ljust(NAME_SIZE, b"\0")
++        )
++        env = dict(
++            os.environ,
++            LD_PRELOAD=self.fail_calloc,
++            FAIL_CALLOC_SIZE=str(NAME_SIZE),
++        )
++        p = subprocess.run(
++            [self.receiver, "--mouse"],
++            input=message,
++            capture_output=True,
++            env=env,
++        )
++        self.assertEqual(p.returncode, 1)
++        self.assertEqual(p.stderr, b"calloc: Cannot allocate memory\n")
++
++
++@unittest.skipUnless(
++    os.path.exists(os.path.join(ROOT, "qubes-rpc", "qubes-input-trigger")),
++    "needs the source tree",
++)
++class TC_01_Trigger(unittest.TestCase):
++    def test_000_event_without_action(self):
++        p = subprocess.run(
++            [
++                sys.executable,
++                os.path.join(ROOT, "qubes-rpc", "qubes-input-trigger"),
++                "--event",
++                "event0",
++            ],
++            capture_output=True,
++            text=True,
++        )
++        self.assertEqual(p.returncode, 1)
++        self.assertEqual(
++            p.stdout, "Please provide action to perform: add/remove\n"
++        )
++
++
++if __name__ == "__main__":
++    unittest.main()

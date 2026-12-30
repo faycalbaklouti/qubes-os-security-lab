@@ -1,0 +1,146 @@
+From a66b895f23047747b9d7fd9c76d7b71db7120005 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 09:09:50 +0000
+Subject: [PATCH] tests: read and write short chunks in gpg-server
+
+Run gpg-server with a fake gpg and a preloaded library that limits
+read() on stdin and write() on stdout to a few bytes per call. The
+server has to accept a command header that arrives in pieces and has
+to send complete frames.
+---
+ tests/unit/test_gpg_server_io.py | 126 +++++++++++++++++++++++++++++++
+ 1 file changed, 126 insertions(+)
+ create mode 100644 tests/unit/test_gpg_server_io.py
+
+diff --git a/tests/unit/test_gpg_server_io.py b/tests/unit/test_gpg_server_io.py
+new file mode 100644
+index 0000000..7c9a596
+--- /dev/null
++++ b/tests/unit/test_gpg_server_io.py
+@@ -0,0 +1,126 @@
++#!/usr/bin/python3
++#
++# Run gpg-server on pipes with a fake gpg, no Qubes OS needed:
++#
++#     python3 -m unittest tests/unit/test_gpg_server_io.py
++#
++# A preloaded library makes read() on stdin or write() on stdout transfer only
++# a few bytes per call, as a vchan or a pipe can do.
++
++import os
++import shutil
++import struct
++import subprocess
++import tempfile
++import unittest
++
++ROOT = os.path.dirname(
++    os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
++)
++
++SHORTIO_C = r"""
++#define _GNU_SOURCE
++#include <dlfcn.h>
++#include <stdlib.h>
++#include <unistd.h>
++
++static size_t limit(const char *name, size_t n)
++{
++    const char *value = getenv(name);
++    if (value && n > (size_t)atoi(value))
++        return atoi(value);
++    return n;
++}
++
++ssize_t read(int fd, void *buf, size_t n)
++{
++    static ssize_t (*real)(int, void *, size_t);
++    if (!real)
++        real = dlsym(RTLD_NEXT, "read");
++    return real(fd, buf, fd == 0 ? limit("SHORTIO_READ_MAX", n) : n);
++}
++
++ssize_t write(int fd, const void *buf, size_t n)
++{
++    static ssize_t (*real)(int, const void *, size_t);
++    if (!real)
++        real = dlsym(RTLD_NEXT, "write");
++    return real(fd, buf, fd == 1 ? limit("SHORTIO_WRITE_MAX", n) : n);
++}
++"""
++
++FAKE_GPG = """#!/bin/sh
++printf 'out:%s\\n' "$*"
++exit 3
++"""
++
++
++@unittest.skipUnless(shutil.which("cc") and shutil.which("make"),
++                     "needs cc and make")
++class TC_GpgServerIO(unittest.TestCase):
++    @classmethod
++    def setUpClass(cls):
++        cls.tmpdir = tempfile.mkdtemp()
++        shutil.copytree(os.path.join(ROOT, "src"),
++                        os.path.join(cls.tmpdir, "src"))
++        subprocess.run(["make", "-C", os.path.join(cls.tmpdir, "src"),
++                        "gpg-server"], check=True, capture_output=True)
++        cls.server = os.path.join(cls.tmpdir, "src", "gpg-server")
++        with open(os.path.join(cls.tmpdir, "shortio.c"), "w") as f:
++            f.write(SHORTIO_C)
++        cls.shortio = os.path.join(cls.tmpdir, "shortio.so")
++        subprocess.run(["cc", "-shared", "-fPIC", "-o", cls.shortio,
++                        os.path.join(cls.tmpdir, "shortio.c"), "-ldl"],
++                       check=True, capture_output=True)
++        cls.gpg = os.path.join(cls.tmpdir, "gpg")
++        with open(cls.gpg, "w") as f:
++            f.write(FAKE_GPG)
++        os.chmod(cls.gpg, 0o755)
++
++    @classmethod
++    def tearDownClass(cls):
++        shutil.rmtree(cls.tmpdir)
++
++    def run_server(self, **limits):
++        """Send --list-keys, return the frames as (fd_num, data) pairs"""
++        command = b"\0--list-keys"
++        header = struct.pack("<I", len(command)) + command.ljust(1024, b"\0")
++        env = dict(os.environ, LD_PRELOAD=self.shortio, **limits)
++        server = subprocess.Popen([self.server, self.gpg, "remote"],
++                                  stdin=subprocess.PIPE,
++                                  stdout=subprocess.PIPE, env=env)
++        self.addCleanup(server.kill)
++        server.stdin.write(header)
++        server.stdin.flush()
++        frames = []
++        # the server exits on EOF of its input, so keep it open until the
++        # frame with the exit status of gpg has arrived
++        while True:
++            raw = server.stdout.read(8)
++            self.assertEqual(len(raw), 8, "output ends inside a frame header")
++            fd_num, length = struct.unpack("<iI", raw)
++            data = server.stdout.read(length)
++            self.assertEqual(len(data), length, "output ends inside a frame")
++            frames.append((fd_num, data))
++            if fd_num < 0:
++                break
++        server.stdin.close()
++        self.assertEqual(server.wait(), 0)
++        server.stdout.close()
++        return frames
++
++    def check_frames(self, frames):
++        self.assertEqual(frames[-1], (-4, b""), "exit status 3 of gpg")
++        data = b"".join(data for fd_num, data in frames if fd_num == 0)
++        self.assertTrue(data.startswith(b"out:--no-tty "), data)
++        self.assertTrue(data.endswith(b" --list-keys\n"), data)
++
++    def test_000_header_in_chunks(self):
++        self.check_frames(self.run_server(SHORTIO_READ_MAX="7"))
++
++    def test_001_output_in_chunks(self):
++        self.check_frames(self.run_server(SHORTIO_WRITE_MAX="3"))
++
++
++if __name__ == "__main__":
++    unittest.main()

@@ -1,0 +1,94 @@
+From 946abdbf335e8bcdfd955495d569b2bf7b180845 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 09:35:22 +0000
+Subject: [PATCH] tests: check verify-file with several public key files
+
+Run verify-file with stubs for sq, sqv and gpgv. A missing second key
+file has to be reported, and a failed verification must not leave the
+temporary keyring behind.
+---
+ tests/test_scripts.py | 69 +++++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 69 insertions(+)
+
+diff --git a/tests/test_scripts.py b/tests/test_scripts.py
+index 020c10c..d14660e 100644
+--- a/tests/test_scripts.py
++++ b/tests/test_scripts.py
+@@ -1,4 +1,5 @@
+ import importlib
++import os
+ import random
+ import shutil
+ import string
+@@ -718,3 +719,71 @@ def test_repository_shallow_clone(temp_directory):
+         == "true"
+     )
+     assert (temp_directory / "version").exists()
++
++
++#
++# verify-file
++#
++
++VERIFY_FILE = PROJECT_PATH / "qubesbuilder/plugins/fetch/scripts/verify-file"
++
++# sq creates the files it is asked for with --output, sqv and gpgv fail as for
++# a bad signature
++VERIFY_STUB = """#!/bin/sh
++case "${0##*/}" in
++    sqv) [ "$1" = --version ] && echo "sqv 1.2.0" && exit 0; exit 1 ;;
++    gpgv) exit 1 ;;
++esac
++while [ "$#" -gt 0 ]; do
++    [ "$1" = --output ] && : > "$2"
++    shift
++done
++exit 0
++"""
++
++
++def run_verify_file(temp_directory, pubkeys):
++    bindir = temp_directory / "bin"
++    tmpdir = temp_directory / "tmp"
++    bindir.mkdir()
++    tmpdir.mkdir()
++    for name in ("sq", "sqv", "gpgv"):
++        (bindir / name).write_text(VERIFY_STUB)
++        (bindir / name).chmod(0o755)
++    for name in ("file", "file.sig", "key.asc"):
++        (temp_directory / name).write_text(name)
++    args = [
++        "bash",
++        str(VERIFY_FILE),
++        "--untrusted-file",
++        str(temp_directory / "file"),
++        "--untrusted-signature-file",
++        str(temp_directory / "file.sig"),
++    ]
++    for pubkey in pubkeys:
++        args += ["--pubkey-file", str(temp_directory / pubkey)]
++    env = dict(
++        os.environ,
++        PATH=f"{bindir}:{os.environ['PATH']}",
++        TMPDIR=str(tmpdir),
++    )
++    result = subprocess.run(args, capture_output=True, text=True, env=env)
++    return result, list(tmpdir.iterdir())
++
++
++def test_verify_file_checks_every_pubkey_file(temp_directory):
++    result, leftovers = run_verify_file(
++        temp_directory, ["key.asc", "missing.asc"]
++    )
++    assert result.returncode == 1
++    assert (
++        f"ERROR: Cannot find '{temp_directory}/missing.asc' pubkey"
++        in result.stdout
++    )
++    assert leftovers == []
++
++
++def test_verify_file_removes_keyring_on_failure(temp_directory):
++    result, leftovers = run_verify_file(temp_directory, ["key.asc"])
++    assert result.returncode != 0
++    assert leftovers == []

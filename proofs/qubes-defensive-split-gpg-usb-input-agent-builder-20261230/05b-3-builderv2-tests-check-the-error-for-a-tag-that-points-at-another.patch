@@ -1,0 +1,62 @@
+From c32a7401d7aec536c11febf316c4ef11adcbc633 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 09:35:22 +0000
+Subject: [PATCH] tests: check the error for a tag that points at another tag
+
+Use a local repository with a tag of a tag, which git lists for the
+commit but which does not point at it, and check that the error names
+the object the tag points to.
+---
+ tests/test_scripts.py | 42 ++++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 42 insertions(+)
+
+diff --git a/tests/test_scripts.py b/tests/test_scripts.py
+index d14660e..7a60999 100644
+--- a/tests/test_scripts.py
++++ b/tests/test_scripts.py
+@@ -787,3 +787,45 @@ def test_verify_file_removes_keyring_on_failure(temp_directory):
+     result, leftovers = run_verify_file(temp_directory, ["key.asc"])
+     assert result.returncode != 0
+     assert leftovers == []
++
++
++#
++# get_and_verify_source, tag that does not point at the commit
++#
++
++
++def test_repository_tag_of_a_tag(temp_directory):
++    repo = temp_directory / "origin"
++    component = temp_directory / "component"
++    env = dict(
++        os.environ,
++        GIT_AUTHOR_NAME="a",
++        GIT_AUTHOR_EMAIL="a@localhost",
++        GIT_COMMITTER_NAME="a",
++        GIT_COMMITTER_EMAIL="a@localhost",
++    )
++
++    def git(*args):
++        return subprocess.run(
++            ["git", *args],
++            cwd=repo,
++            env=env,
++            check=True,
++            capture_output=True,
++            text=True,
++        ).stdout.strip()
++
++    repo.mkdir()
++    git("init", "-q", "-b", "main")
++    git("commit", "-q", "--allow-empty", "-m", "commit")
++    git("tag", "-a", "-m", "tag", "t1", "HEAD")
++    git("-c", "advice.nestedTag=false", "tag", "-a", "-m", "tag", "t2", "t1")
++    inner_tag = git("rev-parse", "t1")
++
++    args = create_dummy_args(
++        component_repository=str(repo), component_directory=component
++    )
++    with pytest.raises(ValueError) as e:
++        get_and_verify_source(args)
++    (msg,) = e.value.args
++    assert f"found {inner_tag}, expected" in msg

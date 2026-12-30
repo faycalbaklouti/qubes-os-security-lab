@@ -1,0 +1,138 @@
+From cc5a577ac21c18beb6bd4152fd52cda116c22d86 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 09:12:47 +0000
+Subject: [PATCH] tests: check usb-export and usb-reset with a fake sysfs
+
+Look up a device by bus and device number among entries that lack an
+attribute or cannot be read, and reset a device that is not there.
+---
+ qubesusbproxy/test_scripts.py | 120 ++++++++++++++++++++++++++++++++++
+ 1 file changed, 120 insertions(+)
+ create mode 100644 qubesusbproxy/test_scripts.py
+
+diff --git a/qubesusbproxy/test_scripts.py b/qubesusbproxy/test_scripts.py
+new file mode 100644
+index 0000000..3a6d385
+--- /dev/null
++++ b/qubesusbproxy/test_scripts.py
+@@ -0,0 +1,120 @@
++#!/usr/bin/python3
++#
++# Tests for the scripts that run in the USB qube, with a fake sysfs tree:
++#
++#     python3 -m unittest qubesusbproxy.test_scripts
++
++import os
++import shutil
++import subprocess
++import sys
++import tempfile
++import unittest
++
++SRC = os.path.join(
++    os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src"
++)
++
++
++@unittest.skipUnless(
++    os.path.exists(os.path.join(SRC, "usb-export")), "needs the source tree"
++)
++class TC_00_UsbExport(unittest.TestCase):
++    def setUp(self):
++        self.sysfs = tempfile.mkdtemp()
++        self.addCleanup(shutil.rmtree, self.sysfs)
++
++    def add_device(self, name, busnum=None, devnum=None):
++        path = os.path.join(self.sysfs, name)
++        os.mkdir(path)
++        for attr, value in (("busnum", busnum), ("devnum", devnum)):
++            if value is not None:
++                with open(os.path.join(path, attr), "w") as f:
++                    f.write(value)
++
++    def find_by_bus_dev(self, busnum, devnum):
++        script = (
++            "set -euo pipefail\n"
++            'SYS_USB_DEVICES="$1"\n'
++            'eval "$(sed -n \'/^find_by_bus_dev/,/^}/p\' "$2")"\n'
++            'find_by_bus_dev "$3" "$4"\n'
++            'echo "found $devpath"\n'
++        )
++        return subprocess.run(
++            [
++                "bash",
++                "-c",
++                script,
++                "bash",
++                self.sysfs,
++                os.path.join(SRC, "usb-export"),
++                str(busnum),
++                str(devnum),
++            ],
++            capture_output=True,
++            text=True,
++        )
++
++    def test_000_match(self):
++        self.add_device("1-1", "1\n", "2\n")
++        self.add_device("1-1:1.0")
++        self.add_device("3-3", "3\n", "4\n")
++        p = self.find_by_bus_dev(3, 4)
++        self.assertEqual(p.stderr, "")
++        self.assertEqual(p.stdout, "found {}/3-3\n".format(self.sysfs))
++
++    def test_001_skip_device_with_only_one_attribute(self):
++        self.add_device("2-2", "2\n")
++        self.add_device("3-3", "3\n", "4\n")
++        p = self.find_by_bus_dev(3, 4)
++        self.assertEqual(p.stderr, "")
++        self.assertEqual(p.stdout, "found {}/3-3\n".format(self.sysfs))
++
++    def test_002_skip_device_that_cannot_be_read(self):
++        self.add_device("2-2", "2\n")
++        os.mkdir(os.path.join(self.sysfs, "2-2", "devnum"))
++        self.add_device("3-3", "3\n", "4\n")
++        p = self.find_by_bus_dev(3, 4)
++        self.assertEqual(p.stdout, "found {}/3-3\n".format(self.sysfs))
++
++    def test_003_no_match(self):
++        self.add_device("1-1", "1\n", "2\n")
++        p = self.find_by_bus_dev(3, 4)
++        self.assertEqual(p.returncode, 1)
++        self.assertEqual(p.stderr, "No matching device found (3, 4)\n")
++
++
++@unittest.skipUnless(
++    os.path.exists(os.path.join(SRC, "usb-reset")), "needs the source tree"
++)
++class TC_01_UsbReset(unittest.TestCase):
++    def setUp(self):
++        self.sysfs = tempfile.mkdtemp()
++        self.addCleanup(shutil.rmtree, self.sysfs)
++
++    def usb_reset(self, devpath):
++        return subprocess.run(
++            [sys.executable, os.path.join(SRC, "usb-reset"), devpath],
++            capture_output=True,
++            text=True,
++        )
++
++    def test_000_device_unplugged(self):
++        p = self.usb_reset(os.path.join(self.sysfs, "1-1"))
++        self.assertEqual(p.returncode, 1)
++        self.assertTrue(p.stderr.startswith("usb-reset: "), p.stderr)
++        self.assertNotIn("Traceback", p.stderr)
++
++    def test_001_no_devname(self):
++        with open(os.path.join(self.sysfs, "uevent"), "w") as f:
++            f.write("DEVTYPE=usb_device\n")
++        p = self.usb_reset(self.sysfs)
++        self.assertEqual(p.returncode, 1)
++        self.assertEqual(
++            p.stderr,
++            "usb-reset: no DEVNAME in the uevent of {}\n".format(self.sysfs),
++        )
++
++
++if __name__ == "__main__":
++    unittest.main()

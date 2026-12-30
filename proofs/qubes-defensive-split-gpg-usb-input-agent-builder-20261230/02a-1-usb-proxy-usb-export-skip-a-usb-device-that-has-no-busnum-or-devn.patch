@@ -1,0 +1,44 @@
+From 38aea861aa4aca03e258dd265549b6df9d268944 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 09:12:47 +0000
+Subject: [PATCH] usb-export: skip a USB device that has no busnum or devnum
+
+find_by_bus_dev() meant to skip sysfs entries that are not whole USB
+devices, such as interfaces, but used && where it needed ||. An entry
+with only one of the two attributes went on to the read, which fails
+under set -e and ended the script.
+
+Quote $devpath as well. A device can also disappear between the check
+and the read, so skip it then. The error message printed the unset $bus
+and $dev, so print the bus and device numbers it was given.
+---
+ src/usb-export | 9 +++++----
+ 1 file changed, 5 insertions(+), 4 deletions(-)
+
+diff --git a/src/usb-export b/src/usb-export
+index ad2ab2b..99e9db8 100755
+--- a/src/usb-export
++++ b/src/usb-export
+@@ -23,17 +23,18 @@ find_by_bus_dev () {
+     local devnum="$2"
+     local tmp_busnum tmp_devnum
+     for devpath in "$SYS_USB_DEVICES"/*; do
+-        if [ ! -e "$devpath/busnum" ] && [ ! -e $devpath/devnum ]; then
++        if [ ! -e "$devpath/busnum" ] || [ ! -e "$devpath/devnum" ]; then
+             # skip individual interfaces etc
+             continue
+         fi
+-        read -r tmp_busnum < "$devpath/busnum"
+-        read -r tmp_devnum < "$devpath/devnum"
++        # the device may be unplugged while looking at it
++        read -r tmp_busnum < "$devpath/busnum" || continue
++        read -r tmp_devnum < "$devpath/devnum" || continue
+         if [ "$busnum" -eq "$tmp_busnum" ] && [ "$devnum" -eq "$tmp_devnum" ]; then
+             return
+         fi
+     done
+-    echo "No matching device found ($bus, $dev)" >&2
++    echo "No matching device found ($busnum, $devnum)" >&2
+     exit 1
+ }
+ 
