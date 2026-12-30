@@ -60,6 +60,8 @@ For a boolean GLib call with a `GError **` output, start with `GError *error = N
 
 Pytest’s `--basetemp` controls `tmp_path`, not application calls to `tempfile.mkdtemp()`. In the 2026-12-30 `qubes-core-admin-linux` review, the expected failure on unpatched `QubeConnection.transfer_agent()` left archive directories in the caller’s temp directory even though `verify.sh` exited zero. Set `TMPDIR` to a private directory the harness cleans up for that pytest subprocess only. A global override can make unrelated Unix socket paths too long. Run the harness with a fresh caller `TMPDIR` and check that it’s empty afterward.
 
+If a test mounts over `/tmp`, keep fixtures it still needs outside that tree. Check that symlink targets resolve inside the test namespace after mounting, before running either build. In the 2026-12-30 `security-misc` review, the mount hid a target created under `/tmp` when the harness used its default temporary directory. The unpatched check passed unexpectedly and `verify.sh` rejected the run. Test both the default and a custom `VERIFY_TMP` outside `/tmp`.
+
 ## qubes-vhost-frontend socket fixtures
 
 Run the mock backend test with a long `TMPDIR` and check cleanup after a failed assertion. The 2026-12-30 review found that joining a PID-based socket name to `std::env::temp_dir()` could exceed the Unix socket path limit. Use a short, private temporary directory independent of `TMPDIR`. Keep its cleanup guard alive through the test so unwinding removes the socket too.
