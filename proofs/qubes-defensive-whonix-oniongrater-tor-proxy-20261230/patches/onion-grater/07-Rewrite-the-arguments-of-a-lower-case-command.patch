@@ -1,0 +1,46 @@
+From 4228b68ffcf175a2a4990a5a3cd13e77030d030a Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 19:50:28 +0000
+Subject: [PATCH] Rewrite the arguments of a lower-case command
+
+The control language ignores the case of a command, and onion-grater
+upper-cases it to find the rule. The rewriter then looked for the upper
+case command in the line of the client and raised NoRewriteMatch. So
+"add_onion NEW:ED25519-V3 Port=80,9999" ended the session with a
+traceback and never reached the rewrite rule of 40_bisq.yml.
+
+Build the prefix from the command as the client sent it.
+---
+ usr/lib/onion-grater | 7 +++++--
+ 1 file changed, 5 insertions(+), 2 deletions(-)
+
+diff --git a/usr/lib/onion-grater b/usr/lib/onion-grater
+index 9f0432b760ef..4d68505d0242 100755
+--- a/usr/lib/onion-grater
++++ b/usr/lib/onion-grater
+@@ -639,6 +639,7 @@ class FilteredControlPortProxySession:
+             cmd_arg_sep = match.group("cmd_arg_sep")
+             arg_str = match.group("arg_str")
+             args = arg_str.split()
++            sent_cmd = cmd
+             cmd = cmd.upper()
+ 
+             if cmd == "PROTOCOLINFO":
+@@ -708,13 +709,15 @@ class FilteredControlPortProxySession:
+                     if "replacement" in rule:
+ 
+                         def _args_rewriter(
+-                            line, cmd=cmd, rule=rule, cmd_arg_sep=cmd_arg_sep
++                            line, cmd=sent_cmd, rule=rule, cmd_arg_sep=cmd_arg_sep
+                         ):
+                             # We also want to match the command in `line`
+                             # and add it back to the replacement string.
+                             # We make sure to keep the exact white spaces
+                             # separating the command and arguments, to not
+-                            # rewrite the line unnecessarily.
++                            # rewrite the line unnecessarily. The command is
++                            # as the client sent it, since the control
++                            # language ignores its case.
+                             prefix = cmd + cmd_arg_sep
+                             replacer = {
+                                 "pattern": prefix + rule["pattern"],

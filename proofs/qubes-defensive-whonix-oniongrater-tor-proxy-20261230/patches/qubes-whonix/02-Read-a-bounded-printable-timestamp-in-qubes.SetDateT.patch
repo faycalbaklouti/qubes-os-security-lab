@@ -1,0 +1,31 @@
+From 632666d1103203e4f9ab47f3096109b9507c3034 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 20:06:46 +0000
+Subject: [PATCH] Read a bounded printable timestamp in qubes.SetDateTime
+
+The service read one line of any length from dom0 into a variable and
+wrote it to /run/qubes-whonix. A last line without a newline made read
+fail. With errexit, the script then stopped before it wrote the file
+that systemcheck looks for.
+
+Read at most 64 characters, remove control characters, and ignore the
+exit status of read.
+---
+ etc/qubes-rpc/qubes.SetDateTime.anondist | 5 ++++-
+ 1 file changed, 4 insertions(+), 1 deletion(-)
+
+diff --git a/etc/qubes-rpc/qubes.SetDateTime.anondist b/etc/qubes-rpc/qubes.SetDateTime.anondist
+index 88de5f170785..7bc9ebd020f8 100755
+--- a/etc/qubes-rpc/qubes.SetDateTime.anondist
++++ b/etc/qubes-rpc/qubes.SetDateTime.anondist
+@@ -13,6 +13,9 @@ set -o errtrace
+ shopt -s inherit_errexit
+ shopt -s shift_verbose
+ 
+-read -r timestamp
++## Take at most 64 printable characters, whatever dom0 sends. The file only has
++## to exist for systemcheck. A last line without a newline is not an error.
++read -r -n 64 timestamp || true
++timestamp="${timestamp//[^[:print:]]/}"
+ mkdir -p "/run/qubes-whonix"
+ printf '%s\n' "${timestamp}" > "/run/qubes-whonix/qubes.SetDateTime"

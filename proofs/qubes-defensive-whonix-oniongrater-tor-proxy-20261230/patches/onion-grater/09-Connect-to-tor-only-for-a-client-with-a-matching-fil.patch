@@ -1,0 +1,33 @@
+From 78585758c0d7cbc1fc4a4453a292e528bd165db2 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 19:50:55 +0000
+Subject: [PATCH] Connect to tor only for a client with a matching filter
+
+handle() opened a cookie-authenticated tor connection, with two stem
+threads, for every client, also for one that no filter matched and that
+could only get "510 Command filtered". Any host that could reach the
+port could use up the connections and threads of tor this way.
+
+Close the connection of a client without a filter before it reaches
+tor. The complain mode still serves such a client, because it only
+prints what a client sends.
+---
+ usr/lib/onion-grater | 5 ++++-
+ 1 file changed, 4 insertions(+), 1 deletion(-)
+
+diff --git a/usr/lib/onion-grater b/usr/lib/onion-grater
+index feb99b176712..6721c6e4d90a 100755
+--- a/usr/lib/onion-grater
++++ b/usr/lib/onion-grater
+@@ -1016,7 +1016,10 @@ class FilteredControlPortProxyHandler(socketserver.StreamRequestHandler):
+             self.tor_browser_mode = False
+             self.drop_circuit_and_stream_access()
+ 
+-        if len(self.filters) == 0:
++        if self.filter_name is None:
++            if not GLOBAL_ARGS.disable_filtering:
++                log(f"{self.client_desc} no matching filter found, closing")
++                return
+             status = "no matching filter found, using an empty one"
+         else:
+             status = f"loaded filter: {self.filter_name}"

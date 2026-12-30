@@ -1,0 +1,52 @@
+From 356ecf721ed22096d3d9e025ce32f82779b3680a Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 19:55:29 +0000
+Subject: [PATCH] Revert dumpcap capabilities when anon-gw-leaktest ends
+
+anon-gw-leaktest sets cap_net_raw and cap_net_admin on
+/usr/bin/dumpcap so that the user can capture packets, and never
+removed them. After one run every user allowed to run dumpcap could
+capture packets for good.
+
+Read the capabilities before setting them and restore them, or remove
+them when there were none, first thing in the exit function. The exit
+function runs on any exit, so a failing step cannot skip it.
+---
+ usr/bin/anon-gw-leaktest | 14 ++++++++++++++
+ 1 file changed, 14 insertions(+)
+
+diff --git a/usr/bin/anon-gw-leaktest b/usr/bin/anon-gw-leaktest
+index 3ecee55f21f6..ae9a370cf9da 100755
+--- a/usr/bin/anon-gw-leaktest
++++ b/usr/bin/anon-gw-leaktest
+@@ -31,9 +31,21 @@ trap "error_handler" ERR
+ 
+ config_file="/etc/torrc.d/65_leak_tests.conf"
+ 
++dumpcap_capabilities_changed="false"
++dumpcap_old_capabilities=""
++
+ exit_function() {
+    true "INFO: Listening for leaks stopped."
+ 
++   if [ "${dumpcap_capabilities_changed}" = "true" ]; then
++      true "INFO: Reverting the capabilities of /usr/bin/dumpcap."
++      if [ "${dumpcap_old_capabilities}" = "" ]; then
++         setcap -r /usr/bin/dumpcap
++      else
++         setcap "${dumpcap_old_capabilities}" /usr/bin/dumpcap
++      fi
++   fi
++
+    true "INFO: Reverting '${config_file}' to original state."
+ 
+    search="\
+@@ -55,6 +67,8 @@ FascistFirewall 1"
+ trap "exit_function" EXIT
+ 
+ true "INFO: Setting capabilities to run wireshark with user privileges."
++dumpcap_old_capabilities="$(getcap /usr/bin/dumpcap | awk '{ print $NF }')"
++dumpcap_capabilities_changed="true"
+ setcap cap_net_raw,cap_net_admin=eip /usr/bin/dumpcap
+ 
+ true "INFO: Modifying '${config_file}' for leak testing."

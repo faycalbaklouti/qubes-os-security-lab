@@ -1,0 +1,31 @@
+From 2eddb1d0af9fc461ba58053ff347fb91a4fa03df Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 20:05:36 +0000
+Subject: [PATCH] time_privacy: lock the counter files
+
+Two calls at the same time read the same counter and wrote back the
+same increment, so one increment was lost and two callers could get
+the same time. Two wrapped commands that start together can do this.
+
+Hold flock on a lock file in the history folder while the counters are
+read and written.
+---
+ usr/bin/time_privacy | 5 +++++
+ 1 file changed, 5 insertions(+)
+
+diff --git a/usr/bin/time_privacy b/usr/bin/time_privacy
+index 266a7535e988..16808f3cf9e5 100755
+--- a/usr/bin/time_privacy
++++ b/usr/bin/time_privacy
+@@ -174,6 +174,11 @@ read_date_file() {
+       mkdir -p -- "$TIMEDIR"
+    fi
+ 
++   ## Parallel calls must not read and update the counter files at the same
++   ## time. The lock goes when this script exits.
++   exec 9>> "$TIMEDIR/lock"
++   flock 9
++
+    if [ ! -f "$SECONDS_FILE" ]; then
+       printf '%s\n' "0" > "$SECONDS_FILE"
+    fi

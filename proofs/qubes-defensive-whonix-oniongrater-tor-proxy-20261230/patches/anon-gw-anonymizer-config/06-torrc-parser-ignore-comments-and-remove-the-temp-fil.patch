@@ -1,0 +1,51 @@
+From 1b6acda987613af3a82819af7ead0fbcd05f8afb Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 19:55:43 +0000
+Subject: [PATCH] torrc-parser: ignore comments and remove the temp file
+
+The parser followed a %include anywhere in a line, so a comment such as
+"# %include /etc/x" made it parse a file that Tor does not read. It also
+created its temporary file with mktemp and never removed it, so every
+anon-verify run left a /tmp/tmp.* file.
+
+Match %include only at the start of a line, and remove the file in an
+EXIT trap.
+---
+ usr/libexec/anon-gw-anonymizer-config/torrc-parser | 10 ++++++----
+ 1 file changed, 6 insertions(+), 4 deletions(-)
+
+diff --git a/usr/libexec/anon-gw-anonymizer-config/torrc-parser b/usr/libexec/anon-gw-anonymizer-config/torrc-parser
+index cd2a880b83be..3394ef6a20b3 100755
+--- a/usr/libexec/anon-gw-anonymizer-config/torrc-parser
++++ b/usr/libexec/anon-gw-anonymizer-config/torrc-parser
+@@ -15,6 +15,7 @@
+ #set -ex
+ 
+ temp_verbose_torrc=$(mktemp)
++trap 'rm -f -- "${temp_verbose_torrc}"' EXIT
+ 
+ ## style-ok: no-strict -- this file is sourced, not executed.
+ 
+@@ -77,9 +78,10 @@ function parser() {
+                printf '%s\n' "${line}" | tee -a -- "${temp_verbose_torrc}" >/dev/null
+             fi
+ 
+-            true "Checking if the line includes '%include'..."
+-            if printf '%s\n' "${line}" | grep -- "%include" &>/dev/null ; then
+-               true "Yes, the line includes '%include'."
++            true "Checking if the line is an '%include' directive..."
++            ## A comment that mentions '%include' is not a directive.
++            if [[ "${line}" =~ ^[[:space:]]*%include[[:space:]] ]] ; then
++               true "Yes, the line is an '%include' directive."
+                local second_word
+                second_word="$(printf '%s\n' "${line}" | awk '{print $2;}')"
+                ## Do not quote because /etc/torrc.d/*.conf needs to be expanded.
+@@ -88,7 +90,7 @@ function parser() {
+                # shellcheck disable=SC2086
+                parser ${second_word}
+             else
+-               true "No, the line does not include '%include'."
++               true "No, the line is not an '%include' directive."
+             fi
+          done < "${abs_path}"
+          printf '%s\n' "===> Done parsing file ${abs_path}" | tee -a -- "${temp_verbose_torrc}" >/dev/null

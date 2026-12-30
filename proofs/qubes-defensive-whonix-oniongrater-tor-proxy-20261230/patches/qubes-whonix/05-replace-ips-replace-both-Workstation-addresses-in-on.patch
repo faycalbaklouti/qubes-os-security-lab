@@ -1,0 +1,379 @@
+From 743c3cbaf6d7d0c4a7b0f8ec7e94b7fef226e0db Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 20:09:07 +0000
+Subject: [PATCH] replace-ips: replace both Workstation addresses in one pass
+
+A Workstation ran two passes. The first replaced its own address and the
+second replaced the old address of the Gateway. The new address of the
+Workstation could be the old address of the Gateway. Then the second
+pass replaced the address that the first pass had just written, and the
+files got the new Gateway address where the Workstation address belongs.
+
+Pass both updates to one replace_ip() call, and replace the addresses of
+a line in a single regex pass.
+---
+ usr/lib/qubes-whonix/replace-ips | 235 +++++++++++++++++--------------
+ 1 file changed, 130 insertions(+), 105 deletions(-)
+
+diff --git a/usr/lib/qubes-whonix/replace-ips b/usr/lib/qubes-whonix/replace-ips
+index bd6a922a62b0..754895cc2a2b 100755
+--- a/usr/lib/qubes-whonix/replace-ips
++++ b/usr/lib/qubes-whonix/replace-ips
+@@ -58,6 +58,7 @@ import os
+ import sys
+ import re
+ import subprocess
++import typing
+ import ipaddress
+ from typing import Pattern
+ 
+@@ -129,17 +130,45 @@ def whonix_mode() -> str:
+     return mode
+ 
+ 
+-def ip_line_fixup(line: str, last_ip: str, current_ip: str) -> str:
++class IpUpdate(typing.NamedTuple):
++    """One address to replace."""
++
++    ## Addresses to replace.
++    ips: list[str]
++    ## Replacement address.
++    current_ip: str
++    ## Full path to the filename used to store current_ip.
++    ip_file: str
++
++
++def zero_address(ip: str) -> str:
++    """The address with its last group replaced by 0."""
++    separator: str = ":" if ":" in ip else "."
++    return ip.rsplit(separator, 1)[0] + separator + "0"
++
++
++def replace_all_at_once(line: str, replacements: dict[str, str]) -> str:
++    """Replaces every key of replacements in one pass over the line, so a
++    replacement is never replaced again."""
++    pattern: str = "|".join(
++        re.escape(old) for old in sorted(replacements, key=len, reverse=True)
++    )
++    return re.sub(
++        rf"(?:{pattern})(?=\D|$)",
++        lambda match: replacements[match.group(0)],
++        line,
++    )
++
++
++def ip_line_fixup(line: str, updates: list[IpUpdate]) -> str:
+     """Does low-level IP address replacement via regex matches.
+     """
+ 
+     ## NOTE: This looks horribly wasteful on the surface, but it's not as bad
+     ## as it looks, as Python caches regexes, and line-by-line processing
+-    ## skipping irrelevant lines gives the regexes a lot less to do. The only
+-    ## really wasteful thing here is the repeated escaping of last_ip and
+-    ## splitting of current_ip, both of which are probably pretty fast
+-    ## operations. Do NOT attempt to optimize this by using regex matches that
+-    ## apply to entire files at once, this actually made the script slower!
++    ## skipping irrelevant lines gives the regexes a lot less to do. Do NOT
++    ## attempt to optimize this by using regex matches that apply to entire
++    ## files at once, this actually made the script slower!
+ 
+     comment_regex: Pattern[str] = re.compile(r"\s*#")
+     if line == "":
+@@ -147,38 +176,25 @@ def ip_line_fixup(line: str, last_ip: str, current_ip: str) -> str:
+     if comment_regex.match(line):
+         return line
+ 
+-    if last_ip in line:
+-        line = re.sub(
+-            rf"(?m){re.escape(last_ip)}(?=\D|$)",
+-            current_ip,
+-            line,
+-        )
+-
+-    if ":" in last_ip:
+-        line = re.sub(
+-            rf"(?m){re.escape(last_ip.rsplit(":", 1)[0])}:0"
+-            r"(?=\D|$)",
+-            current_ip.rsplit(":", 1)[0] + ":0",
+-            line,
+-        )
+-    else:
+-        line = re.sub(
+-            rf"(?m){re.escape(last_ip.rsplit(".", 1)[0])}\.0"
+-            r"(?=\D|$)",
+-            current_ip.rsplit(".", 1)[0] + ".0",
+-            line,
+-        )
++    ## The first update wins when two want to replace the same address.
++    addresses: dict[str, str] = {}
++    zero_addresses: dict[str, str] = {}
++    for update in updates:
++        for last_ip in update.ips:
++            addresses.setdefault(last_ip, update.current_ip)
++            zero_addresses.setdefault(
++                zero_address(last_ip), zero_address(update.current_ip)
++            )
+ 
+-    return line
++    line = replace_all_at_once(line, addresses)
++    return replace_all_at_once(line, zero_addresses)
+ 
+ 
+ # pylint: disable=too-many-locals,too-many-branches
+ def replace_ip(
+     context: str,
+-    ips: list[str],
+-    current_ip: str,
++    updates: list[IpUpdate],
+     files: list[str],
+-    ip_file: str
+ ) -> bool:
+     """Searches and replaces IP addresses in the provided files.
+ 
+@@ -186,44 +202,47 @@ def replace_ip(
+         A string describing what this function call is intended to do, for info
+         and error messages.
+ 
+-    ips:
+-        List of IP addresses to replace.
+-
+-    current_ip:
+-        IP replacement address.
++    updates:
++        The addresses to replace, their replacements and the files that store
++        the replacements. All replacements happen at once, so an address that
++        one update writes is not replaced again by another update. The
++        replacements must be of the same protocol.
+ 
+     files:
+         List of files to search. The list must contain full pathnames.
+ 
+-    ip_file:
+-        Full path to the filename used to store the last known value of the IP
+-        address. The `current_ip` is stored in this file and used the next
+-        time this module is executed.
++    The current address of each update is stored in its ip_file and used the
++    next time this module is executed.
+     """
+     global IP_WAS_REPLACED
+ 
+     replaced: bool = False
+ 
+-    for ip_item in ips:
++    for update in updates:
++        for ip_item in update.ips:
++            try:
++                ipaddress.ip_address(ip_item)
++                # print(f"INFO: ip_item variable valid: {ip_item}")
++            except ValueError:
++                print(f"ERROR: ip_item variable invalid: {ip_item}")
++                return replaced
++
+         try:
+-            ipaddress.ip_address(ip_item)
+-            # print(f"INFO: ip_item variable valid: {ip_item}")
++            ipaddress.ip_address(update.current_ip)
++            # print(f"INFO: {context}: current_ip variable valid: '{update.current_ip}'")
+         except ValueError:
+-            print(f"ERROR: ip_item variable invalid: {ip_item}")
++            print(
++                f"ERROR: {context}: current_ip variable invalid: "
++                f"'{update.current_ip}'"
++            )
+             return replaced
+ 
+-    try:
+-        ipaddress.ip_address(current_ip)
+-        # print(f"INFO: {context}: current_ip variable valid: '{current_ip}'")
+-    except ValueError:
+-        print(f"ERROR: {context}: current_ip variable invalid: '{current_ip}'")
+-        return replaced
+-
+     protocol: str
+-    if ":" in current_ip:
++    if ":" in updates[0].current_ip:
+         protocol = "IPv6"
+     else:
+         protocol = "IPv4"
++    current_ips: str = " ".join(update.current_ip for update in updates)
+ 
+     for filename in files:
+         if not os.path.exists(filename):
+@@ -242,9 +261,7 @@ def replace_ip(
+ 
+         line_list: list[str] = text.split("\n")
+         for idx, line in enumerate(line_list):
+-            for last_ip in ips:
+-                line = ip_line_fixup(line, last_ip, current_ip)
+-                line_list[idx] = line
++            line_list[idx] = ip_line_fixup(line, updates)
+ 
+         replaced_text: str = "\n".join(line_list)
+ 
+@@ -255,7 +272,7 @@ def replace_ip(
+                 replaced = True
+                 print(
+                     f"INFO: {context}: '{protocol}': filename from filelist "
+-                    f"updated : '{filename}' '{current_ip}'"
++                    f"updated : '{filename}' '{current_ips}'"
+                 )
+             except IOError:
+                 print(
+@@ -265,21 +282,21 @@ def replace_ip(
+                 )
+                 continue
+     if replaced:
+-        try:
+-            with open(ip_file, "w", encoding="utf-8") as outfile:
+-                outfile.write(current_ip)
+-            replaced = True
+-            print(
+-                f"INFO: {context}: '{protocol}': ip_file updated: "
+-                f"'{ip_file}' '{current_ip}'"
+-            )
+-            IP_WAS_REPLACED = True
+-        except IOError:
+-            print(
+-                f"ERROR: {context}: '{protocol}': writing to ip_file failed: "
+-                f"'{ip_file}' '{current_ip}'"
+-            )
+-            return False
++        for update in updates:
++            try:
++                with open(update.ip_file, "w", encoding="utf-8") as outfile:
++                    outfile.write(update.current_ip)
++                print(
++                    f"INFO: {context}: '{protocol}': ip_file updated: "
++                    f"'{update.ip_file}' '{update.current_ip}'"
++                )
++                IP_WAS_REPLACED = True
++            except IOError:
++                print(
++                    f"ERROR: {context}: '{protocol}': writing to ip_file "
++                    f"failed: '{update.ip_file}' '{update.current_ip}'"
++                )
++                return False
+ 
+     return replaced
+ 
+@@ -455,10 +472,14 @@ def main() -> None:
+             replace_ip(
+                 "Whonix-Gateway, updating IPv4 address(es) shown to "
+                 "Workstation",
+-                gateway_ipv4_eth1_ips_to_replace,
+-                qubes_ipv4_qubesdb_qubes_netvm_gateway,
++                [
++                    IpUpdate(
++                        gateway_ipv4_eth1_ips_to_replace,
++                        qubes_ipv4_qubesdb_qubes_netvm_gateway,
++                        WHONIX_GATEWAY_IP4_ETH1_SAVE_FILE,
++                    )
++                ],
+                 SEARCH_AND_REPLACE_FILE_LIST,
+-                WHONIX_GATEWAY_IP4_ETH1_SAVE_FILE,
+             )
+ 
+         if qubes_ipv6_qubesdb_qubes_netvm_gateway6 is not None:
+@@ -469,10 +490,14 @@ def main() -> None:
+             replace_ip(
+                 "Whonix-Gateway, updating IPv6 address(es) shown to "
+                 "Workstation",
+-                gateway_ipv6_eth1_ips_to_replace,
+-                qubes_ipv6_qubesdb_qubes_netvm_gateway6,
++                [
++                    IpUpdate(
++                        gateway_ipv6_eth1_ips_to_replace,
++                        qubes_ipv6_qubesdb_qubes_netvm_gateway6,
++                        WHONIX_GATEWAY_IP6_ETH1_SAVE_FILE,
++                    )
++                ],
+                 SEARCH_AND_REPLACE_FILE_LIST,
+-                WHONIX_GATEWAY_IP6_ETH1_SAVE_FILE,
+             )
+ 
+         if IP_WAS_REPLACED:
+@@ -541,28 +566,29 @@ def main() -> None:
+                 whonix_workstation_ipv4_eth0_last,
+                 whonix_workstation_ipv4_eth0_default,
+             ]
+-            replace_ip(
+-                "Whonix-Workstation, replacing IPv4 address(es) shown to "
+-                "Gateway",
+-                workstation_ipv4_eth0_ips_to_replace,
+-                qubes_ipv4_qubesdb_qubes_ip,
+-                SEARCH_AND_REPLACE_FILE_LIST,
+-                WHONIX_WORKSTATION_IP4_ETH0_SAVE_FILE,
+-            )
+-
+             ## Gateway IPv4 as seen on workstation
+             ## (10.152.152.10 -> /qubes-gateway)
+             gateway_ipv4_eth1_ips_for_workstation: list[str] = [
+                 whonix_gateway_ipv4_eth1_last,
+                 whonix_gateway_ipv4_eth1_default,
+             ]
++            ## One call, so that the new address of one is not replaced again
++            ## when it is the old address of the other.
+             replace_ip(
+-                "Whonix-Workstation, replacing IPv4 address(es) seen from "
+-                "Gateway",
+-                gateway_ipv4_eth1_ips_for_workstation,
+-                qubes_ipv4_qubesdb_qubes_gateway,
++                "Whonix-Workstation, replacing IPv4 address(es)",
++                [
++                    IpUpdate(
++                        workstation_ipv4_eth0_ips_to_replace,
++                        qubes_ipv4_qubesdb_qubes_ip,
++                        WHONIX_WORKSTATION_IP4_ETH0_SAVE_FILE,
++                    ),
++                    IpUpdate(
++                        gateway_ipv4_eth1_ips_for_workstation,
++                        qubes_ipv4_qubesdb_qubes_gateway,
++                        WHONIX_GATEWAY_IP4_ETH1_SAVE_FILE,
++                    ),
++                ],
+                 SEARCH_AND_REPLACE_FILE_LIST,
+-                WHONIX_GATEWAY_IP4_ETH1_SAVE_FILE,
+             )
+ 
+         if None not in (
+@@ -577,27 +603,26 @@ def main() -> None:
+                 whonix_workstation_ipv6_eth0_last,
+                 whonix_workstation_ipv6_eth0_default,
+             ]
+-            replace_ip(
+-                "Whonix-Workstation, replacing IPv6 address(es) shown to "
+-                "Gateway",
+-                workstation_ipv6_eth0_ips_to_replace,
+-                qubes_ipv6_qubesdb_qubes_ip6,
+-                SEARCH_AND_REPLACE_FILE_LIST,
+-                WHONIX_WORKSTATION_IP6_ETH0_SAVE_FILE,
+-            )
+-
+             ## Gateway IPv6 as seen on workstation
+             gateway_ipv6_eth1_ips_for_workstation: list[str] = [
+                 whonix_gateway_ipv6_eth1_last,
+                 whonix_gateway_ipv6_eth1_default,
+             ]
+             replace_ip(
+-                "Whonix-Workstation, replacing IPv6 address(es) seen from "
+-                "Gateway",
+-                gateway_ipv6_eth1_ips_for_workstation,
+-                qubes_ipv6_qubesdb_qubes_gateway6,
++                "Whonix-Workstation, replacing IPv6 address(es)",
++                [
++                    IpUpdate(
++                        workstation_ipv6_eth0_ips_to_replace,
++                        qubes_ipv6_qubesdb_qubes_ip6,
++                        WHONIX_WORKSTATION_IP6_ETH0_SAVE_FILE,
++                    ),
++                    IpUpdate(
++                        gateway_ipv6_eth1_ips_for_workstation,
++                        qubes_ipv6_qubesdb_qubes_gateway6,
++                        WHONIX_GATEWAY_IP6_ETH1_SAVE_FILE,
++                    ),
++                ],
+                 SEARCH_AND_REPLACE_FILE_LIST,
+-                WHONIX_GATEWAY_IP6_ETH1_SAVE_FILE,
+             )
+ 
+ 

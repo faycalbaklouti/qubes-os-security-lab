@@ -1,0 +1,57 @@
+From a19bce5e783dc90b800134a32f74015ec1af9620 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 19:55:42 +0000
+Subject: [PATCH] anon-verify: parse the real Tor configuration files
+
+anon-verify cleared tor_start_command, because the code that set it is
+commented out, so the regexes on it never matched. It then called
+parser with two empty paths. Each call printed "invalid file system
+object" and the report listed no configuration file.
+
+Pass /usr/share/tor/tor-service-defaults-torrc and /etc/tor/torrc, the
+files that tor@default reads, and drop the dead variable.
+---
+ usr/bin/anon-verify | 22 ++--------------------
+ 1 file changed, 2 insertions(+), 20 deletions(-)
+
+diff --git a/usr/bin/anon-verify b/usr/bin/anon-verify
+index 837bd7715c77..d509161a8c01 100755
+--- a/usr/bin/anon-verify
++++ b/usr/bin/anon-verify
+@@ -67,14 +67,6 @@ else
+    start_menu_instructions_system_first_part="Start Menu - System -"
+ fi
+ 
+-## Read by the two '=~' tests that extract --defaults-torrc and -f from it, but
+-## the get_tor_start_command() that assigned it -- and its call site -- are both
+-## COMMENTED OUT further down. So it has always been empty here, both regexes
+-## have always failed, and the torrc paths they would have set fall back to
+-## their defaults. Kept empty rather than reviving the commented-out function,
+-## which would change which torrc files anon-verify reports on.
+-tor_start_command=""
+-
+ shopt -s nullglob
+ 
+ ## parse_cmd_options is based on code in repository-dist by Patrick
+@@ -212,19 +204,9 @@ ${start_menu_instructions_system_first_part} Terminal
+    bash -n /usr/libexec/anon-gw-anonymizer-config/torrc-parser
+    source /usr/libexec/anon-gw-anonymizer-config/torrc-parser
+ 
+-   ## extract default_torrc file and -f torrc file
+-   default_torrc=""
+-   f_torrc=""
+-   if [[ "${tor_start_command}" =~ (--defaults-torrc )([^ ]*) ]]; then
+-      default_torrc="${BASH_REMATCH[2]}"
+-   fi
+-
+-   if [[ "${tor_start_command}" =~ (-f )([^ ]*) ]]; then
+-      f_torrc="${BASH_REMATCH[2]}"
+-   fi
+-
++   ## The tor@default unit reads the defaults torrc first, then -f torrc.
+    ## call parser() to parse torrc files, arguments order matters
+-   parser "${default_torrc}" "${f_torrc}"
++   parser /usr/share/tor/tor-service-defaults-torrc /etc/tor/torrc
+ 
+    printf '%s\n' "/===================================================================\\"
+    printf '%s\n' "|                 Used Tor Configuration Files                      |"

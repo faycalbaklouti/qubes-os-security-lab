@@ -1,0 +1,40 @@
+From 2033ea54a67c0362691ac93e6831a25cc6b959fb Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 20:05:07 +0000
+Subject: [PATCH] curl.anondist: fail when the Tor proxy does not answer
+
+When the probe of the Tor proxy failed, the wrapper printed a warning
+and ran curl with UWT_DEV_PASSTHROUGH=1, which is curl without proxy
+and without stream isolation. The probe fails on every call with an
+IPv6 option on a system with IPv6 disabled, and for a moment while Tor
+restarts. Each such call silently left the isolated circuits.
+
+Exit with an error instead. A caller who sets
+UWT_ALLOW_NO_STREAM_ISOLATION=1 gets the old behavior.
+---
+ usr/bin/curl.anondist | 12 ++++++++++--
+ 1 file changed, 10 insertions(+), 2 deletions(-)
+
+diff --git a/usr/bin/curl.anondist b/usr/bin/curl.anondist
+index 080d2e76ab68..b31dafe5f56b 100755
+--- a/usr/bin/curl.anondist
++++ b/usr/bin/curl.anondist
+@@ -140,8 +140,16 @@ main() {
+ 
+   if [ -n "${curl_binary}" ]; then
+     if ! timeout --kill-after=10 10 "${curl_binary}" --disable --noproxy '*' "http://${curl_proxy_addr}/" --output /dev/null 2>/dev/null; then
+-      printf '%s\n' "WARNING: Tor proxy doesn't seem to be functional. Stream isolation will be disabled." 1>&2
+-      disable_stream_isolation='true'
++      ## Without the proxy curl would run without stream isolation, and
++      ## without Tor on a system that is not Whonix. Only a caller who sets
++      ## UWT_ALLOW_NO_STREAM_ISOLATION=1 gets that.
++      if [ "${UWT_ALLOW_NO_STREAM_ISOLATION:-}" = '1' ]; then
++        printf '%s\n' "WARNING: Tor proxy doesn't seem to be functional. Stream isolation will be disabled." 1>&2
++        disable_stream_isolation='true'
++      else
++        printf '%s\n' "ERROR: Tor proxy ${curl_proxy_addr} doesn't seem to be functional. Refusing to run curl without stream isolation. Set UWT_ALLOW_NO_STREAM_ISOLATION=1 to run it anyway." 1>&2
++        exit 1
++      fi
+     fi
+   fi
+ 

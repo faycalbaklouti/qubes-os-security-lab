@@ -1,0 +1,57 @@
+From 7411ab51acadfee9677a2c4df2f42bd00c10d819 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 19:49:47 +0000
+Subject: [PATCH] Close CIRC and STREAM access without tor-browser-mode
+
+tor-browser-mode limits the CIRC and STREAM events and GETINFO
+circuit-status to the circuits and streams of the client itself. It only
+works for a client in LOCAL_VETH_NETWORK, so for every Whonix client
+onion-grater switched the mode off and kept the rules it was meant to
+limit. A profile with tor-browser-mode then showed all circuits and
+streams of the gateway to every Workstation.
+
+When the mode is switched off, suppress the CIRC and STREAM events and
+filter GETINFO circuit-status.
+---
+ usr/lib/onion-grater | 19 ++++++++++++++++++-
+ 1 file changed, 18 insertions(+), 1 deletion(-)
+
+diff --git a/usr/lib/onion-grater b/usr/lib/onion-grater
+index 9a818567279e..9f0432b760ef 100755
+--- a/usr/lib/onion-grater
++++ b/usr/lib/onion-grater
+@@ -911,6 +911,21 @@ class FilteredControlPortProxyHandler(socketserver.StreamRequestHandler):
+             )
+         )
+ 
++    def drop_circuit_and_stream_access(self):
++        # Without `tor-browser-mode` nothing limits the circuit and stream
++        # information to the client's own, so allow none of it: the client
++        # still subscribes, but gets no CIRC or STREAM event, and GETINFO
++        # circuit-status is filtered.
++        for event in ["CIRC", "STREAM"]:
++            if event in self.allowed_events:
++                self.allowed_events[event] = {"suppress": True}
++        if "GETINFO" in self.allowed_commands:
++            self.allowed_commands["GETINFO"] = [
++                rule
++                for rule in self.allowed_commands["GETINFO"]
++                if not re.match(rule["pattern"] + "$", "circuit-status")
++            ]
++
+     def connect_to_real_control_port(self):
+         controller = None
+         tries = 0
+@@ -991,9 +1006,11 @@ class FilteredControlPortProxyHandler(socketserver.StreamRequestHandler):
+         if self.tor_browser_mode and remote_connection:
+             self.debug_log(
+                 f"filter '{self.filter_name}' has `tor-browser-mode` set "
+-                "and we are remote so the option was disabled",
++                "and we are remote so the option was disabled, and so was "
++                "access to circuits and streams",
+             )
+             self.tor_browser_mode = False
++            self.drop_circuit_and_stream_access()
+ 
+         if len(self.filters) == 0:
+             status = "no matching filter found, using an empty one"

@@ -1,0 +1,60 @@
+From 263baa4c8d1402b942ed394027124f193d44c064 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 19:50:02 +0000
+Subject: [PATCH] Use the current profile keys in onion-grater-merger
+
+The merger still knew the keys of the first onion-grater format, so
+the hosts of two files were joined instead of replaced. An override in
+/usr/local/etc/onion-grater-merger.d/ that narrowed hosts from "*" to
+one Workstation left "*" in the result. The files of /etc were also read
+before those of /usr/local/etc, so the first value, which wins, came
+from /etc.
+
+Use hosts, apparmor-profiles and users, and read /usr/local/etc first.
+Drop the plain net/listeners/socks rule of 40_haveno.yml, which would
+show the real SOCKS address next to the redacting rule of the default
+profile.
+---
+ usr/lib/onion-grater-merger                              | 8 +++++---
+ usr/share/doc/onion-grater-merger/examples/40_haveno.yml | 1 -
+ 2 files changed, 5 insertions(+), 4 deletions(-)
+
+diff --git a/usr/lib/onion-grater-merger b/usr/lib/onion-grater-merger
+index 8445c46e2f22..673390d5fdd0 100755
+--- a/usr/lib/onion-grater-merger
++++ b/usr/lib/onion-grater-merger
+@@ -20,9 +20,9 @@ import yaml
+ import os
+ 
+ # Override elements
+-no_merge_elements = ['suppress','match-hosts']
++no_merge_elements = ['suppress','hosts']
+ # Override elements with fixed value
+-fixed_value_elements = {'match-exe-paths':'*','match-users':'*'}
++fixed_value_elements = {'apparmor-profiles':'*','users':'*'}
+ 
+ def merge_yml(final_obj, parsing_obj):
+    # Inputs - 2 dictionaries/list from YML/YAML file
+@@ -75,7 +75,9 @@ def main():
+    filter_files_set1.sort(reverse = True)
+    filter_files_set2 = glob.glob('/usr/local/etc/onion-grater-merger.d/*.yml')
+    filter_files_set2.sort(reverse = True)
+-   filter_files = filter_files_set1 + filter_files_set2
++   ## The first value of an override element wins, so the files of
++   ## /usr/local/etc, which the user owns, go first.
++   filter_files = filter_files_set2 + filter_files_set1
+ 
+    ## File list
+    #print(filter_files)
+diff --git a/usr/share/doc/onion-grater-merger/examples/40_haveno.yml b/usr/share/doc/onion-grater-merger/examples/40_haveno.yml
+index 9e85a3b1979f..0aa15dfb0ca5 100644
+--- a/usr/share/doc/onion-grater-merger/examples/40_haveno.yml
++++ b/usr/share/doc/onion-grater-merger/examples/40_haveno.yml
+@@ -31,7 +31,6 @@
+         response:
+           - pattern: '250-status/bootstrap-phase=.*'
+             replacement: '250-status/bootstrap-phase=NOTICE BOOTSTRAP PROGRESS=100 TAG=done SUMMARY="Done"'
+-      - 'net/listeners/socks'
+     ADD_ONION:
+       - pattern:     'NEW:(ED25519-V3|BEST) Port=9999,([0-9]{1,5})'
+         replacement: 'NEW:{} Port=9999,{client-address}:{}'

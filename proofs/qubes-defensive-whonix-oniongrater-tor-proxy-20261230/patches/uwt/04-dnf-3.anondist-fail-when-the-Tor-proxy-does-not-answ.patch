@@ -1,0 +1,37 @@
+From 1fc6d9c8e28ec14aba5b726b4d11d6194dccd989 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 20:05:18 +0000
+Subject: [PATCH] dnf-3.anondist: fail when the Tor proxy does not answer
+
+When the probe of the Tor proxy failed, the wrapper ran dnf with
+UWT_DEV_PASSTHROUGH=1, without proxy and without stream isolation, and
+the warning was commented out. A short Tor restart was enough.
+
+Exit with an error instead. A caller who sets
+UWT_ALLOW_NO_STREAM_ISOLATION=1 gets the old behavior.
+---
+ usr/bin/dnf-3.anondist | 11 +++++++++--
+ 1 file changed, 9 insertions(+), 2 deletions(-)
+
+diff --git a/usr/bin/dnf-3.anondist b/usr/bin/dnf-3.anondist
+index 638088975de9..2adcbaeb76ee 100755
+--- a/usr/bin/dnf-3.anondist
++++ b/usr/bin/dnf-3.anondist
+@@ -133,8 +133,15 @@ main() {
+ 
+   if [ -n "${curl_binary}" ]; then
+     if ! timeout --kill-after=10 10 "${curl_binary}" --disable --noproxy '*' "http://127.0.0.1:9050/" --output /dev/null 2>/dev/null; then
+-      #printf '%s\n' "WARNING: Tor proxy doesn't seem to be functional. Stream isolation will be disabled." 1>&2
+-      disable_stream_isolation='true'
++      ## Without the proxy dnf would run without stream isolation. Only a
++      ## caller who sets UWT_ALLOW_NO_STREAM_ISOLATION=1 gets that.
++      if [ "${UWT_ALLOW_NO_STREAM_ISOLATION:-}" = '1' ]; then
++        #printf '%s\n' "WARNING: Tor proxy doesn't seem to be functional. Stream isolation will be disabled." 1>&2
++        disable_stream_isolation='true'
++      else
++        printf '%s\n' "ERROR: Tor proxy 127.0.0.1:9050 doesn't seem to be functional. Refusing to run dnf without stream isolation. Set UWT_ALLOW_NO_STREAM_ISOLATION=1 to run it anyway." 1>&2
++        exit 1
++      fi
+     fi
+   fi
+ 

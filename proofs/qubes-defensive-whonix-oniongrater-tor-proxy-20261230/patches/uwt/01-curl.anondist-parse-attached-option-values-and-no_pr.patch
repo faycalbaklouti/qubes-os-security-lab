@@ -1,0 +1,110 @@
+From 918eceb85c2ddfeb65c1c129dfcddb95b268eabd Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 20:04:54 +0000
+Subject: [PATCH] curl.anondist: parse attached option values and no_proxy
+
+The wrapper looked for the exact words of the proxy, proxy user and
+config options. A form with the value attached, such as -xhost, -Uuser
+or -Kfile, got past it. So did a long option with an equals sign. The
+wrapper then added a second proxy or read a config file it cannot
+parse. Related options such as noproxy and socks5 got past it too.
+
+A caller with no_proxy=* made curl skip the proxy for every host. The
+loop did not stop at the end-of-options marker, so a URL path such as
+-x turned the isolation off.
+
+Match the attached forms and the related proxy options, stop at the
+marker, and drop a "*" item from no_proxy with a warning.
+---
+ usr/bin/curl.anondist | 64 +++++++++++++++++++++++++------------------
+ 1 file changed, 37 insertions(+), 27 deletions(-)
+
+diff --git a/usr/bin/curl.anondist b/usr/bin/curl.anondist
+index 30860dfe2497..080d2e76ab68 100755
+--- a/usr/bin/curl.anondist
++++ b/usr/bin/curl.anondist
+@@ -82,6 +82,10 @@ main() {
+   found_ipv6_arg='false'
+ 
+   for curl_arg in "${curl_args[@]}"; do
++    ## curl takes everything after '--' as a URL.
++    if [ "${curl_arg}" = '--' ]; then
++      break
++    fi
+     ## Unfortunately curl's argument parser makes it impossible to determine
+     ## what is an option, what is an argument to an option, and what is a URL,
+     ## without knowing all the options it supports and parsing them accordingly.
+@@ -97,30 +101,29 @@ main() {
+     ## have to live with an incomplete solution and tell people to call the
+     ## original curl binary if things don't quite work.
+     ##
+-    ## Using a simple but incomplete solution for now.
+-    if [ "${curl_arg}" = '--proxy' ] \
+-      || [ "${curl_arg}" = '-x' ]; then
+-      printf '%s\n' "WARNING: Detected '--proxy' or '-x' argument. Stream isolation will be disabled." 1>&2
+-      disable_stream_isolation='true'
+-    fi
+-    if [ "${curl_arg}" = '--proxy-user' ] \
+-      || [ "${curl_arg}" = '-U' ]; then
+-      printf '%s\n' "WARNING: Detected '--proxy-user' or '-U' argument. Stream isolation will be disabled." 1>&2
+-      disable_stream_isolation='true'
+-    fi
+-    if [ "${curl_arg}" = '--ipv6' ] \
+-      || [ "${curl_arg}" = '-6' ]; then
+-      found_ipv6_arg='true'
+-    fi
+-    if [ "${curl_arg}" = '--config' ] \
+-      || [ "${curl_arg}" = '-K' ]; then
+-      if [ -n "${curl_binary}" ]; then
+-        printf '%s\n' "ERROR: Detected '--config' or '-K' argument. The uwt curl wrapper cannot handle this. Please use '${curl_binary}' instead." 1>&2
+-      else
+-        printf '%s\n' "ERROR: Detected '--config' or '-K' argument. The uwt curl wrapper cannot handle this." 1>&2
+-      fi
+-      exit 1
+-    fi
++    ## Using a simple but incomplete solution for now. It also matches the
++    ## forms with the value attached, such as '--proxy=host' and '-xhost'.
++    case "${curl_arg}" in
++      --proxy | --proxy=* | -x* | --preproxy | --preproxy=* | --socks4* | --socks5* | --noproxy | --noproxy=*)
++        printf '%s\n' "WARNING: Detected '--proxy', '-x' or a similar argument. Stream isolation will be disabled." 1>&2
++        disable_stream_isolation='true'
++        ;;
++      --proxy-user | --proxy-user=* | -U*)
++        printf '%s\n' "WARNING: Detected '--proxy-user' or '-U' argument. Stream isolation will be disabled." 1>&2
++        disable_stream_isolation='true'
++        ;;
++      --ipv6 | -6)
++        found_ipv6_arg='true'
++        ;;
++      --config | --config=* | -K*)
++        if [ -n "${curl_binary}" ]; then
++          printf '%s\n' "ERROR: Detected '--config' or '-K' argument. The uwt curl wrapper cannot handle this. Please use '${curl_binary}' instead." 1>&2
++        else
++          printf '%s\n' "ERROR: Detected '--config' or '-K' argument. The uwt curl wrapper cannot handle this." 1>&2
++        fi
++        exit 1
++        ;;
++    esac
+   done
+ 
+   if [ "${disable_stream_isolation}" = 'true' ]; then
+@@ -148,9 +151,16 @@ main() {
+ 
+   noproxy_list_str='localhost,127.0.0.0/8,::1'
+   caller_noproxy="${no_proxy:-${NO_PROXY:-}}"
+-  if [ -n "${caller_noproxy}" ]; then
+-    noproxy_list_str="${noproxy_list_str},${caller_noproxy}"
+-  fi
++  IFS=',' read -r -a caller_noproxy_items <<< "${caller_noproxy}"
++  for caller_noproxy_item in "${caller_noproxy_items[@]}"; do
++    caller_noproxy_item="${caller_noproxy_item//[[:space:]]/}"
++    if [ "${caller_noproxy_item}" = '*' ]; then
++      ## '*' makes curl skip the proxy for every host.
++      printf '%s\n' "WARNING: Ignoring '*' in no_proxy. It would disable stream isolation." 1>&2
++    elif [ -n "${caller_noproxy_item}" ]; then
++      noproxy_list_str="${noproxy_list_str},${caller_noproxy_item}"
++    fi
++  done
+ 
+   ## https://spec.torproject.org/socks-extensions.html
+   random_socks_password="$(random_alpha_numeric 43)"

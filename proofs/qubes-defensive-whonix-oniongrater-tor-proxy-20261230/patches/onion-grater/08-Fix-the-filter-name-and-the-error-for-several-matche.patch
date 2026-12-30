@@ -1,0 +1,39 @@
+From 0be5f66ef5fce857d3819769705daaf60fa49351 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 19:50:40 +0000
+Subject: [PATCH] Fix the filter name and the error for several matches
+
+setup() tested whether the file name was a key of the filter. So a name
+set in the file was replaced by the file name, which the comment at the
+top of the script calls only the default. When two filters matched a
+client, ", ".join() got dicts and raised TypeError instead of naming
+the filters.
+
+Test for the "name" key and join the names.
+---
+ usr/lib/onion-grater | 5 +++--
+ 1 file changed, 3 insertions(+), 2 deletions(-)
+
+diff --git a/usr/lib/onion-grater b/usr/lib/onion-grater
+index 4d68505d0242..feb99b176712 100755
+--- a/usr/lib/onion-grater
++++ b/usr/lib/onion-grater
+@@ -814,7 +814,7 @@ class FilteredControlPortProxyHandler(socketserver.StreamRequestHandler):
+                     filters = yaml.safe_load(fh.read())
+                     name = re.sub(r"\.yml$", "", os.path.basename(filter_file))
+                     for filter_ in filters:
+-                        if name not in filter_:
++                        if "name" not in filter_:
+                             filter_["name"] = name
+                     self.filters += filters
+             except (yaml.parser.ParserError, yaml.scanner.ScannerError) as err:
+@@ -897,7 +897,8 @@ class FilteredControlPortProxyHandler(socketserver.StreamRequestHandler):
+             return
+         elif len(matched_filters) > 1:
+             raise RuntimeError(
+-                "multiple filters matched: " + ", ".join(matched_filters)
++                "multiple filters matched: "
++                + ", ".join(filter_["name"] for filter_ in matched_filters)
+             )
+         matched_filter = matched_filters[0]
+         self.filter_name = matched_filter["name"]

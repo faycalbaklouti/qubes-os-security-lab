@@ -1,0 +1,45 @@
+From 637432c5973c4ce46760746caecb8cdb9edd7591 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 20:05:35 +0000
+Subject: [PATCH] time_privacy: check option values and drop the unused lookup
+
+An option that takes a value, such as -d, read "$2" without a check, so
+the call "time_privacy -d" ended with "unbound variable" under set -u.
+The default branch also ran command -v on the first word of the rest,
+into a variable that nothing reads, which made the script exit on a word
+that is not a command.
+
+Test that the value exists and print the usage when it does not. Remove
+the unused lookup.
+---
+ usr/bin/time_privacy | 10 +++++++++-
+ 1 file changed, 9 insertions(+), 1 deletion(-)
+
+diff --git a/usr/bin/time_privacy b/usr/bin/time_privacy
+index 24ed34da6d6d..266a7535e988 100755
+--- a/usr/bin/time_privacy
++++ b/usr/bin/time_privacy
+@@ -42,6 +42,15 @@ _randomincrement="none"
+ _increment="none"
+ 
+ while [ -n "${1-}" ]; do
++  case "${1-}" in
++      -d | -m | -y | -i | -r | -f)
++          if [ "$#" -lt 2 ]; then
++              printf '%s\n' "${SCRIPTNAME}: option '${1}' needs a value." >&2
++              usage >&2
++              exit 1
++          fi
++          ;;
++  esac
+   case "${1-}" in
+       -h)
+           usage
+@@ -72,7 +81,6 @@ while [ -n "${1-}" ]; do
+           shift
+           ;;
+       *)
+-          command="$(command -v "${1-}")"
+           ## From now on, the complete to-be-wrapped command and its args
+           ## are stored in $@, which expands as intended for
+           ## handling quoted arguments with whitespace, etc.

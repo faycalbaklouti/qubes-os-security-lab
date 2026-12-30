@@ -1,0 +1,73 @@
+From 947bd5cd50248aa7d408c0b12f6e82a9ed6492d8 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 19:53:01 +0000
+Subject: [PATCH] Limit the number of concurrent client connections
+
+FilteredControlPortProxy started a thread for every connection, with
+no limit. A Workstation could open connections until the proxy and tor
+ran out of file descriptors or memory, which stops the filter for every
+other Workstation.
+
+Close a new connection when 128 are open, or 32 from one address. A
+Workstation runs a handful of applications that talk to tor, so the
+limits are far above normal use.
+---
+ usr/lib/onion-grater | 31 +++++++++++++++++++++++++++++++
+ 1 file changed, 31 insertions(+)
+
+diff --git a/usr/lib/onion-grater b/usr/lib/onion-grater
+index 6721c6e4d90a..1ad39bca1bb8 100755
+--- a/usr/lib/onion-grater
++++ b/usr/lib/onion-grater
+@@ -184,6 +184,7 @@
+ #    circuit n
+ 
+ import argparse
++import collections
+ import contextlib
+ import fcntl
+ import glob
+@@ -1061,13 +1062,43 @@ class FilteredControlPortProxy(socketserver.ThreadingTCPServer):
+     # quits.
+     daemon_threads = True
+ 
++    # Each connection costs a thread, and one connection to tor with two more
++    # threads, so a client that opens connections without end could use up
++    # the file descriptors and threads of this proxy and of tor.
++    MAX_CONNECTIONS = 128
++    MAX_CONNECTIONS_PER_ADDRESS = 32
++
+     def __init__(self, *args, **kwargs):
+         # Detached onion services outlive the connection that created them,
+         # so the owner of each one is kept here, not in a session.
+         self.detached_onions = {}
+         self.detached_onions_lock = threading.Lock()
++        self.connections = collections.Counter()
++        self.connections_lock = threading.Lock()
+         super().__init__(*args, **kwargs)
+ 
++    def process_request(self, request, client_address):
++        address = client_address[0]
++        with self.connections_lock:
++            if (
++                sum(self.connections.values()) >= self.MAX_CONNECTIONS
++                or self.connections[address] >= self.MAX_CONNECTIONS_PER_ADDRESS
++            ):
++                log(f"{address} has too many connections, closing a new one")
++                self.shutdown_request(request)
++                return
++            self.connections[address] += 1
++        super().process_request(request, client_address)
++
++    def process_request_thread(self, request, client_address):
++        try:
++            super().process_request_thread(request, client_address)
++        finally:
++            with self.connections_lock:
++                self.connections[client_address[0]] -= 1
++                if self.connections[client_address[0]] == 0:
++                    del self.connections[client_address[0]]
++
+ 
+ def main():
+     parser = argparse.ArgumentParser()

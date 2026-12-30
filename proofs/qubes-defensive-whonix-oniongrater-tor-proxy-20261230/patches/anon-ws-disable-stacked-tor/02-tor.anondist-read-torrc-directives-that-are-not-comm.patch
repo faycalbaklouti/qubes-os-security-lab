@@ -1,0 +1,98 @@
+From d504407dea79f69daa476cd9c045ec626642d999 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 20:00:38 +0000
+Subject: [PATCH] tor.anondist: read torrc directives that are not comments
+
+The dummy tor read each directive with grep, so "# ControlPort 9051"
+counted, and so did a second line with the same name. A torrc with no
+DataDirectory made mkdir fail on an empty path and ended the wrapper, as
+did ControlSocket without CookieAuthFile. The ports went into the
+address of socat without a check, and socat reads commas in an address
+as options.
+
+Read the first line that starts with the directive. Skip the steps
+whose value is empty. Pass a port to socat only when it is a number
+from 1 to 65535, and warn about any other value.
+---
+ usr/bin/tor.anondist | 39 ++++++++++++++++++++++++++++++---------
+ 1 file changed, 30 insertions(+), 9 deletions(-)
+
+diff --git a/usr/bin/tor.anondist b/usr/bin/tor.anondist
+index 49436cd57121..f69cee5e1774 100755
+--- a/usr/bin/tor.anondist
++++ b/usr/bin/tor.anondist
+@@ -58,6 +58,18 @@ exit_handler() {
+ 
+ socat_pid_list=""
+ 
++## torrc_value DIRECTIVE: the word after DIRECTIVE on the first line that starts
++## with it. A comment or a longer name such as SocksPortFlags does not count.
++torrc_value() {
++   awk -v directive="$1" 'tolower($1) == tolower(directive) { print $2; exit }' < "${file_name}"
++}
++
++## is_port VALUE: a port number from 1 to 65535. socat reads commas in its
++## address, so nothing else may reach it.
++is_port() {
++   [[ "$1" =~ ^[0-9]{1,5}$ ]] && [ "$1" -ge 1 ] && [ "$1" -le 65535 ]
++}
++
+ verify_config() {
+    /usr/bin/tor.anondist-orig "${args[@]}"
+    exit "$?"
+@@ -125,13 +137,14 @@ done
+ ## Bisq 2 support.
+ if [ ! "${file_name}" = "" ]; then
+    ## torrc might not declare every directive we look for.
+-   DataDirectory="$(cat -- "${file_name}" | grep -- DataDirectory | awk '{print $2}')" || true
+-   ControlSocket="$(cat -- "${file_name}" | grep -- ControlSocket | awk '{print $2}')" || true
+-   CookieAuthFile="$(cat -- "${file_name}" | grep -- CookieAuthFile | awk '{print $2}')" || true
+-   SocksPort="$(cat -- "${file_name}" | grep -- SocksPort | awk '{print $2}')" || true
++   ## Only a line that starts with the directive counts, not a comment.
++   DataDirectory="$(torrc_value DataDirectory)" || true
++   ControlSocket="$(torrc_value ControlSocket)" || true
++   CookieAuthFile="$(torrc_value CookieAuthFile)" || true
++   SocksPort="$(torrc_value SocksPort)" || true
+    ## Bisq example Tor config:
+    ## ControlPort 127.0.0.1:43649
+-   ControlPort="$(cat -- "${file_name}" | grep -- ControlPort | awk '{print $2}')" || true
++   ControlPort="$(torrc_value ControlPort)" || true
+ 
+    ## Example SocksPort:
+    ## SocksPort=24883
+@@ -139,23 +152,31 @@ if [ ! "${file_name}" = "" ]; then
+ 
+    ControlPort=$(printf '%s\n' "${ControlPort}" | cut -d ':' -f 2)
+ 
+-   mkdir -p "${DataDirectory}"
++   if [ ! "${DataDirectory}" = "" ]; then
++      mkdir -p -- "${DataDirectory}"
++   fi
+ 
+    if [ ! "${ControlSocket}" = "" ]; then
+       ln -s /run/tor/control "${ControlSocket}"
+-      ln -s /run/tor/control.authcookie "${CookieAuthFile}"
++      if [ ! "${CookieAuthFile}" = "" ]; then
++         ln -s /run/tor/control.authcookie "${CookieAuthFile}"
++      fi
+    fi
+ 
+-   if [ ! "${ControlPort}" = "" ]; then
++   if is_port "${ControlPort}"; then
+       socat TCP-LISTEN:"${ControlPort}",fork,bind=127.0.0.1 TCP:127.0.0.1:9051 &
+       socat_pid_list+=" $!"
++   elif [ ! "${ControlPort}" = "" ]; then
++      printf '%s\n' "$0: WARNING: ignoring ControlPort, which is not a port number: '${ControlPort}'" >&2
+    fi
+ 
+    trap exit_handler EXIT
+ 
+-   if [ ! "${SocksPort}" = "" ]; then
++   if is_port "${SocksPort}"; then
+       socat TCP-LISTEN:"${SocksPort}",fork,bind=127.0.0.1 TCP:127.0.0.1:9050 &
+       socat_pid_list+=" $!"
++   elif [ ! "${SocksPort}" = "" ]; then
++      printf '%s\n' "$0: WARNING: ignoring SocksPort, which is not a port number: '${SocksPort}'" >&2
+    fi
+ fi
+ 

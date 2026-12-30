@@ -1,0 +1,113 @@
+From c39d78db228b56f4d333a2edb6095f19bf35de0b Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 19:49:36 +0000
+Subject: [PATCH] Refuse DEL_ONION for a detached onion of another client
+
+Tor keeps an onion service added with Flags=Detach in a list that every
+control connection may delete from. With 40_cwtch.yml, which uses
+Detach and allows any DEL_ONION, one Workstation could delete the onion
+service of another Workstation behind the same gateway.
+
+Remember the client address of each accepted detached ADD_ONION in the
+server, and answer "510 Command filtered" to a DEL_ONION for an id that
+another address added. An id that onion-grater did not see is still
+passed to tor, as before.
+---
+ usr/lib/onion-grater | 42 ++++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 42 insertions(+)
+
+diff --git a/usr/lib/onion-grater b/usr/lib/onion-grater
+index 73b2a9fe3544..9a818567279e 100755
+--- a/usr/lib/onion-grater
++++ b/usr/lib/onion-grater
+@@ -195,6 +195,7 @@ import socketserver
+ import struct
+ import sys
+ import textwrap
++import threading
+ import time
+ 
+ import psutil
+@@ -214,6 +215,7 @@ LOCAL_VETH_NETWORK = "10.200.1.0/24"
+ # tor but not for the rules below. A client line may only hold printable ASCII
+ # and tabs before its line terminator.
+ UNSAFE_LINE_BYTES = re.compile(rb"[^\t\x20-\x7e]")
++DETACH_FLAG = re.compile(r"(?:^|\s)Flags=(?:\S*,)?Detach(?:,\S*)?(?:\s|$)", re.I)
+ 
+ 
+ class NoRewriteMatch(RuntimeError):
+@@ -291,6 +293,7 @@ class FilteredControlPortProxySession:
+         self.reconnect_controller = handler.connect_to_real_control_port
+         self.tor_browser_mode = handler.tor_browser_mode
+         self.request = handler.request
++        self.server = handler.server
+         self.server_address = handler.server_address
+         self.wfile = handler.wfile
+         self.client_streams = set()
+@@ -338,6 +341,30 @@ class FilteredControlPortProxySession:
+             None,
+         )
+ 
++    def track_detached_onions(self, line, response):
++        # A detached onion service belongs to no control connection, so tor
++        # lets any connection delete it. Remember which client address
++        # created each one, to refuse a DEL_ONION from another address.
++        cmd, *args = line.split()
++        cmd = cmd.upper()
++        arg_str = " ".join(args)
++        if cmd not in ["ADD_ONION", "DEL_ONION"]:
++            return
++        with self.server.detached_onions_lock:
++            if cmd == "ADD_ONION" and DETACH_FLAG.search(arg_str):
++                service_id = re.search(r"^250-ServiceID=(\S+)", response, re.MULTILINE)
++                if service_id:
++                    self.server.detached_onions[service_id.group(1)] = (
++                        self.client_address[0]
++                    )
++            elif cmd == "DEL_ONION" and response.startswith("250"):
++                self.server.detached_onions.pop(args[0].lower(), None)
++
++    def is_foreign_detached_onion(self, args):
++        with self.server.detached_onions_lock:
++            owner = self.server.detached_onions.get(args[0].lower()) if args else None
++        return owner is not None and owner != self.client_address[0]
++
+     def proxy_line(self, line, args_rewriter=None, response_rewriter=None, retry=False):
+         if args_rewriter:
+             new_line = args_rewriter(line)
+@@ -351,6 +378,7 @@ class FilteredControlPortProxySession:
+             self.recover_controller()
+             self.proxy_line(line, args_rewriter, response_rewriter, retry=True)
+             return
++        self.track_detached_onions(line, response)
+         if response_rewriter:
+             new_response = response_rewriter(response)
+             self.debug_log_rewrite("response", response, new_response)
+@@ -643,6 +671,13 @@ class FilteredControlPortProxySession:
+                 self.respond("250 closing connection")
+                 break
+ 
++            elif (
++                cmd == "DEL_ONION"
++                and not GLOBAL_ARGS.disable_filtering
++                and self.is_foreign_detached_onion(args)
++            ):
++                self.filter_line(line)
++
+             elif cmd == "SETEVENTS":
+                 # The control language doesn't care about case for
+                 # the event type.
+@@ -1002,6 +1037,13 @@ class FilteredControlPortProxy(socketserver.ThreadingTCPServer):
+     # quits.
+     daemon_threads = True
+ 
++    def __init__(self, *args, **kwargs):
++        # Detached onion services outlive the connection that created them,
++        # so the owner of each one is kept here, not in a session.
++        self.detached_onions = {}
++        self.detached_onions_lock = threading.Lock()
++        super().__init__(*args, **kwargs)
++
+ 
+ def main():
+     parser = argparse.ArgumentParser()

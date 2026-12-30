@@ -1,0 +1,77 @@
+From d746e8f160f217a03cc8e6c67659c8c63a9dfa0b Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 20:00:13 +0000
+Subject: [PATCH] Run state-files as debian-tor, not as root
+
+The unit ran state-files as root before it switched to debian-tor. The
+script copied and chmodded cookie files in /run/tor and /var/lib/tor,
+which debian-tor owns. A debian-tor process could replace one of the
+files with a symlink to a root-owned file, and the next start of the
+unit overwrote that file and made it mode 0640.
+
+Let systemd create the two folders with RuntimeDirectory= and
+StateDirectory=. Drop PermissionsStartOnly so that ExecStartPre runs as
+debian-tor. Write the cookies with install, which replaces a symlink
+instead of following it.
+---
+ .../anon-ws-disable-stacked-tor.service       |  8 ++++++--
+ .../anon-ws-disable-stacked-tor/state-files   | 20 +++++++------------
+ 2 files changed, 13 insertions(+), 15 deletions(-)
+
+diff --git a/usr/lib/systemd/system/anon-ws-disable-stacked-tor.service b/usr/lib/systemd/system/anon-ws-disable-stacked-tor.service
+index ccb1b970d47a..9f380f59fc2d 100644
+--- a/usr/lib/systemd/system/anon-ws-disable-stacked-tor.service
++++ b/usr/lib/systemd/system/anon-ws-disable-stacked-tor.service
+@@ -25,9 +25,13 @@ TimeoutSec=30
+ KillMode=control-group
+ SuccessExitStatus=143 125
+ RestartPreventExitStatus=125
+-PermissionsStartOnly=true
+-ExecStartPre=/usr/libexec/anon-ws-disable-stacked-tor/state-files
+ User=debian-tor
++RuntimeDirectory=tor
++RuntimeDirectoryMode=2755
++RuntimeDirectoryPreserve=yes
++StateDirectory=tor
++StateDirectoryMode=2700
++ExecStartPre=/usr/libexec/anon-ws-disable-stacked-tor/state-files
+ ExecStart=/usr/libexec/anon-ws-disable-stacked-tor/socat-unix-sockets
+ 
+ MemoryDenyWriteExecute=true
+diff --git a/usr/libexec/anon-ws-disable-stacked-tor/state-files b/usr/libexec/anon-ws-disable-stacked-tor/state-files
+index c915f5852aea..972ec6928db6 100755
+--- a/usr/libexec/anon-ws-disable-stacked-tor/state-files
++++ b/usr/libexec/anon-ws-disable-stacked-tor/state-files
+@@ -19,25 +19,19 @@ set -o errtrace
+ shopt -s inherit_errexit
+ shopt -s shift_verbose
+ 
+-# shellcheck disable=SC2174
+-mkdir --parents /run/tor --mode=2755
+-# shellcheck disable=SC2174
+-mkdir --parents /var/lib/tor --mode=2700
++## Runs as debian-tor, which owns the folders below. The unit creates them
++## with RuntimeDirectory= and StateDirectory=. A symlink that debian-tor put in
++## one of them can then only reach files that debian-tor may write anyway.
++## install replaces the destination instead of writing through a symlink.
+ 
+ ## system Tor default '/run/tor/control.authcookie' auth cookie file
+-cp /usr/share/anon-ws-disable-stacked-tor/control.authcookie /run/tor/control.authcookie
+-chmod 640 /run/tor/control.authcookie
++install --mode=0640 /usr/share/anon-ws-disable-stacked-tor/control.authcookie /run/tor/control.authcookie
+ 
+ ## tor-firejail uses '/run/tor/control_auth_cookie' auth cookie file
+ ## https://archive.torproject.org/websites/lists.torproject.org/pipermail/tor-dev/2016-July/011226.html
+ ## https://archive.torproject.org/websites/lists.torproject.org/pipermail/tor-dev/2016-July/011227.html
+-cp /usr/share/anon-ws-disable-stacked-tor/control.authcookie /run/tor/control_auth_cookie
+-chmod 640 /run/tor/control_auth_cookie
++install --mode=0640 /usr/share/anon-ws-disable-stacked-tor/control.authcookie /run/tor/control_auth_cookie
+ 
+ ## Tor by default uses '/var/lib/tor/control_auth_cookie' auth cookie file
+ ## https://gitlab.torproject.org/tpo/core/tor/-/issues/19572
+-cp /usr/share/anon-ws-disable-stacked-tor/control.authcookie /var/lib/tor/control_auth_cookie
+-chmod 640 /var/lib/tor/control_auth_cookie
+-
+-chown --recursive debian-tor:debian-tor /run/tor
+-chown --recursive debian-tor:debian-tor /var/lib/tor
++install --mode=0640 /usr/share/anon-ws-disable-stacked-tor/control.authcookie /var/lib/tor/control_auth_cookie

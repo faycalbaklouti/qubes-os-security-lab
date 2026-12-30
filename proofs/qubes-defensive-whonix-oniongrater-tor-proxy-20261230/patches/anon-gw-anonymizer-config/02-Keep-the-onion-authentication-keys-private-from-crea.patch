@@ -1,0 +1,80 @@
+From c5cc7a14a7aa49bc19dbc9d68752a5e27017e87a Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 19:55:11 +0000
+Subject: [PATCH] Keep the onion authentication keys private from creation
+
+anon-auth-autogen and anon-server-to-client-install made the key
+folders with mode 0755. They wrote the keys with the default umask, so
+a key was readable by every local user until the chmod that followed.
+anon-server-to-client-install also copied the key with cp, then changed
+its owner and mode.
+
+Set umask 077 around the key operations, make the key folders 0700, and
+install the client key with install -m 0600.
+---
+ usr/bin/anon-auth-autogen             |  6 ++++++
+ usr/bin/anon-server-to-client-install | 14 ++++++++++----
+ 2 files changed, 16 insertions(+), 4 deletions(-)
+
+diff --git a/usr/bin/anon-auth-autogen b/usr/bin/anon-auth-autogen
+index 539bc4fe0b51..29edc809947f 100755
+--- a/usr/bin/anon-auth-autogen
++++ b/usr/bin/anon-auth-autogen
+@@ -146,10 +146,16 @@ onion_url="$(cat "${onion_url_file}")"
+ 
+ onionname="$(printf '%s\n' "${onion_url}" | str_replace ".onion" "")"
+ 
++## Keys must never exist with permissions wider than 0600, not even until the
++## chmod below, and their folders not wider than 0700.
++umask 077
++
+ mkdir -p "${tor_autogen_root_folder}"
+ chown "${tor_user}:${tor_group}" "${tor_autogen_root_folder}"
++chmod 0700 -- "${tor_autogen_root_folder}"
+ 
+ ${tor_user_sudo} mkdir -p "${tor_autogen_hs_folder}"
++${tor_user_sudo} chmod 0700 -- "${tor_autogen_hs_folder}"
+ 
+ ## Lock down permissions on existing private key files.
+ shopt -s nullglob
+diff --git a/usr/bin/anon-server-to-client-install b/usr/bin/anon-server-to-client-install
+index 54e14eb9e4c6..cbaf311d7a54 100755
+--- a/usr/bin/anon-server-to-client-install
++++ b/usr/bin/anon-server-to-client-install
+@@ -75,7 +75,7 @@ default_if_empty client_onion_auth_full_path "${client_onion_auth_dir}/${auth_pr
+ 
+ default_if_empty tor_user_sudo "sudo --non-interactive -u ${tor_user}"
+ 
+-has touch tee mkdir chmod chown cp sudo id groups "${unittool}" sleep
++has touch tee mkdir chmod chown install sudo id groups "${unittool}" sleep
+ 
+ id "${tor_user}" >/dev/null
+ groups "${tor_group}" >/dev/null
+@@ -95,8 +95,14 @@ if ! test -d "${tor_dir}" ; then
+    exit 1
+ fi
+ 
++## The key must never exist with permissions wider than 0600, not even until
++## the chmod below, and its folder not wider than 0700.
++previous_umask="$(umask)"
++umask 077
++
+ mkdir -p "${client_onion_auth_dir}"
+ chown "${tor_user}:${tor_group}" "${client_onion_auth_dir}"
++chmod 0700 -- "${client_onion_auth_dir}"
+ 
+ ## Tighten permissions on existing key files.
+ shopt -s nullglob
+@@ -105,9 +111,9 @@ for existing_auth_private_file in "${client_onion_auth_dir}"/*.auth_private ; do
+ done
+ shopt -u nullglob
+ 
+-cp "${sourcefile}" "${auth_private_file_full_target_path}"
+-chown "${tor_user}:${tor_group}" "${auth_private_file_full_target_path}"
+-chmod 0600 -- "${auth_private_file_full_target_path}"
++install -m 0600 -o "${tor_user}" -g "${tor_group}" -- "${sourcefile}" "${auth_private_file_full_target_path}"
++
++umask "${previous_umask}"
+ 
+ printf '%s\n' "INFO: Installed \".auth_private\" file (private key) '${sourcefile}' to '${auth_private_file_full_target_path}'."
+ 

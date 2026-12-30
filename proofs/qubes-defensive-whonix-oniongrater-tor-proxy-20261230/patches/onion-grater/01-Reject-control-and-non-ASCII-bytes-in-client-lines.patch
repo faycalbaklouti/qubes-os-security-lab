@@ -1,0 +1,46 @@
+From 49019bf70505403483ae77c1b830b2e32e472a87 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 19:48:03 +0000
+Subject: [PATCH] Reject control and non-ASCII bytes in client lines
+
+Tor reads a control line as a C string, so a NUL byte ends the command
+for tor. The rules of onion-grater match the whole line, including the
+bytes after the NUL, so a client could hide a target address from the
+rewrite rules of a profile like 40_bisq.yml.
+
+Answer "510 Command filtered" to a line with a byte outside printable
+ASCII and tab, before any rule runs. A non-ASCII byte also made
+str(binary_line, "ascii") raise and end the session.
+---
+ usr/lib/onion-grater | 11 +++++++++++
+ 1 file changed, 11 insertions(+)
+
+diff --git a/usr/lib/onion-grater b/usr/lib/onion-grater
+index 1f791421345b..73b2a9fe3544 100755
+--- a/usr/lib/onion-grater
++++ b/usr/lib/onion-grater
+@@ -210,6 +210,10 @@ DEFAULT_COOKIE_PATH = "/run/tor/control.authcookie"
+ # controller connection.
+ TOR_CONTROLLER_PING_INTERVAL = 1.0
+ LOCAL_VETH_NETWORK = "10.200.1.0/24"
++# Tor reads a control line as a C string, so a NUL byte ends the command for
++# tor but not for the rules below. A client line may only hold printable ASCII
++# and tabs before its line terminator.
++UNSAFE_LINE_BYTES = re.compile(rb"[^\t\x20-\x7e]")
+ 
+ 
+ class NoRewriteMatch(RuntimeError):
+@@ -581,6 +585,13 @@ class FilteredControlPortProxySession:
+             if binary_line == b"":
+                 # Deal with clients that close the socket without a QUIT.
+                 break
++            if UNSAFE_LINE_BYTES.search(binary_line.rstrip(b"\r\n")):
++                self.debug_log(
++                    "command filtered, it has a NUL, control or non-ASCII byte: "
++                    + repr(binary_line)
++                )
++                self.respond("510 Command filtered")
++                continue
+             line = str(binary_line, "ascii")
+             if line.isspace():
+                 self.debug_log("ignoring received empty (or whitespace-only) line")

@@ -1,0 +1,216 @@
+From 3d4bd7177345772d57880a224d4c4ca7428d9ec9 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 19:48:33 +0000
+Subject: [PATCH] Restrict ports and keys in the ADD_ONION rules
+
+The ADD_ONION rules of the example profiles took the key type, the key
+and the ports as (\S+). A rule that rewrites the target to
+{client-address} must not let a client choose any part of the target,
+and \S+ matches a comma, a colon and any byte but whitespace.
+
+Match "ED25519-V3" or "BEST" for the key type, base64 characters for
+the key, base32 characters for ClientAuthV3, and one to five digits for
+a port. The rules in 40_bisq.yml and 40_haveno.yml accepted any value
+for the three parts, so they get the same shape as the stricter
+profiles. 40_ricochet.yml keeps its address part but only as digits and
+dots.
+---
+ .../doc/onion-grater-merger/examples/40_bisq.yml   |  6 +++---
+ .../onion-grater-merger/examples/40_bitcoind.yml   |  8 ++++----
+ .../doc/onion-grater-merger/examples/40_cwtch.yml  |  6 +++---
+ .../doc/onion-grater-merger/examples/40_haveno.yml |  4 ++--
+ .../doc/onion-grater-merger/examples/40_lnd.yml    |  4 ++--
+ .../onion-grater-merger/examples/40_onionshare.yml | 14 +++++++-------
+ .../onion-grater-merger/examples/40_ricochet.yml   |  4 ++--
+ .../doc/onion-grater-merger/examples/40_wahay.yml  |  2 +-
+ .../onion-grater-merger/examples/40_zeronet.yml    |  6 +++---
+ 9 files changed, 27 insertions(+), 27 deletions(-)
+
+diff --git a/usr/share/doc/onion-grater-merger/examples/40_bisq.yml b/usr/share/doc/onion-grater-merger/examples/40_bisq.yml
+index cf9215e8f990..e5dcad6fc315 100644
+--- a/usr/share/doc/onion-grater-merger/examples/40_bisq.yml
++++ b/usr/share/doc/onion-grater-merger/examples/40_bisq.yml
+@@ -22,11 +22,11 @@
+         - pattern:     '250-status/bootstrap-phase=.*'
+           replacement: '250-status/bootstrap-phase=NOTICE BOOTSTRAP PROGRESS=100 TAG=done SUMMARY="Done"'
+     ADD_ONION:
+-      - pattern:     'NEW:(\S+) Port=9999,(\S+)'
++      - pattern:     'NEW:(ED25519-V3|BEST) Port=9999,([0-9]{1,5})'
+         replacement: 'NEW:{} Port=9999,{client-address}:{}'
+-      - pattern:     '(\S+) Port=(\S+),(\S+)'
++      - pattern:     '(NEW:(?:ED25519-V3|BEST)|ED25519-V3:[A-Za-z0-9+/=]+) Port=([0-9]{1,5}),([0-9]{1,5})'
+         replacement: '{} Port={},{client-address}:{}'
+-      - pattern:     '(\S+):(\S+) Port=9999,(\S+)'
++      - pattern:     '(ED25519-V3):([A-Za-z0-9+/=]+) Port=9999,([0-9]{1,5})'
+         replacement: '{}:{} Port=9999,{client-address}:{}'
+     DEL_ONION:
+       - '\S+'
+diff --git a/usr/share/doc/onion-grater-merger/examples/40_bitcoind.yml b/usr/share/doc/onion-grater-merger/examples/40_bitcoind.yml
+index adc6f8819c81..192f89ce6d1c 100644
+--- a/usr/share/doc/onion-grater-merger/examples/40_bitcoind.yml
++++ b/usr/share/doc/onion-grater-merger/examples/40_bitcoind.yml
+@@ -30,13 +30,13 @@
+   commands:
+     ADD_ONION:
+       ## {{{
+-      - pattern:     'NEW:(\S+) Port=8333,(?:127.0.0.1|0.0.0.0):8334'
++      - pattern:     'NEW:(ED25519-V3|BEST) Port=8333,(?:127.0.0.1|0.0.0.0):8334'
+         replacement: 'NEW:{} Port=8333,{client-address}:8334 Flags=DiscardPK'
+-      - pattern:     'NEW:(\S+) Port=18333,(?:127.0.0.1|0.0.0.0):18334'
++      - pattern:     'NEW:(ED25519-V3|BEST) Port=18333,(?:127.0.0.1|0.0.0.0):18334'
+         replacement: 'NEW:{} Port=18333,{client-address}:18334 Flags=DiscardPK'
+-      - pattern:     'NEW:(\S+) Port=38333,(?:127.0.0.1|0.0.0.0):38334'
++      - pattern:     'NEW:(ED25519-V3|BEST) Port=38333,(?:127.0.0.1|0.0.0.0):38334'
+         replacement: 'NEW:{} Port=38333,{client-address}:38334 Flags=DiscardPK'
+-      - pattern:     'NEW:(\S+) Port=18444,(?:127.0.0.1|0.0.0.0):18445'
++      - pattern:     'NEW:(ED25519-V3|BEST) Port=18444,(?:127.0.0.1|0.0.0.0):18445'
+         replacement: 'NEW:{} Port=18444,{client-address}:18445 Flags=DiscardPK'
+       ## }}}
+ 
+diff --git a/usr/share/doc/onion-grater-merger/examples/40_cwtch.yml b/usr/share/doc/onion-grater-merger/examples/40_cwtch.yml
+index 80f07558eefb..a612b660b535 100644
+--- a/usr/share/doc/onion-grater-merger/examples/40_cwtch.yml
++++ b/usr/share/doc/onion-grater-merger/examples/40_cwtch.yml
+@@ -40,11 +40,11 @@
+           replacement: '250 DisableNetwork=0'
+     ADD_ONION:
+       ## {{{ Host: [::], Ports: 15000-15378
+-      - pattern:     'ED25519-V3:(\S+) Flags=DiscardPK,Detach Port=9878,\[::\]:(15[0-2][0-9][0-9])'
++      - pattern:     'ED25519-V3:([A-Za-z0-9+/=]+) Flags=DiscardPK,Detach Port=9878,\[::\]:(15[0-2][0-9][0-9])'
+         replacement: 'ED25519-V3:{} Flags=DiscardPK,Detach Port=9878,{client-address}:{}'
+-      - pattern:     'ED25519-V3:(\S+) Flags=DiscardPK,Detach Port=9878,\[::\]:(153[0-6][0-9])'
++      - pattern:     'ED25519-V3:([A-Za-z0-9+/=]+) Flags=DiscardPK,Detach Port=9878,\[::\]:(153[0-6][0-9])'
+         replacement: 'ED25519-V3:{} Flags=DiscardPK,Detach Port=9878,{client-address}:{}'
+-      - pattern:     'ED25519-V3:(\S+) Flags=DiscardPK,Detach Port=9878,\[::\]:(1537[0-8])'
++      - pattern:     'ED25519-V3:([A-Za-z0-9+/=]+) Flags=DiscardPK,Detach Port=9878,\[::\]:(1537[0-8])'
+         replacement: 'ED25519-V3:{} Flags=DiscardPK,Detach Port=9878,{client-address}:{}'
+       ## }}}
+     DEL_ONION:
+diff --git a/usr/share/doc/onion-grater-merger/examples/40_haveno.yml b/usr/share/doc/onion-grater-merger/examples/40_haveno.yml
+index 1cec0f76346e..9e85a3b1979f 100644
+--- a/usr/share/doc/onion-grater-merger/examples/40_haveno.yml
++++ b/usr/share/doc/onion-grater-merger/examples/40_haveno.yml
+@@ -33,9 +33,9 @@
+             replacement: '250-status/bootstrap-phase=NOTICE BOOTSTRAP PROGRESS=100 TAG=done SUMMARY="Done"'
+       - 'net/listeners/socks'
+     ADD_ONION:
+-      - pattern:     'NEW:(\S+) Port=9999,(\S+)'
++      - pattern:     'NEW:(ED25519-V3|BEST) Port=9999,([0-9]{1,5})'
+         replacement: 'NEW:{} Port=9999,{client-address}:{}'
+-      - pattern:     '(\S+):(\S+) Port=9999,(\S+)'
++      - pattern:     '(ED25519-V3):([A-Za-z0-9+/=]+) Port=9999,([0-9]{1,5})'
+         replacement: '{}:{} Port=9999,{client-address}:{}'
+     DEL_ONION:
+       - '\S+'
+diff --git a/usr/share/doc/onion-grater-merger/examples/40_lnd.yml b/usr/share/doc/onion-grater-merger/examples/40_lnd.yml
+index c8a2dc5a4d20..d74c1a70eb05 100644
+--- a/usr/share/doc/onion-grater-merger/examples/40_lnd.yml
++++ b/usr/share/doc/onion-grater-merger/examples/40_lnd.yml
+@@ -23,9 +23,9 @@
+         replacement: 'NEW:ED25519-V3 Port=9735,{client-address}:9735'
+       - pattern: 'NEW:ED25519-V3 Port=9911,9911 '
+         replacement: 'NEW:ED25519-V3 Port=9911,{client-address}:9911'
+-      - pattern: 'ED25519-V3:(\S+) Port=9735,9735 '
++      - pattern: 'ED25519-V3:([A-Za-z0-9+/=]+) Port=9735,9735 '
+         replacement: 'ED25519-V3:{} Port=9735,{client-address}:9735'
+-      - pattern: 'ED25519-V3:(\S+) Port=9911,9911 '
++      - pattern: 'ED25519-V3:([A-Za-z0-9+/=]+) Port=9911,9911 '
+         replacement: 'ED25519-V3:{} Port=9911,{client-address}:9911'
+     DEL_ONION:
+       - '\S+'
+diff --git a/usr/share/doc/onion-grater-merger/examples/40_onionshare.yml b/usr/share/doc/onion-grater-merger/examples/40_onionshare.yml
+index 56cbf71b1de9..5bf3486f24e8 100644
+--- a/usr/share/doc/onion-grater-merger/examples/40_onionshare.yml
++++ b/usr/share/doc/onion-grater-merger/examples/40_onionshare.yml
+@@ -48,34 +48,34 @@
+       - 'hiddenservicesinglehopmode'
+     ADD_ONION:
+       ## {{{ Required for regular onion services.
+-      - pattern:     'NEW:(\S+) Port=80,(176[0-5][0-9])'
++      - pattern:     'NEW:(ED25519-V3|BEST) Port=80,(176[0-5][0-9])'
+         replacement: 'NEW:{} Port=80,{client-address}:{}'
+       ## }}}
+ 
+       ## {{{ Required for stealth onion services.
+       ## onionshare creates this dummy probably to test if Tor supports the BasicAuth option.
+-      - pattern:     'NEW:(\S+) Flags=BasicAuth Port=1,1 ClientAuth=onionshare'
++      - pattern:     'NEW:(ED25519-V3|BEST) Flags=BasicAuth Port=1,1 ClientAuth=onionshare'
+         replacement: 'NEW:{} Flags=BasicAuth Port=1,{client-address}:1 ClientAuth=onionshare'
+       ## https://github.com/micahflee/onionshare/issues/343
+-      - pattern:     'NEW:(\S+) Port=80,0'
++      - pattern:     'NEW:(ED25519-V3|BEST) Port=80,0'
+         replacement: 'NEW:{} Port=80,{client-address}:1'
+       ## Flags=DiscardPK would break it.
+-      - pattern:     'NEW:(\S+) Flags=BasicAuth Port=80,(176[0-5][0-9]) ClientAuth=onionshare'
++      - pattern:     'NEW:(ED25519-V3|BEST) Flags=BasicAuth Port=80,(176[0-5][0-9]) ClientAuth=onionshare'
+         replacement: 'NEW:{} Flags=BasicAuth Port=80,{client-address}:{} ClientAuth=onionshare'
+         response:
+         - pattern:     '250-PrivateKey=(\S+):\S+'
+           replacement: '250-PrivateKey={}:redacted'
+       ## }}}
+       ## {{{ OnionShare 2.4
+-      - pattern:     'NEW:ED25519-V3 Flags=V3Auth Port=1,1 ClientAuthV3=(\S+)'
++      - pattern:     'NEW:ED25519-V3 Flags=V3Auth Port=1,1 ClientAuthV3=([A-Z2-7]+)'
+         replacement: 'NEW:ED25519-V3 Flags=V3Auth Port=1,{client-address} ClientAuthV3={}'
+-      - pattern:     'NEW:ED25519-V3 Flags=V3Auth Port=80,(176[0-5][0-9]) ClientAuthV3=(\S+)'
++      - pattern:     'NEW:ED25519-V3 Flags=V3Auth Port=80,(176[0-5][0-9]) ClientAuthV3=([A-Z2-7]+)'
+         replacement: 'NEW:ED25519-V3 Flags=V3Auth Port=80,{client-address}:{} ClientAuthV3={}'
+       ## ADD_ONION ED25519-V3:aOhCmBUtE2e/GFLuIOvZnNP8v/VdPgECoZ9YP19IJltc/A6xj+2np8FG0ithqIyf6gJBgE9tZftR02s6mmg0mA== Flags=V3Auth Port=80,17646 ClientAuthV3=PCY5OWYK7U5UBTPFC2M73DI7ULGDQLG3MKI5SGZ6Z6YGFJYFGEFQ
+       ## Did not work:
+       #- pattern:     'NEW:ED25519-V3:(\S+) Flags=V3Auth Port=80,(176[0-5][0-9]) ClientAuthV3=(\S+)'
+       #  replacement: 'NEW:ED25519-V3:{} Flags=V3Auth Port=80,{client-address}:{} ClientAuthV3={}'
+-      - pattern:     '(\S+) Flags=V3Auth Port=80,(176[0-5][0-9]) ClientAuthV3=(\S+)'
++      - pattern:     '(NEW:ED25519-V3|ED25519-V3:[A-Za-z0-9+/=]+) Flags=V3Auth Port=80,(176[0-5][0-9]) ClientAuthV3=([A-Z2-7]+)'
+         replacement: '{} Flags=V3Auth Port=80,{client-address}:{} ClientAuthV3={}'
+       ## }}}
+     DEL_ONION:
+diff --git a/usr/share/doc/onion-grater-merger/examples/40_ricochet.yml b/usr/share/doc/onion-grater-merger/examples/40_ricochet.yml
+index a81cf5b3763a..e5a618c20623 100644
+--- a/usr/share/doc/onion-grater-merger/examples/40_ricochet.yml
++++ b/usr/share/doc/onion-grater-merger/examples/40_ricochet.yml
+@@ -29,9 +29,9 @@
+     GETCONF:
+       - 'DisableNetwork'
+     ADD_ONION:
+-      - pattern:     'NEW:(\S+) Port=9878,\S+:(\S+)'
++      - pattern:     'NEW:(ED25519-V3|BEST) Port=9878,[0-9.]+:([0-9]{1,5})'
+         replacement: 'NEW:{} Port=9878,{client-address}:{}'
+-      - pattern:     '(\S+):(\S+) Port=9878,\S+:(\S+)'
++      - pattern:     '(ED25519-V3):([A-Za-z0-9+/=]+) Port=9878,[0-9.]+:([0-9]{1,5})'
+         replacement: '{}:{} Port=9878,{client-address}:{}'
+     DEL_ONION:
+       - '\S+'
+diff --git a/usr/share/doc/onion-grater-merger/examples/40_wahay.yml b/usr/share/doc/onion-grater-merger/examples/40_wahay.yml
+index 28fed1754523..a61b8bb9aaa0 100644
+--- a/usr/share/doc/onion-grater-merger/examples/40_wahay.yml
++++ b/usr/share/doc/onion-grater-merger/examples/40_wahay.yml
+@@ -9,7 +9,7 @@
+     ADD_ONION:
+       # TODO: Make Wahay restrict the local port range it listens on.
+       # Whonix will use 0.0.0.0; most other OS's will use 127.0.0.1.
+-      - pattern:     'NEW:(\S+) Port=8181,(?:127.0.0.1|0.0.0.0):(\S+) Port=64738,(?:127.0.0.1|0.0.0.0):(\S+)'
++      - pattern:     'NEW:(ED25519-V3|BEST) Port=8181,(?:127.0.0.1|0.0.0.0):([0-9]{1,5}) Port=64738,(?:127.0.0.1|0.0.0.0):([0-9]{1,5})'
+         replacement: 'NEW:{} Port=8181,{client-address}:{} Port=64738,{client-address}:{} Flags=DiscardPK'
+     DEL_ONION:
+       - '\S+'
+diff --git a/usr/share/doc/onion-grater-merger/examples/40_zeronet.yml b/usr/share/doc/onion-grater-merger/examples/40_zeronet.yml
+index 7d5e3f20cd3f..e76a4311dc8b 100644
+--- a/usr/share/doc/onion-grater-merger/examples/40_zeronet.yml
++++ b/usr/share/doc/onion-grater-merger/examples/40_zeronet.yml
+@@ -18,13 +18,13 @@
+   commands:
+     ADD_ONION:
+       ## old
+-      - pattern:     'NEW:(\S+) Port=15441,15441'
++      - pattern:     'NEW:(ED25519-V3|BEST) Port=15441,15441'
+         replacement: 'NEW:{} Port=15441,{client-address}:15441'
+       ## new
+       ## https://github.com/HelloZeroNet/ZeroNet/pull/484#issuecomment-489466198
+-      - pattern:     'NEW:(\S+) port=15441'
++      - pattern:     'NEW:(ED25519-V3|BEST) port=15441'
+         replacement: 'NEW:{} port=15441,{client-address}:15441'
+-      - pattern:     'NEW:(\S+) port=33750'
++      - pattern:     'NEW:(ED25519-V3|BEST) port=33750'
+         replacement: 'NEW:{} port=33750,{client-address}:33750'
+     DEL_ONION:
+       - '\S+'

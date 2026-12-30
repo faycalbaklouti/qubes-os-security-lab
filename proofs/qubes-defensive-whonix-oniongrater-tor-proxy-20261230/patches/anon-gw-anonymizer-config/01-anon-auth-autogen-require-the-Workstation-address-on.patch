@@ -1,0 +1,42 @@
+From afb6df796da1b0e6db86438eec5eb55fe156924c Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 19:55:01 +0000
+Subject: [PATCH] anon-auth-autogen: require the Workstation address on Qubes
+
+On Qubes the script used qubesdb-read /qubes-ip as the default for ip.
+It runs on the gateway, so that is the address of the gateway, and the
+generated HiddenServicePort pointed at the gateway itself instead of at
+the Workstation. anon-dns already refuses to guess a nameserver on
+Qubes.
+
+Exit with an error that asks for ip=<workstation-ip> when ip is empty
+and qubesdb-read exists. Non-Qubes Whonix keeps its fixed address.
+---
+ usr/bin/anon-auth-autogen | 7 ++++++-
+ 1 file changed, 6 insertions(+), 1 deletion(-)
+
+diff --git a/usr/bin/anon-auth-autogen b/usr/bin/anon-auth-autogen
+index 04017ddb884c..539bc4fe0b51 100755
+--- a/usr/bin/anon-auth-autogen
++++ b/usr/bin/anon-auth-autogen
+@@ -5,6 +5,9 @@
+ 
+ ## usage:
+ ## sudo virtport=80 hsport=80 hsname=hidden_service client=1 anon-auth-autogen
++##
++## On Qubes, ip must be the address of the Workstation that runs the service:
++## sudo ip=10.137.0.100 hsname=hidden_service anon-auth-autogen
+ 
+ #set -x
+ 
+@@ -95,7 +98,9 @@ default_if_empty ip ""
+ 
+ if [ "${ip}" = "" ]; then
+    if has qubesdb-read ; then
+-      ip="$(qubesdb-read /qubes-ip)"
++      ## /qubes-ip is the address of this gateway, not of the Workstation.
++      printf '%s\n' "ERROR: ip is not set. On Qubes, set the address of the Workstation that runs the service, for example: sudo ip=10.137.0.100 ${SCRIPTNAME}" >&2
++      exit 1
+    else
+       ip=10.152.152.11
+    fi

@@ -1,0 +1,57 @@
+From 65603fc6dc1cd800275283eacd3c50b4cfe6e981 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 20:05:17 +0000
+Subject: [PATCH] dnf-3.anondist: detect every proxy and config option
+
+The wrapper tested for three exact setopt settings. It missed a setopt
+with the setting in the next word, a proxy setting such as
+proxy_auth_method, and a config file that sets a proxy. In those cases
+the wrapper added its own proxy settings next to the caller's.
+
+Treat any setopt proxy setting, in either form, and the config option
+as the caller managing the proxy, and stop at the end-of-options marker.
+---
+ usr/bin/dnf-3.anondist | 26 ++++++++++++++++++--------
+ 1 file changed, 18 insertions(+), 8 deletions(-)
+
+diff --git a/usr/bin/dnf-3.anondist b/usr/bin/dnf-3.anondist
+index 300107d7fa55..638088975de9 100755
+--- a/usr/bin/dnf-3.anondist
++++ b/usr/bin/dnf-3.anondist
+@@ -100,18 +100,28 @@ main() {
+   curl_binary="$(command -v curl.anondist-orig)" || curl_binary=""
+   disable_stream_isolation='false'
+ 
++  previous_dnf_arg=''
+   for dnf_arg in "${dnf_args[@]}"; do
+-    case "${dnf_arg}" in
+-      --setopt=proxy=*)
++    ## dnf takes everything after '--' as a package name.
++    if [ "${dnf_arg}" = '--' ]; then
++      break
++    fi
++    ## '--setopt proxy=x' has the setting in the next word.
++    dnf_setting="${dnf_arg}"
++    if [ "${previous_dnf_arg}" = '--setopt' ]; then
++      dnf_setting="--setopt=${dnf_arg}"
++    fi
++    previous_dnf_arg="${dnf_arg}"
++    case "${dnf_setting}" in
++      --setopt=proxy*)
+         #printf '%s\n' "WARNING: Detected '--setopt=proxy' argument. Stream isolation will be disabled." 1>&2
+         disable_stream_isolation='true'
+         ;;
+-      --setopt=proxy_username=*)
+-        #printf '%s\n' "WARNING: Detected '--setopt=proxy_username' argument. Stream isolation will be disabled." 1>&2
+-        disable_stream_isolation='true'
+-        ;;
+-      --setopt=proxy_password=*)
+-        #printf '%s\n' "WARNING: Detected '--setopt=proxy_password' argument. Stream isolation will be disabled." 1>&2
++    esac
++    case "${dnf_arg}" in
++      ## A config file can set a proxy.
++      -c | -c?* | --config | --config=*)
++        #printf '%s\n' "WARNING: Detected '--config' or '-c' argument. Stream isolation will be disabled." 1>&2
+         disable_stream_isolation='true'
+         ;;
+     esac
