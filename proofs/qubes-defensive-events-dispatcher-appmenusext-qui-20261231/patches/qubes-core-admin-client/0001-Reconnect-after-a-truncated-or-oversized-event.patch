@@ -1,0 +1,33 @@
+From 3461ed648fb561e084ec15bbf0975c7b542a1c5f Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 04:56:02 +0000
+Subject: [PATCH] Reconnect after a truncated or oversized event
+
+When qubesd restarts or a qrexec pipe breaks in the middle of an event,
+the reader raises IncompleteReadError. A field longer than the
+StreamReader limit raises LimitOverrunError. listen_for_events() caught
+neither, so both ended it for good even with reconnect=True, and the
+program stopped receiving events.
+
+Treat both like any other lost connection.
+---
+ qubesadmin/events/__init__.py | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/qubesadmin/events/__init__.py b/qubesadmin/events/__init__.py
+index b976162..81e00a4 100644
+--- a/qubesadmin/events/__init__.py
++++ b/qubesadmin/events/__init__.py
+@@ -165,7 +165,8 @@ class EventsDispatcher:
+                 self._reader_task = asyncio.create_task(
+                     self._listen_for_events(vm))
+                 await self._reader_task
+-            except (OSError, qubesadmin.exc.QubesDaemonCommunicationError):
++            except (OSError, qubesadmin.exc.QubesDaemonCommunicationError,
++                    asyncio.IncompleteReadError, asyncio.LimitOverrunError):
+                 pass
+             except asyncio.CancelledError:
+                 break
+-- 
+2.43.0
+

@@ -1,0 +1,40 @@
+From 95db34b6f9a14577bba4bc2bcf54dd4ae2b96428 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 04:56:28 +0000
+Subject: [PATCH] appmenus: stop the guivm handler from hiding provides_network
+
+Two handlers were both named provides_network_setter. The second one,
+for property-set:guivm, replaced the first in the class, so changing
+provides_network no longer updated the menu entries of the qube.
+
+Give the guivm handler its own name. A qube whose guivm is reset to the
+default needs the same move to the new GUI domain, so run it for
+property-reset:guivm too. It compares the old GUI domain with the
+current one.
+---
+ qubesappmenusext/__init__.py | 6 +++---
+ 1 file changed, 3 insertions(+), 3 deletions(-)
+
+diff --git a/qubesappmenusext/__init__.py b/qubesappmenusext/__init__.py
+index 50a521f..40da308 100644
+--- a/qubesappmenusext/__init__.py
++++ b/qubesappmenusext/__init__.py
+@@ -181,12 +181,12 @@ class AppmenusExtension(qubes.ext.Extension):
+         self.vm_tasks[vm.name].append(
+             asyncio.ensure_future(self.update_appmenus(vm)))
+ 
+-    @qubes.ext.handler('property-set:guivm')
+-    def provides_network_setter(self, vm, event, name, newvalue, oldvalue=None):
++    @qubes.ext.handler('property-set:guivm', 'property-reset:guivm')
++    def guivm_setter(self, vm, event, name, oldvalue=None, **kwargs):
+         if vm.app.vmm.offline_mode:
+             return
+         self.collect_done_tasks(vm)
+-        if oldvalue and oldvalue != newvalue:
++        if oldvalue and oldvalue != vm.guivm:
+             self.vm_tasks[vm.name].append(
+                 asyncio.ensure_future(self.remove_appmenus(vm.name, oldvalue)))
+         self.vm_tasks[vm.name].append(
+-- 
+2.43.0
+

@@ -1,0 +1,36 @@
+From d3edccb1774092853ad630829f7b35575e52027b Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 04:56:28 +0000
+Subject: [PATCH] Recheck updates after a reconnect
+
+The updates widget read the update state once at start. Events lost
+while qubesd was away were never made up, so the widget kept a stale
+state.
+
+Read the state again on connection-established.
+---
+ qui/tray/updates.py | 7 +++++++
+ 1 file changed, 7 insertions(+)
+
+diff --git a/qui/tray/updates.py b/qui/tray/updates.py
+index 4f8e59b..2275c0a 100644
+--- a/qui/tray/updates.py
++++ b/qui/tray/updates.py
+@@ -208,7 +208,14 @@ class UpdatesTray(Gtk.Application):
+         except exc.QubesException:
+             self.reboot_required = False
+ 
++    def refresh_all(self, _subject, _event, **_kwargs):
++        # events may have been missed while qubesd was not connected
++        self.check_vms_needing_update()
++        self.check_reboot_required()
++        self.update_indicator_state()
++
+     def connect_events(self):
++        self.dispatcher.add_handler("connection-established", self.refresh_all)
+         self.dispatcher.add_handler(
+             "domain-feature-set:updates-available", self.feature_change
+         )
+-- 
+2.43.0
+

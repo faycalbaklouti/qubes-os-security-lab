@@ -1,0 +1,83 @@
+From e8f067eb2ab10b10d9b8747a23d62a5e1aea8c8e Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 04:56:28 +0000
+Subject: [PATCH] qui-domains: check rows after reconnect and property resets
+
+Check that a qube created while disconnected is sorted in on
+reconnect, that a property access error no longer breaks the update,
+and that rows follow the reset of netvm, label and debug.
+---
+ qui/tests/test_domains.py | 51 +++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 51 insertions(+)
+
+diff --git a/qui/tests/test_domains.py b/qui/tests/test_domains.py
+index 3b82450..f72782f 100644
+--- a/qui/tests/test_domains.py
++++ b/qui/tests/test_domains.py
+@@ -2,8 +2,11 @@
+ 
+ # pylint: disable=protected-access,redefined-outer-name
+ 
++from unittest import mock
++
+ import pytest
+ 
++import qubesadmin.exc
+ import qui.tray.domains as domains_widget
+ from qubesadmin.tests.mock_app import MockDispatcher, MockQube, MockQubes
+ 
+@@ -176,3 +179,51 @@ def test_disconnect_guivm_reset_handler(widget_factory):
+     assert not widget.dispatcher.handlers.get("property-reset:guivm")
+     # Restore the registrations so fixture cleanup can disconnect them normally.
+     widget.register_events()
++
++
++def test_reconnect_sorts_in_new_qube(widget_factory):
++    widget = widget_factory()
++    widget.qapp._qubes["created-offline"] = MockQube(
++        name="created-offline", qapp=widget.qapp, running=True
++    )
++    widget.qapp.update_vm_calls()
++    widget.dispatcher.handle(None, "connection-established")
++    rows = widget.tray_menu.get_children()
++    new_row = widget.menu_items[widget.qapp.domains["created-offline"]]
++    other_row = widget.menu_items[widget.qapp.domains["sys-net"]]
++    manager = next(
++        row for row in rows if isinstance(row, domains_widget.QubesManagerItem)
++    )
++    assert rows.index(new_row) < rows.index(other_row) < rows.index(manager)
++
++
++def test_property_access_error_does_not_break_update(widget_factory):
++    widget = widget_factory()
++
++    class RefusingItems(dict):
++        def __getitem__(self, key):
++            raise qubesadmin.exc.QubesPropertyAccessError("state")
++
++    widget.menu_items = RefusingItems()
++    widget.update_domain_item(widget.qapp.domains["untrusted"], "domain-start")
++    assert not widget.menu_items
++
++
++@pytest.mark.parametrize("event", ["property-reset:netvm", "property-reset:label"])
++def test_row_follows_reset_of_property(widget_factory, event):
++    widget = widget_factory()
++    item = widget.menu_items[widget.qapp.domains["untrusted"]]
++    update_tooltip = mock.patch.object(item.name, "update_tooltip")
++    set_label_icon = mock.patch.object(item, "set_label_icon")
++    with update_tooltip as tooltip, set_label_icon as label_icon:
++        widget.dispatcher.handle("untrusted", event, name=event.split(":")[1])
++    assert tooltip.called == (event == "property-reset:netvm")
++    assert label_icon.called == (event == "property-reset:label")
++
++
++def test_gui_actions_follow_reset_of_debug(widget_factory):
++    widget = widget_factory()
++    submenu = widget.menu_items[widget.qapp.domains["untrusted"]].get_submenu()
++    with mock.patch.object(submenu, "debug_console_update") as update:
++        widget.dispatcher.handle("untrusted", "property-reset:debug", name="debug")
++    update.assert_called_once_with()
+-- 
+2.43.0
+

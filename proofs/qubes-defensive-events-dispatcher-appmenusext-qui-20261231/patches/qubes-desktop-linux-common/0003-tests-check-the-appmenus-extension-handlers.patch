@@ -1,0 +1,95 @@
+From 89f2ae533b87b3d82f60652a59ca4286e7a916ec Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 04:56:28 +0000
+Subject: [PATCH] tests: check the appmenus extension handlers
+
+Check that provides_network and guivm each have their own handler.
+
+Check that resetting guivm moves the menu entries only when the GUI
+domain changed.
+
+Check that setting internal to an empty value restores them.
+---
+ qubesappmenus/tests.py | 59 +++++++++++++++++++++++++++++++++++++++++-
+ 1 file changed, 58 insertions(+), 1 deletion(-)
+
+diff --git a/qubesappmenus/tests.py b/qubesappmenus/tests.py
+index 1083f79..e9c19c8 100644
+--- a/qubesappmenus/tests.py
++++ b/qubesappmenus/tests.py
+@@ -48,7 +48,10 @@ except ModuleNotFoundError as e:
+ 
+     def handler(*args, **kwargs):
+         # Only decorator registration is needed for these unit tests.
+-        return lambda func: func
++        def decorator(func):
++            func.ha_events = args
++            return func
++        return decorator
+ 
+     qubes_ext_module.handler = handler
+     qubes_ext_module.Extension = object
+@@ -207,6 +210,60 @@ class TC_00_Appmenus(unittest.TestCase):
+             update_appmenus.assert_not_called()
+             ensure_future.assert_not_called()
+ 
++    def test_000_appmenus_ext_handlers_have_distinct_names(self):
++        registered = {}
++        for name, attr in vars(qubesappmenusext.AppmenusExtension).items():
++            for event in getattr(attr, 'ha_events', ()):
++                registered.setdefault(event, []).append(name)
++        self.assertEqual(registered['property-set:provides_network'],
++            ['provides_network_setter'])
++        self.assertEqual(registered['property-set:guivm'], ['guivm_setter'])
++        self.assertEqual(registered['property-reset:guivm'], ['guivm_setter'])
++
++    def test_000_appmenus_ext_guivm_reset_moves_menu(self):
++        old_guivm = TestVM('old-gui', 'AppVM')
++        new_guivm = TestVM('new-gui', 'AppVM')
++        vm = TestAppmenusExtVM()
++        vm.guivm = new_guivm
++        ext = qubesappmenusext.AppmenusExtension()
++        remove_appmenus = unittest.mock.Mock(return_value='remove-task')
++        update_appmenus = unittest.mock.Mock(return_value='update-task')
++        with unittest.mock.patch.object(ext, 'remove_appmenus',
++                    remove_appmenus), \
++                unittest.mock.patch.object(ext, 'update_appmenus',
++                    update_appmenus), \
++                unittest.mock.patch('asyncio.ensure_future') as ensure_future:
++            ext.guivm_setter(vm, 'property-reset:guivm', name='guivm',
++                oldvalue=old_guivm)
++        remove_appmenus.assert_called_once_with(vm.name, old_guivm)
++        update_appmenus.assert_called_once_with(vm)
++        self.assertEqual(ensure_future.call_args_list,
++            [unittest.mock.call('remove-task'),
++             unittest.mock.call('update-task')])
++
++    def test_000_appmenus_ext_guivm_reset_to_same_keeps_menu(self):
++        guivm = TestVM('gui', 'AppVM')
++        vm = TestAppmenusExtVM()
++        vm.guivm = guivm
++        ext = qubesappmenusext.AppmenusExtension()
++        remove_appmenus = unittest.mock.Mock()
++        update_appmenus = unittest.mock.Mock(return_value='update-task')
++        with unittest.mock.patch.object(ext, 'remove_appmenus',
++                    remove_appmenus), \
++                unittest.mock.patch.object(ext, 'update_appmenus',
++                    update_appmenus), \
++                unittest.mock.patch('asyncio.ensure_future'):
++            ext.guivm_setter(vm, 'property-reset:guivm', name='guivm',
++                oldvalue=guivm)
++        remove_appmenus.assert_not_called()
++
++    def test_000_appmenus_ext_internal_set_empty_restores_menu(self):
++        vm = TestAppmenusExtVM()
++        self.assertUpdateScheduled(
++            lambda ext: ext.on_feature_set_internal(
++                vm, 'domain-feature-set:internal', 'internal', ''),
++            True)
++
+     def test_000_appmenus_ext_template_for_dispvms_needs_feature(self):
+         vm = TestAppmenusExtVM(
+             template_for_dispvms=True,
+-- 
+2.43.0
+

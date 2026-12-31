@@ -1,0 +1,56 @@
+From 577355bf288eb900760ae2e6c868fa7a731a15ba Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 04:56:02 +0000
+Subject: [PATCH] Stop waiting for a deleted qube
+
+wait_for_domain_shutdown() waited for domain-shutdown only. A deleted
+qube, such as a disposable, never sends it. After a reconnect,
+is_halted() is false for such a qube, because its state reads as
+unknown. The wait never ended.
+
+Also stop on domain-delete, and drop qubes that are no longer in the
+qube list after a reconnect.
+---
+ qubesadmin/events/utils.py | 13 ++++++++++---
+ 1 file changed, 10 insertions(+), 3 deletions(-)
+
+diff --git a/qubesadmin/events/utils.py b/qubesadmin/events/utils.py
+index a946c3c..d1fd303 100644
+--- a/qubesadmin/events/utils.py
++++ b/qubesadmin/events/utils.py
+@@ -29,15 +29,20 @@ from qubesadmin.vm import QubesVM
+ 
+ 
+ def interrupt_on_vm_shutdown(vms: set[QubesVM], dispatcher: EventsDispatcher,
+-                             subject: QubesVM, event: str) -> None:
+-    """Interrupt events processing when given VM was shutdown"""
++                             subject: QubesVM, event: str, **kwargs: str
++                             ) -> None:
++    """Interrupt events processing when given VM was shutdown or removed"""
+     # pylint: disable=unused-argument
+     if event == 'connection-established':
+         for vm in sorted(vms):
+-            if vm.is_halted():
++            if vm.is_halted() or vm.name not in vm.app.domains:
+                 vms.remove(vm)
+     elif event == 'domain-shutdown' and subject in vms:
+         vms.remove(subject)
++    elif event == 'domain-delete':
++        for vm in sorted(vms):
++            if vm.name == kwargs['vm']:
++                vms.remove(vm)
+     if not vms:
+         dispatcher.stop()
+ 
+@@ -57,6 +62,8 @@ async def wait_for_domain_shutdown(vms: Iterable[QubesVM]) -> None:
+     events = qubesadmin.events.EventsDispatcher(app, enable_cache=False)
+     events.add_handler('domain-shutdown',
+         functools.partial(interrupt_on_vm_shutdown, vms, events))
++    events.add_handler('domain-delete',
++        functools.partial(interrupt_on_vm_shutdown, vms, events))
+     events.add_handler('connection-established',
+         functools.partial(interrupt_on_vm_shutdown, vms, events))
+     await events.listen_for_events()
+-- 
+2.43.0
+

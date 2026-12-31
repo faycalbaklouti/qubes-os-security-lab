@@ -1,0 +1,86 @@
+From 465bcf196a4e2306fdfef24008c18bfb3ef2d835 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 04:56:28 +0000
+Subject: [PATCH] Check the updates widget after reconnect and removals
+
+Check that update and support state is read again on reconnect and
+when os-eol is removed. Check that a qube removed before domain-add is
+ignored, and that obsolete qubes are kept by name.
+---
+ qui/tests/test_updates.py | 56 ++++++++++++++++++++++++++++++++++++++-
+ 1 file changed, 55 insertions(+), 1 deletion(-)
+
+diff --git a/qui/tests/test_updates.py b/qui/tests/test_updates.py
+index c9b2023..3dd7c7a 100644
+--- a/qui/tests/test_updates.py
++++ b/qui/tests/test_updates.py
+@@ -6,7 +6,7 @@ import pytest
+ from unittest import mock
+ 
+ import qui.tray.updates as updates_widget
+-from qubesadmin.tests.mock_app import MockDispatcher, MockQubes
++from qubesadmin.tests.mock_app import MockDispatcher, MockQube, MockQubes
+ 
+ 
+ def test_spawn_detached():
+@@ -144,3 +144,57 @@ def test_reboot_required_ignores_other_qubes(widget_factory):
+     assert not widget.reboot_required
+     assert not widget.widget_icon.get_visible()
+     assert not widget.notifications
++
++
++def test_reconnect_rechecks_updates(widget_factory):
++    widget = widget_factory()
++    assert not widget.vms_needing_update
++    assert not widget.widget_icon.get_visible()
++    # a change made while qubesd was not connected, so no event for it
++    qube = widget.qapp._qubes["fedora-36"]
++    qube.properties["updateable"].value = "True"
++    qube.features["updates-available"] = "1"
++    widget.qapp.update_vm_calls()
++    widget.dispatcher.handle(None, "connection-established")
++    assert {str(vm) for vm in widget.vms_needing_update} == {"fedora-36"}
++    assert widget.widget_icon.get_visible()
++
++
++def test_os_eol_delete_clears_unsupported(widget_factory):
++    widget = widget_factory()
++    qube = widget.qapp._qubes["fedora-36"]
++    qube.features["os-eol"] = "2000-01-01"
++    widget.qapp.update_vm_calls()
++    widget.dispatcher.handle(
++        "fedora-36", "domain-feature-set:os-eol", feature="os-eol", value="2000-01-01"
++    )
++    assert widget.obsolete_vms == {"fedora-36"}
++    assert widget.widget_icon.get_visible()
++    qube.features["os-eol"] = None
++    widget.qapp.update_vm_calls()
++    widget.dispatcher.handle(
++        "fedora-36", "domain-feature-delete:os-eol", feature="os-eol"
++    )
++    assert not widget.obsolete_vms
++    assert not widget.widget_icon.get_visible()
++
++
++def test_added_qube_removed_before_lookup(widget_factory, caplog):
++    widget = widget_factory()
++    widget.dispatcher.handle(None, "domain-add", vm="gone-dispvm")
++    assert not widget.obsolete_vms
++    assert not widget.vms_needing_update
++    assert not caplog.records
++
++
++def test_added_unsupported_qube_is_kept_by_name(widget_factory):
++    widget = widget_factory()
++    widget.qapp._qubes["old-qube"] = MockQube(
++        name="old-qube",
++        qapp=widget.qapp,
++        features={"os-eol": "2000-01-01"},
++    )
++    widget.qapp.update_vm_calls()
++    widget.dispatcher.handle(None, "domain-add", vm="old-qube")
++    assert widget.obsolete_vms == {"old-qube"}
++    assert all(isinstance(name, str) for name in widget.obsolete_vms)
+-- 
+2.43.0
+

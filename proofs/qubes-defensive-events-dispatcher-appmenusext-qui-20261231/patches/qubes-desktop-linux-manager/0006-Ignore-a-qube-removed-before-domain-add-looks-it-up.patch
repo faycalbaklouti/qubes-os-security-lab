@@ -1,0 +1,41 @@
+From f1be7fbb7c62e1029a117b266a72443eb0379f1d Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 04:56:28 +0000
+Subject: [PATCH] Ignore a qube removed before domain-add looks it up
+
+domain-add for a disposable that is already gone made the qube lookup
+raise KeyError, which the handler did not catch.
+
+The handler also put a qube object into obsolete_vms, where the rest of
+the code keeps names. Use the name.
+---
+ qui/tray/updates.py | 6 +++---
+ 1 file changed, 3 insertions(+), 3 deletions(-)
+
+diff --git a/qui/tray/updates.py b/qui/tray/updates.py
+index 3dd2978..bfd6b92 100644
+--- a/qui/tray/updates.py
++++ b/qui/tray/updates.py
+@@ -244,8 +244,8 @@ class UpdatesTray(Gtk.Application):
+             vm = self.qapp.domains[vm]
+         except exc.QubesDaemonCommunicationError:
+             return
+-        except exc.QubesException:
+-            # a disposableVM crashed on start
++        except (exc.QubesException, KeyError):
++            # a disposableVM crashed on start, or was already removed
+             return
+         updated: bool = qui.utils.check_update(vm)
+         supported: bool = qui.utils.check_support(vm)
+@@ -253,7 +253,7 @@ class UpdatesTray(Gtk.Application):
+             self.vms_needing_update.add(vm.name)
+             self.update_indicator_state()
+         if not supported:
+-            self.obsolete_vms.add(vm)
++            self.obsolete_vms.add(vm.name)
+             self.update_indicator_state()
+ 
+     def domain_removed(self, _submitter, _event, vm, *_args, **_kwargs):
+-- 
+2.43.0
+

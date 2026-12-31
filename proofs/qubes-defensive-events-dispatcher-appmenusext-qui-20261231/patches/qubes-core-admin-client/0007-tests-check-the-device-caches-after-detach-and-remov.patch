@@ -1,0 +1,82 @@
+From 2130d854ba2a74dbf0971465e8316ca9fc6ae2ca Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 04:56:02 +0000
+Subject: [PATCH] tests: check the device caches after detach and removal
+
+Check that detach() clears the attached devices.
+
+Check that a device found with caching off is looked up again.
+
+Check that device-removed evicts a port id that contains a colon.
+---
+ qubesadmin/tests/devices.py | 40 +++++++++++++++++++++++++++++++++++++
+ 1 file changed, 40 insertions(+)
+
+diff --git a/qubesadmin/tests/devices.py b/qubesadmin/tests/devices.py
+index 9eacc04..3e32e01 100644
+--- a/qubesadmin/tests/devices.py
++++ b/qubesadmin/tests/devices.py
+@@ -116,6 +116,20 @@ class TC_00_DeviceCollection(qubesadmin.tests.QubesTestCase):
+         self.assertEqual(str(dev.port), 'test-vm:dev2')
+         self.assertAllCalled()
+ 
++    def test_012_getitem_not_cached_without_cache(self):
++        self.assertFalse(self.app.cache_enabled)
++        self.app.expected_calls[
++            ('test-vm', 'admin.vm.device.test.Available', None, None)] = [
++            serialized_test_device + b"device_id='1111:2222:0:?*******'\n",
++            serialized_test_device + b"device_id='3333:4444:0:?*******'\n",
++        ]
++        dev = self.vm.devices['test']['dev1']
++        self.assertEqual(dev.device_id, '1111:2222:0:?*******')
++        # a different device got plugged into the same port
++        dev = self.vm.devices['test']['dev1']
++        self.assertEqual(dev.device_id, '3333:4444:0:?*******')
++        self.assertAllCalled()
++
+     def test_020_attach(self):
+         self.app.expected_calls[
+             ('test-vm', 'admin.vm.device.test.Attach', 'test-vm2+dev1+_',
+@@ -186,6 +200,23 @@ class TC_00_DeviceCollection(qubesadmin.tests.QubesTestCase):
+         self.vm.devices['test'].detach(assign)
+         self.assertAllCalled()
+ 
++    def test_031_detach_clears_attached_cache(self):
++        self.app.cache_enabled = True
++        attached = (b"0\0test-vm2+dev1 backend_domain='test-vm2' "
++                    b"port_id='dev1' mode='manual'\n")
++        self.app.expected_calls[
++            ('test-vm', 'admin.vm.device.test.Attached', None, None)] = [
++            attached, b'0\0']
++        self.app.expected_calls[
++            ('test-vm', 'admin.vm.device.test.Detach', 'test-vm2+dev1+_',
++             None)] = b'0\0'
++        devices = self.vm.devices['test']
++        attached_devs = list(devices.get_attached_devices())
++        self.assertEqual(len(attached_devs), 1)
++        devices.detach(attached_devs[0])
++        self.assertEqual(list(devices.get_attached_devices()), [])
++        self.assertAllCalled()
++
+     def test_040_dedicated(self):
+         self.app.expected_calls[
+             ('test-vm', 'admin.vm.device.test.Attached', None, None)] = \
+@@ -537,6 +568,15 @@ class TC_00_DeviceCollection(qubesadmin.tests.QubesTestCase):
+         )
+         self.assertAllCalled()
+ 
++    def test_101_removed_port_id_with_colon(self):
++        dispatcher = EventsDispatcher(self.app)
++        vm = self.app.domains.get("test-vm")
++        vm.devices["test"]._dev_cache["1-1:1.0"] = mock.sentinel.device
++        dispatcher.handle(
++            "test-vm", "device-removed:test", port="test-vm:1-1:1.0"
++        )
++        self.assertNotIn("1-1:1.0", vm.devices["test"]._dev_cache)
++
+     def test_100_cache_invalidate(self):
+         # this also enables caching
+         dispatcher = EventsDispatcher(self.app)
+-- 
+2.43.0
+

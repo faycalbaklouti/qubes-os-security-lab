@@ -1,0 +1,113 @@
+From 6f4b964475d69c13298b71ed4147ee8692d12a5a Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 04:56:02 +0000
+Subject: [PATCH] tests: check reconnect and the wait for a deleted qube
+
+Feed a truncated event and an oversized field to listen_for_events(),
+and expect it to reconnect.
+
+Check that wait_for_domain_shutdown() stops for a deleted qube, on
+domain-delete and after a reconnect.
+---
+ qubesadmin/tests/events.py | 74 ++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 74 insertions(+)
+
+diff --git a/qubesadmin/tests/events.py b/qubesadmin/tests/events.py
+index 0fa3801..7a376f5 100644
+--- a/qubesadmin/tests/events.py
++++ b/qubesadmin/tests/events.py
+@@ -29,6 +29,7 @@ import unittest.mock
+ 
+ import qubesadmin.tests
+ import qubesadmin.events
++import qubesadmin.events.utils
+ from qubesadmin.device_protocol import VirtualDevice, Port
+ from qubesadmin.vm import QubesVM
+ 
+@@ -141,6 +142,40 @@ class TC_00_Events(qubesadmin.tests.QubesTestCase):
+         cleanup_func.assert_called_once_with()
+         loop.close()
+ 
++    def run_reconnecting_listener(self, first_stream, second_stream):
++        """Listen with reconnect on; the second connection ends the run."""
++        loop = asyncio.new_event_loop()
++        asyncio.set_event_loop(loop)
++        streams = iter([first_stream, second_stream])
++        cleanup_func = unittest.mock.Mock()
++
++        async def get_events_reader(vm=None):
++            # pylint: disable=unused-argument
++            return next(streams), cleanup_func
++
++        self.dispatcher._get_events_reader = get_events_reader
++        handler = unittest.mock.Mock(
++            side_effect=lambda *args, **kwargs: self.dispatcher.stop())
++        self.dispatcher.add_handler('some-event', handler)
++        second_stream.feed_data(b'1\0\0some-event\0\0')
++        with unittest.mock.patch('qubesadmin.config.QUBESD_RECONNECT_DELAY', 0):
++            loop.run_until_complete(asyncio.wait_for(
++                self.dispatcher.listen_for_events(reconnect=True), 5))
++        loop.close()
++        handler.assert_called_once_with(None, 'some-event')
++        self.assertEqual(cleanup_func.call_count, 2)
++
++    def test_011_reconnect_after_truncated_event(self):
++        stream = asyncio.StreamReader()
++        stream.feed_data(b'1\0some-vm\0some-ev')
++        stream.feed_eof()
++        self.run_reconnecting_listener(stream, asyncio.StreamReader())
++
++    def test_012_reconnect_after_oversized_field(self):
++        stream = asyncio.StreamReader(limit=16)
++        stream.feed_data(b'1\0\0some-event\0arg\0' + b'A' * 64 + b'\0\0')
++        self.run_reconnecting_listener(stream, asyncio.StreamReader())
++
+     def mock_open_unix_connection(self, expected_path, sock, path):
+         self.assertEqual(expected_path, path)
+         return asyncio.open_connection(sock=sock)
+@@ -343,3 +378,42 @@ class TC_10_FeatureTagEvents(qubesadmin.tests.QubesTestCase):
+                 side_effect=lambda: flow.append('invalidate')):
+             self.dispatcher.handle(None, 'connection-established')
+         self.assertEqual(flow, ['invalidate', 'callback'])
++
++
++class TC_20_EventsUtils(qubesadmin.tests.QubesTestCase):
++    def setUp(self) -> None:
++        super().setUp()
++        self.app.expected_calls[('dom0', 'admin.vm.List', None, None)] = \
++            b'0\0test-vm class=AppVM state=Running\n' \
++            b'other-vm class=AppVM state=Running\n'
++        self.vm = self.app.domains['test-vm']
++        self.other_vm = self.app.domains['other-vm']
++        self.dispatcher = unittest.mock.Mock()
++
++    def test_000_domain_delete_stops_waiting(self) -> None:
++        vms = {self.vm, self.other_vm}
++        qubesadmin.events.utils.interrupt_on_vm_shutdown(
++            vms, self.dispatcher, None, 'domain-delete', vm='test-vm')
++        self.assertEqual(vms, {self.other_vm})
++        self.dispatcher.stop.assert_not_called()
++        qubesadmin.events.utils.interrupt_on_vm_shutdown(
++            vms, self.dispatcher, None, 'domain-delete', vm='other-vm')
++        self.assertEqual(vms, set())
++        self.dispatcher.stop.assert_called_once_with()
++
++    def test_001_reconnect_drops_removed_qube(self) -> None:
++        # the qube is gone: its state is unknown and it is not listed
++        self.app.expected_calls[('dom0', 'admin.vm.List', None, None)] = \
++            b'0\0other-vm class=AppVM state=Running\n'
++        self.app.expected_calls[
++            ('test-vm', 'admin.vm.CurrentState', None, None)] = \
++            b'2\0QubesVMNotFoundError\0\0test-vm\0'
++        self.app.expected_calls[
++            ('other-vm', 'admin.vm.CurrentState', None, None)] = \
++            b'0\0power_state=Running'
++        self.app.domains.clear_cache()
++        vms = {self.vm, self.other_vm}
++        qubesadmin.events.utils.interrupt_on_vm_shutdown(
++            vms, self.dispatcher, None, 'connection-established')
++        self.assertEqual(vms, {self.other_vm})
++        self.dispatcher.stop.assert_not_called()
+-- 
+2.43.0
+
