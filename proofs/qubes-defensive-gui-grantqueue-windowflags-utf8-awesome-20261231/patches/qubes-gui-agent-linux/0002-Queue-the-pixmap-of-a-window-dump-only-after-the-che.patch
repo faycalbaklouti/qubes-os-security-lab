@@ -1,0 +1,40 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 07:00:19 +0000
+Subject: [PATCH 2/5] Queue the pixmap of a window dump only after the checks
+
+dump_window_grant_refs() added the pixmap to the acknowledgement queue
+before it checked the window size and the page count. When a check
+failed, vmside.c sent no MSG_WINDOW_DUMP, so the daemon never sent an
+ACK for that entry. Every later ACK then released the previous pixmap
+instead of its own, which kept the grant pages shared.
+
+Add the pixmap to the queue only after the checks passed.
+---
+ xf86-input-mfndev/src/qubes.c | 6 ++++--
+ 1 file changed, 4 insertions(+), 2 deletions(-)
+
+diff --git a/xf86-input-mfndev/src/qubes.c b/xf86-input-mfndev/src/qubes.c
+index dfa2130..e20b212 100644
+--- a/xf86-input-mfndev/src/qubes.c
++++ b/xf86-input-mfndev/src/qubes.c
+@@ -626,8 +626,6 @@ static void dump_window_grant_refs(int window_id, int fd)
+         goto send_response;
+     }
+ 
+-    xf86_qubes_pixmap_add_to_list(priv);
+-
+     wd_hdr.type = WINDOW_DUMP_TYPE_GRANT_REFS;
+     wd_hdr.width = pixmap->drawable.width;
+     wd_hdr.height = pixmap->drawable.height;
+@@ -645,6 +643,10 @@ static void dump_window_grant_refs(int window_id, int fd)
+         goto send_response;
+     }
+ 
++    // The daemon acknowledges only dumps that were sent, so queue the pixmap
++    // after the checks above.
++    xf86_qubes_pixmap_add_to_list(priv);
++
+     // We don't have any custom arguments except the variable length refs list.
+     assert(sizeof(struct msg_window_dump_grant_refs) == 0);
+ 

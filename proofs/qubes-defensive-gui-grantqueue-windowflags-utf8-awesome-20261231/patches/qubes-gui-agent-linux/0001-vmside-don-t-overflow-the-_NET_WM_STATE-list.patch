@@ -1,0 +1,39 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 07:00:19 +0000
+Subject: [PATCH 1/5] vmside: don't overflow the _NET_WM_STATE list
+
+handle_window_flags() copies up to ten atoms of _NET_WM_STATE into an
+array of twelve and then appends up to three more. With ten atoms set
+and all three flags requested, the last write lands past the end of the
+array. A property that is not in format 32 can also return up to forty
+items.
+
+Make the array hold ten plus three atoms and ignore a property that is
+not a list of atoms.
+---
+ gui-agent/vmside.c | 4 +++-
+ 1 file changed, 3 insertions(+), 1 deletion(-)
+
+diff --git a/gui-agent/vmside.c b/gui-agent/vmside.c
+index c40c604..e196d6f 100644
+--- a/gui-agent/vmside.c
++++ b/gui-agent/vmside.c
+@@ -2681,7 +2681,7 @@ static void handle_window_flags(Ghandles *g, XID winid)
+     int ret, j, changed;
+     unsigned i;
+     Atom *state_list;
+-    Atom new_state_list[12];
++    Atom new_state_list[13]; /* ten current atoms plus three new ones */
+     Atom act_type;
+     int act_fmt;
+     uint32_t tmp_flag;
+@@ -2694,6 +2694,8 @@ static void handle_window_flags(Ghandles *g, XID winid)
+             False, XA_ATOM, &act_type, &act_fmt, &nitems, &bytesleft, (unsigned char**)&state_list);
+     if (ret != Success)
+         return;
++    if (act_type != XA_ATOM || act_fmt != 32)
++        nitems = 0;
+ 
+     j = 0;
+     changed = 0;

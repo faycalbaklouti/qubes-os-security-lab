@@ -1,0 +1,32 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 07:00:59 +0000
+Subject: [PATCH 2/2] Don't label a window dom0 when xprop fails
+
+When xprop exited with an error, for example for a window that was
+already gone, the empty output made qubes.manage() label the window as
+dom0 with the black dom0 border. Treat a failing command as an error,
+like a command that could not start.
+
+xprop still exits with 0 for a window that has no Qubes properties, so
+dom0 windows keep their label.
+---
+ qubes.lua.in | 5 ++++-
+ 1 file changed, 4 insertions(+), 1 deletion(-)
+
+diff --git a/qubes.lua.in b/qubes.lua.in
+index 71a51be..36d789d 100644
+--- a/qubes.lua.in
++++ b/qubes.lua.in
+@@ -108,7 +108,10 @@ local function pread(cmd)
+     local f, err = io.popen(cmd, 'r')
+     if f then
+         local data = f:read("*all")
+-        f:close()
++        local ok, _, code = f:close()
++        if not ok then
++            error("Command failed:\n" .. cmd .. "\nwith exit code: " .. tostring(code))
++        end
+         return data
+     else
+         error("Command failed:\n" .. cmd .. "\nwith error:\n" .. err )

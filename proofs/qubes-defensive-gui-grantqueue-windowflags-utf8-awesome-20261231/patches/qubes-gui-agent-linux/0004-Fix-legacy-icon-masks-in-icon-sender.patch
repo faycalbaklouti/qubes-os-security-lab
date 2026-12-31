@@ -1,0 +1,54 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 07:00:19 +0000
+Subject: [PATCH 4/5] Fix legacy icon masks in icon-sender
+
+The one bit mask code used the height as the row length, so the mask of
+an icon that is not square covered the wrong pixels, and an icon taller
+than wide raised IndexError. The eight bit mask code used pixel without
+setting it and raised NameError. Both loops also assumed that the mask
+has the size of the icon. In all cases icon-sender stopped instead of
+sending the icon.
+
+Use the width as the row length, set pixel in both branches and skip an
+icon whose mask has another size than the icon.
+---
+ window-icon-updater/icon-sender | 11 ++++++++++-
+ 1 file changed, 10 insertions(+), 1 deletion(-)
+
+diff --git a/window-icon-updater/icon-sender b/window-icon-updater/icon-sender
+index 6330023..11ea49b 100755
+--- a/window-icon-updater/icon-sender
++++ b/window-icon-updater/icon-sender
+@@ -142,6 +142,14 @@ class IconRetriever(object):
+                     icon_mask_geometry = self.conn.core.GetGeometry(
+                         atoms[7]
+                     ).reply()
++                    if (
++                            # The mask is applied pixel by pixel to the icon
++                            icon_mask_geometry.width
++                            != icon_pixmap_geometry.width
++                            or icon_mask_geometry.height
++                            != icon_pixmap_geometry.height
++                    ):
++                        raise NoIconError()
+                     image = self.conn.core.GetImage(
+                         xproto.ImageFormat.ZPixmap,
+                         atoms[7],
+@@ -204,7 +212,7 @@ class IconRetriever(object):
+                         byte = int(icon_mask_data[byte_offset])
+                         byte = byte >> (x % 8)
+                         bit = byte & 0x1
+-                        pixel = x + y * icon_mask_geometry.height
++                        pixel = x + y * icon_mask_geometry.width
+                         if bit:
+                             icon_data[pixel] = icon_data[pixel] & 0xffffffff
+                         else:
+@@ -218,6 +226,7 @@ class IconRetriever(object):
+                     for x in range(0, icon_mask_geometry.width):
+                         byte_offset = x + offset
+                         byte = int(icon_mask_data[byte_offset])
++                        pixel = x + y * icon_mask_geometry.width
+                         pixmask = (byte << 24) | 0x00ffffff
+                         icon_data[pixel] = icon_data[pixel] & pixmask
+             size = (icon_pixmap_geometry.width, icon_pixmap_geometry.height)

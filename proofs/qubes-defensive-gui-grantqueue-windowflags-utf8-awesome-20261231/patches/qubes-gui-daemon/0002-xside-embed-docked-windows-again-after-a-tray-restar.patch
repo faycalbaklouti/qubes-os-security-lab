@@ -1,0 +1,33 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 07:00:00 +0000
+Subject: [PATCH 2/6] xside: embed docked windows again after a tray restart
+
+When the panel restarts, the new tray manager sends MANAGER and
+dock_all_windows() asks every docked window to embed again. The windows
+keep is_docked at 2, so the XEMBED_EMBEDDED_NOTIFY handler skips the map
+and the position update. The tray icon stays unmapped or at a stale
+position.
+
+Reset is_docked to 1 before each new dock request.
+---
+ gui-daemon/xside.c | 5 ++++-
+ 1 file changed, 4 insertions(+), 1 deletion(-)
+
+diff --git a/gui-daemon/xside.c b/gui-daemon/xside.c
+index b4df999..f223c4a 100644
+--- a/gui-daemon/xside.c
++++ b/gui-daemon/xside.c
+@@ -3010,8 +3010,11 @@ static void dock_all_windows(Ghandles *g, Window tray)
+     struct genlist *item = g->wid2windowdata->next;
+     for (; item != g->wid2windowdata; item = item->next) {
+         struct windowdata *c = item->data;
+-        if (c->is_docked)
++        if (c->is_docked) {
++            /* the new tray answers with XEMBED_EMBEDDED_NOTIFY again */
++            c->is_docked = 1;
+             dock_window(g, c, tray);
++        }
+     }
+ }
+ 

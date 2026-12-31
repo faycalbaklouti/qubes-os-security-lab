@@ -1,0 +1,46 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 07:00:00 +0000
+Subject: [PATCH 1/6] xside: pass longs to XChangeProperty for 32-bit data
+
+Xlib reads the data of a format 32 property as an array of long, which
+is eight bytes on x86_64. mkwindow() passed the addresses of a pid_t and
+a uint32_t, so every new window read four bytes past each of them.
+
+Copy both values into unsigned long variables first.
+---
+ gui-daemon/xside.c | 7 +++++--
+ 1 file changed, 5 insertions(+), 2 deletions(-)
+
+diff --git a/gui-daemon/xside.c b/gui-daemon/xside.c
+index d2897d3..b4df999 100644
+--- a/gui-daemon/xside.c
++++ b/gui-daemon/xside.c
+@@ -362,6 +362,9 @@ static Window mkwindow(Ghandles * g, struct windowdata *vm_window)
+     XSizeHints my_size_hints;    /* hints for the window manager */
+     int i;
+     XSetWindowAttributes attr;
++    /* Xlib reads the data of a format 32 property as an array of long */
++    unsigned long pid = g->pid;
++    unsigned long label_color_rgb = g->label_color_rgb;
+ 
+     my_size_hints.flags = PSize;
+     my_size_hints.width = vm_window->width;
+@@ -397,7 +400,7 @@ static Window mkwindow(Ghandles * g, struct windowdata *vm_window)
+     XSetWMClientMachine(g->display, child_win, &g->hostname);
+     XChangeProperty(g->display, child_win, g->wm_pid, XA_CARDINAL,
+             32 /* bits */ , PropModeReplace,
+-            (unsigned char *) &g->pid, 1);
++            (unsigned char *) &pid, 1);
+     Atom protocols[2];
+     protocols[0] = g->wmDeleteMessage;
+     protocols[1] = g->wm_ping;
+@@ -426,7 +429,7 @@ static Window mkwindow(Ghandles * g, struct windowdata *vm_window)
+     // Set '_QUBES_LABEL_COLOR' property so that Window Manager can read it and draw proper decoration
+     XChangeProperty(g->display, child_win, g->qubes_label_color, XA_CARDINAL,
+             32 /* bits */ , PropModeReplace,
+-            (unsigned char *) &g->label_color_rgb, 1);
++            (unsigned char *) &label_color_rgb, 1);
+ 
+     // Set '_QUBES_VMNAME' property so that Window Manager can read it and nicely display it
+     XChangeProperty(g->display, child_win, g->qubes_vmname, XA_STRING,

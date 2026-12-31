@@ -1,0 +1,27 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 07:00:00 +0000
+Subject: [PATCH 6/6] xside: accept U+100000 to U+10FFFF in validate_utf8_char
+
+validate_utf8_char() did not set the sequence length for the lead byte
+0xF4, so it returned 0 for every valid character from U+100000 to
+U+10FFFF. With UTF-8 titles allowed, such characters in a window title
+still became "_".
+
+Set total_size to 4 for 0xF4, like the other four-byte lead bytes.
+---
+ gui-daemon/xside.c | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/gui-daemon/xside.c b/gui-daemon/xside.c
+index 56933f8..422daf1 100644
+--- a/gui-daemon/xside.c
++++ b/gui-daemon/xside.c
+@@ -3434,6 +3434,7 @@ static int validate_utf8_char(unsigned char *untrusted_c) {
+             break;
+         case 0xF4:
+             untrusted_c++;
++            total_size = 4;
+             if (*untrusted_c >= 0x80 && *untrusted_c <= 0x8F)
+                 tails_count = 2;
+             else

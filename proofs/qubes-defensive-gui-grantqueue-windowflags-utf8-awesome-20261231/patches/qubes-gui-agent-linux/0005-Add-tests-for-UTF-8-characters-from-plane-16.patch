@@ -1,0 +1,114 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 07:00:52 +0000
+Subject: [PATCH 5/5] Add tests for UTF-8 characters from plane 16
+
+Check is_valid_clipboard_string_from_vm() and sanitize_string_from_vm()
+with the first and last character that start with the byte 0xF4, and
+with sequences that must stay invalid. Run it with "make check" in the
+gui-agent directory.
+---
+ .gitignore                      |  1 +
+ gui-agent/Makefile              |  6 ++-
+ gui-agent/tests/test-encoding.c | 68 +++++++++++++++++++++++++++++++++
+ 3 files changed, 74 insertions(+), 1 deletion(-)
+ create mode 100644 gui-agent/tests/test-encoding.c
+
+diff --git a/.gitignore b/.gitignore
+index f8c8a37..7c29bfd 100644
+--- a/.gitignore
++++ b/.gitignore
+@@ -14,3 +14,4 @@ xf86-qubes-common/libxf86-qubes-common.so
+ /gui-agent/qubes-gui
+ /gui-agent/qubes-gui-runuser
+ /gui-common/qubes-gui-runuser
++/gui-agent/tests/test-encoding
+diff --git a/gui-agent/Makefile b/gui-agent/Makefile
+index 765b98d..adbdc3b 100644
+--- a/gui-agent/Makefile
++++ b/gui-agent/Makefile
+@@ -37,5 +37,9 @@ qubes-gui: $(OBJS)
+ qubes-gui-runuser: CFLAGS += -g -Wall -Wextra -Werror -pie -fPIC
+ qubes-gui-runuser: LDLIBS += -lpam -lqubesdb -ldbus-1
+ qubes-gui-runuser: qubes-gui-runuser.c
++tests/test-encoding: tests/test-encoding.c encoding.o
++check: tests/test-encoding
++	./tests/test-encoding
++.PHONY: check
+ clean:
+-	rm -f qubes-gui qubes-gui-runuser ./*.o ./*~
++	rm -f qubes-gui qubes-gui-runuser tests/test-encoding ./*.o ./*~
+diff --git a/gui-agent/tests/test-encoding.c b/gui-agent/tests/test-encoding.c
+new file mode 100644
+index 0000000..b7b3b49
+--- /dev/null
++++ b/gui-agent/tests/test-encoding.c
+@@ -0,0 +1,68 @@
++/*
++ * The Qubes OS Project, http://www.qubes-os.org
++ *
++ * This program is free software; you can redistribute it and/or
++ * modify it under the terms of the GNU General Public License
++ * as published by the Free Software Foundation; either version 2
++ * of the License, or (at your option) any later version.
++ *
++ * This program is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++ * GNU General Public License for more details.
++ *
++ * You should have received a copy of the GNU General Public License
++ * along with this program; if not, write to the Free Software
++ * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
++ *
++ */
++
++#include <stdio.h>
++#include <string.h>
++#include "encoding.h"
++
++struct utf8_case {
++    const char *name;
++    const char *str;
++    bool valid;
++};
++
++static const struct utf8_case cases[] = {
++    { "U+0080", "A\xC2\x80" "B", true },
++    { "U+0800", "A\xE0\xA0\x80" "B", true },
++    { "U+1F600", "A\xF0\x9F\x98\x80" "B", true },
++    { "U+100000", "A\xF4\x80\x80\x80" "B", true },
++    { "U+10FFFF", "A\xF4\x8F\xBF\xBF" "B", true },
++    { "above U+10FFFF", "A\xF4\x90\x80\x80" "B", false },
++    { "lead byte F5", "A\xF5\x80\x80\x80" "B", false },
++    { "truncated F4 sequence", "A\xF4\x80\x80", false },
++    { "surrogate", "A\xED\xA0\x80" "B", false },
++};
++
++int main(void)
++{
++    int failures = 0;
++    unsigned i;
++
++    for (i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
++        unsigned char buf[16];
++        bool valid;
++
++        strcpy((char *) buf, cases[i].str);
++        valid = is_valid_clipboard_string_from_vm(buf);
++        if (valid != cases[i].valid) {
++            fprintf(stderr, "clipboard check of %s: got %d, expected %d\n",
++                    cases[i].name, valid, cases[i].valid);
++            failures++;
++        }
++
++        strcpy((char *) buf, cases[i].str);
++        sanitize_string_from_vm(buf, 1);
++        if ((strcmp((char *) buf, cases[i].str) == 0) != cases[i].valid) {
++            fprintf(stderr, "title sanitizing of %s: kept=%d, expected %d\n",
++                    cases[i].name, !cases[i].valid, cases[i].valid);
++            failures++;
++        }
++    }
++    return failures != 0;
++}
