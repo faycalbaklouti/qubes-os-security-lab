@@ -1,0 +1,28 @@
+From e9f5d6521a8e61f1d4ea94858667aa3cfdcae8b2 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 02:36:44 +0000
+Subject: [PATCH 3/3] network: fall back to resolv.conf when there is no D-Bus
+
+qubes-setup-dnat-to-ns read resolv.conf only when D-Bus did not reply.
+When the system bus socket does not exist, as in a qube without D-Bus,
+connecting raised an unhandled exception and setup-ip stopped.
+
+Treat a missing socket like no reply.
+---
+ network/qubes-setup-dnat-to-ns | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/network/qubes-setup-dnat-to-ns b/network/qubes-setup-dnat-to-ns
+index caf95e4..9f30199 100755
+--- a/network/qubes-setup-dnat-to-ns
++++ b/network/qubes-setup-dnat-to-ns
+@@ -51,7 +51,8 @@ def get_dns_resolved():
+     try:
+         bus = dbus.SystemBus()
+     except dbus.exceptions.DBusException as s:
+-        if s.get_dbus_name() == 'org.freedesktop.DBus.Error.NoReply':
++        if s.get_dbus_name() in ('org.freedesktop.DBus.Error.NoReply',
++                                 'org.freedesktop.DBus.Error.FileNotFound'):
+             return get_dns_resolv_conf()
+         raise
+     try:

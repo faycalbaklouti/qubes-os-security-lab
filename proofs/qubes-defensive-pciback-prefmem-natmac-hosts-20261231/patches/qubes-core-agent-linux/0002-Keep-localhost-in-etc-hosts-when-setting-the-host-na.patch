@@ -1,0 +1,33 @@
+From 53e98d5fe56ba7bfbb4c48f7abc90fde730643b6 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 02:36:44 +0000
+Subject: [PATCH 2/3] Keep localhost in /etc/hosts when setting the host name
+
+qubes-early-vm-config replaces the last name on the 127.0.0.1 and ::1
+lines with the qube name. When these lines have a single name, as in
+Arch based templates, this removed localhost.
+
+Add the qube name after a lone localhost. A later run then replaces
+the name it added.
+---
+ vm-systemd/qubes-early-vm-config.sh | 7 +++++--
+ 1 file changed, 5 insertions(+), 2 deletions(-)
+
+diff --git a/vm-systemd/qubes-early-vm-config.sh b/vm-systemd/qubes-early-vm-config.sh
+index 07efc16..c981b81 100755
+--- a/vm-systemd/qubes-early-vm-config.sh
++++ b/vm-systemd/qubes-early-vm-config.sh
+@@ -32,8 +32,11 @@ if ! is_protected_file /etc/hostname ; then
+         else
+             ipv4_localhost_re="127\.0\.0\.1"
+         fi
+-        sed -i "s/^\($ipv4_localhost_re\(\s.*\)*\s\).*$/\1${name}/" /etc/hosts
+-        sed -i "s/^\(::1\(\s.*\)*\s\).*$/\1${name}/" /etc/hosts
++        # A lone "localhost" must stay, so add the name after it first.
++        sed -i -e "/^$ipv4_localhost_re\s\+localhost\s*$/s/$/ ${name}/" \
++            -e "s/^\($ipv4_localhost_re\(\s.*\)*\s\).*$/\1${name}/" /etc/hosts
++        sed -i -e "/^::1\s\+localhost\s*$/s/$/ ${name}/" \
++            -e "s/^\(::1\(\s.*\)*\s\).*$/\1${name}/" /etc/hosts
+     fi
+ fi
+ 

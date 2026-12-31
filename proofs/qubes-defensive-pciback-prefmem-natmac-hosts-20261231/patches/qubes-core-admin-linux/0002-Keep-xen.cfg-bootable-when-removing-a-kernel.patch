@@ -1,0 +1,45 @@
+From fb72dab3b70b1585d54e63edcd47ddf32184187c Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 02:36:44 +0000
+Subject: [PATCH 2/2] Keep xen.cfg bootable when removing a kernel
+
+Removing a kernel deleted its section from xen.cfg but left default=
+pointing at it. This happens when the newest kernel is removed before it
+was ever booted, for example to go back to the previous one, and xen.efi
+then has no entry to boot.
+
+Point default= at the newest remaining entry.
+---
+ system-config/kernel-xen-efi.install | 12 ++++++++++--
+ 1 file changed, 10 insertions(+), 2 deletions(-)
+
+diff --git a/system-config/kernel-xen-efi.install b/system-config/kernel-xen-efi.install
+index 9b83010..0738a3d 100755
+--- a/system-config/kernel-xen-efi.install
++++ b/system-config/kernel-xen-efi.install
+@@ -84,8 +84,8 @@ case "$COMMAND" in
+         fi
+         ;;
+     remove)
+-        # don't care about changing default= line - yum should prevent removing
+-        # currently running kernel
++        # yum prevents removing the running kernel, but default= can point at
++        # another one that was never booted
+         if [ -r $EFI_DIR/xen.cfg ]; then
+             awk -F = --assign "kver=${KVER}" '
+               /^\[/ {
+@@ -103,6 +103,14 @@ case "$COMMAND" in
+                   }
+               }' $EFI_DIR/xen.cfg > $EFI_DIR/xen.cfg.new
+             mv $EFI_DIR/xen.cfg.new $EFI_DIR/xen.cfg
++            if grep -Fxq "default=$KVER" "$EFI_DIR/xen.cfg"; then
++                # fall back to the newest remaining entry
++                new_default=$(sed -n 's/^\[\(.*\)\]$/\1/p' "$EFI_DIR/xen.cfg" |
++                    grep -Fxv global | tail -n 1) || :
++                if [ -n "$new_default" ]; then
++                    sed -e "s/^default=.*/default=$new_default/" -i "$EFI_DIR/xen.cfg"
++                fi
++            fi
+         fi
+         rm -f "$EFI_DIR/initramfs-${KVER}.img"
+         rm -f "$EFI_DIR/vmlinuz-${KVER}"
