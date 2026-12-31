@@ -47,11 +47,15 @@ Check each target branch separately. The 2026-12-29 checks on `main` and `releas
 
 A matching final tree doesn't verify the split. Compare `git log --stat <base>..HEAD` with “Commit layout” in [[reference/human-explicit-full.md]] and the writer’s file list, including binaries. On 2026-12-27 one fix included test changes despite a separate test commit. A test commit contained two unreported `__pycache__/*.pyc` files despite a clean working tree and passing tests. For exported series see “Patch exports” in [[notes/facts/public-ops-publishing.md]].
 
+For each series marked independent in `trees.json` and the README, apply **only that series** with `git am` on a fresh checkout of its declared base and run its tests. In a 2026-12-30 `qubes-core-admin` review, the second boot-mode series depended on test helpers introduced by the first. Its test patch failed to apply on the base. Make the tests self-contained or document the dependency in both files and verify the stack in order.
+
 For a fix followed by a regression-test commit, check the worktree before each of three runs:
 
 1. **Base plus the test commit only.** Follow the documented setup on a clean base. Verify the intended assertions fail, not setup. In `qubes-anaconda` (2026-12-28), the test saved its “before” tree only when it found the fix in the RPM patch queue. Using the full unmodified queue for both snapshots when the fix was absent let the test reach the “after” assertions. In `qubes-lorax-templates` (2026-12-29), the instructions omitted `@ISOLABEL@` substitution, so the base build stopped before image creation. Don’t reuse a rendered fixture.
 2. **Clean fix commit.** Run imports, lint and the existing suite. Include required import stubs and updates to existing assertions in the fix. In a Whonix add-on review (2026-12-27), stubs arrived a commit late, hiding import and lint failures.
 3. **Full PR head.** Run the suite with the new regression test. In core-admin#1069 (2026-12-27), copying that test into the fix checkout repeated the head run and left the intermediate commit untested.
+
+For the unpatched pytest run, require exit status 1 **and** evidence that the named test failed at the intended assertion. Keep import errors visible. On 2026-12-30, running `verify.sh` without the writer’s `EXTRA_PYTHONPATH` exposed a missing `ansible_runner` import in `qubes-desktop-linux-manager`. Pytest exited 4 before collecting any tests, but the harness counted any nonzero status as the expected failure.
 
 For packaging changes, check which binary the test actually runs. In `qubes-linux-pvgrub2` (2026-12-29), host `grub2-emu` tested unchanged configuration, never ran the patched Xen code and passed identically on both trees. The reviewer recommended keeping that demonstration in the proof bundle, not shipping it as a regression test. After dropping a test commit, get final review on the reduced tree.
 
