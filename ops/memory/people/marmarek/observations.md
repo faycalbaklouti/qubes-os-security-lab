@@ -4,7 +4,7 @@ provenance: "inferred, not a user decision"
 ---
 ## Explicit
 
-- [2026-12-31] qubes-gui-daemon#209, review 6573601215: Marek suggested keeping modifier state in sync even without input focus and excluding non-modifiers when unfocused. He flagged two possible regressions: Shift+click on an unfocused window becoming a plain click, and a spurious modifier release when dragging between windows of one qube across another qube or dom0.
+- [2026-12-31] qubes-gui-daemon#209, review 6573601215: Marek suggested syncing only modifiers while unfocused. See [[notes/facts/2026-12.md]] for the two possible regressions.
 - [2026-12-28] qubes-issues#11500, 8149814797: Marek proposed “Feature request: support @dispvm:uuid:... syntax” for the issue only, not core-qrexec#275. He saw `uuid:` as direct-name only.
 - [2026-12-27] qubes-desktop-linux-common#79, another’s PR: Marek asked to drop dom0 from the clipboard tool name, use a local name for sys-gui. He suggested X timestamps (wrap can yield zero).
 - [2026-12-25] qubes-core-qubesdb#80: Marek said he’d take only the first commit, calling the rest too complex. On 2026-10-20 he had called the first two acceptable and questioned the third.
@@ -18,8 +18,7 @@ provenance: "inferred, not a user decision"
 - [2026-12-17] Status room: Marek wanted openQA to fail visibly on relevant package version mismatches between dom0 and templates. He suggested parsing `sut_packages.txt`.
 - [2026-12-21] QubesOS/openqa-tests-qubesos#71, discussion_r5009616924: Marek requested `record_info` and a successful early return when no versions can be compared.
 - [2026-12-21] #71: Arch-only runs use a different format. Windows-only runs may lack versions. The objection was not an upload failure or a request for an Arch parser.
-- [2026-12-16] GitHub: Approved without comment and merged two revised [bug:low] PRs, qubes-app-linux-pdf-converter#67 (20:43Z) and qubes-app-linux-img-converter#27 (20:53Z).
-- [2026-12-16] GitHub watcher/API, PDF #67: #11393 and #11397 closed. Marek marked #11397 completed.
+- [2026-12-16] GitHub: Silent approval and merge of revised [bug:low] qubes-app-linux-pdf-converter#67 20:43Z, qubes-app-linux-img-converter#27 20:53Z. PDF: #11393 closed, #11397 completed by Marek.
 - [2026-12-16] Agent report, qubes-gui-daemon#193: Marek cited ICCCM on iconic to withdrawn transitions and asked for synthetic UnmapNotify and a separate `handle_unmap`.
 - [2026-12-16] Agent report: On merged core-admin-linux#254, Marek told deeplow he was considering an R4.3 backport after more testing in main.
 - [2026-12-16] 16:20Z, status room: Asked about less dense rewrites, Marek said “it is definitely better now”. The user noted complex issues still had larger paragraphs.
