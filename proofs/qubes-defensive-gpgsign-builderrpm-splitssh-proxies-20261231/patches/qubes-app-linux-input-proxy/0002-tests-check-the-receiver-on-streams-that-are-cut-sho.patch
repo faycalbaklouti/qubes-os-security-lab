@@ -1,0 +1,176 @@
+From 5c42dfe59ee8562ca63e9004d8f4dbf97b0d3e99 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 18:17:50 +0000
+Subject: [PATCH 2/5] tests: check the receiver on streams that are cut short
+
+Build input-proxy-receiver for fuzzing with the sanitizers of GCC. Run
+it on streams that end in the hello, right after it, in a device
+description and in an event, and on streams that end between messages.
+---
+ tests/test_receiver.py | 157 +++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 157 insertions(+)
+ create mode 100644 tests/test_receiver.py
+
+diff --git a/tests/test_receiver.py b/tests/test_receiver.py
+new file mode 100644
+index 0000000..6b80974
+--- /dev/null
++++ b/tests/test_receiver.py
+@@ -0,0 +1,157 @@
++#!/usr/bin/python3
++#
++# Unit tests of input-proxy-receiver. The receiver is built for fuzzing with
++# the sanitizers of GCC, so it needs neither /dev/uinput nor root, and is run on
++# streams that are cut at different points:
++#
++#     python3 -m unittest tests.test_receiver
++
++import os
++import shutil
++import struct
++import subprocess
++import tempfile
++import unittest
++
++ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
++SRC = os.path.join(ROOT, "src")
++CORPUS = os.path.join(ROOT, "fuzz", "seed-corpus-in")
++
++# the fuzzing build leaves the destination of validate_and_forward_event()
++# unused
++CC = [
++    "gcc",
++    "-g",
++    "-O1",
++    "-std=gnu99",
++    "-Wall",
++    "-Wextra",
++    "-Werror",
++    "-Wno-missing-braces",
++    "-Wno-missing-field-initializers",
++    "-Wno-unused-parameter",
++    "-fsanitize=address,undefined",
++    "-fno-sanitize-recover=all",
++    "-DFUZZING_BUILD_MODE_UNSAFE_FOR_PRODUCTION",
++    "-I" + SRC,
++]
++
++# a failure of a sanitizer ends the program with 42, not with the 1 of the
++# receiver
++SANITIZER_EXIT_STATUS = "42"
++
++MAIN = r"""
++int input_proxy_receiver_main(int argc, char **argv);
++
++int main(int argc, char **argv) {
++    return input_proxy_receiver_main(argc, argv);
++}
++"""
++
++EVENT_SIZE = 24
++HELLO_SIZE = 8
++PROTOCOL_VERSION = 1
++DISCARD_CHUNK = 128
++ALL_DEVICES = ("--mouse", "--keyboard", "--tablet")
++
++
++def read_corpus(name):
++    with open(os.path.join(CORPUS, name), "rb") as f:
++        return f.read()
++
++
++def run(program, stdin, *args):
++    env = dict(
++        os.environ,
++        ASAN_OPTIONS="detect_leaks=1:exitcode=" + SANITIZER_EXIT_STATUS,
++        UBSAN_OPTIONS="exitcode=" + SANITIZER_EXIT_STATUS,
++        LC_ALL="C",
++    )
++    return subprocess.run(
++        [program, *args],
++        input=stdin,
++        capture_output=True,
++        env=env,
++        timeout=30,
++        check=False,
++    )
++
++
++class TC_00_Receiver(unittest.TestCase):
++    @classmethod
++    def setUpClass(cls):
++        cls.tmp = tempfile.mkdtemp()
++        cls.receiver = os.path.join(cls.tmp, "receiver")
++        with open(cls.receiver + ".c", "w") as f:
++            f.write(MAIN)
++        subprocess.run(
++            CC
++            + [
++                cls.receiver + ".c",
++                os.path.join(SRC, "input-proxy-receiver.c"),
++                os.path.join(SRC, "common.c"),
++                "-o",
++                cls.receiver,
++            ],
++            check=True,
++        )
++        cls.descriptor = read_corpus("descriptor-mouse.bin")
++        cls.events = read_corpus("events-mouse.bin")
++        cls.tablet = read_corpus("descriptor-tablet-new.bin")
++
++    @classmethod
++    def tearDownClass(cls):
++        shutil.rmtree(cls.tmp)
++
++    def receive(self, stream):
++        return run(self.receiver, stream, *ALL_DEVICES)
++
++    def longer_description(self, surplus_sent):
++        """A hello with a device description that is 200 bytes too long."""
++        caps_size = struct.unpack("<II", self.tablet[:HELLO_SIZE])[1]
++        hello = struct.pack("<II", PROTOCOL_VERSION, caps_size + 200)
++        return hello + self.tablet[HELLO_SIZE:] + b"\0" * surplus_sent
++
++    def test_000_whole_stream(self):
++        result = self.receive(self.descriptor + self.events)
++        self.assertEqual((result.returncode, result.stderr), (0, b""))
++
++    def test_001_empty_stream(self):
++        self.assertEqual(self.receive(b"").returncode, 0)
++
++    def test_002_hello_without_device_description(self):
++        hello = struct.pack("<II", PROTOCOL_VERSION, 0)
++        self.assertEqual(self.receive(hello).returncode, 0)
++
++    def test_003_stream_ends_in_hello(self):
++        result = self.receive(self.descriptor[:4])
++        self.assertEqual(result.returncode, 1)
++        self.assertIn(b"read hello: Protocol error", result.stderr)
++
++    def test_004_stream_ends_after_hello(self):
++        result = self.receive(self.descriptor[:HELLO_SIZE])
++        self.assertEqual(result.returncode, 1)
++        self.assertIn(b"read caps: Protocol error", result.stderr)
++
++    def test_005_stream_ends_in_device_description(self):
++        result = self.receive(self.descriptor[:-10])
++        self.assertEqual(result.returncode, 1)
++        self.assertIn(b"read caps: Protocol error", result.stderr)
++
++    def test_006_stream_ends_in_longer_device_description(self):
++        result = self.receive(self.longer_description(DISCARD_CHUNK))
++        self.assertEqual(result.returncode, 1)
++        self.assertIn(b"discard caps: Protocol error", result.stderr)
++
++    def test_007_stream_has_the_whole_longer_device_description(self):
++        result = self.receive(self.longer_description(200))
++        self.assertEqual((result.returncode, result.stderr), (0, b""))
++
++    def test_008_stream_ends_in_event(self):
++        result = self.receive(self.descriptor + self.events[: EVENT_SIZE + 10])
++        self.assertEqual(result.returncode, 1)
++        self.assertIn(b"read event: Protocol error", result.stderr)
++
++
++if __name__ == "__main__":
++    unittest.main()

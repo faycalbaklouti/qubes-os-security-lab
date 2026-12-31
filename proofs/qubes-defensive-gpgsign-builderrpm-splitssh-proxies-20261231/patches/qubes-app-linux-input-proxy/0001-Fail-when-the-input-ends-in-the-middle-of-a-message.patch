@@ -1,0 +1,95 @@
+From 7ca374d2c0aff1a8e1c98bbfb799d42cbb3f4e59 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 16:49:35 +0000
+Subject: [PATCH 1/5] Fail when the input ends in the middle of a message
+
+read_all() returned 0, the value for the end of input, when the stream
+ended in the middle of a message. The receiver also took the end of the
+input right after the hello, or in the surplus of a longer device
+description, for a clean end. A hello, a device description or an event
+that was cut short made it exit with status 0.
+
+Return -1 with errno set to EPROTO in the first case. Add read_rest()
+for the parts that must follow the hello, which does the same at the
+start of a part. The receiver and the sender then print the error and
+exit with status 1.
+---
+ src/common.c               | 17 +++++++++++++++++
+ src/common.h               |  1 +
+ src/input-proxy-receiver.c |  8 +++-----
+ 3 files changed, 21 insertions(+), 5 deletions(-)
+
+diff --git a/src/common.c b/src/common.c
+index 8ab7618..b4ecd45 100644
+--- a/src/common.c
++++ b/src/common.c
+@@ -1,3 +1,4 @@
++#include <errno.h>
+ #include <unistd.h>
+ 
+ int read_all(int fd, void *buf, size_t size) {
+@@ -6,6 +7,11 @@ int read_all(int fd, void *buf, size_t size) {
+     
+     while (pos < size) {
+         ret = read(fd, buf+pos, size-pos);
++        if (ret == 0 && pos > 0) {
++            /* the stream ended in the middle of a message */
++            errno = EPROTO;
++            return -1;
++        }
+         if (ret <= 0)
+             return ret;
+         pos += ret;
+@@ -13,6 +19,17 @@ int read_all(int fd, void *buf, size_t size) {
+     return pos;
+ }
+ 
++/* read_all() for the rest of a message: the end of the input is an error too */
++int read_rest(int fd, void *buf, size_t size) {
++    int ret = read_all(fd, buf, size);
++
++    if (ret == 0 && size > 0) {
++        errno = EPROTO;
++        return -1;
++    }
++    return ret;
++}
++
+ int write_all(int fd, void *buf, size_t size) {
+     size_t pos = 0;
+     int ret;
+diff --git a/src/common.h b/src/common.h
+index 24a53ad..ceb8ae9 100644
+--- a/src/common.h
++++ b/src/common.h
+@@ -1,2 +1,3 @@
+ int write_all(int fd, const void *buf, size_t size);
+ int read_all(int fd, void *buf, size_t size);
++int read_rest(int fd, void *buf, size_t size);
+diff --git a/src/input-proxy-receiver.c b/src/input-proxy-receiver.c
+index 2f9c14c..c5b059e 100644
+--- a/src/input-proxy-receiver.c
++++ b/src/input-proxy-receiver.c
+@@ -90,7 +90,7 @@ int receive_and_validate_caps(struct options *opt) {
+         caps_size = sizeof(untrusted_caps_msg);
+     memset(&untrusted_caps_msg, 0, sizeof(untrusted_caps_msg));
+ 
+-    rc = read_all(0, &untrusted_caps_msg, caps_size);
++    rc = read_rest(0, &untrusted_caps_msg, caps_size);
+     if (rc == 0)
+         return 0;
+     if (rc == -1) {
+@@ -105,11 +105,9 @@ int receive_and_validate_caps(struct options *opt) {
+         char discard_buffer[128];
+         while (to_discard) {
+             if (to_discard < sizeof(discard_buffer))
+-                rc = read_all(0, discard_buffer, to_discard);
++                rc = read_rest(0, discard_buffer, to_discard);
+             else
+-                rc = read_all(0, discard_buffer, sizeof(discard_buffer));
+-            if (rc == 0)
+-                return 0;
++                rc = read_rest(0, discard_buffer, sizeof(discard_buffer));
+             if (rc == -1) {
+                 perror("discard caps");
+                 return -1;

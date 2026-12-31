@@ -1,0 +1,64 @@
+From d6774ca47e2cf79d8ba0d34ebc57866fbc91a917 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 16:52:40 +0000
+Subject: [PATCH 4/5] receiver: reject invalid vendor and product IDs
+
+The options for the vendor and the product passed the hex number through
+strtoul() without a check. A value that is not a number became 0, and a
+value above 0xffff lost its upper bits in the 16 bit ID of the uinput
+device. strtoul() also takes white space and signs, so -0 and +1 passed
+as well.
+
+Print an error and exit with status 1 for such a value.
+---
+ src/input-proxy-receiver.c | 21 +++++++++++++++++++--
+ 1 file changed, 19 insertions(+), 2 deletions(-)
+
+diff --git a/src/input-proxy-receiver.c b/src/input-proxy-receiver.c
+index 8e00bc2..c90c7a3 100644
+--- a/src/input-proxy-receiver.c
++++ b/src/input-proxy-receiver.c
+@@ -1,6 +1,7 @@
+ #include <unistd.h>
+ #include <getopt.h>
+ #include <errno.h>
++#include <ctype.h>
+ #include <stdio.h>
+ #include <stdlib.h>
+ #include <string.h>
+@@ -467,6 +468,20 @@ void usage() {
+ #define OPT_VENDOR  128
+ #define OPT_PRODUCT 129
+ 
++/* parse a vendor or product ID: a hex number of at most 16 bits */
++int parse_id(const char *arg, int *id) {
++    char *end;
++    unsigned long value = strtoul(arg, &end, 16);
++
++    /* strtoul() also takes white space and signs */
++    if (!isxdigit((unsigned char)arg[0]) || *end || value > 0xffff) {
++        fprintf(stderr, "Invalid ID: %s\n", arg);
++        return -1;
++    }
++    *id = value;
++    return 0;
++}
++
+ int parse_options(struct options *opt, int argc, char **argv) {
+     struct option opts[] = {
+         { "mouse",     0, 0, 'm' },
+@@ -543,10 +558,12 @@ int parse_options(struct options *opt, int argc, char **argv) {
+                 opt->name = optarg;
+                 break;
+             case OPT_VENDOR:
+-                opt->vendor = strtoul(optarg, NULL, 16);
++                if (parse_id(optarg, &opt->vendor) == -1)
++                    return -1;
+                 break;
+             case OPT_PRODUCT:
+-                opt->product = strtoul(optarg, NULL, 16);
++                if (parse_id(optarg, &opt->product) == -1)
++                    return -1;
+                 break;
+             case 'q':
+                 opt->log_level--;

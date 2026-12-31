@@ -1,0 +1,28 @@
+From b9d6235f71671ed3f67c9b61b926b038cd3cccdc Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 15:55:28 +0000
+Subject: [PATCH 1/5] Escape % in the generated changelog
+
+rpm expands macros in %changelog, but the entries come from git. A % in
+a commit subject, an author name or the URL of the repository started a
+macro when rpm read the spec. %(...) ran a shell command. An unclosed %{
+made rpm refuse the spec.
+
+Double every % in the generated entries.
+---
+ scripts/generate-changelog | 3 +++
+ 1 file changed, 3 insertions(+)
+
+diff --git a/scripts/generate-changelog b/scripts/generate-changelog
+index fae3e5b..c12489f 100755
+--- a/scripts/generate-changelog
++++ b/scripts/generate-changelog
+@@ -61,5 +61,8 @@ LC_ALL=C gawk -vgiturl="$giturl" -vgitauthor="$gitauthor" -vgitdate="$gitdate" '
+ }' > "$speclog"
+ 
+ LC_ALL=C gawk '/^\* /{printf("* %s %s\n", strftime("%a %b %d %Y", $2), substr($0, length($1)+length($2)+length($3)+4)); next}{print}' "$gitlog" >> "$speclog"
++
++# rpm expands macros in %changelog, but commit messages, names and URLs are text
++sed -i -e 's/%/%%/g' "$speclog"
+ sed -i -e "/@CHANGELOG@/{r ${speclog}" -e "d}" "$SPECFILE"
+ rm -f "$gitlog" "$speclog"

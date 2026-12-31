@@ -1,0 +1,40 @@
+From 141931965ffebd4b14ca866a2aec5be5b60a82ae Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 17:21:25 +0000
+Subject: [PATCH 4/4] tests: check the log paths that BuildLog may report
+
+Check that a nested path with a compressed log is still accepted. Check
+that paths with brackets, parentheses, a query, white space or .. and
+hidden segments are rejected.
+---
+ tests/test_unit.py | 20 ++++++++++++++++++++
+ 1 file changed, 20 insertions(+)
+
+diff --git a/tests/test_unit.py b/tests/test_unit.py
+index 4d30c9b..9f3901b 100644
+--- a/tests/test_unit.py
++++ b/tests/test_unit.py
+@@ -293,3 +293,23 @@ def test_report_parse_build_log_path_empty():
+     mod = load_command_report_module()
+     assert mod.parse_build_log_path("") is None
+     assert mod.parse_build_log_path("no log path here") is None
++
++
++def test_report_parse_build_log_path_nested_and_compressed():
++    mod = load_command_report_module()
++    out = "builder-vm/sub-dir/log_2026-01-01_00-00-00.1.xz\n"
++    assert mod.parse_build_log_path(out) == out.strip()
++
++
++def test_report_parse_build_log_path_rejects_unsafe_paths():
++    mod = load_command_report_module()
++    for out in (
++        "x](https://example.invalid)[y/log_a",
++        "a/log_x](https://example.invalid)",
++        "a/log_x?y#z",
++        "../../etc/log_passwd",
++        "a/../b/log_c",
++        "a/.hidden/log_d",
++        "a b/log_e",
++    ):
++        assert mod.parse_build_log_path(out) is None, out

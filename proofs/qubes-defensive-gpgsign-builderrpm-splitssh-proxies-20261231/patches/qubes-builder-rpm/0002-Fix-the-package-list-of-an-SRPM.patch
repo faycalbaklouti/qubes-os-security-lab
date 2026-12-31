@@ -1,0 +1,36 @@
+From 654f545a136d39a5ca2ee0d81e84ac006c5255ca Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 17:06:21 +0000
+Subject: [PATCH 2/5] Fix the package list of an SRPM
+
+srpm_packages sent the output of query-spec to stderr, so $(shell) read
+an empty list for an SRPM whose list file was missing or older than the
+last commit. sign then skipped the packages built from that SRPM.
+update-repo and check-repo ignored them, or stopped with "No packages
+defined" for a component that has no spec file. With the output on
+stdout the list was still empty, because rpm 4.18 opens the spec file
+twice and a pipe is empty at the second read.
+
+Extract the spec file to a temporary file and query that. Discard
+stderr, as spec_packages does.
+---
+ Makefile.rpmbuilder | 6 ++++--
+ 1 file changed, 4 insertions(+), 2 deletions(-)
+
+diff --git a/Makefile.rpmbuilder b/Makefile.rpmbuilder
+index 80f30b0..7b9ea9a 100644
+--- a/Makefile.rpmbuilder
++++ b/Makefile.rpmbuilder
+@@ -123,8 +123,10 @@ srpm_packages = $(shell cd $(ORIG_SRC) && [ -n "$(1)" ] && \
+ 			0`git log -1 --pretty=format:%ct` ]; then \
+ 		cat $(OUTPUT_DIR)/$(notdir $(1)).list; \
+ 	else \
+-		rpm2cpio $(1) |cpio -i --to-stdout '*.spec' 2>/dev/null | \
+-		$(RPM_PLUGIN_DIR)scripts/query-spec . /dev/stdin "$(RPM_QUERY_FORMAT)" "$(DIST)" 1>&2; \
++		spec=`mktemp --tmpdir tmp.XXXXXX.spec` && \
++		rpm2cpio $(1) |cpio -i --to-stdout '*.spec' 2>/dev/null > "$$spec" && \
++		$(RPM_PLUGIN_DIR)scripts/query-spec . "$$spec" "$(RPM_QUERY_FORMAT)" "$(DIST)" 2>/dev/null; \
++		rm -f "$$spec"; \
+ 	fi)
+ unexport srpm_packages
+ 

@@ -1,0 +1,36 @@
+From a72ae939f5146f25468853bdf50c7fc010470cea Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 16:24:21 +0000
+Subject: [PATCH 3/4] Retry the device removal when notify-send is missing
+
+destroy.py calls notify-send each time the loopback device is busy and
+then waits to retry. Without notify-send the call raised
+FileNotFoundError, destroy.py ended after the first try, and the device
+stayed registered.
+
+Catch the error and keep waiting.
+---
+ receiver/destroy.py | 10 +++++++---
+ 1 file changed, 7 insertions(+), 3 deletions(-)
+
+diff --git a/receiver/destroy.py b/receiver/destroy.py
+index 44f2ae1..05d326b 100644
+--- a/receiver/destroy.py
++++ b/receiver/destroy.py
+@@ -30,9 +30,13 @@ def unregister_device(dev_nr):
+             except OSError as e:
+                 if e.errno == errno.EBUSY:
+                     print(message, file=sys.stderr)
+-                    subprocess.call(
+-                        ["notify-send", "Qubes Video Companion", message]
+-                    )
++                    try:
++                        subprocess.call(
++                            ["notify-send", "Qubes Video Companion", message]
++                        )
++                    except FileNotFoundError:
++                        # notify-send is optional, the message is printed above
++                        pass
+                     time.sleep(10)
+                 else:
+                     raise

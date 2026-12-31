@@ -1,0 +1,81 @@
+From a6012fb85904a4bd064138e46fc88a86a17956c2 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 17:19:08 +0000
+Subject: [PATCH 2/4] tests: check the results of the component actions
+
+Run a component build for host-fc37 and vm-fc37 and check that each has
+its own result.
+---
+ tests/test_unit.py | 52 ++++++++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 52 insertions(+)
+
+diff --git a/tests/test_unit.py b/tests/test_unit.py
+index 6e64f9c..4d30c9b 100644
+--- a/tests/test_unit.py
++++ b/tests/test_unit.py
+@@ -7,6 +7,7 @@ from conftest import (
+     load_action_module,
+     load_command_report_module,
+     make_config,
++    make_distribution,
+ )
+ 
+ 
+@@ -231,6 +232,57 @@ def test_action_component_build_skipped_already_released(workdir, monkeypatch):
+         assert "current" in (result.reason or "")
+ 
+ 
++def test_action_component_build_keeps_a_result_per_distribution(
++    workdir, monkeypatch
++):
++    tmpdir, env = workdir
++    mod = load_action_module(env, tmpdir / "qubes-builder-github", monkeypatch)
++    config = make_config(tmpdir / "builder.yml")
++    components = config.get_components(["app-linux-split-gpg"], url_match=True)
++    release_status = {
++        "host-fc37": {"status": "current", "tag": "v2.0.60"},
++        "vm-fc37": {"status": "no packages defined", "tag": None},
++    }
++
++    def fake_release_status(config, components, distributions):
++        return {
++            c.name: {
++                d.distribution: release_status[d.distribution]
++                for d in distributions
++            }
++            for c in components
++        }
++
++    monkeypatch.setattr(
++        mod, "_check_release_status_for_component", fake_release_status
++    )
++    monkeypatch.setattr(
++        mod.BaseAutoAction, "make_with_log", lambda self, *a, **kw: None
++    )
++
++    action = mod.AutoAction(
++        builder_dir=tmpdir / "qubes-builderv2",
++        config=config,
++        component=components[0],
++        distributions=[
++            make_distribution("host-fc37"),
++            make_distribution("vm-fc37"),
++        ],
++        state_dir=tmpdir / "github-notify-state-host-and-vm",
++        commit_sha=None,
++        repository_publish=None,
++        local_log_file=None,
++        dry_run=False,
++    )
++    action.build()
++
++    reasons = {r.target.distribution: r.reason for r in action.results.values()}
++    assert reasons == {
++        "host-fc37": "release status is 'current'",
++        "vm-fc37": "no packages defined",
++    }
++
++
+ def test_report_parse_build_log_path_valid():
+     mod = load_command_report_module()
+     out = "test-vm/log_2026-01-01_00-00-00\n"

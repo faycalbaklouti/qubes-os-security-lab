@@ -1,0 +1,54 @@
+From 371a8cf0beb76d7448e9d0eb68c070291f54add5 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 16:13:18 +0000
+Subject: [PATCH 1/2] Reset a device that stays bound to usbip-host
+
+usb-export reset the device only when it had to bind it to usbip-host. A
+device that a qube left without a detach is still bound when it is
+exported again, so the reset that udev (QUBES_USB_RESET) or the service
+usb-reset-on-attach asks for did not happen.
+
+Reset after the availability check. This also keeps usb-export from
+resetting a device that is in use.
+---
+ src/usb-export | 20 ++++++++++----------
+ 1 file changed, 10 insertions(+), 10 deletions(-)
+
+diff --git a/src/usb-export b/src/usb-export
+index ad2ab2b..4f6f815 100755
+--- a/src/usb-export
++++ b/src/usb-export
+@@ -108,16 +108,6 @@ fi
+ printf 'add %s' "$busid" > "$SYS_USBIP_HOST/match_busid" || exit 1
+ if [ -n "$attach_to_usbip" ]; then
+     echo "$busid" > "$SYS_USBIP_HOST/bind" || exit 1
+-
+-    # optionally reset the device to clear any state from previous driver
+-    reset_on_attach=$(udevadm info --query=property \
+-        --value --property=QUBES_USB_RESET --path="$devpath")
+-    if [ -f /run/qubes-service/usb-reset-on-attach ]; then
+-        reset_on_attach=1
+-    fi
+-    if [ -n "$reset_on_attach" ]; then
+-        /usr/lib/qubes/usb-reset "$devpath"
+-    fi
+ fi
+ 
+ # One more safety check - make sure the device is available
+@@ -127,6 +117,16 @@ if [ "$status" -ne "$SDEV_ST_AVAILABLE" ]; then
+     exit 1
+ fi
+ 
++# optionally reset the device to clear any state from previous driver
++reset_on_attach=$(udevadm info --query=property \
++    --value --property=QUBES_USB_RESET --path="$devpath")
++if [ -f /run/qubes-service/usb-reset-on-attach ]; then
++    reset_on_attach=1
++fi
++if [ -n "$reset_on_attach" ]; then
++    /usr/lib/qubes/usb-reset "$devpath"
++fi
++
+ # Allow the device.
+ if command -v usbguard > /dev/null; then
+     usbguard allow-device "via-port \"$busid\"" || :

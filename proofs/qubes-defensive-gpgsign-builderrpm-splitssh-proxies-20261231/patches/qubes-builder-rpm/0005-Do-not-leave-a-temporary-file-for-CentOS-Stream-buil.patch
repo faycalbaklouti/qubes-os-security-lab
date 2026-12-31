@@ -1,0 +1,42 @@
+From 33e33dd2562d53fb8e5f4f0e05fb3f10a6b77bc5 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 17:07:21 +0000
+Subject: [PATCH 5/5] Do not leave a temporary file for CentOS Stream builds
+
+prepare-chroot-base made an empty temporary file for the yum
+configuration before it knew whether a mirror is set. Without
+CENTOS_MIRROR and EPEL_MIRROR, the default, nothing moved or removed it,
+so each build left one file in the temporary directory.
+
+Make the file in the two blocks that use it.
+---
+ scripts/prepare-chroot-base | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/scripts/prepare-chroot-base b/scripts/prepare-chroot-base
+index 06199a3..086ead6 100755
+--- a/scripts/prepare-chroot-base
++++ b/scripts/prepare-chroot-base
+@@ -150,13 +150,13 @@ if ! [ -f "${INSTALL_DIR}/tmp/.prepared_base" ]; then
+ 
+         mkdir -p -- "${DOWNLOAD_DIR}"
+         yumconf=$(mktemp)
+-        yumconftmp=$(mktemp)
+ 
+         sed -e "s/\\\$releasever/${DIST_VER}/g" \
+             <"${DNF_BOOTSTRAP_CONF}" \
+             >"$yumconf"
+ 
+         if [ "${CENTOS_MIRROR}" != "" ]; then
++            yumconftmp=$(mktemp)
+             awk '
+             BEGIN {
+                 mirror=ARGV[1];     delete ARGV[1];
+@@ -172,6 +172,7 @@ if ! [ -f "${INSTALL_DIR}/tmp/.prepared_base" ]; then
+         fi
+ 
+         if [ "${EPEL_MIRROR}" != "" ]; then
++            yumconftmp=$(mktemp)
+             awk '
+             BEGIN {
+                 mirror=ARGV[1];     delete ARGV[1];

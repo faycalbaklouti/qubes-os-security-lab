@@ -1,0 +1,43 @@
+From 830141eec67aeef3d8ed32588d620359a14a370b Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 17:14:05 +0000
+Subject: [PATCH 2/3] Open the output file after combining the transactions
+
+multisigntx-combine opened the output file for writing before it read
+the input. With one file as input and output, the file was empty by
+then and the transactions were lost. A malformed transaction left the
+file empty too.
+
+Open the output file just before the combined transaction is written.
+---
+ utils/multisigntx-combine | 10 ++++++----
+ 1 file changed, 6 insertions(+), 4 deletions(-)
+
+diff --git a/utils/multisigntx-combine b/utils/multisigntx-combine
+index 1fdf1cb..5c177c3 100755
+--- a/utils/multisigntx-combine
++++ b/utils/multisigntx-combine
+@@ -27,10 +27,6 @@ def main():
+         input = sys.stdin
+     else:
+         input = open(args.input, 'r')
+-    if args.output == '-':
+-        output = sys.stdout
+-    else:
+-        output = open(args.output, 'w')
+ 
+     # skip empty lines and comments
+     stripped = (line.strip() for line in input)
+@@ -49,6 +45,12 @@ def main():
+             print >>sys.stderr, "Loading transaction no {}".format(counter)
+         tx.update_signatures(input_tx)
+         counter += 1
++
++    # open the output last, it may be the input file
++    if args.output == '-':
++        output = sys.stdout
++    else:
++        output = open(args.output, 'w')
+     output.write(tx.raw + '\n')
+ 
+ 

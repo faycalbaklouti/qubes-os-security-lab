@@ -1,0 +1,32 @@
+From f6903794961917bf6fd3bb4f3564f866104c4453 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 16:24:12 +0000
+Subject: [PATCH 1/4] Clear the QubesDB entry of a webcam whose process died
+
+webcam.py records the qube it streams to in QubesDB and clears the entry
+when it exits. A process that died without exiting, for example one
+killed for lack of memory, left the entry behind. qvc.WebcamDetach then
+removed the stale pid file and failed, and the next call found no pid
+file. dom0 reads the entry to tell where a webcam is attached, and it
+refuses to attach a webcam that has one.
+
+Clear the entry when the process is gone.
+---
+ qubes-rpc/services/qvc.WebcamDetach | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/qubes-rpc/services/qvc.WebcamDetach b/qubes-rpc/services/qvc.WebcamDetach
+index a6ddc9a..fe1c025 100644
+--- a/qubes-rpc/services/qvc.WebcamDetach
++++ b/qubes-rpc/services/qvc.WebcamDetach
+@@ -12,8 +12,9 @@ if [ -r "$pidfile" ]; then
+     pid="$(cat "$pidfile")"
+     # safety check, just in case the process exited without cleaning up
+     if ! grep -q webcam.py "/proc/$pid/cmdline" 2>/dev/null; then
+-        # can't kill...
++        # can't kill, and it didn't clear what it recorded in QubesDB
+         rm -f "$pidfile"
++        qubesdb-write "/webcam-devices/$portid/connected-to" "" /webcam-devices ""
+         echo "Can't find QVC process (PID $pid), already exited?" >&2
+         exit 1
+     fi

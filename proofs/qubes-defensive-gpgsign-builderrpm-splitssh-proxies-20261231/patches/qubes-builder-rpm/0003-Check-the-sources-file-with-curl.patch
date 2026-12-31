@@ -1,0 +1,37 @@
+From eae153b495179fe57a5234ccf2bbdba07f04881f Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 18:17:01 +0000
+Subject: [PATCH 3/5] Check the sources file with curl
+
+exist_url() asked wget, which does not use REPO_PROXY. A build that
+reaches the network only through that proxy got no answer, and
+generate-hashes-from-sources stopped with "Cannot download". The
+function also looked for the status line "HTTP/1.1 200 OK", so a server
+that answers without a reason phrase, as HTTP/2 does, counted as a
+missing file.
+
+Use curl, as generate-hashes-from-sources does for the download. Pass
+REPO_PROXY when it is not empty, follow redirects as wget did, and
+accept only http and https.
+---
+ scripts/functions.sh | 6 +++---
+ 1 file changed, 3 insertions(+), 3 deletions(-)
+
+diff --git a/scripts/functions.sh b/scripts/functions.sh
+index 7166235..4c12978 100644
+--- a/scripts/functions.sh
++++ b/scripts/functions.sh
+@@ -1,10 +1,10 @@
+ #!/bin/bash
+ 
+ exist_url() {
+-    if wget -S --spider "$1" 2>&1 | grep -q 'HTTP/1.1 200 OK'; then
+-        return 0
++    if [ -n "${REPO_PROXY:-}" ]; then
++        curl --proto '=http,https' -fsIL --proxy "$REPO_PROXY" -- "$1" > /dev/null
+     else
+-        return 1
++        curl --proto '=http,https' -fsIL -- "$1" > /dev/null
+     fi
+ }
+ 

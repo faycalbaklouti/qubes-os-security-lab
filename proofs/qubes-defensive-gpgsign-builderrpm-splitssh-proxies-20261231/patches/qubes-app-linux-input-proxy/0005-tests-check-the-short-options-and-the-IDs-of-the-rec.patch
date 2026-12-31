@@ -1,0 +1,50 @@
+From 7e58ccc65035d8f0cfe67ce7cd64c12c5192559d Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 18:17:52 +0000
+Subject: [PATCH 5/5] tests: check the short options and the IDs of the
+ receiver
+
+Run input-proxy-receiver with -v, and with valid and invalid values for
+the vendor and the product.
+---
+ tests/test_receiver.py | 27 +++++++++++++++++++++++++++
+ 1 file changed, 27 insertions(+)
+
+diff --git a/tests/test_receiver.py b/tests/test_receiver.py
+index 6b80974..740a282 100644
+--- a/tests/test_receiver.py
++++ b/tests/test_receiver.py
+@@ -152,6 +152,33 @@ class TC_00_Receiver(unittest.TestCase):
+         self.assertEqual(result.returncode, 1)
+         self.assertIn(b"read event: Protocol error", result.stderr)
+ 
++    def test_009_verbose_takes_no_argument(self):
++        result = run(self.receiver, b"", "--mouse", "-v")
++        self.assertEqual(result.returncode, 0, result.stderr)
++
++    def test_010_vendor_and_product_are_16_bit_hex_numbers(self):
++        for option in ("--vendor", "--product"):
++            for value in ("0", "ffff", "0x1234"):
++                result = run(self.receiver, b"", "--mouse", option, value)
++                self.assertEqual(result.returncode, 0, (option, value))
++            for value in (
++                "",
++                "zzz",
++                "12zz",
++                "-0",
++                "-1",
++                "+1",
++                " 1",
++                "0x",
++                "1 ",
++                "10000",
++                "12345678",
++                "-ffffffffffffffff",
++            ):
++                result = run(self.receiver, b"", "--mouse", option, value)
++                self.assertEqual(result.returncode, 1, (option, value))
++                self.assertIn(b"Invalid ID", result.stderr, (option, value))
++
+ 
+ if __name__ == "__main__":
+     unittest.main()
