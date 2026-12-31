@@ -1,0 +1,96 @@
+From 2109810c2ab9ea902e3a1ad5e5e1d065befef952 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 08:47:52 +0000
+Subject: [PATCH 5/8] Add tests for named disposables in disposable exceptions
+
+Check that rules targeting a named disposable are loaded, kept on save
+and written without @dispvm:. Check that a disposable template still
+gets the prefix.
+---
+ .../tests/test_policy_exceptions_handler.py   | 34 +++++++++++++++++++
+ qubes_config/tests/test_policy_rules.py       | 27 +++++++++++++++
+ 2 files changed, 61 insertions(+)
+
+diff --git a/qubes_config/tests/test_policy_exceptions_handler.py b/qubes_config/tests/test_policy_exceptions_handler.py
+index ce2bef4..347dc02 100644
+--- a/qubes_config/tests/test_policy_exceptions_handler.py
++++ b/qubes_config/tests/test_policy_exceptions_handler.py
+@@ -78,6 +78,40 @@ TestService * test-blue @dispvm ask default_target=@dispvm:default-dvm"""
+     assert sorted(rules) == sorted(expected_rules)
+ 
+ 
++def test_policy_exc_handler_named_dispvm(
++    test_builder, test_qapp, test_policy_manager: PolicyManager
++):
++    current_policy = """TestService * test-vm @dispvm allow target=test-disp
++TestService * test-red @dispvm ask default_target=test-disp"""
++    test_policy_manager.policy_client.policy_replace("c-test", current_policy, "any")
++
++    handler = DispvmExceptionHandler(
++        qapp=test_qapp,
++        gtk_builder=test_builder,
++        prefix="dispvmexctest",
++        policy_manager=test_policy_manager,
++        service_name="TestService",
++        policy_file_name="c-test",
++        filter_target=lambda vm: getattr(vm, "klass", None) == "DispVM",
++    )
++
++    assert not handler.list_handler.error_handler.get_errors()
++    add_rule(
++        handler.list_handler,
++        source="test-blue",
++        action="allow",
++        target="test-disp",
++    )
++    handler.save()
++
++    expected_policy = current_policy + "\nTestService * test-blue @dispvm allow"
++    expected_policy += " target=test-disp"
++    assert compare_rule_lists(
++        test_policy_manager.get_rules_from_filename("c-test", "")[0],
++        test_policy_manager.text_to_rules(expected_policy),
++    )
++
++
+ def test_policy_exc_add_rule(
+     test_builder, test_qapp, test_policy_manager: PolicyManager
+ ):
+diff --git a/qubes_config/tests/test_policy_rules.py b/qubes_config/tests/test_policy_rules.py
+index 8093072..adde2e1 100644
+--- a/qubes_config/tests/test_policy_rules.py
++++ b/qubes_config/tests/test_policy_rules.py
+@@ -359,6 +359,33 @@ def test_dispvm_rule():
+     assert wrapped_rule.action == "ask"
+ 
+ 
++def test_dispvm_rule_named_dispvm(test_qapp):
++    # test-disp is a named disposable, default-dvm a disposable template
++    allow_rule = make_rule("vm1", "@dispvm", "allow target=test-disp")
++    with pytest.raises(ValueError):
++        RuleDispVM(allow_rule)
++    wrapped_rule = RuleDispVM(allow_rule, test_qapp)
++    assert wrapped_rule.target == "test-disp"
++    assert wrapped_rule.action == "allow"
++
++    ask_rule = make_rule("vm1", "@dispvm", "ask default_target=test-disp")
++    wrapped_rule = RuleDispVM(ask_rule, test_qapp)
++    assert wrapped_rule.target == "test-disp"
++    assert wrapped_rule.action == "ask"
++
++    with pytest.raises(ValueError):
++        RuleDispVM(make_rule("vm1", "@dispvm", "allow target=test-vm"), test_qapp)
++
++    wrapped_rule.target = "default-dvm"
++    assert str(wrapped_rule.raw_rule) == str(
++        make_rule("vm1", "@dispvm", "ask default_target=@dispvm:default-dvm")
++    )
++    wrapped_rule.target = "test-disp"
++    assert str(wrapped_rule.raw_rule) == str(ask_rule)
++    wrapped_rule.action = "allow"
++    assert str(wrapped_rule.raw_rule) == str(allow_rule)
++
++
+ def test_dispvm_tokens():
+     # treat dispvm correctly
+     allow_rule = make_rule("vm1", "@dispvm", "allow target=@dispvm:vm2")

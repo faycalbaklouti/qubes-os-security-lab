@@ -1,0 +1,109 @@
+From 7b3873bf3c2a10ca42027599a385a8665ae06983 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 08:58:11 +0000
+Subject: [PATCH 4/5] Fix backup profile handling in backup and restore windows
+
+The backup profile can contain the passphrase, but it was created with
+the default permissions and readable by every user of the system. Create
+it readable only by its owner, also when the file already exists.
+
+When the saved destination qube was not running, it was missing from the
+list and the saved directory was applied to dom0, selected by default.
+Leave the directory empty in this case, the warning already tells why.
+
+The progress label of the backup window had its text() method replaced
+by a string. After a finished backup the unmount hint was appended to
+"Backup in progress..." instead of "Backup finished.". Call setText()
+and text() instead.
+
+Hide the warning about restoring dom0 again if dom0 is deselected after
+going back.
+---
+ qubesmanager/backup.py       | 11 +++++++----
+ qubesmanager/backup_utils.py |  6 +++++-
+ qubesmanager/restore.py      |  4 ++--
+ 3 files changed, 14 insertions(+), 7 deletions(-)
+
+diff --git a/qubesmanager/backup.py b/qubesmanager/backup.py
+index 6d70fda..c86fdec 100644
+--- a/qubesmanager/backup.py
++++ b/qubesmanager/backup.py
+@@ -89,7 +89,7 @@ class BackupVMsWindow(ui_backupdlg.Ui_Backup, QtWidgets.QWizard):
+                             QtCore.Qt.WindowType.WindowMaximizeButtonHint |
+                             QtCore.Qt.WindowType.WindowMinimizeButtonHint)
+ 
+-        self.progress_status.text = self.tr("Backup in progress...")
++        self.progress_status.setText(self.tr("Backup in progress..."))
+         self.dir_line_edit.setReadOnly(False)
+ 
+         self.select_vms_widget = multiselectwidget.MultiSelectWidget(self)
+@@ -224,18 +224,21 @@ class BackupVMsWindow(ui_backupdlg.Ui_Backup, QtWidgets.QWizard):
+         if not profile_data:
+             return
+ 
++        dest_vm_found = True
+         if 'destination_vm' in profile_data:
+             dest_vm_name = profile_data['destination_vm']
+             dest_vm_idx = self.appvm_combobox.findText(dest_vm_name)
+             if dest_vm_idx > -1:
+                 self.appvm_combobox.setCurrentIndex(dest_vm_idx)
+             else:
++                dest_vm_found = False
+                 self.warning_running_label.setText(
+                     "NOTE: Only running qubes are listed. The profile "
+                     "lists {} as the destination qube, but it is not "
+-                    "currently running.".format(dest_vm_name))
++                    "currently running, so its directory was not loaded."
++                    .format(dest_vm_name))
+ 
+-        if 'destination_path' in profile_data:
++        if 'destination_path' in profile_data and dest_vm_found:
+             dest_path = profile_data['destination_path']
+             self.dir_line_edit.setText(dest_path)
+ 
+@@ -462,7 +465,7 @@ class BackupVMsWindow(ui_backupdlg.Ui_Backup, QtWidgets.QWizard):
+             self.progress_status.setText(self.tr("Backup finished."))
+ 
+             if self.showFileDialog.isChecked():
+-                orig_text = self.progress_status.text
++                orig_text = self.progress_status.text()
+                 self.progress_status.setText(
+                     orig_text + self.tr(
+                         " Please unmount your backup volume and cancel "
+diff --git a/qubesmanager/backup_utils.py b/qubesmanager/backup_utils.py
+index b7718c8..600f004 100644
+--- a/qubesmanager/backup_utils.py
++++ b/qubesmanager/backup_utils.py
+@@ -17,6 +17,7 @@
+ # 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
+ #
+ 
++import os
+ import re
+ import socket
+ 
+@@ -207,5 +208,8 @@ def write_backup_profile(args, use_temp=False):
+ 
+     path = get_profile_path(use_temp)
+ 
+-    with open(path, 'w', encoding='utf-8') as profile_file:
++    # the profile can contain the passphrase, keep it private from the start
++    profile_fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
++    os.fchmod(profile_fd, 0o600)
++    with open(profile_fd, 'w', encoding='utf-8') as profile_file:
+         yaml.safe_dump(profile_data, profile_file)
+diff --git a/qubesmanager/restore.py b/qubesmanager/restore.py
+index f168ee1..27668bd 100644
+--- a/qubesmanager/restore.py
++++ b/qubesmanager/restore.py
+@@ -225,8 +225,8 @@ class RestoreVMsWindow(ui_restoredlg.Ui_Restore, QtWidgets.QWizard):
+                 vmname = self.select_vms_widget.available_list.item(i).text()
+                 del self.vms_to_restore[str(vmname)]
+ 
+-            if 'dom0' in self.vms_to_restore.keys():
+-                self.dom0_restored_label.setVisible(True)
++            self.dom0_restored_label.setVisible(
++                'dom0' in self.vms_to_restore.keys())
+ 
+             self.vms_to_restore = self.backup_restore.restore_info_verify(
+                 self.vms_to_restore)

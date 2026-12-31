@@ -1,0 +1,39 @@
+From 3ccf144e1636772df1d030d0be148de6bae74389 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 09:03:27 +0000
+Subject: [PATCH 4/4] Read the OCR arguments before the converter is started
+
+The converter is started in background, together with the command
+substitution that reads the OCR arguments from a temporary file. The
+file was removed right after that, so the arguments were sometimes
+read from a file that was already gone and OCR was not used. Read the
+file first.
+---
+ qvm-convert-pdf.gnome | 9 ++++++---
+ 1 file changed, 6 insertions(+), 3 deletions(-)
+
+diff --git a/qvm-convert-pdf.gnome b/qvm-convert-pdf.gnome
+index 65c69c8..7995fd1 100755
+--- a/qvm-convert-pdf.gnome
++++ b/qvm-convert-pdf.gnome
+@@ -56,14 +56,17 @@ fi
+ ocr_args_file="$(mktemp)"
+ qvm-convert-pdf-ocr-settings --print-args --configure-missing >"$ocr_args_file"
+ ocr_args_rc="$?"
++# read the arguments here, as the converter below is started in background
++ocr_args="$(cat "$ocr_args_file")"
++rm -f -- "$ocr_args_file"
+ 
+-if [ "$ocr_args_rc" -eq 0 ] && [ -s "$ocr_args_file" ]; then
+-    "$converter" $(cat "$ocr_args_file") -- "$@" >"$fifo" &
++if [ "$ocr_args_rc" -eq 0 ] && [ -n "$ocr_args" ]; then
++    # shellcheck disable=SC2086
++    "$converter" $ocr_args -- "$@" >"$fifo" &
+ else
+     "$converter" -- "$@" >"$fifo" &
+ fi
+ converter_pid="$!"
+-rm -f -- "$ocr_args_file"
+ 
+ zenity --progress --text="$progress_text" --auto-close <"$fifo"
+ zenity_rc="$?"

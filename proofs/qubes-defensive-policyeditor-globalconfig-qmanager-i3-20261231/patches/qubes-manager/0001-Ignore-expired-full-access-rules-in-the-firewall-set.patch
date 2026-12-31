@@ -1,0 +1,43 @@
+From 621b8f09bd69a2cfd8afda13960866481cfd7235 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 08:55:37 +0000
+Subject: [PATCH 1/5] Ignore expired full access rules in the firewall settings
+
+A temporary full access rule that had already expired was shown as
+active in the settings, and saving any other change then enabled full
+access again for the configured number of minutes. Skip expired rules
+when loading the firewall.
+
+DstHost.prefixlen is an integer, so the /32 and /128 prefixes of single
+addresses were never hidden. Compare it with integers.
+---
+ qubesmanager/firewall.py | 8 +++++---
+ 1 file changed, 5 insertions(+), 3 deletions(-)
+
+diff --git a/qubesmanager/firewall.py b/qubesmanager/firewall.py
+index 51a8d52..2086526 100644
+--- a/qubesmanager/firewall.py
++++ b/qubesmanager/firewall.py
+@@ -258,9 +258,9 @@ class QubesFirewallRulesModel(QtCore.QAbstractItemModel):
+         if col == 0:
+             if rule.dsthost is None:
+                 return "*"
+-            if rule.dsthost.type == 'dst4' and rule.dsthost.prefixlen == '32':
++            if rule.dsthost.type == 'dst4' and rule.dsthost.prefixlen == 32:
+                 return str(rule.dsthost)[:-3]
+-            if rule.dsthost.type == 'dst6' and rule.dsthost.prefixlen == '128':
++            if rule.dsthost.type == 'dst6' and rule.dsthost.prefixlen == 128:
+                 return str(rule.dsthost)[:-4]
+             return str(rule.dsthost)
+ 
+@@ -337,7 +337,9 @@ class QubesFirewallRulesModel(QtCore.QAbstractItemModel):
+ 
+             if rule.expire is not None and rule.dsthost is None \
+                     and rule.proto is None:
+-                conf['expire'] = int(str(rule.expire))
++                # an expired rule is not in effect, do not offer it again
++                if not rule.expire.expired:
++                    conf['expire'] = int(str(rule.expire))
+                 continue
+ 
+             raise FirewallModifiedOutsideError(self.tr('it does not add up.'))

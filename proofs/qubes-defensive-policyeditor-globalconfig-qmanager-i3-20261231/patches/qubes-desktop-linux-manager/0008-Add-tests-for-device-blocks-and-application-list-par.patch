@@ -1,0 +1,109 @@
+From a77231c42000c2c66698e3e33faf977c79df7b42 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 08:50:42 +0000
+Subject: [PATCH 8/8] Add tests for device blocks and application list parsing
+
+Check that unchecking a device category keeps its siblings. Check that
+the devices are allowed on the old qube when a saved block is moved.
+Check that a comment with "|" is parsed.
+---
+ qubes_config/tests/test_device_blocks.py      | 57 ++++++++++++++++++-
+ .../test_application_selector.py              |  9 +++
+ 2 files changed, 65 insertions(+), 1 deletion(-)
+
+diff --git a/qubes_config/tests/test_device_blocks.py b/qubes_config/tests/test_device_blocks.py
+index 5c7c232..455c699 100644
+--- a/qubes_config/tests/test_device_blocks.py
++++ b/qubes_config/tests/test_device_blocks.py
+@@ -26,7 +26,12 @@ from unittest.mock import patch
+ import pytest
+ 
+ from ..global_config.device_attachments import DeviceManager
+-from ..global_config.device_blocks import DeviceBlockHandler, OtherCategoryRow
++from ..global_config.device_blocks import (
++    BlockPolicyWrapper,
++    DeviceBlockHandler,
++    DeviceCategoryModeler,
++    OtherCategoryRow,
++)
+ 
+ import gi
+ 
+@@ -454,3 +459,53 @@ def test_multiple_save(block_handler):
+ 
+     for call in expected_calls:
+         assert qapp.actual_calls.count(call) == 1
++
++
++def test_uncheck_child_category():
++    rows = {
++        row.category_wrapper.name: row for row in DeviceCategoryModeler().get_rows()
++    }
++    rows["All devices"].check_box.set_active(True)
++    assert all(row.check_box.get_active() for row in rows.values())
++
++    rows["Mice"].check_box.set_active(False)
++
++    # unchecking a child unchecks its parents, but not its siblings
++    unchecked = {name for name, row in rows.items() if not row.check_box.get_active()}
++    assert unchecked == {"All devices", "Human interface devices", "Mice"}
++
++
++def test_save_after_vm_change(test_qapp_devices):
++    qapp = test_qapp_devices
++    modeler = DeviceCategoryModeler()
++    printers = [
++        row.category_wrapper
++        for row in modeler.get_rows()
++        if row.category_wrapper.name == "Printers"
++    ]
++
++    # a new block, as made by the Add button
++    wrapper = BlockPolicyWrapper(None, [], modeler)
++    wrapper.vm = qapp.domains["test-red"]
++    wrapper.categories = printers
++
++    qapp.expected_calls[
++        ("test-red", "admin.vm.device.denied.Add", None, b"u07****")
++    ] = b"0\x00"
++    wrapper.save()
++
++    # moving it to another vm has to allow the devices on the first one
++    wrapper.vm = qapp.domains["test-blue"]
++    for call in [
++        ("test-red", "admin.vm.device.denied.Remove", None, b"u07****"),
++        ("test-blue", "admin.vm.device.denied.Add", None, b"u07****"),
++    ]:
++        qapp.expected_calls[call] = b"0\x00"
++    wrapper.save()
++
++    assert (
++        "test-red",
++        "admin.vm.device.denied.Remove",
++        None,
++        b"u07****",
++    ) in qapp.actual_calls
+diff --git a/qubes_config/tests/test_new_qube/test_application_selector.py b/qubes_config/tests/test_new_qube/test_application_selector.py
+index 1599ec3..c09acb3 100644
+--- a/qubes_config/tests/test_new_qube/test_application_selector.py
++++ b/qubes_config/tests/test_new_qube/test_application_selector.py
+@@ -26,6 +26,7 @@ from unittest.mock import patch
+ 
+ from ...new_qube.application_selector import (
+     ApplicationBoxHandler,
++    ApplicationData,
+     ApplicationButton,
+     AddButton,
+     ApplicationRow,
+@@ -359,3 +360,11 @@ def test_app_handler_delete(mock_subprocess, test_qapp, new_qube_builder):
+         assert False  # app button not found
+ 
+     assert app_selector.get_selected_apps() == ["spaghetti.desktop"]
++
++
++def test_application_data_from_line():
++    app = ApplicationData.from_line("test.desktop|Test App|Edit | view files")
++
++    assert app.ident == "test.desktop"
++    assert app.name == "Test App"
++    assert app.comment.startswith("Edit | view files")

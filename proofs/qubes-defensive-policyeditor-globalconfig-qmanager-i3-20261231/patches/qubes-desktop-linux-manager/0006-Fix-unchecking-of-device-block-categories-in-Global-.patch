@@ -1,0 +1,58 @@
+From 10eda58fb6344e36476c2cc8db661753a40f1783 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 08:50:42 +0000
+Subject: [PATCH 6/8] Fix unchecking of device block categories in Global
+ Config
+
+Unchecking one category in the device block dialog also unchecked its
+siblings, because unchecking the parent for it unchecked all of its
+children. Uncheck the parent without touching them.
+
+BlockPolicyWrapper kept the qube it was loaded with after saving. A new
+block moved to another qube on a second save left its devices denied on
+the first one. Remember the qube that was saved.
+---
+ qubes_config/global_config/device_blocks.py | 16 +++++++++++++---
+ 1 file changed, 13 insertions(+), 3 deletions(-)
+
+diff --git a/qubes_config/global_config/device_blocks.py b/qubes_config/global_config/device_blocks.py
+index 0ad81a8..86e3ea5 100644
+--- a/qubes_config/global_config/device_blocks.py
++++ b/qubes_config/global_config/device_blocks.py
+@@ -229,6 +229,7 @@ class DeviceCategoryRow(Gtk.ListBoxRow):
+         self.show_all()
+ 
+         self.children: List[DeviceCategoryRow] = []
++        self._propagate_to_children = True
+         self.check_box.connect("toggled", self._row_checked)
+ 
+     def row_activated(self):
+@@ -236,9 +237,17 @@ class DeviceCategoryRow(Gtk.ListBoxRow):
+ 
+     def _row_checked(self, *_args):
+         if not self.check_box.get_active() and self.parent:
+-            self.parent.check_box.set_active(False)
+-        for child in self.children:
+-            child.check_box.set_active(self.check_box.get_active())
++            self.parent.uncheck_keeping_children()
++        if self._propagate_to_children:
++            for child in self.children:
++                child.check_box.set_active(self.check_box.get_active())
++
++    def uncheck_keeping_children(self):
++        """Uncheck this row, because one of its children was unchecked,
++        without unchecking the other children."""
++        self._propagate_to_children = False
++        self.check_box.set_active(False)
++        self._propagate_to_children = True
+ 
+ 
+ class OtherCategoryRow(Gtk.ListBoxRow):
+@@ -459,6 +468,7 @@ class BlockPolicyWrapper:
+                 ):
+                     self.vm.devices.deny(interface)
+ 
++        self.original_vm = self.vm
+         self.interfaces = new_interfaces
+ 
+     def remove(self):

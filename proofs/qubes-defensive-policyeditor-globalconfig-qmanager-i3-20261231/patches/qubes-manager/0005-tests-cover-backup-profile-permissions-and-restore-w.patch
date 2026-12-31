@@ -1,0 +1,150 @@
+From 67a6cf3ef2ac0b9120dbe869e4194d740f1be954 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 09:00:48 +0000
+Subject: [PATCH 5/5] tests: cover backup profile permissions and restore
+ warning
+
+Check that the profile is private, also when it exists with wider
+permissions. Check that the saved directory is not loaded for a
+destination qube that is not running. Check that the progress label
+keeps its text() method and that the dom0 warning follows the
+selection.
+---
+ qubesmanager/tests/test_backup.py       | 29 +++++++++++++++
+ qubesmanager/tests/test_backup_utils.py | 22 +++++++++++
+ qubesmanager/tests/test_restore.py      | 49 +++++++++++++++++++++++++
+ 3 files changed, 100 insertions(+)
+ create mode 100644 qubesmanager/tests/test_restore.py
+
+diff --git a/qubesmanager/tests/test_backup.py b/qubesmanager/tests/test_backup.py
+index 08dd3a2..71b4db7 100644
+--- a/qubesmanager/tests/test_backup.py
++++ b/qubesmanager/tests/test_backup.py
+@@ -332,6 +332,35 @@ def test_20_loading_settings(mock_load, test_qubes_app, qapp):
+     assert not backup_dlg.unrecognized_config_label.isVisible()
+ 
+ 
++@mock.patch('qubesmanager.backup_utils.load_backup_profile')
++def test_20_loading_settings_halted_destination(mock_load, test_qubes_app,
++                                                qapp):
++    # only running qubes can be selected as the destination
++    test_qubes_app._qubes['test-halted'] = MockQube(
++        name='test-halted', qapp=test_qubes_app, label='green',
++        power_state='Halted')
++    test_qubes_app.update_vm_calls()
++    mock_load.return_value = {
++        'destination_vm': 'test-halted',
++        'destination_path': '/home',
++        'passphrase_text': 'longerPassPhrase',
++    }
++
++    dispatcher = MockAsyncDispatcher(test_qubes_app)
++    backup_dlg = backup.BackupVMsWindow(qapp, test_qubes_app, dispatcher)
++    backup_dlg.show()
++
++    # the directory is not meant for dom0, which is selected by default
++    assert backup_dlg.appvm_combobox.currentText() == 'dom0'
++    assert backup_dlg.dir_line_edit.text() == ''
++    assert 'test-halted' in backup_dlg.warning_running_label.text()
++    assert backup_dlg.passphrase_line_edit.text() == 'longerPassPhrase'
++
++
++def test_25_progress_status_is_a_label(backup_dlg):
++    assert backup_dlg.progress_status.text() == 'Backup in progress...'
++
++
+ @mock.patch('qubesmanager.backup_utils.load_backup_profile')
+ def test_20_loading_settings_nocomp(mock_load, test_qubes_app, qapp):
+ 
+diff --git a/qubesmanager/tests/test_backup_utils.py b/qubesmanager/tests/test_backup_utils.py
+index 4950986..231cef5 100644
+--- a/qubesmanager/tests/test_backup_utils.py
++++ b/qubesmanager/tests/test_backup_utils.py
+@@ -17,6 +17,8 @@
+ # with this program; if not, write to the Free Software Foundation, Inc.,
+ # 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
+ #
++import os
++import stat
+ import subprocess
+ import threading
+ from unittest import mock
+@@ -111,3 +113,23 @@ def test_04_select_path_cancel_read_only(qapp, test_qubes_app):
+ 
+     warning.assert_not_called()
+     assert dialog.isEnabled()
++
++
++def test_10_backup_profile_is_private(tmp_path):
++    profile = tmp_path / 'qubes-manager-backup.conf'
++    # a profile written by an earlier version is readable by everyone
++    profile.write_text('include: []\n')
++    profile.chmod(0o644)
++
++    with mock.patch('qubesmanager.backup_utils.get_profile_path',
++                    return_value=str(profile)):
++        backup_utils.write_backup_profile(
++            {'passphrase_text': 'secret', 'include': ['dom0']})
++        assert stat.S_IMODE(os.stat(profile).st_mode) == 0o600
++        assert backup_utils.load_backup_profile()['passphrase_text'] == 'secret'
++
++    new_profile = tmp_path / 'new.conf'
++    with mock.patch('qubesmanager.backup_utils.get_profile_path',
++                    return_value=str(new_profile)):
++        backup_utils.write_backup_profile({'passphrase_text': 'secret'})
++    assert stat.S_IMODE(os.stat(new_profile).st_mode) == 0o600
+diff --git a/qubesmanager/tests/test_restore.py b/qubesmanager/tests/test_restore.py
+new file mode 100644
+index 0000000..09c9c25
+--- /dev/null
++++ b/qubesmanager/tests/test_restore.py
+@@ -0,0 +1,49 @@
++# The Qubes OS Project, https://www.qubes-os.org/
++#
++# This program is free software; you can redistribute it and/or modify
++# it under the terms of the GNU General Public License as published by
++# the Free Software Foundation; either version 2 of the License, or
++# (at your option) any later version.
++#
++# This program is distributed in the hope that it will be useful,
++# but WITHOUT ANY WARRANTY; without even the implied warranty of
++# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
++# GNU General Public License for more details.
++
++import types
++from unittest import mock
++
++import pytest
++
++from qubesmanager import restore
++
++
++@pytest.fixture
++def restore_dlg(qapp, test_qubes_app):
++    with mock.patch('qubesmanager.restore.parse_args',
++                    return_value=types.SimpleNamespace(log='WARNING')):
++        dlg = restore.RestoreVMsWindow(qapp, test_qubes_app)
++    dlg.show()
++    yield dlg
++
++
++def _go_to_confirm_page(dlg, restore_info):
++    vm_infos = {name: types.SimpleNamespace(vm=None, good_to_go=True)
++                for name in restore_info}
++    dlg.vms_to_restore = None
++    dlg.backup_restore = mock.Mock()
++    dlg.backup_restore.get_restore_info.return_value = vm_infos
++    dlg.backup_restore.restore_info_verify.side_effect = lambda info: info
++    dlg.backup_restore.get_restore_summary.return_value = ''
++    with mock.patch.object(dlg, 'currentPage',
++                           return_value=dlg.confirm_page):
++        dlg.current_page_changed(0)
++
++
++def test_00_dom0_warning_follows_selection(restore_dlg):
++    _go_to_confirm_page(restore_dlg, ['dom0', 'test-red'])
++    assert not restore_dlg.dom0_restored_label.isHidden()
++
++    # going back and deselecting dom0 must hide the warning again
++    _go_to_confirm_page(restore_dlg, ['test-red'])
++    assert restore_dlg.dom0_restored_label.isHidden()

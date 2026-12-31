@@ -1,0 +1,157 @@
+From 63cef4b9ad37608762fa326602d0765bf83567c5 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 08:45:50 +0000
+Subject: [PATCH 2/8] Fix editing of include/ policy files in the policy editor
+
+The editor checked every line of a file from include/ as a five-field
+rule, so a valid three-field rule for !include-service disabled Save.
+Accept either form there, as the file may be loaded by !include or by
+!include-service. Check lines after stripping the indentation, like
+qrexec does, and reject unknown !include* directives and directives
+with a wrong number of parameters instead of skipping them.
+
+Only accept lowercase file names for new files, as qrexec refuses the
+others.
+
+The conflict list in Global Config sorted the files by name, but a file
+from include/ is loaded where the policy file including it is. A rule
+included from 30-user.policy was never shown as overriding 50-config-*.
+Keep the load order and compare names only for files outside include/.
+---
+ qubes_config/global_config/policy_manager.py | 11 +++-
+ qubes_config/policy_editor/policy_editor.py  | 60 ++++++++++++++++++--
+ 2 files changed, 62 insertions(+), 9 deletions(-)
+
+diff --git a/qubes_config/global_config/policy_manager.py b/qubes_config/global_config/policy_manager.py
+index 1d8711c..7e01329 100644
+--- a/qubes_config/global_config/policy_manager.py
++++ b/qubes_config/global_config/policy_manager.py
+@@ -70,14 +70,19 @@ class PolicyManager:
+         :param own_file: name of the config's own file
+         :return: list of file names as str
+         """
+-        files = sorted(self.get_all_policy_files(service))
++        # files are listed in load order; a file from include/ is loaded where
++        # the policy file including it is, not where its own name would sort
++        try:
++            include_files = set(self.policy_client.policy_include_list())
++        except (PolicyAdminException, subprocess.CalledProcessError):
++            include_files = set()
+         conflicting_files = []
+-        for f in files:
++        for f in self.get_all_policy_files(service):
+             if not f:
+                 # this is a workaround; if there is no file applicable to the
+                 # policy, PolicyClient returns a single empty string.
+                 continue
+-            if f >= own_file:
++            if f not in include_files and f >= own_file:
+                 break
+             conflicting_files.append(f)
+         return conflicting_files
+diff --git a/qubes_config/policy_editor/policy_editor.py b/qubes_config/policy_editor/policy_editor.py
+index 1ded1b5..33e872e 100644
+--- a/qubes_config/policy_editor/policy_editor.py
++++ b/qubes_config/policy_editor/policy_editor.py
+@@ -21,6 +21,7 @@ import html
+ import subprocess
+ import sys
+ import re
++from pathlib import PurePath
+ from typing import Callable, Optional, Dict, Tuple
+ 
+ import gi
+@@ -28,7 +29,7 @@ import importlib.resources
+ 
+ import qubesadmin
+ from qrexec.policy.admin_client import PolicyClient
+-from qrexec.policy.parser import StringPolicy
++from qrexec.policy.parser import StringPolicy, Rule
+ from qrexec.exc import PolicySyntaxError
+ 
+ try:
+@@ -126,6 +127,48 @@ class OpenDialogHandler:
+         self.file_list.select_row(None)
+ 
+ 
++# directives understood by qrexec and the number of parameters they take
++DIRECTIVE_PARAMS = {
++    "!include": 1,
++    "!include-dir": 1,
++    "!include-service": 3,
++    "!compat-4.0": 0,
++}
++
++
++def _check_directive(line: str, lineno: int):
++    """Raise PolicySyntaxError if the line is not a valid directive."""
++    directive, *params = line.split()
++    if directive not in DIRECTIVE_PARAMS:
++        raise PolicySyntaxError(PurePath("__main__"), lineno, "invalid directive")
++    if len(params) != DIRECTIVE_PARAMS[directive]:
++        raise PolicySyntaxError(
++            PurePath("__main__"), lineno, "invalid number of params"
++        )
++
++
++def _check_rule(line: str, is_include: bool):
++    """Raise PolicySyntaxError if the line is not a valid rule. A file from
++    include/ can be loaded by !include (5 fields) or by !include-service
++    (3 fields), so either form is accepted there."""
++    try:
++        StringPolicy(policy={"__main__": line}).rules
++    except PolicySyntaxError as ex:
++        if not is_include:
++            raise
++        try:
++            Rule.from_line_service(
++                StringPolicy(policy={"__main__": ""}),
++                "*",
++                "*",
++                line,
++                filepath=PurePath("__main__"),
++                lineno=1,
++            )
++        except PolicySyntaxError:
++            raise ex from None
++
++
+ class PolicyClientWrapper:
+     """
+     wrapper for policy client that handles files with include/ prefix
+@@ -436,13 +479,13 @@ class PolicyEditor(Gtk.Application):
+         finally:
+             ask_dialog.destroy()
+ 
+-        # validation - only alphanumerics and - _
+-        if not re.compile(r"^[\w-]+$").match(new_name):
++        # validation - only lowercase alphanumerics and - _, as in qrexec
++        if not re.compile(r"^[a-z0-9_-]+$").match(new_name):
+             show_error(
+                 self.main_window,
+                 "Invalid policy file name",
+                 f"Invalid policy file name: {new_name}. Policy file "
+-                "names must contain only alphanumeric characters, "
++                "names must contain only lowercase latin letters, digits, "
+                 "underscore and hyphen.",
+             )
+             return
+@@ -584,11 +627,16 @@ class PolicyEditor(Gtk.Application):
+     def _text_changed(self, *_args):
+         errors = []
+         text = self.policy_text
++        is_include = self.filename.startswith(PolicyClientWrapper.INCLUDE_PREFIX)
+         for lineno, line in enumerate(text.split("\n")):
+-            if not line or line.startswith("#") or line.startswith("!include"):
++            line = line.strip()
++            if not line or line.startswith("#"):
+                 continue
+             try:
+-                StringPolicy(policy={"__main__": line}).rules
++                if line.startswith("!"):
++                    _check_directive(line, lineno + 1)
++                else:
++                    _check_rule(line, is_include)
+             except PolicySyntaxError as ex:
+                 msg = str(ex).split(":", 2)[-1]
+                 if "#" in line:

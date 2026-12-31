@@ -1,0 +1,54 @@
+From f18fa37100403265d2b0817cb02133d6b95c0110 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 09:01:54 +0000
+Subject: [PATCH 1/4] Separate file names from options in the desktop wrappers
+
+qvm-convert-pdf.gnome and the Nautilus extension passed the selected
+paths to the converter as plain arguments. A file named like an option
+was parsed as that option. Put a double dash before the file names.
+The script accepts it after the backend choice and always passes it on.
+---
+ qvm-convert-pdf.gnome       | 9 +++++++--
+ qvm_convert_pdf_nautilus.py | 2 +-
+ 2 files changed, 8 insertions(+), 3 deletions(-)
+
+diff --git a/qvm-convert-pdf.gnome b/qvm-convert-pdf.gnome
+index 92eb9fb..65c69c8 100755
+--- a/qvm-convert-pdf.gnome
++++ b/qvm-convert-pdf.gnome
+@@ -31,6 +31,11 @@ if [ "${1:-}" = "--pdf" ] || [ "${1:-}" = "--file" ]; then
+     shift
+ fi
+ 
++# what follows are file names, even if they start with a dash
++if [ "${1:-}" = "--" ]; then
++    shift
++fi
++
+ if [ $# -lt 1 ]; then
+ exit 1
+ fi
+@@ -53,9 +58,9 @@ qvm-convert-pdf-ocr-settings --print-args --configure-missing >"$ocr_args_file"
+ ocr_args_rc="$?"
+ 
+ if [ "$ocr_args_rc" -eq 0 ] && [ -s "$ocr_args_file" ]; then
+-    "$converter" $(cat "$ocr_args_file") "$@" >"$fifo" &
++    "$converter" $(cat "$ocr_args_file") -- "$@" >"$fifo" &
+ else
+-    "$converter" "$@" >"$fifo" &
++    "$converter" -- "$@" >"$fifo" &
+ fi
+ converter_pid="$!"
+ rm -f -- "$ocr_args_file"
+diff --git a/qvm_convert_pdf_nautilus.py b/qvm_convert_pdf_nautilus.py
+index c2b975e..e31abed 100644
+--- a/qvm_convert_pdf_nautilus.py
++++ b/qvm_convert_pdf_nautilus.py
+@@ -79,6 +79,6 @@ class ConvertPdfItemExtension(GObject.GObject, Nautilus.MenuProvider):
+         if not paths:
+             return
+ 
+-        cmd = ['/usr/lib/qubes/qvm-convert-pdf.gnome', backend] + paths
++        cmd = ['/usr/lib/qubes/qvm-convert-pdf.gnome', backend, '--'] + paths
+         pid = GLib.spawn_async(cmd)[0]
+         GLib.spawn_close_pid(pid)

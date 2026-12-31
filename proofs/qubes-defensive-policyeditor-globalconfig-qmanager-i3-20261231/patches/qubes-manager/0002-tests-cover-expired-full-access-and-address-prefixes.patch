@@ -1,0 +1,87 @@
+From 1bd48c58e45a188719a0bd0e82f2d4a8c7bb193c Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 08:55:37 +0000
+Subject: [PATCH 2/5] tests: cover expired full access and address prefixes
+
+Check that an expired temporary full access rule is not loaded or kept
+and that an active one is, and that the prefix is shown only for
+networks.
+---
+ qubesmanager/tests/test_firewall.py | 56 +++++++++++++++++++++++++++++
+ 1 file changed, 56 insertions(+)
+
+diff --git a/qubesmanager/tests/test_firewall.py b/qubesmanager/tests/test_firewall.py
+index 5088fc2..3d1c18f 100644
+--- a/qubesmanager/tests/test_firewall.py
++++ b/qubesmanager/tests/test_firewall.py
+@@ -10,10 +10,13 @@
+ # MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+ # GNU General Public License for more details.
+ 
++import datetime
+ import string
++import types
+ from unittest import mock
+ 
+ import pytest
++import qubesadmin.firewall
+ from PyQt6 import QtGui, QtWidgets
+ 
+ from qubesmanager import firewall
+@@ -94,3 +97,56 @@ def test_comment_does_not_enable_ok_before_address(qtbot):
+     dialog.commentLineEdit.setText('Valid comment')
+     assert not button.isEnabled()
+ 
++
++
++def _vm_with_full_access(expire):
++    return types.SimpleNamespace(
++        name='test-vm',
++        firewall=types.SimpleNamespace(rules=[
++            qubesadmin.firewall.Rule(None, action='accept', proto='tcp',
++                                     dsthost='1.2.3.4', dstports='443'),
++            qubesadmin.firewall.Rule(None, action='accept', expire=expire),
++            qubesadmin.firewall.Rule(None, action='accept',
++                                     specialtarget='dns'),
++            qubesadmin.firewall.Rule(None, action='accept', proto='icmp'),
++            qubesadmin.firewall.Rule(None, action='drop')]))
++
++
++def _expire_in(seconds):
++    now = int(datetime.datetime.now(datetime.timezone.utc).timestamp())
++    return now + seconds
++
++
++def test_expired_full_access_is_not_loaded():
++    vm = _vm_with_full_access(_expire_in(-3600))
++    model = firewall.QubesFirewallRulesModel()
++    model.set_vm(vm)
++    assert model.temp_full_access_expire_time == 0
++
++    # editing the rules must not bring the full access back
++    model.append_child(qubesadmin.firewall.Rule(
++        None, action='accept', proto='tcp', dstports='80'))
++    model.apply_rules(allow=False)
++    assert len(vm.firewall.rules) == 5
++    assert all(rule.expire is None for rule in vm.firewall.rules)
++
++
++def test_active_full_access_is_loaded():
++    expire = _expire_in(3600)
++    model = firewall.QubesFirewallRulesModel()
++    model.set_vm(_vm_with_full_access(expire))
++    assert model.temp_full_access_expire_time == expire
++
++
++@pytest.mark.parametrize('host', ['192.168.1.100', '2001:db8::1'])
++def test_prefix_of_single_address_is_hidden(host):
++    model = firewall.QubesFirewallRulesModel()
++    rule = qubesadmin.firewall.Rule(None, action='accept', dsthost=host)
++    assert model.get_column_string(0, rule) == host
++
++
++def test_prefix_of_network_is_shown():
++    model = firewall.QubesFirewallRulesModel()
++    rule = qubesadmin.firewall.Rule(
++        None, action='accept', dsthost='192.168.1.0/24')
++    assert model.get_column_string(0, rule) == '192.168.1.0/24'

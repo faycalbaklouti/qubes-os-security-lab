@@ -1,0 +1,36 @@
+From 6859514de6c903c4a01200355ace1e5d857bcc41 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 09:02:09 +0000
+Subject: [PATCH 2/2] Fix two crashes in qubes-i3status network and error paths
+
+The error entry for a failed qubesd connection was inserted with its
+arguments swapped, which raises TypeError instead of showing the entry.
+Decode the output of iw as UTF-8, as SSIDs are not ASCII in general.
+---
+ qubes-i3status.py | 6 ++++--
+ 1 file changed, 4 insertions(+), 2 deletions(-)
+
+diff --git a/qubes-i3status.py b/qubes-i3status.py
+index 4ab2916..d38afcc 100755
+--- a/qubes-i3status.py
++++ b/qubes-i3status.py
+@@ -56,7 +56,9 @@ def status_net():
+                 # TODO: problematic run without timeout.
+                 iw_info, _ = qube.run(f"iw dev {device_name} link")
+                 ssid = None
+-                for iw_line in iw_info.decode("ascii").splitlines():
++                for iw_line in iw_info.decode(
++                    "utf-8", errors="replace"
++                ).splitlines():
+                     # we allow only word and space characters
+                     ssid_match = re.match(r"^\s+SSID: ([\w\s]*)$", iw_line)
+                     if ssid_match:
+@@ -249,7 +251,7 @@ async def painter(app):
+                 # status_list.append(status_net())
+             except qadmin_exc.QubesDaemonCommunicationError:
+                 status_list.insert(
+-                    json_output("qubesd", "qubesd connection failed"), 0
++                    0, json_output("qubesd", "qubesd connection failed")
+                 )
+             status_list.append(status_bat())
+             status_list.append(status_load())

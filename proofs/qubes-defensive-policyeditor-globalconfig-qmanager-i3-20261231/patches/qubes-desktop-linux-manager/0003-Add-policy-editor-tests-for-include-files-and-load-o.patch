@@ -1,0 +1,108 @@
+From cb2c8f3cea7edda2195372ace6a42ffa00811ff9 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 08:46:13 +0000
+Subject: [PATCH 3/8] Add policy editor tests for include files and load order
+
+Check that three-field rules are accepted only in files from include/.
+Check that directives are validated and that uppercase file names are
+refused. Check that a file from include/ is listed in load order among
+the conflicting policy files.
+---
+ qubes_config/tests/test_policy_editor.py  | 51 +++++++++++++++++++++++
+ qubes_config/tests/test_policy_manager.py | 24 +++++++++++
+ 2 files changed, 75 insertions(+)
+
+diff --git a/qubes_config/tests/test_policy_editor.py b/qubes_config/tests/test_policy_editor.py
+index 6911b62..cbb4365 100644
+--- a/qubes_config/tests/test_policy_editor.py
++++ b/qubes_config/tests/test_policy_editor.py
+@@ -443,3 +443,54 @@ def test_includes(test_policy_client):
+         )
+         == """Test.Test +argument @anyvm @anyvm allow"""
+     )
++
++
++def _save_enabled(policy_editor, text):
++    policy_editor.source_buffer.set_text(text)
++    return policy_editor.builder.get_object("button_save").get_sensitive()
++
++
++def test_include_service_rules(test_policy_client):
++    policy_editor = PolicyEditor("include/include-2", test_policy_client)
++    policy_editor.perform_setup()
++
++    # include files may be loaded with !include-service and use 3 fields
++    assert _save_enabled(policy_editor, "test-vm @anyvm allow target=dom0")
++    assert _save_enabled(policy_editor, "Test * @anyvm @anyvm allow")
++    assert not _save_enabled(policy_editor, "test-vm @anyvm")
++    assert not _save_enabled(policy_editor, "Test * @anyvm @anyvm andruty")
++
++    # top-level files only know the 5 field form
++    policy_editor = PolicyEditor("a-test", test_policy_client)
++    policy_editor.perform_setup()
++    assert not _save_enabled(policy_editor, "test-vm @anyvm allow")
++
++
++def test_directives(test_policy_client):
++    policy_editor = PolicyEditor("a-test", test_policy_client)
++    policy_editor.perform_setup()
++
++    assert _save_enabled(policy_editor, "  !include-service Test * include/include-2")
++    assert _save_enabled(policy_editor, "!include include/include-2")
++    assert not _save_enabled(policy_editor, "!include-bogus include/include-2")
++    assert not _save_enabled(policy_editor, "!include")
++    assert not _save_enabled(policy_editor, "!include-service Test include/include-2")
++
++
++def test_new_file_action_uppercase(test_policy_client):
++    policy_editor = PolicyEditor("a-test", test_policy_client)
++    policy_editor.perform_setup()
++
++    with patch(
++        "qubes_config.policy_editor.policy_editor.Gtk.MessageDialog.run"
++    ) as mock_run, patch(
++        "qubes_config.policy_editor.policy_editor.Gtk.Entry.get_text"
++    ) as mock_get, patch(
++        "qubes_config.policy_editor.policy_editor.show_error"
++    ) as mock_error:
++        mock_get.return_value = "30-UpperCase"
++        mock_run.return_value = Gtk.ResponseType.OK
++        policy_editor.action_items["new"].activate()
++
++    assert mock_error.call_count == 1
++    assert policy_editor.filename == "a-test"
+diff --git a/qubes_config/tests/test_policy_manager.py b/qubes_config/tests/test_policy_manager.py
+index bdc0764..a2b7aff 100644
+--- a/qubes_config/tests/test_policy_manager.py
++++ b/qubes_config/tests/test_policy_manager.py
+@@ -62,6 +62,30 @@ def test_conflict_files():
+         assert not manager.get_conflicting_policy_files("other", "test")
+ 
+ 
++def test_conflict_files_include_load_order():
++    # 30-user.policy includes include/user-clipboard, which is loaded before
++    # 50-config-clipboard although its name sorts after it
++    manager = PolicyManager()
++    with patch(
++        "qubes_config.global_config.policy_manager.PolicyClient.policy_get_files",
++        return_value=["user-clipboard", "50-config-clipboard", "90-default"],
++    ), patch(
++        "qubes_config.global_config.policy_manager.PolicyClient.policy_include_list",
++        return_value=["user-clipboard"],
++    ):
++        assert manager.get_conflicting_policy_files("test", "50-config-clipboard") == [
++            "user-clipboard"
++        ]
++        assert manager.get_conflicting_policy_files("test", "40-other") == [
++            "user-clipboard"
++        ]
++        assert manager.get_conflicting_policy_files("test", "95-last") == [
++            "user-clipboard",
++            "50-config-clipboard",
++            "90-default",
++        ]
++
++
+ @patch("qubes_config.global_config.policy_manager.PolicyClient.policy_get")
+ @patch("qubes_config.global_config.policy_manager.PolicyClient.policy_replace")
+ def test_get_policy_from_file_new_no_default(mock_replace, mock_get):

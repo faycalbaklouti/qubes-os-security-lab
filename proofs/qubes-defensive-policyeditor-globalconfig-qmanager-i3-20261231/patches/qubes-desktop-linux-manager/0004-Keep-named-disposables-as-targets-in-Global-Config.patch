@@ -1,0 +1,112 @@
+From 7dec1b8674f53f9602fb994d17c053f072d30061 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 08:47:52 +0000
+Subject: [PATCH 4/8] Keep named disposables as targets in Global Config
+
+The disposables page offers persistent named disposables as targets of
+qubes.OpenInVM and qubes.OpenURL exceptions, but saved them as
+@dispvm:name. qrexec only accepts that form for disposable templates,
+so the rule was denied or lost its default target. Rules with
+target=name or default_target=name were refused on load and removed on
+the next save.
+
+Let RuleDispVM look the target up and use the plain name for a named
+disposable.
+---
+ .../policy_exceptions_handler.py              |  2 +-
+ qubes_config/global_config/policy_rules.py    | 34 +++++++++++++++----
+ 2 files changed, 28 insertions(+), 8 deletions(-)
+
+diff --git a/qubes_config/global_config/policy_exceptions_handler.py b/qubes_config/global_config/policy_exceptions_handler.py
+index 80e2987..c02969b 100644
+--- a/qubes_config/global_config/policy_exceptions_handler.py
++++ b/qubes_config/global_config/policy_exceptions_handler.py
+@@ -275,7 +275,7 @@ class DispvmExceptionHandler(PageHandler):
+     def _get_row(self, rule: Rule, new: bool = False):
+         return DispvmRuleRow(
+             parent_handler=self.list_handler,
+-            rule=RuleDispVM(rule),
++            rule=RuleDispVM(rule, self.qapp),
+             qapp=self.qapp,
+             verb_description=SimpleVerbDescription(
+                 {
+diff --git a/qubes_config/global_config/policy_rules.py b/qubes_config/global_config/policy_rules.py
+index ce7cb5f..e431abf 100644
+--- a/qubes_config/global_config/policy_rules.py
++++ b/qubes_config/global_config/policy_rules.py
+@@ -22,6 +22,8 @@
+ import abc
+ 
+ from typing import Dict, Optional
++
++import qubesadmin
+ from qrexec.policy.parser import (
+     Rule,
+     Allow,
+@@ -411,16 +413,21 @@ class RuleDispVM(AbstractRuleWrapper):
+     @dispvm:target_name, or @dispvm if it's default dispvm
+     - if action = ask, show the target of default_target=...; store target as
+     @dispvm:target_name, or @dispvm if it's default dispvm
++    - a named disposable (persistent DispVM) is not a disposable template,
++    so it is stored as target_name, without @dispvm:
+     Returns and accepts strings as target/source/action.
+     """
+ 
+     ACTION_CHOICES = {"ask": _("ask"), "allow": _("always"), "deny": _("never")}
+ 
+-    def __init__(self, rule: Rule):
++    def __init__(self, rule: Rule, qapp: Optional[qubesadmin.Qubes] = None):
+         """
+         :param rule: Rule object
++        :param qapp: Qubes object, used to recognize named disposables as
++        targets; if not provided, all targets are disposable templates
+         """
+         super().__init__(rule)
++        self._qapp = qapp
+ 
+         if rule.argument is not None:
+             raise ValueError(_("Rule cannot have an argument"))
+@@ -428,15 +435,28 @@ class RuleDispVM(AbstractRuleWrapper):
+         if str(rule.target) != "@dispvm":
+             raise ValueError("Target must be @dispvm")
+ 
+-        if isinstance(rule.action, Ask) and not isinstance(
+-            rule.action.default_target, (DispVM, DispVMTemplate)
++        if isinstance(rule.action, Ask) and not self._is_dispvm_target(
++            rule.action.default_target
+         ):
+             raise ValueError("default_target must include @dispvm")
+-        if isinstance(rule.action, Allow) and not isinstance(
+-            rule.action.target, (DispVM, DispVMTemplate)
++        if isinstance(rule.action, Allow) and not self._is_dispvm_target(
++            rule.action.target
+         ):
+             raise ValueError("target must include @dispvm")
+ 
++    def _is_named_dispvm(self, name: str) -> bool:
++        if self._qapp is None:
++            return False
++        try:
++            return self._qapp.domains[name].klass == "DispVM"
++        except KeyError:
++            return False
++
++    def _is_dispvm_target(self, target) -> bool:
++        return isinstance(target, (DispVM, DispVMTemplate)) or self._is_named_dispvm(
++            str(target)
++        )
++
+     @property
+     def target(self):
+         target = ""
+@@ -450,8 +470,8 @@ class RuleDispVM(AbstractRuleWrapper):
+ 
+     @target.setter
+     def target(self, new_value):
+-        # when setting to a non-@dispvm, append @dispvm: at the start
+-        if not new_value.startswith("@dispvm"):
++        # when setting to a disposable template, append @dispvm: at the start
++        if not new_value.startswith("@dispvm") and not self._is_named_dispvm(new_value):
+             new_value = "@dispvm:" + new_value
+         new_target = Target(new_value)
+ 
