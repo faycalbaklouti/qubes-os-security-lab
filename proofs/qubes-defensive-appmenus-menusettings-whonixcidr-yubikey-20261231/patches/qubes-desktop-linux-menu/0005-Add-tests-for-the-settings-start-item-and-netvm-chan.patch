@@ -1,0 +1,126 @@
+From cabf19c12c765a1176a98ef420b2fed7c000d27e Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 11:21:51 +0000
+Subject: [PATCH 5/5] Add tests for the settings, start item and netvm changes
+
+Save "Show recent applications" while sorting running qubes is enabled,
+look up the start desktop file for the "Start qube" item, and refresh
+the network state on a netvm reset.
+---
+ qubes_menu/tests/test_favorites.py        | 17 ++++++++++++
+ qubes_menu/tests/test_vmmanager.py        | 29 ++++++++++++++++++++
+ qubes_menu_settings/test_menu_settings.py | 32 +++++++++++++++++++++++
+ 3 files changed, 78 insertions(+)
+
+diff --git a/qubes_menu/tests/test_favorites.py b/qubes_menu/tests/test_favorites.py
+index ea16d1f..a3888bd 100644
+--- a/qubes_menu/tests/test_favorites.py
++++ b/qubes_menu/tests/test_favorites.py
+@@ -19,6 +19,8 @@
+ # with this program; if not, see <http://www.gnu.org/licenses/>.
+ 
+ from ..app_widgets import BaseAppEntry, FavoritesAppEntry
++from ..custom_widgets import StartControlItem
++from ..vm_manager import VMEntry
+ from ..desktop_file_manager import ApplicationInfo
+ from unittest.mock import Mock, patch
+ 
+@@ -156,3 +158,18 @@ def test_add_to_favorites_dom0(tmp_path, test_qapp):
+     second_base_entry.menu._add_to_favorites()
+     fav_entry._remove_from_favorites()
+     assert vm.features.get("menu-favorites") == "org.second.app"
++
++
++def test_start_item_uses_start_desktop_file(test_qapp):
++    vm_entry = VMEntry(test_qapp.domains["test-vm"])
++    desktop_file_manager = Mock()
++    item = StartControlItem(desktop_file_manager)
++
++    toplevel = Mock()
++    toplevel.get_application().get_currently_selected_vm.return_value = vm_entry
++    with patch.object(item, "get_toplevel", return_value=toplevel):
++        item.get_appinfo()
++
++    desktop_file_manager.get_app_info_by_name.assert_called_once_with(
++        "org.qubes-os.vm._test_dvm.qubes-start.desktop"
++    )
+diff --git a/qubes_menu/tests/test_vmmanager.py b/qubes_menu/tests/test_vmmanager.py
+index 892a9bd..fc6f144 100644
+--- a/qubes_menu/tests/test_vmmanager.py
++++ b/qubes_menu/tests/test_vmmanager.py
+@@ -25,6 +25,35 @@ from ..application_page import VMTypeToggle
+ from qubesadmin.tests.mock_app import Property
+ 
+ 
++def test_vm_manager_netvm_reset(test_qapp):
++    dispatcher = qubesadmin.events.EventsDispatcher(test_qapp)
++    vm_manager = VMManager(test_qapp, dispatcher)
++    vm_manager.register_events()
++    assert (
++        vm_manager._update_domain_property
++        in dispatcher.handlers["property-reset:netvm"]
++    )
++
++    entry_template = vm_manager.load_vm_from_name("fedora-36")
++    test_qapp._qubes["fedora-36"].properties["netvm"] = Property(
++        "sys-firewall", "vm", False
++    )
++    test_qapp._qubes["fedora-36"].update_calls()
++    vm_manager._update_domain_property(
++        "fedora-36", "property-set:netvm", name="netvm", newvalue="sys-firewall"
++    )
++    assert entry_template.has_network
++
++    test_qapp._qubes["fedora-36"].properties["netvm"] = Property(
++        "", "vm", False
++    )
++    test_qapp._qubes["fedora-36"].update_calls()
++    vm_manager._update_domain_property(
++        "fedora-36", "property-reset:netvm", name="netvm"
++    )
++    assert not entry_template.has_network
++
++
+ def test_vm_manager(test_qapp):
+     dispatcher = qubesadmin.events.EventsDispatcher(test_qapp)
+     vm_manager = VMManager(test_qapp, dispatcher)
+diff --git a/qubes_menu_settings/test_menu_settings.py b/qubes_menu_settings/test_menu_settings.py
+index 6341c3f..85b0877 100644
+--- a/qubes_menu_settings/test_menu_settings.py
++++ b/qubes_menu_settings/test_menu_settings.py
+@@ -115,3 +115,35 @@ def test_menu_settings_change2():
+     ] = b"0\0"
+ 
+     app._save()
++
++
++def test_menu_settings_disable_recent_with_sort_running():
++    qapp = MockQubesComplete()
++    qapp._qubes["dom0"].features["menu-initial-page"] = "app_page"
++    qapp._qubes["dom0"].features["menu-sort-running"] = "1"
++    qapp._qubes["dom0"].features["menu-favorites"] = ""
++    qapp._qubes["dom0"].features["menu-position"] = "mouse"
++    qapp._qubes["dom0"].features["menu-disable-recent"] = ""
++
++    qapp.update_vm_calls()
++
++    app = AppMenuSettings(qapp)
++
++    app.perform_setup()
++
++    assert app.sort_running_check.get_active()
++    assert app.show_recent_check.get_active()
++
++    app.show_recent_check.set_active(False)
++
++    disable_recent_call = (
++        "dom0",
++        "admin.vm.feature.Set",
++        "menu-disable-recent",
++        b"1",
++    )
++    qapp.expected_calls[disable_recent_call] = b"0\0"
++
++    app._save()
++
++    assert disable_recent_call in qapp.actual_calls

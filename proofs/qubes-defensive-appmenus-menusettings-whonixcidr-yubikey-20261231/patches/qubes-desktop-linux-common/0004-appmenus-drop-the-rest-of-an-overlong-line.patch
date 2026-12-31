@@ -1,0 +1,56 @@
+From e4c2b271bc2f3fb45af3c862f35a0f19be18add2 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 11:22:28 +0000
+Subject: [PATCH 4/5] appmenus: drop the rest of an overlong line
+
+A line longer than the 1024-byte limit was split, and the tail was
+parsed as a line of its own, so it could define entries the qube never
+listed. The rest of the line is now discarded.
+---
+ qubesappmenus/receive.py | 19 +++++++++++++++++--
+ 1 file changed, 17 insertions(+), 2 deletions(-)
+
+diff --git a/qubesappmenus/receive.py b/qubesappmenus/receive.py
+index 67dfe5d..8c1a8b2 100755
+--- a/qubesappmenus/receive.py
++++ b/qubesappmenus/receive.py
+@@ -121,6 +121,21 @@ def sanitise_categories(untrusted_value):
+     return ';'.join(categories) + ';'
+ 
+ 
++def readline_limited(stream, newline):
++    '''Read one line of at most *appmenus_line_size* from *stream*. The rest
++    of a longer line is dropped, so it is not parsed as a line of its own,
++    and an empty line is returned instead.'''
++    untrusted_line = stream.readline(appmenus_line_size)
++    if len(untrusted_line) == appmenus_line_size and \
++            not untrusted_line.endswith(newline):
++        while True:
++            untrusted_rest = stream.readline(appmenus_line_size)
++            if not untrusted_rest or untrusted_rest.endswith(newline):
++                break
++        return newline
++    return untrusted_line
++
++
+ def get_appmenus(vm):
+     '''Get appmenus from a *vm*. *vm* can be :py:obj:None to retrieve data
+     from stdin - should be a `qubes.GetAppmenus` service in the VM connected
+@@ -129,7 +144,7 @@ def get_appmenus(vm):
+     untrusted_appmenulist = []
+     if vm is None:
+         while appmenus_line_limit_left > 0:
+-            untrusted_line = sys.stdin.readline(appmenus_line_size)
++            untrusted_line = readline_limited(sys.stdin, '\n')
+             if not untrusted_line:
+                 break
+             untrusted_appmenulist.append(untrusted_line.strip())
+@@ -139,7 +154,7 @@ def get_appmenus(vm):
+     else:
+         p = vm.run_service('qubes.GetAppmenus')
+         while appmenus_line_limit_left > 0:
+-            untrusted_line = p.stdout.readline(appmenus_line_size)
++            untrusted_line = readline_limited(p.stdout, b'\n')
+             if not untrusted_line:
+                 break
+             try:

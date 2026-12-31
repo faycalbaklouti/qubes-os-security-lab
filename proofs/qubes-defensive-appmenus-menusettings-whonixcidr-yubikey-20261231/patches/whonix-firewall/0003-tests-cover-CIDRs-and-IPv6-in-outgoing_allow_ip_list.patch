@@ -1,0 +1,101 @@
+From fb5cd31bcd2a84fce3d044036acdfa5df2bf54f5 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 11:22:00 +0000
+Subject: [PATCH 3/3] tests: cover CIDRs and IPv6 in outgoing_allow_ip_list
+
+Check that an IPv4 prefix length grows by 96 in the IPv4-mapped rule and
+that IPv6 entries are not added as IPv4 or IPv4-mapped rules.
+---
+ test-output/new/workstation-ip-list-cidr.nft | 43 ++++++++++++++++++++
+ tests/test_firewall_dry_run.sh               | 21 ++++++++++
+ 2 files changed, 64 insertions(+)
+ create mode 100644 test-output/new/workstation-ip-list-cidr.nft
+
+diff --git a/test-output/new/workstation-ip-list-cidr.nft b/test-output/new/workstation-ip-list-cidr.nft
+new file mode 100644
+index 0000000..3c98ea3
+--- /dev/null
++++ b/test-output/new/workstation-ip-list-cidr.nft
+@@ -0,0 +1,43 @@
++#!/usr/sbin/nft -f
++add table inet filter
++add table inet nat
++delete table inet filter
++delete table inet nat
++add table inet filter
++add table inet nat
++add chain inet nat output
++add chain inet nat prerouting
++add chain inet filter input { type filter hook input priority 0; policy drop; }
++add chain inet filter forward { type filter hook forward priority 0; policy drop; }
++add chain inet filter output { type filter hook output priority 0; policy drop; }
++add rule inet filter input ct state invalid counter drop
++add rule inet filter input tcp flags & (fin|syn|rst|psh|ack|urg) == fin|syn|rst|ack counter drop
++add rule inet filter input tcp flags & (fin|syn) == fin|syn counter drop
++add rule inet filter input tcp flags & (syn|rst) == syn|rst counter drop
++add rule inet filter input ip frag-off & 0x1fff != 0 counter drop
++add rule inet filter input tcp flags & (fin|syn|rst|psh|ack|urg) == fin|syn|rst|psh|ack|urg counter drop
++add rule inet filter input tcp flags & (fin|syn|rst|psh|ack|urg) == 0x0 counter drop
++add rule inet filter input iifname lo counter accept
++add rule inet filter input ct state established counter accept
++add rule inet filter input icmpv6 type { nd-router-solicit, nd-router-advert, nd-neighbor-solicit, nd-neighbor-advert, nd-redirect } counter accept
++add rule inet filter input ip protocol tcp counter reject with tcp reset
++add rule inet filter input counter reject
++add rule inet filter forward counter drop
++add rule inet filter output ct state invalid counter reject
++add rule inet filter output tcp flags & (fin|syn|rst|psh|ack|urg) == fin|syn|rst|ack counter reject
++add rule inet filter output tcp flags & (fin|syn) == fin|syn counter reject
++add rule inet filter output tcp flags & (syn|rst) == syn|rst counter reject
++add rule inet filter output ip frag-off & 0x1fff != 0 counter reject
++add rule inet filter output tcp flags & (fin|syn|rst|psh|ack|urg) == fin|syn|rst|psh|ack|urg counter reject
++add rule inet filter output tcp flags & (fin|syn|rst|psh|ack|urg) == 0x0 counter reject
++add rule inet filter output oifname lo counter accept
++add rule inet filter output ip daddr 10.152.152.10 udp dport 53 counter accept
++add rule inet filter output ip6 daddr fd19:c33d:88bc::10 udp dport 53 counter accept
++add rule inet filter output ip daddr 10.152.152.10 udp dport 53 counter accept
++add rule inet filter output ip6 daddr fd19:c33d:88bc::10 udp dport 53 counter accept
++add rule inet filter output ip protocol != tcp counter reject
++add rule inet filter output ip protocol tcp ip daddr 198.51.100.0/24 counter accept
++add rule inet filter output ip6 nexthdr tcp ip6 daddr ::ffff:198.51.100.0/120 counter accept
++add rule inet filter output ip6 nexthdr tcp ip6 daddr 2001:db8::1 counter accept
++add rule inet filter output ip6 nexthdr tcp ip6 daddr 2001:db8:1::/48 counter accept
++add rule inet filter output counter reject
+diff --git a/tests/test_firewall_dry_run.sh b/tests/test_firewall_dry_run.sh
+index c1f4741..1ecdda0 100755
+--- a/tests/test_firewall_dry_run.sh
++++ b/tests/test_firewall_dry_run.sh
+@@ -407,6 +407,26 @@ outgoing_allow_ip_list="198.51.100.1 203.0.113.5"'
+   assert_contains "workstation-ip-list" "${f}" "ip daddr 203.0.113.5 counter accept"
+ }
+ 
++test_workstation_outgoing_ip_list_cidr_ipv6() {
++  cleanup_markers
++  set_workstation_marker
++  write_config 'firewall_mode=full
++outgoing_allow_ip_list="198.51.100.0/24 2001:db8::1 2001:db8:1::/48"'
++
++  run_test "workstation-ip-list-cidr" "whonix-workstation-firewall --dry-run"
++  local f
++  f="${output_dir}/workstation-ip-list-cidr.nft"
++  assert_file_not_empty "workstation-ip-list-cidr" "${f}"
++  assert_contains "workstation-ip-list-cidr" "${f}" "ip daddr 198.51.100.0/24 counter accept"
++  ## An IPv4 /24 is a /120 in the IPv4-mapped IPv6 range.
++  assert_contains "workstation-ip-list-cidr" "${f}" "ip6 daddr ::ffff:198.51.100.0/120 counter accept"
++  assert_not_contains "workstation-ip-list-cidr" "${f}" "::ffff:198.51.100.0/24"
++  assert_contains "workstation-ip-list-cidr" "${f}" "ip6 daddr 2001:db8::1 counter accept"
++  assert_contains "workstation-ip-list-cidr" "${f}" "ip6 daddr 2001:db8:1::/48 counter accept"
++  assert_not_contains "workstation-ip-list-cidr" "${f}" "ip daddr 2001:db8"
++  assert_not_contains "workstation-ip-list-cidr" "${f}" "::ffff:2001:db8"
++}
++
+ test_host_default() {
+   cleanup_markers
+   set_host_marker
+@@ -491,6 +511,7 @@ test_workstation_default
+ test_workstation_tunnel
+ test_workstation_timesync
+ test_workstation_outgoing_ip_list
++test_workstation_outgoing_ip_list_cidr_ipv6
+ test_host_default
+ test_host_vpn
+ test_cli_mode_full

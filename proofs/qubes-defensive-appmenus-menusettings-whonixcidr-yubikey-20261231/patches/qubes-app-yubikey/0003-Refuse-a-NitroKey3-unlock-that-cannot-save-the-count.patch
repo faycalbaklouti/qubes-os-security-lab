@@ -1,0 +1,37 @@
+From 256079f296df779dc67d350094d444c4565d119c Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 11:27:20 +0000
+Subject: [PATCH 3/4] Refuse a NitroKey3 unlock that cannot save the counter
+
+When sudo failed to write nk-hotp-counter, for example in a screen
+locker without a terminal, the unlock still succeeded. The key counter
+moved on while the saved one did not, and every later unlock failed.
+Check the counter file before asking the key and fail if it cannot be
+written.
+---
+ bin/yk-auth | 5 ++++-
+ 1 file changed, 4 insertions(+), 1 deletion(-)
+
+diff --git a/bin/yk-auth b/bin/yk-auth
+index b5e94e5..76deca3 100755
+--- a/bin/yk-auth
++++ b/bin/yk-auth
+@@ -83,6 +83,9 @@ else				# NitroKey3
+ 	else
+ 		counter=1
+ 	fi
++	# the counter is written after the key released a code, so make sure
++	# now that it can be written, or the key and the counter get out of sync
++	echo "$counter" | sudo -n tee $CONFIG_DIR/nk-hotp-counter >/dev/null || exit 1
+ 	# HOTP implementation based on MIT-licensed code at github.com/bfreis/otp
+ 	nk_secret=$(printf '%s' "${nk_secret}" | tr '[:lower:]' '[:upper:]' | sed -e 's/[ =]//g')
+ 	# base32 -d needs the padding, but a secret is often stored without it
+@@ -97,7 +100,7 @@ else				# NitroKey3
+ 	response=$(qvm-run -u root -a --nogui -p "$vm" "$cmd" | tail -n1 | tr -d "\n")
+ 	if [ "$response" = "$otp" ]; then
+ 	 	# user may not touch the NK3 in time (-> no counter++ and no otp release)
+-		echo "$((counter+1))" | sudo tee $CONFIG_DIR/nk-hotp-counter
++		echo "$((counter+1))" | sudo -n tee $CONFIG_DIR/nk-hotp-counter >/dev/null || exit 1
+ 		exit 0
+ 	fi
+ fi

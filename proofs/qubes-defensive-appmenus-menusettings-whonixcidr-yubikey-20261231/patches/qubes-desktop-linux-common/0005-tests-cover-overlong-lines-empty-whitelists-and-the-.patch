@@ -1,0 +1,133 @@
+From 370774d5c88d6d017ddbbfd7dae0a18911b7f712 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 11:22:29 +0000
+Subject: [PATCH 5/5] tests: cover overlong lines, empty whitelists and the
+ template
+
+Check that the tail of an overlong appmenus line is dropped. Check that
+an empty whitelist creates no icons and that the template option works
+without a field list. Check that an empty qubes group does not break
+run_as_user.
+---
+ qubesappmenus/tests.py | 80 ++++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 80 insertions(+)
+
+diff --git a/qubesappmenus/tests.py b/qubesappmenus/tests.py
+index ef47642..4bbb8f9 100644
+--- a/qubesappmenus/tests.py
++++ b/qubesappmenus/tests.py
+@@ -22,6 +22,7 @@
+ # Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301,
+ # USA.
+ 
++import asyncio
+ import io
+ import os
+ import shutil
+@@ -207,6 +208,15 @@ class TC_00_Appmenus(unittest.TestCase):
+             update_appmenus.assert_not_called()
+             ensure_future.assert_not_called()
+ 
++    def test_000_appmenus_ext_run_as_user_empty_qubes_group(self):
++        ext = qubesappmenusext.AppmenusExtension()
++        with unittest.mock.patch('grp.getgrnam',
++                return_value=types.SimpleNamespace(gr_mem=[])), \
++                unittest.mock.patch('asyncio.create_subprocess_exec') \
++                as create_subprocess:
++            asyncio.run(ext.run_as_user(['true']))
++        create_subprocess.assert_not_called()
++
+     def test_000_appmenus_ext_template_for_dispvms_needs_feature(self):
+         vm = TestAppmenusExtVM(
+             template_for_dispvms=True,
+@@ -363,6 +373,27 @@ class TC_00_Appmenus(unittest.TestCase):
+                 f.read()
+             )
+ 
++    @unittest.mock.patch('qubesimgconverter.tint')
++    def test_005_empty_whitelist_creates_no_icons(self, mock_tint):
++        tpl = TestVM('test-inst-tpl',
++            klass='TemplateVM',
++            label=self.app.labels[1])
++        self.ext.appmenus_init(tpl)
++        appvm = TestVM('test-inst-app',
++            klass='AppVM',
++            template=tpl,
++            label=self.app.labels[1])
++        self.ext.appmenus_init(appvm)
++        with open(os.path.join(self.ext.template_icons_dirs(tpl)[0],
++                'evince.png'), 'wb') as f:
++            f.write(b'icon')
++        with open(self.ext.whitelist_path(appvm), 'w', encoding='utf-8'):
++            pass
++
++        self.ext.appicons_create(appvm)
++
++        mock_tint.assert_not_called()
++
+     def test_006_created_appvm_custom(self):
+         tpl = TestVM('test-inst-tpl',
+             klass='TemplateVM',
+@@ -645,6 +676,30 @@ class TC_00_Appmenus(unittest.TestCase):
+         }
+         self.assertEqual(expected_appmenus, appmenus)
+ 
++    def test_101_get_appmenus_drops_overlong_line(self):
++        untrusted_data = (
++            'evince.desktop:Name=Document Viewer\n'
++            'overlong.desktop:Comment=' + 'x' * 1100 +
++            ' phantom.desktop:Name=Phantom\n'
++            'xterm.desktop:Name=XTerm\n')
++        expected_appmenus = {
++            'evince': {'Name': 'Document Viewer'},
++            'xterm': {'Name': 'XTerm'},
++        }
++
++        def _run(service, **kwargs):
++            p = types.SimpleNamespace(
++                stdout=io.BytesIO(untrusted_data.encode()),
++                wait=lambda: None,
++                returncode=0)
++            return p
++        vm = TestVM('test-vm', klass='TemplateVM', run_service=_run)
++        self.assertEqual(
++            qubesappmenus.receive.get_appmenus(vm), expected_appmenus)
++        with unittest.mock.patch('sys.stdin', io.StringIO(untrusted_data)):
++            self.assertEqual(
++                qubesappmenus.receive.get_appmenus(None), expected_appmenus)
++
+     def test_110_create_template(self):
+         values = {
+             'Name': 'Document Viewer',
+@@ -936,6 +991,31 @@ class TC_00_Appmenus(unittest.TestCase):
+             vm, template=None)
+         self.assertEqual(stdout.getvalue(), 'xterm.desktop - XTerm\n')
+ 
++    def test_134_get_available_with_template(self):
++        tpl = TestVM('test-inst-tpl', klass='TemplateVM',
++            label=self.app.labels[1])
++        other_tpl = TestVM('test-inst-other-tpl', klass='TemplateVM',
++            label=self.app.labels[1])
++        appvm = TestVM('test-inst-app', klass='AppVM', template=tpl,
++            label=self.app.labels[1])
++        for vm in (tpl, other_tpl, appvm):
++            self.app.domains[vm.name] = vm
++            self.ext.appmenus_init(vm)
++        for vm, name in ((tpl, 'xterm'), (other_tpl, 'evince')):
++            with open(os.path.join(self.ext.templates_dirs(vm)[0],
++                    name + '.desktop'), 'wb') as f:
++                f.write(importlib.resources.files(__package__).joinpath(
++                    'test-data/' + name + '.desktop.template').read_bytes())
++
++        with unittest.mock.patch('sys.stdout', new_callable=io.StringIO) \
++                as stdout:
++            qubesappmenus.main(
++                ['--force-root', '--get-available',
++                 '--template', other_tpl.name, appvm.name], app=self.app)
++
++        self.assertIn('evince.desktop - Document Viewer\n', stdout.getvalue())
++        self.assertNotIn('xterm.desktop', stdout.getvalue())
++
+     @unittest.mock.patch('qubesappmenus.Appmenus')
+     def test_133_unstable_flag_is_ignored(self, appmenus_cls):
+         vm = TestVM('test-inst-vm', klass='AppVM',
