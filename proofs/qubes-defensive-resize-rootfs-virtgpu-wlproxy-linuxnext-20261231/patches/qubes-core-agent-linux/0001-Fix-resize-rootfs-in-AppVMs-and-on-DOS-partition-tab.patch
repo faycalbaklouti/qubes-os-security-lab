@@ -1,0 +1,96 @@
+From c5f3f8752ee1ee6eb6e5e5753c6f1f0d8803699d Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 18:22:24 +0000
+Subject: [PATCH] Fix resize-rootfs in AppVMs and on DOS partition tables
+
+The script took the disk from the dmroot symlink. In an AppVM dmroot is
+a device-mapper node, so the read-only check ran on "/dev/dm-", failed,
+and the script went on to reload the table of the running dmroot
+snapshot. Use /dev/xvda, as the rest of the script already does.
+
+sfdisk -l marks a bootable partition with a * in the Boot column, which
+shifts the other columns of its row. The end of the root partition and
+the partition size check then read the wrong column, and boot waited
+forever for the sizes to match. Read the start and size of the root
+partition from sysfs and from sfdisk -d, and stop waiting after 60
+seconds.
+---
+ qubes-rpc/resize-rootfs | 40 +++++++++++++++++++++++-----------------
+ 1 file changed, 23 insertions(+), 17 deletions(-)
+
+diff --git a/qubes-rpc/resize-rootfs b/qubes-rpc/resize-rootfs
+index a5ef698f..84cbfd3b 100755
+--- a/qubes-rpc/resize-rootfs
++++ b/qubes-rpc/resize-rootfs
+@@ -3,8 +3,9 @@
+ set -e
+ 
+ ROOTDEV=/dev/mapper/dmroot
+-DEV=$(readlink -e "$ROOTDEV")
+-DEV=${DEV%%[0-9]}
++# The root volume is always xvda. In an AppVM dmroot is a device-mapper node
++# on top of it, so it can't be used to find the disk.
++DEV=/dev/xvda
+ 
+ # If underlying root device is read-only, don't do anything
+ if [ "$(blockdev --getro "$DEV")" -eq "1" ]; then
+@@ -12,13 +13,11 @@ if [ "$(blockdev --getro "$DEV")" -eq "1" ]; then
+     exit 0
+ fi
+ 
+-verify_partitions_synced() {
+-    # TODO: cache sfdisk output
+-    sfdisk -l "$1" |
+-      grep "^$1" |
+-      while read -r pdev _ _ sz _; do
+-        [ "$sz" -eq "$(blockdev --getsz "$pdev")" ] || return 1
+-      done
++verify_root_part_synced() {
++    # The dump has no Boot column, unlike sfdisk -l on a DOS partition table
++    sz=$(LC_ALL=C sfdisk -d "$1" |
++      sed -n "s|^${1}3 *: *start= *[0-9]*, *size= *\([0-9][0-9]*\).*|\1|p")
++    [ -n "$sz" ] && [ "$sz" -eq "$(blockdev --getsz "${1}3")" ]
+ }
+ 
+ dm_major=$(printf %x "$(grep device-mapper /proc/devices | cut -f 1 -d ' ')")
+@@ -27,14 +26,15 @@ case "$(stat -Lc %t:%T "$ROOTDEV")" in
+         # nothing needed, xvda used directly
+         ;;
+     ca:3)
+-        # Check to see if the size of all the partitions added together is around
+-        # the same size as the parent block device
+-        last_part_sec=$(sfdisk -l "$DEV" | tail -n1 | (read -r _ _ E _ _; echo "$E"))
++        # Check to see if the root partition ends around the end of the parent
++        # block device
++        root_part=/sys/class/block/${DEV##*/}3
++        root_end_sec=$(($(cat "$root_part/start") + $(cat "$root_part/size") - 1))
+         gpt_hdr_sz=34
+-        # If the disk size is greater than the last partition sector + GPT
+-        # header size, then there is emplty space after the last partition
++        # If the disk size is greater than the root partition end + GPT
++        # header size, then there is emplty space after the root partition
+         # and the partitios should be resized.
+-        if [ "$(blockdev --getsz "$DEV")" -gt $((last_part_sec + gpt_hdr_sz)) ]; then
++        if [ "$(blockdev --getsz "$DEV")" -gt $((root_end_sec + gpt_hdr_sz)) ]; then
+             echo "Partitions need resizing" >&2
+ 
+             # Resize partition table itself and xda3 partition
+@@ -51,10 +51,16 @@ case "$(stat -Lc %t:%T "$ROOTDEV")" in
+             echo "$(command -v udevadm)" '"$@" $([ "$1" = "settle" ] && echo --timeout=0)' > /run/qubes/udevadm
+             chmod +x /run/qubes/udevadm
+             PATH="/run/qubes:$PATH" partprobe "$DEV"
+-            while ! verify_partitions_synced "$DEV"; do
++            rm -f /run/qubes/udevadm
++            tries=0
++            while ! verify_root_part_synced "$DEV"; do
++                tries=$((tries + 1))
++                if [ "$tries" -gt 60 ]; then
++                    echo "Partition table of $DEV did not reload" >&2
++                    exit 1
++                fi
+                 sleep 1
+             done
+-            rm -f /run/qubes/udevadm
+             # Use block device directly to avoid potential dangling symlinks
+             ROOTDEV="$DEV"3
+         fi

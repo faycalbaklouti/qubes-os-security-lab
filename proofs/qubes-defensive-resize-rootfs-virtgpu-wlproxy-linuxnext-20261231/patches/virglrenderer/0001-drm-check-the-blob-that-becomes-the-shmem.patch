@@ -1,0 +1,194 @@
+From 5591d28526ecbfba0327287af691ad77455d2b49 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 18:26:45 +0000
+Subject: [PATCH] drm: check the blob that becomes the shmem
+
+The amdgpu and i915 attach_resource() hooks map 0x4000 bytes of the
+first imported resource as the shmem of a context without looking at
+the file. If the guest imports a smaller buffer, the first access to the
+missing part of the response memory raises SIGBUS and kills the host
+process. The hooks also map resources that are not dmabufs. And they
+test "!res->fd", which rejects descriptor 0 and lets -1 through. When
+mmap() fails they leave MAP_FAILED in dctx->shmem.
+
+Move the mapping into drm_context_import_shmem_blob(). It accepts only a
+dmabuf that is as large as the mapping and leaves dctx->shmem NULL on
+failure. The mapping itself is shared with drm_context_get_shmem_blob().
+---
+ src/drm/amdgpu/amdgpu_renderer.c | 18 +---------
+ src/drm/drm_context.c            | 57 +++++++++++++++++++++++++++-----
+ src/drm/drm_context.h            |  3 ++
+ src/drm/i915/i915_resource.c     | 19 +----------
+ 4 files changed, 53 insertions(+), 44 deletions(-)
+
+diff --git a/src/drm/amdgpu/amdgpu_renderer.c b/src/drm/amdgpu/amdgpu_renderer.c
+index 398e7ae..e452814 100644
+--- a/src/drm/amdgpu/amdgpu_renderer.c
++++ b/src/drm/amdgpu/amdgpu_renderer.c
+@@ -235,25 +235,9 @@ amdgpu_renderer_attach_resource(struct virgl_context *vctx, struct virgl_resourc
+          size_t shmem_size = sizeof(*ctx->shmem);
+          size_t blob_size = 0x4000; // XXX
+ 
+-         if ((blob_size < shmem_size) || (blob_size > UINT32_MAX)) {
+-            drm_err("invalid blob size 0x%" PRIx64, blob_size);
++         if (!drm_context_import_shmem_blob(dctx, res, shmem_size, blob_size))
+             return;
+-         }
+-
+-         if (!res->fd) {
+-            drm_err("non fd for shmem");
+-            return;
+-         }
+ 
+-         dctx->shmem = mmap(NULL, blob_size, PROT_WRITE | PROT_READ, MAP_SHARED, res->fd, 0);
+-         if (dctx->shmem == MAP_FAILED) {
+-            drm_err("failed to map fd for shmem: %s", strerror(errno));
+-            return;
+-         }
+-         uint8_t *ptr = (uint8_t *)dctx->shmem;
+-         dctx->rsp_mem = ptr + shmem_size;
+-         dctx->rsp_mem_sz = blob_size - shmem_size;
+-         dctx->blob_size = blob_size;
+          ctx->shmem = to_amdvgpu_shmem(dctx->shmem);
+ 
+          update_heap_info_in_shmem(ctx);
+diff --git a/src/drm/drm_context.c b/src/drm/drm_context.c
+index 7fa3b58..89118b0 100644
+--- a/src/drm/drm_context.c
++++ b/src/drm/drm_context.c
+@@ -12,6 +12,7 @@
+ #include <string.h>
+ #include <unistd.h>
+ #include <sys/mman.h>
++#include <sys/stat.h>
+ #include <sys/types.h>
+ 
+ #include "util/anon_file.h"
+@@ -376,6 +377,25 @@ drm_context_fence_retire(struct virgl_context *vctx,
+    vctx->fence_retire(vctx, ring_idx, fence_id);
+ }
+ 
++static bool
++drm_context_map_shmem(struct drm_context *dctx, int fd, size_t shmem_size,
++                      size_t blob_size)
++{
++   dctx->shmem = mmap(NULL, blob_size, PROT_WRITE | PROT_READ, MAP_SHARED, fd, 0);
++   if (dctx->shmem == MAP_FAILED) {
++      drm_err("shmem mmap failed: %s", strerror(errno));
++      dctx->shmem = NULL;
++      return false;
++   }
++
++   uint8_t *ptr = (uint8_t *)dctx->shmem;
++   dctx->rsp_mem = ptr + shmem_size;
++   dctx->rsp_mem_sz = blob_size - shmem_size;
++   dctx->blob_size = blob_size;
++
++   return true;
++}
++
+ int
+ drm_context_get_shmem_blob(struct drm_context *dctx,
+                            const char *name, size_t shmem_size, uint64_t blob_size,
+@@ -413,21 +433,13 @@ drm_context_get_shmem_blob(struct drm_context *dctx,
+    }
+ #endif
+ 
+-   dctx->shmem = mmap(NULL, blob_size, PROT_WRITE | PROT_READ, MAP_SHARED, fd, 0);
+-   if (dctx->shmem == MAP_FAILED) {
+-      drm_err("shmem mmap failed: %s", strerror(errno));
+-      dctx->shmem = NULL;
++   if (!drm_context_map_shmem(dctx, fd, shmem_size, blob_size)) {
+       close(fd);
+       return -ENOMEM;
+    }
+ 
+    dctx->shmem->rsp_mem_offset = shmem_size;
+ 
+-   uint8_t *ptr = (uint8_t *)dctx->shmem;
+-   dctx->rsp_mem = ptr + shmem_size;
+-   dctx->rsp_mem_sz = blob_size - shmem_size;
+-   dctx->blob_size = blob_size;
+-
+    blob->u.fd = fd;
+    blob->type = VIRGL_RESOURCE_FD_SHM;
+    blob->map_info = VIRGL_RENDERER_MAP_CACHE_CACHED;
+@@ -435,6 +447,33 @@ drm_context_get_shmem_blob(struct drm_context *dctx,
+    return 0;
+ }
+ 
++bool
++drm_context_import_shmem_blob(struct drm_context *dctx, struct virgl_resource *res,
++                              size_t shmem_size, size_t blob_size)
++{
++   struct stat st;
++
++   if ((blob_size < shmem_size) || (blob_size > UINT32_MAX)) {
++      drm_err("invalid blob size 0x%zx", blob_size);
++      return false;
++   }
++
++   if (res->fd_type != VIRGL_RESOURCE_FD_DMABUF || res->fd < 0) {
++      drm_err("no dmabuf for shmem");
++      return false;
++   }
++
++   /* The inode of a dmabuf has the size of the buffer. Touching a page
++    * of the mapping that the file doesn't have kills the host with SIGBUS.
++    */
++   if (fstat(res->fd, &st) || st.st_size < 0 || (uint64_t)st.st_size < blob_size) {
++      drm_err("shmem blob is smaller than 0x%zx", blob_size);
++      return false;
++   }
++
++   return drm_context_map_shmem(dctx, res->fd, shmem_size, blob_size);
++}
++
+ bool
+ drm_context_blob_id_valid(struct drm_context *dctx, uint32_t blob_id)
+ {
+diff --git a/src/drm/drm_context.h b/src/drm/drm_context.h
+index 68ba333..f1b5127 100644
+--- a/src/drm/drm_context.h
++++ b/src/drm/drm_context.h
+@@ -75,6 +75,9 @@ int drm_context_get_shmem_blob(struct drm_context *dctx,
+                                const char *name, size_t shmem_size, uint64_t blob_size,
+                                uint32_t blob_flags, struct virgl_context_blob *blob);
+ 
++bool drm_context_import_shmem_blob(struct drm_context *dctx, struct virgl_resource *res,
++                                   size_t shmem_size, size_t blob_size);
++
+ bool drm_context_blob_id_valid(struct drm_context *dctx, uint32_t blob_id);
+ 
+ struct drm_object *drm_context_retrieve_object_from_blob_id(struct drm_context *dctx,
+diff --git a/src/drm/i915/i915_resource.c b/src/drm/i915/i915_resource.c
+index e627287..3aab18f 100644
+--- a/src/drm/i915/i915_resource.c
++++ b/src/drm/i915/i915_resource.c
+@@ -33,25 +33,8 @@ i915_renderer_attach_resource(struct virgl_context *vctx, struct virgl_resource
+          size_t shmem_size = sizeof(struct i915_shmem);
+          size_t blob_size = 0x4000; // XXX
+ 
+-         if ((blob_size < shmem_size) || (blob_size > UINT32_MAX)) {
+-            drm_err("invalid blob size 0x%" PRIx64, blob_size);
++         if (!drm_context_import_shmem_blob(dctx, res, shmem_size, blob_size))
+             return;
+-         }
+-
+-         if (!res->fd) {
+-            drm_err("non fd for shmem");
+-            return;
+-         }
+-
+-         dctx->shmem = mmap(NULL, blob_size, PROT_WRITE | PROT_READ, MAP_SHARED, res->fd, 0);
+-         if (dctx->shmem == MAP_FAILED) {
+-            drm_err("failed to map fd for shmem: %s", strerror(errno));
+-            return;
+-         }
+-         uint8_t *ptr = (uint8_t *)dctx->shmem;
+-         dctx->rsp_mem = ptr + shmem_size;
+-         dctx->rsp_mem_sz = blob_size - shmem_size;
+-         dctx->blob_size = blob_size;
+ 
+          __atomic_store_n(&dctx->shmem->rsp_mem_offset, shmem_size, __ATOMIC_RELEASE);
+ 

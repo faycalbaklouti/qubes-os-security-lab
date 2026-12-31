@@ -1,0 +1,59 @@
+From 597586c62c7a49d5474f674e95aaf36106914c48 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 19:13:30 +0000
+Subject: [PATCH 6/6] tests: malformed messages from the host
+
+try_read_message() reports a length that is not a multiple of 4, and a
+complete message that is too short for its arguments, as malformed. An
+incomplete message is still reported as missing data.
+---
+ src/source/channel/mod.rs | 39 +++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 39 insertions(+)
+
+diff --git a/src/source/channel/mod.rs b/src/source/channel/mod.rs
+index 442d71f..49b3527 100644
+--- a/src/source/channel/mod.rs
++++ b/src/source/channel/mod.rs
+@@ -787,3 +787,42 @@ fn try_read_message(
+ 
+     Ok(Some(msg))
+ }
++
++#[cfg(test)]
++mod tests {
++    use wayland_server::protocol::__interfaces::WL_DISPLAY_INTERFACE;
++
++    use super::*;
++
++    fn read_header(len: u32) -> Result<(), MessageParseError> {
++        let mut map = ObjectMap::<Data>::new();
++        let display = Object {
++            interface: &WL_DISPLAY_INTERFACE,
++            version: 1,
++            data: Data,
++        };
++        map.insert_at(1, display).unwrap();
++        let mut buffer = Buffer::new(64);
++        let header = [1u32.to_ne_bytes(), (len << 16).to_ne_bytes()].concat();
++        buffer.get_writable_storage()[..16].copy_from_slice(&[header, vec![0; 8]].concat());
++        buffer.advance(16);
++        let result = try_read_message(&mut buffer, &mut VecDeque::new(), &map);
++        assert_eq!(buffer.get_contents().len(), 16, "no byte was consumed");
++        result.map(|_| ())
++    }
++
++    #[test]
++    fn length_of_a_message_is_checked() {
++        assert!(matches!(read_header(4), Err(MessageParseError::Malformed)));
++        assert!(matches!(read_header(10), Err(MessageParseError::Malformed)));
++        assert!(matches!(
++            read_header(24),
++            Err(MessageParseError::MissingData)
++        ));
++    }
++
++    #[test]
++    fn complete_message_that_is_too_short_for_its_arguments_is_malformed() {
++        assert!(matches!(read_header(8), Err(MessageParseError::Malformed)));
++    }
++}

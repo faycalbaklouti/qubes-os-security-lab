@@ -1,0 +1,140 @@
+From b83abcdc6afcb05db2e63b7d770a492660f4ef2e Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 19:13:16 +0000
+Subject: [PATCH 5/6] tests: host blob import
+
+Run import_host_blob() against a fake DRM device. The blob handle is
+closed when the read or the export fails, a blob of size 0 is rejected
+before any blob is created, and the copied memfd is sealed against
+writing.
+---
+ src/source/channel/wayland.rs | 119 ++++++++++++++++++++++++++++++++++
+ 1 file changed, 119 insertions(+)
+
+diff --git a/src/source/channel/wayland.rs b/src/source/channel/wayland.rs
+index ee3c6e1..4c61f31 100644
+--- a/src/source/channel/wayland.rs
++++ b/src/source/channel/wayland.rs
+@@ -1023,3 +1023,122 @@ impl ProtocolState {
+         }
+     }
+ }
++
++#[cfg(test)]
++mod tests {
++    use std::{cell::RefCell, fs::File, os::fd::BorrowedFd};
++
++    use drm::{Device, control::Device as ControlDevice};
++
++    use super::*;
++    use crate::virtio_gpu::Blob;
++
++    struct MockDrm {
++        file: File,
++        created: RefCell<usize>,
++        closed: RefCell<Vec<Handle>>,
++        fail_read: bool,
++        fail_export: bool,
++    }
++
++    impl MockDrm {
++        fn new(fail_read: bool, fail_export: bool) -> Self {
++            Self {
++                file: File::open("/dev/null").unwrap(),
++                created: RefCell::new(0),
++                closed: RefCell::new(Vec::new()),
++                fail_read,
++                fail_export,
++            }
++        }
++    }
++
++    impl AsFd for MockDrm {
++        fn as_fd(&self) -> BorrowedFd<'_> {
++            self.file.as_fd()
++        }
++    }
++
++    impl Device for MockDrm {}
++
++    impl ControlDevice for MockDrm {
++        fn close_buffer(&self, handle: Handle) -> io::Result<()> {
++            self.closed.borrow_mut().push(handle);
++            Ok(())
++        }
++
++        fn buffer_to_prime_fd(&self, _handle: Handle, _flags: u32) -> io::Result<OwnedFd> {
++            if self.fail_export {
++                return Err(io::Error::from_raw_os_error(libc::EIO));
++            }
++            Ok(rustix::fs::memfd_create(c"prime", MemfdFlags::CLOEXEC)?)
++        }
++    }
++
++    impl VirtioDevice for MockDrm {
++        fn resource_create_blob(
++            &self,
++            _size: usize,
++            _mem: BlobMem,
++            _flags: BlobFlags,
++            _blob_id: Option<u64>,
++        ) -> io::Result<Blob> {
++            *self.created.borrow_mut() += 1;
++            Ok(Blob {
++                bo_handle: NonZero::new(7).unwrap().into(),
++                res_handle: NonZero::new(8).unwrap(),
++            })
++        }
++
++        fn resource_read_blob(
++            &self,
++            _gem: Handle,
++            _offset: u64,
++            data: &mut [u8],
++        ) -> io::Result<usize> {
++            if self.fail_read {
++                return Err(io::Error::from_raw_os_error(libc::EIO));
++            }
++            data.fill(b'x');
++            Ok(data.len())
++        }
++    }
++
++    fn state(has_host_visible: bool) -> ProtocolState {
++        ProtocolState::new(HostFeatures {
++            has_blob_guest_shareable: false,
++            has_host_visible,
++            has_blob_read: true,
++        })
++    }
++
++    #[test]
++    fn host_blob_handle_is_closed_when_the_read_fails() {
++        let drm = MockDrm::new(true, false);
++        assert!(state(false).import_host_blob(&drm, 4096, 1).is_err());
++        assert_eq!(drm.closed.borrow().len(), *drm.created.borrow());
++    }
++
++    #[test]
++    fn host_blob_handle_is_closed_when_the_export_fails() {
++        let drm = MockDrm::new(false, true);
++        assert!(state(true).import_host_blob(&drm, 4096, 1).is_err());
++        assert_eq!(drm.closed.borrow().len(), *drm.created.borrow());
++    }
++
++    #[test]
++    fn host_blob_of_size_zero_is_rejected() {
++        let drm = MockDrm::new(false, false);
++        assert!(state(false).import_host_blob(&drm, 0, 1).is_err());
++        assert_eq!(*drm.created.borrow(), 0);
++    }
++
++    #[test]
++    fn imported_host_blob_is_sealed_against_writing() {
++        let drm = MockDrm::new(false, false);
++        let memfd = state(false).import_host_blob(&drm, 4096, 1).unwrap();
++        let seals = rustix::fs::fcntl_get_seals(&memfd).unwrap();
++        assert!(seals.contains(SealFlags::WRITE), "{seals:?}");
++        assert_eq!(drm.closed.borrow().len(), 1);
++    }
++}

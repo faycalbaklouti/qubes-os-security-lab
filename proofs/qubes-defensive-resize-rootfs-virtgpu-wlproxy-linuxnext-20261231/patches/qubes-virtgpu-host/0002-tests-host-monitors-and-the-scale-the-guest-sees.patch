@@ -1,0 +1,222 @@
+From b4483b9a41d35ced17f714e9125f8c77cf4df8fb Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 19:13:51 +0000
+Subject: [PATCH 2/2] tests: host monitors and the scale the guest sees
+
+Run MonitorPrivacyState against a virtual client and read the events
+that the guest receives. Plugging and unplugging a monitor with the same
+scale sends nothing, also for a guest that came first or got a surface
+while the monitor was new. A monitor with a larger scale is still sent.
+---
+ wl-secproxy/src/output.rs | 201 ++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 201 insertions(+)
+
+diff --git a/wl-secproxy/src/output.rs b/wl-secproxy/src/output.rs
+index dc7937b..3d29b79 100644
+--- a/wl-secproxy/src/output.rs
++++ b/wl-secproxy/src/output.rs
+@@ -299,3 +299,204 @@ impl WlOutputHandler for FakeOutputHandler {
+         slf.delete_id();
+     }
+ }
++
++#[cfg(test)]
++mod tests {
++    use std::os::fd::OwnedFd;
++
++    use rustix::net::{AddressFamily, SocketFlags, SocketType, socketpair};
++    use wl_proxy::{
++        client::Client,
++        object::{ConcreteObject, ObjectRcUtils},
++        protocols::wayland::wl_compositor::WlCompositor,
++        state::State,
++    };
++
++    use super::*;
++
++    /// Object ids that `guest_with_surface()` creates, and the opcodes of the events.
++    const OUTPUT: u32 = 3;
++    const SURFACE: u32 = 5;
++    const SCALE: u16 = 3;
++    const DONE: u16 = 2;
++    const PREFERRED_BUFFER_SCALE: u16 = 2;
++
++    struct Proxy {
++        state: Rc<State>,
++        privacy: MonitorPrivacyState,
++        _compositor: OwnedFd,
++    }
++
++    struct Guest {
++        client: Rc<Client>,
++        next_id: u32,
++    }
++
++    fn message(object: u32, opcode: u16, args: &[u32]) -> Vec<u8> {
++        let size = 8 + 4 * args.len() as u32;
++        let header = [object, size << 16 | u32::from(opcode)];
++        [&header[..], args]
++            .concat()
++            .iter()
++            .flat_map(|v| v.to_ne_bytes())
++            .collect()
++    }
++
++    impl Proxy {
++        fn new() -> Self {
++            let (server, compositor) = socketpair(
++                AddressFamily::UNIX,
++                SocketType::STREAM,
++                SocketFlags::CLOEXEC,
++                None,
++            )
++            .unwrap();
++            let state = State::builder()
++                .with_server_fd(&Rc::new(server))
++                .build()
++                .unwrap();
++            state.set_default_forward_to_server(false);
++            Self {
++                state,
++                privacy: Default::default(),
++                _compositor: compositor,
++            }
++        }
++
++        fn add_host_output(&self, name: u32) {
++            let output = self.state.create_object::<WlOutput>(4);
++            self.privacy.add_host_output(name, output);
++        }
++
++        fn host_output(&self, name: u32, scale: i32) {
++            self.add_host_output(name);
++            self.privacy.set_host_scale(name, scale);
++            self.privacy.finish_host_output(name);
++        }
++
++        fn guest(&self) -> Guest {
++            let client = self.state.add_virtual_client().unwrap();
++            let guest = Guest { client, next_id: 3 };
++            guest.send(&self.state, &message(1, 1, &[2]));
++            guest
++        }
++    }
++
++    impl Guest {
++        fn send(&self, state: &Rc<State>, data: &[u8]) {
++            let fds = Vec::new();
++            state.feed_client_data(&self.client, data, fds).unwrap();
++        }
++
++        fn bind<T: ConcreteObject>(
++            &mut self,
++            state: &Rc<State>,
++            interface: &str,
++            version: u32,
++        ) -> Rc<T> {
++            let mut name = interface.as_bytes().to_vec();
++            name.push(0);
++            let mut args = vec![1, name.len() as u32];
++            name.resize(name.len().next_multiple_of(4), 0);
++            args.extend(
++                name.chunks(4)
++                    .map(|c| u32::from_ne_bytes(c.try_into().unwrap())),
++            );
++            args.extend([version, self.next_id]);
++            self.next_id += 1;
++            self.send(state, &message(2, 0, &args));
++            self.object(self.next_id - 1)
++        }
++
++        fn object<T: ConcreteObject>(&self, id: u32) -> Rc<T> {
++            let mut objects = Vec::new();
++            self.client.objects(&mut objects);
++            let object = objects.into_iter().find(|o| o.client_id() == Some(id));
++            object.unwrap().downcast()
++        }
++
++        fn events(&self, state: &Rc<State>) -> Vec<(u32, u16)> {
++            let (data, _) = state.drain_client_output(&self.client, usize::MAX).unwrap();
++            let mut events = Vec::new();
++            let mut rest = &data[..];
++            while !rest.is_empty() {
++                let object = u32::from_ne_bytes(rest[..4].try_into().unwrap());
++                let header = u32::from_ne_bytes(rest[4..8].try_into().unwrap());
++                events.push((object, header as u16));
++                rest = &rest[(header >> 16) as usize..];
++            }
++            events
++        }
++
++        fn add_surface(&mut self, proxy: &Proxy) -> u32 {
++            let compositor = self.object::<WlCompositor>(4);
++            let id = self.next_id;
++            self.next_id += 1;
++            let message = message(compositor.client_id().unwrap(), 0, &[id]);
++            self.send(&proxy.state, &message);
++            proxy.privacy.add_surface(&self.object(id));
++            id
++        }
++    }
++
++    fn guest_with_surface(proxy: &Proxy) -> Guest {
++        let mut guest = proxy.guest();
++        let output = guest.bind(&proxy.state, "wl_output", 4);
++        proxy.privacy.add_fake_output(&output);
++        guest.bind::<WlCompositor>(&proxy.state, "wl_compositor", 6);
++        assert_eq!(guest.add_surface(proxy), SURFACE);
++        guest.events(&proxy.state);
++        guest
++    }
++
++    fn proxy_with_guest() -> (Proxy, Guest) {
++        let proxy = Proxy::new();
++        proxy.host_output(10, 1);
++        let guest = guest_with_surface(&proxy);
++        (proxy, guest)
++    }
++
++    #[test]
++    fn host_monitors_that_keep_the_scale_send_nothing() {
++        let (proxy, guest) = proxy_with_guest();
++        proxy.host_output(11, 1);
++        proxy.privacy.remove_host_output(11);
++        assert_eq!(guest.events(&proxy.state), []);
++    }
++
++    #[test]
++    fn first_host_monitor_with_the_default_scale_sends_nothing() {
++        let proxy = Proxy::new();
++        let guest = guest_with_surface(&proxy);
++        proxy.host_output(10, 1);
++        assert_eq!(guest.events(&proxy.state), []);
++    }
++
++    #[test]
++    fn host_monitor_with_a_larger_scale_is_sent() {
++        let (proxy, guest) = proxy_with_guest();
++        let sent = [
++            (OUTPUT, SCALE),
++            (OUTPUT, DONE),
++            (SURFACE, PREFERRED_BUFFER_SCALE),
++        ];
++        proxy.host_output(11, 2);
++        assert_eq!(guest.events(&proxy.state), sent);
++        proxy.privacy.remove_host_output(11);
++        assert_eq!(guest.events(&proxy.state), sent);
++    }
++
++    #[test]
++    fn surface_that_appears_while_a_monitor_is_new_gets_the_scale_only() {
++        let (proxy, mut guest) = proxy_with_guest();
++        proxy.add_host_output(11);
++        let surface = guest.add_surface(&proxy);
++        guest.events(&proxy.state);
++        proxy.privacy.set_host_scale(11, 1);
++        proxy.privacy.finish_host_output(11);
++        assert_eq!(
++            guest.events(&proxy.state),
++            [(surface, PREFERRED_BUFFER_SCALE)]
++        );
++    }
++}

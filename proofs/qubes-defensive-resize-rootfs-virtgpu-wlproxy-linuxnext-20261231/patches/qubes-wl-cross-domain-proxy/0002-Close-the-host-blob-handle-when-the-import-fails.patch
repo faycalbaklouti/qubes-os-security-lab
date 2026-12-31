@@ -1,0 +1,83 @@
+From dcc9bd62d8cfd2af7e9fbaa17ec88c21ffdc1dc5 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 19:12:46 +0000
+Subject: [PATCH 2/6] Close the host blob handle when the import fails
+
+import_host_blob() creates a blob and returns on the first error
+without closing its handle. A size of 0 makes mmap() fail with EINVAL,
+and a failed read leaks the handle as well, so each such message from
+the host leaks a GEM handle in the guest. Reject size 0 up front, and
+close the handle whatever the copy or the export of the blob returns.
+The first error is the one that the caller gets.
+---
+ src/source/channel/wayland.rs | 36 +++++++++++++++++++++++------------
+ 1 file changed, 24 insertions(+), 12 deletions(-)
+
+diff --git a/src/source/channel/wayland.rs b/src/source/channel/wayland.rs
+index 7ef8c87..24a206a 100644
+--- a/src/source/channel/wayland.rs
++++ b/src/source/channel/wayland.rs
+@@ -313,6 +313,9 @@ impl ProtocolState {
+         size: usize,
+         blob_id: u64,
+     ) -> io::Result<OwnedFd> {
++        if size == 0 {
++            return Err(io::Error::from(io::ErrorKind::InvalidInput));
++        }
+         let read_back = !self.host_features.has_host_visible && self.host_features.has_blob_read;
+ 
+         let blob = drm
+@@ -328,15 +331,27 @@ impl ProtocolState {
+             )
+             .inspect_err(|err| error!("Unable to create host blob: {}", err))?;
+ 
+-        if !read_back {
+-            let fd = drm
+-                .buffer_to_prime_fd(blob.bo_handle, CLOEXEC | RDWR)
+-                .inspect_err(|err| error!("Unable to get fd from bo handle: {}", err))?;
+-            drm.close_buffer(blob.bo_handle)
+-                .inspect_err(|err| error!("Unable to close bo handle: {}", err))?;
+-            return Ok(fd);
+-        }
++        let fd = if read_back {
++            Self::read_host_blob(drm, blob.bo_handle, size)
++        } else {
++            drm.buffer_to_prime_fd(blob.bo_handle, CLOEXEC | RDWR)
++                .inspect_err(|err| error!("Unable to get fd from bo handle: {}", err))
++        };
++
++        let closed = drm
++            .close_buffer(blob.bo_handle)
++            .inspect_err(|err| error!("Unable to close bo handle: {}", err));
+ 
++        let fd = fd?;
++        closed?;
++        Ok(fd)
++    }
++
++    fn read_host_blob(
++        drm: &impl VirtioDevice,
++        bo_handle: Handle,
++        size: usize,
++    ) -> io::Result<OwnedFd> {
+         let memfd = rustix::fs::memfd_create(
+             c"host-blob",
+             MemfdFlags::CLOEXEC | MemfdFlags::ALLOW_SEALING,
+@@ -352,16 +367,13 @@ impl ProtocolState {
+             let data = unsafe {
+                 slice::from_raw_parts_mut(map.ptr().byte_add(read).cast::<u8>(), size - read)
+             };
+-            let n = drm.resource_read_blob(blob.bo_handle, read as u64, data)?;
++            let n = drm.resource_read_blob(bo_handle, read as u64, data)?;
+             if n == 0 {
+                 break;
+             }
+             read += n;
+         }
+ 
+-        drm.close_buffer(blob.bo_handle)
+-            .inspect_err(|err| error!("Unable to close bo handle: {}", err))?;
+-
+         if read < size {
+             warn!("Short read of host blob: {read} of {size} bytes");
+         }

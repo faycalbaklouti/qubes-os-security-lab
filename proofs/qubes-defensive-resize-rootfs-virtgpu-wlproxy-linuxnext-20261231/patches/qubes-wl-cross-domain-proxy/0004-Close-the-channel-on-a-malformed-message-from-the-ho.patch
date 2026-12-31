@@ -1,0 +1,54 @@
+From 782b91498fd6e7c574a689f315c2c5c672d88baf Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 19:12:59 +0000
+Subject: [PATCH 4/6] Close the channel on a malformed message from the host
+
+try_read_message() returns Malformed for a header that is shorter than
+8 bytes, but process_events() handled it like missing data and stopped
+reading. Nothing consumed the header, so every later read met it again
+and the channel never delivered another message. The same happened to
+a complete message that is too short for its arguments, which
+parse_message() reported as missing data. Close the channel instead.
+Every message that is reported as malformed now closes it, also the one
+of an unknown object that carries file descriptors.
+
+A message length that is not a multiple of 4 is malformed too. Skipping
+a message of an unknown object by such a length left the next header
+misaligned.
+---
+ src/source/channel/mod.rs | 8 +++++++-
+ 1 file changed, 7 insertions(+), 1 deletion(-)
+
+diff --git a/src/source/channel/mod.rs b/src/source/channel/mod.rs
+index 9e2361e..442d71f 100644
+--- a/src/source/channel/mod.rs
++++ b/src/source/channel/mod.rs
+@@ -537,6 +537,10 @@ impl EventSource for ClientChannel {
+                         ) {
+                             Ok(Some((msg, obj))) => (msg, obj),
+                             Ok(None) => continue,
++                            Err(MessageParseError::Malformed) => {
++                                error!("malformed message from the host, closing the channel");
++                                return Ok(PostAction::Remove);
++                            }
+                             Err(err) => {
+                                 debug!("end of messages: {:?}", err);
+                                 break;
+@@ -732,7 +736,7 @@ fn try_read_message(
+         let word_2 = u32::from_ne_bytes([data[4], data[5], data[6], data[7]]);
+         let opcode = (word_2 & 0x0000_FFFF) as u16;
+         let len = (word_2 >> 16) as usize;
+-        if len < 2 * 4 {
++        if len < 2 * 4 || len % 4 != 0 {
+             return Err(MessageParseError::Malformed);
+         }
+         if len > data.len() {
+@@ -769,6 +773,8 @@ fn try_read_message(
+         {
+             match parse_message(data, sig, fds) {
+                 Ok((msg, rest_data)) => ((msg, obj), data.len() - rest_data.len()),
++                // The whole message is in the buffer, so more data cannot complete it
++                Err(MessageParseError::MissingData) => return Err(MessageParseError::Malformed),
+                 Err(e) => return Err(e),
+             }
+         } else {

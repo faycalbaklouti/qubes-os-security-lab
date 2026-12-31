@@ -1,0 +1,39 @@
+From 652a78de8ad9743cd26823321a8070818d292429 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 19:12:46 +0000
+Subject: [PATCH 3/6] Seal imported host blobs against writing
+
+import_host_blob() copies a host blob into a memfd and passes it to the
+guest client as a file descriptor of a Wayland message. The memfd stays
+writable after the copy, so the client can change the data that the
+host sent. Seal it against writing once the copy is done, together with
+the seals against growing and shrinking.
+---
+ src/source/channel/wayland.rs | 7 ++++++-
+ 1 file changed, 6 insertions(+), 1 deletion(-)
+
+diff --git a/src/source/channel/wayland.rs b/src/source/channel/wayland.rs
+index 24a206a..ee3c6e1 100644
+--- a/src/source/channel/wayland.rs
++++ b/src/source/channel/wayland.rs
+@@ -357,7 +357,6 @@ impl ProtocolState {
+             MemfdFlags::CLOEXEC | MemfdFlags::ALLOW_SEALING,
+         )?;
+         rustix::fs::ftruncate(&memfd, size as u64)?;
+-        rustix::fs::fcntl_add_seals(&memfd, SealFlags::GROW | SealFlags::SHRINK)?;
+         let map = MmapGuard::map_fd(&memfd, size, PROT_READ | PROT_WRITE)
+             .inspect_err(|_| error!("Failed to mmap host blob memfd."))?;
+ 
+@@ -378,6 +377,12 @@ impl ProtocolState {
+             warn!("Short read of host blob: {read} of {size} bytes");
+         }
+ 
++        drop(map);
++        rustix::fs::fcntl_add_seals(
++            &memfd,
++            SealFlags::GROW | SealFlags::SHRINK | SealFlags::WRITE,
++        )?;
++
+         Ok(memfd)
+     }
+ 

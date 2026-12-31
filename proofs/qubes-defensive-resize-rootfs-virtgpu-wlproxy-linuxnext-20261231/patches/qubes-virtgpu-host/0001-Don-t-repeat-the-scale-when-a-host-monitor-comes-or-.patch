@@ -1,0 +1,132 @@
+From 21fbff67dfdd70f061c442dd6c2d8053b7882335 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 19:09:49 +0000
+Subject: [PATCH 1/2] Don't repeat the scale when a host monitor comes or goes
+
+Monitor privacy mode shows the guest one fake output, so the guest
+should learn nothing about the host monitors. The proxy sent
+wl_output.scale, wl_output.done and wl_surface.preferred_buffer_scale
+on every host output event, also when the highest scale did not change.
+A guest could tell from these events when a monitor was plugged in or
+removed.
+
+Remember the scale that each guest output and surface has seen, and
+send the new one only to those that have seen another scale.
+---
+ wl-secproxy/src/output.rs | 54 ++++++++++++++++++++++-----------------
+ 1 file changed, 31 insertions(+), 23 deletions(-)
+
+diff --git a/wl-secproxy/src/output.rs b/wl-secproxy/src/output.rs
+index 7d0b414..dc7937b 100644
+--- a/wl-secproxy/src/output.rs
++++ b/wl-secproxy/src/output.rs
+@@ -23,7 +23,8 @@ pub struct MonitorPrivacyState {
+ 
+ struct FakeOutput {
+     object: Rc<WlOutput>,
+-    initialized: bool,
++    /// The scale that the guest has seen, or None before the first properties.
++    scale: Option<i32>,
+ }
+ 
+ struct HostOutput {
+@@ -35,6 +36,7 @@ struct HostOutput {
+ struct TrackedSurface {
+     surface: Weak<WlSurface>,
+     entered: Vec<u64>,
++    scale: Option<i32>,
+ }
+ 
+ impl MonitorPrivacyState {
+@@ -114,23 +116,26 @@ impl MonitorPrivacyState {
+         }
+         let scale = self.max_scale();
+         for output in self.fake_outputs.borrow_mut().values_mut() {
+-            if !output.initialized {
+-                send_output_properties(&output.object, scale);
+-                output.initialized = true;
+-                self.enter_surfaces(&output.object);
+-            } else if output.object.version() >= WlOutput::MSG__SCALE__SINCE {
+-                output.object.send_scale(scale);
+-                output.object.send_done();
++            match output.scale.replace(scale) {
++                None => {
++                    send_output_properties(&output.object, scale);
++                    self.enter_surfaces(&output.object);
++                }
++                Some(sent) if sent != scale => {
++                    if output.object.version() >= WlOutput::MSG__SCALE__SINCE {
++                        output.object.send_scale(scale);
++                        output.object.send_done();
++                    }
++                }
++                Some(_) => {}
+             }
+         }
+-        let surfaces: Vec<_> = self
+-            .surfaces
+-            .borrow()
+-            .values()
+-            .filter_map(|tracked| tracked.surface.upgrade())
+-            .collect();
+-        for surface in surfaces {
+-            send_surface_scale(&surface, scale);
++        for tracked in self.surfaces.borrow_mut().values_mut() {
++            if tracked.scale.replace(scale) != Some(scale)
++                && let Some(surface) = tracked.surface.upgrade()
++            {
++                send_surface_scale(&surface, scale);
++            }
+         }
+     }
+ 
+@@ -142,12 +147,13 @@ impl MonitorPrivacyState {
+             .or_insert_with(|| TrackedSurface {
+                 surface: Rc::downgrade(surface),
+                 entered: Vec::new(),
++                scale: None,
+             });
+         let outputs: Vec<_> = self
+             .fake_outputs
+             .borrow()
+             .values()
+-            .filter(|output| output.initialized)
++            .filter(|output| output.scale.is_some())
+             .map(|output| output.object.clone())
+             .collect();
+         let mut surfaces = self.surfaces.borrow_mut();
+@@ -163,7 +169,9 @@ impl MonitorPrivacyState {
+             surface.send_enter(&output);
+         }
+         if !self.has_unknown_host_outputs() {
+-            send_surface_scale(surface, self.max_scale());
++            let scale = self.max_scale();
++            tracked.scale = Some(scale);
++            send_surface_scale(surface, scale);
+         }
+     }
+ 
+@@ -173,18 +181,18 @@ impl MonitorPrivacyState {
+     }
+ 
+     pub fn add_fake_output(&self, output: &Rc<WlOutput>) {
+-        let initialized = !self.has_unknown_host_outputs();
+-        if initialized {
+-            send_output_properties(output, self.max_scale());
++        let scale = (!self.has_unknown_host_outputs()).then(|| self.max_scale());
++        if let Some(scale) = scale {
++            send_output_properties(output, scale);
+         }
+         self.fake_outputs.borrow_mut().insert(
+             output.unique_id(),
+             FakeOutput {
+                 object: output.clone(),
+-                initialized,
++                scale,
+             },
+         );
+-        if initialized {
++        if scale.is_some() {
+             self.enter_surfaces(output);
+         }
+     }

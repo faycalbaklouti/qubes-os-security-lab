@@ -1,0 +1,39 @@
+From 8b09264fe2d906f32a6864330cc9ffcf225909bd Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 19:14:30 +0000
+Subject: [PATCH 3/3] virtio-mmio: stop the device in xenbus state Closed
+
+virtio_mmio_xen_disconnect() returns at once when the xenbus device is
+in state Closed, and the driver's remove callback is this function. If
+the platform device, the event channel or the address range are still
+there, remove leaks them. The same happens when the backend returns to
+the InitWait state of a Closed frontend, which then allocates the
+resources a second time.
+
+virtio_mmio_xen_stop() copes with released resources, so call it in
+every state and only skip the switch to Initialising in state Closed.
+
+Fixes: 5b7c812f0010 ("virtio-mmio: add xenbus probing")
+Assisted-by: Claude:claude-sonnet-5-5
+---
+ drivers/virtio/virtio_mmio_xenbus.c | 6 ++----
+ 1 file changed, 2 insertions(+), 4 deletions(-)
+
+diff --git a/drivers/virtio/virtio_mmio_xenbus.c b/drivers/virtio/virtio_mmio_xenbus.c
+index 25027d95..1d160e28 100644
+--- a/drivers/virtio/virtio_mmio_xenbus.c
++++ b/drivers/virtio/virtio_mmio_xenbus.c
+@@ -177,11 +177,9 @@ static void virtio_mmio_xen_stop(struct xenbus_device *dev)
+ 
+ static void virtio_mmio_xen_disconnect(struct xenbus_device *dev)
+ {
+-	if (dev->state == XenbusStateClosed)
+-		return;
+-
+ 	virtio_mmio_xen_stop(dev);
+-	xenbus_switch_state(dev, XenbusStateInitialising);
++	if (dev->state != XenbusStateClosed)
++		xenbus_switch_state(dev, XenbusStateInitialising);
+ }
+ 
+ static void virtio_mmio_xen_backend_changed(struct xenbus_device *dev,
