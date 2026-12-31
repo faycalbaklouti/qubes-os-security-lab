@@ -1,0 +1,92 @@
+From 2604d84683568490ac11b16c4f4654f3a6cc8a1f Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 05:47:49 +0000
+Subject: [PATCH] policy: report circular includes as syntax errors
+
+A policy file that includes itself, directly or through other files or
+!include-dir, recursed until Python raised RecursionError. The error
+escaped from the policy loader and from policy.Replace validation
+instead of being reported as a syntax error.
+
+Track the files and directories being loaded and raise
+PolicySyntaxError, naming the including file and line, when one of them
+is included again.
+---
+ qrexec/policy/parser.py | 36 +++++++++++++++++++++++++++++++++---
+ 1 file changed, 33 insertions(+), 3 deletions(-)
+
+diff --git a/qrexec/policy/parser.py b/qrexec/policy/parser.py
+index 4da47f6..4ceef7e 100644
+--- a/qrexec/policy/parser.py
++++ b/qrexec/policy/parser.py
+@@ -33,6 +33,7 @@
+ import abc
+ import collections
+ import collections.abc
++import contextlib
+ import enum
+ import io
+ import itertools
+@@ -1966,6 +1967,28 @@ class AbstractFileLoader(AbstractParser):
+     it is possible to overload those functions and use file-like objects.
+     """
+ 
++    def __init__(self, *args, **kwds):
++        super().__init__(*args, **kwds)
++        # files and directories that are being loaded through an include
++        self._include_stack: List[pathlib.PurePath] = []
++
++    @contextlib.contextmanager
++    def _including(self, path: pathlib.PurePath, *, filepath, lineno):
++        """Mark *path* as being loaded, to catch circular includes.
++
++        Raises:
++            qrexec.exc.PolicySyntaxError: when *path* includes itself
++        """
++        if path in self._include_stack:
++            raise exc.PolicySyntaxError(
++                filepath, lineno, "circular include: {}".format(path)
++            )
++        self._include_stack.append(path)
++        try:
++            yield
++        finally:
++            self._include_stack.pop()
++
+     def resolve_path(
+         self, included_path: pathlib.PurePosixPath
+     ) -> pathlib.Path:
+@@ -2001,7 +2024,9 @@ class AbstractFileLoader(AbstractParser):
+         file, resolved_included_path = self.resolve_filepath(
+             included_path, filepath=filepath, lineno=lineno
+         )
+-        with file:
++        with file, self._including(
++            resolved_included_path, filepath=filepath, lineno=lineno
++        ):
+             self.load_policy_file(file, resolved_included_path)
+ 
+     def handle_include_service(
+@@ -2019,7 +2044,9 @@ class AbstractFileLoader(AbstractParser):
+         file, resolved_included_path = self.resolve_filepath(
+             included_path, filepath=filepath, lineno=lineno
+         )
+-        with file:
++        with file, self._including(
++            resolved_included_path, filepath=filepath, lineno=lineno
++        ):
+             self.load_policy_file_service(
+                 service, argument, file, resolved_included_path
+             )
+@@ -2054,7 +2081,10 @@ class AbstractDirectoryLoader(AbstractFileLoader):
+         resolved_included_path = self.resolve_dirpath(
+             included_path, filepath=filepath, lineno=lineno
+         )
+-        self.load_policy_dir(resolved_included_path)
++        with self._including(
++            resolved_included_path, filepath=filepath, lineno=lineno
++        ):
++            self.load_policy_dir(resolved_included_path)
+ 
+     def load_policy_dir(self, dirpath):
+         """Load all files in the directory (``!include-dir``)

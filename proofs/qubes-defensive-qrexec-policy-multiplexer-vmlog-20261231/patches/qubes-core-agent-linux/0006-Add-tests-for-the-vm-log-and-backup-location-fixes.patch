@@ -1,0 +1,63 @@
+From 1c8bd7feeb8e3432788e2e30bd11e16875be0a79 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 06:00:56 +0000
+Subject: [PATCH] Add tests for the vm-log and backup location fixes
+
+Check that vm-log answers every line, including empty and NUL-prefixed
+ones, and keeps a long line with a NUL byte as one line. Check that
+qubes.RegisterBackupLocation keeps the spaces around the location.
+---
+ qubesagent/test_tools.py | 40 ++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 40 insertions(+)
+
+diff --git a/qubesagent/test_tools.py b/qubesagent/test_tools.py
+index 91a2ce0..6aaaa81 100644
+--- a/qubesagent/test_tools.py
++++ b/qubesagent/test_tools.py
+@@ -65,6 +65,46 @@ class TestFilecopy(unittest.TestCase):
+         with open(fn_dst, 'rb') as f: self.assertEqual(f.read(), b'foo')
+ 
+ 
++@unittest.skipIf(not os.path.exists(os.path.join(BIN, 'vm-log')),
++                 'vm-log not built')
++class TestVmLog(unittest.TestCase):
++    def _vm_log(self, data):
++        env = os.environ.copy()
++        env['QREXEC_REMOTE_DOMAIN'] = 'test-vm'
++        return subprocess_run_diagnosable(
++            [os.path.join(BIN, 'vm-log')], input=data, env=env).stdout
++
++    def test_00_confirm_every_line(self):
++        # one OK at the start and one for each of the four lines
++        self.assertEqual(self._vm_log(b'first\n\n\0nul\nlast\n'),
++                         b'OK\n' * 5)
++
++    def test_10_nul_in_long_line(self):
++        # the whole line is one line, even after a NUL byte
++        self.assertEqual(self._vm_log(b'<6>x\0' + b'A' * 5000 + b'<0>tail\n'),
++                         b'OK\n' * 2)
++
++
++class TestRegisterBackupLocation(unittest.TestCase):
++    def test_00_keep_whitespace(self):
++        script = os.path.join(BIN, 'qubes.RegisterBackupLocation')
++        location = b' /backup dir/file '
++        with tempfile.TemporaryDirectory() as runtime_dir:
++            env = os.environ.copy()
++            env['XDG_RUNTIME_DIR'] = runtime_dir
++            with subprocess.Popen(['sh', script], env=env, stdin=subprocess.PIPE,
++                                  stdout=subprocess.PIPE) as proc:
++                proc.stdin.write(location + b'\n')
++                proc.stdin.flush()
++                location_id = proc.stdout.readline().strip().decode()
++                registry = os.path.join(
++                    runtime_dir, 'qubes-backup-location', location_id)
++                with open(registry, 'rb') as f:
++                    self.assertEqual(f.read().split(b'\n')[1], location)
++                proc.stdin.close()
++                proc.wait(timeout=60)
++
++
+ def subprocess_run_diagnosable(*args, **kwargs):
+     try:
+         return subprocess.run(*args, check=True, capture_output=True, **kwargs)

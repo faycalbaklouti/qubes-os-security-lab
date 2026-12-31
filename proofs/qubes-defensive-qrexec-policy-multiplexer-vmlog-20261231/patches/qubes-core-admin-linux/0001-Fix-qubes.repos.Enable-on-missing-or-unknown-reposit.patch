@@ -1,0 +1,38 @@
+From aef4356b883dd3a11b035c2d95dd85c9d2e6f31f Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 05:56:13 +0000
+Subject: [PATCH] Fix qubes.repos.Enable on missing or unknown repository
+
+The service failed with an IndexError traceback when called without a
+repository, and with a KeyError traceback for a repository that does not
+exist. Callers read any stderr output as an error, but the output was
+not a message about the cause.
+
+Exit with a short error message in both cases.
+---
+ qubes-rpc/qubes.repos.Enable | 5 +++++
+ 1 file changed, 5 insertions(+)
+
+diff --git a/qubes-rpc/qubes.repos.Enable b/qubes-rpc/qubes.repos.Enable
+index 5e0bc37..6eaa95d 100755
+--- a/qubes-rpc/qubes.repos.Enable
++++ b/qubes-rpc/qubes.repos.Enable
+@@ -11,6 +11,9 @@ if os.getuid() != 0:
+     os.execl("/usr/bin/sudo", "sudo", "--non-interactive", "--", *sys.argv)
+     sys.exit(1)
+ 
++if len(sys.argv) < 2:
++    sys.exit("usage: qubes.repos.Enable REPOSITORY")
++
+ os.umask(0o022)
+ 
+ base = dnf.Base()
+@@ -20,6 +23,8 @@ base.conf.reposdir.append('/etc/qubes/repo-templates')
+ base.read_all_repos()
+ 
+ reponame = sys.argv[1]
++if reponame not in base.repos:
++    sys.exit("unknown repository: " + repr(reponame))
+ repo = base.repos[reponame]
+ 
+ base.conf.write_raw_configfile(repo.repofile,

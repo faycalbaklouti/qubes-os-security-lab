@@ -1,0 +1,96 @@
+From aabc58477ff6705fef4ef5b89ca824b552fa41a3 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 05:51:42 +0000
+Subject: [PATCH] tests: cover policy-exec and EvalSimple fixes
+
+Check that a denied request from a source that is not in the domain
+list gets result=deny, that the path option works on the command line,
+and that policy.EvalSimple evaluates targets such as @dispvm:default-dvm
+and uuid:<uuid>.
+---
+ qrexec/tests/tools/qrexec_policy_daemon.py | 28 ++++++++++++++++++++++
+ qrexec/tests/tools/qrexec_policy_exec.py   | 25 +++++++++++++++++++
+ 2 files changed, 53 insertions(+)
+
+diff --git a/qrexec/tests/tools/qrexec_policy_daemon.py b/qrexec/tests/tools/qrexec_policy_daemon.py
+index f598314..c4617d1 100644
+--- a/qrexec/tests/tools/qrexec_policy_daemon.py
++++ b/qrexec/tests/tools/qrexec_policy_daemon.py
+@@ -562,6 +562,34 @@ class TestPolicyDaemon:
+             system_info=unittest.mock.ANY,
+         )
+ 
++    @pytest.mark.asyncio
++    @pytest.mark.parametrize(
++        "target",
++        [b"@dispvm:default-dvm", b"uuid:33e31fb2-31a3-4486-abef-e141416221d9"],
++    )
++    async def test_qrexec_request_target_with_colon(
++        self, mock_request, qrexec_server, tmp_path, target
++    ):
++        data = b"policy.EvalSimple+d c keyword adminvm\0a\0" + target
++
++        assert (
++            await self.send_data(
++                qrexec_server[b"Simple"], tmp_path, data, b"Simple"
++            )
++            == b"result=deny\n"
++        )
++
++        mock_request.assert_called_once_with(
++            source="a",
++            intended_target=target.decode("ascii"),
++            service_and_arg="d",
++            assume_yes_for_ask=True,
++            just_evaluate=True,
++            log=log,
++            policy_cache=unittest.mock.ANY,
++            system_info=unittest.mock.ANY,
++        )
++
+     @pytest.mark.asyncio
+     @pytest.mark.parametrize("server_type", server_types)
+     async def test_qrexec_request_bad_source_name(
+diff --git a/qrexec/tests/tools/qrexec_policy_exec.py b/qrexec/tests/tools/qrexec_policy_exec.py
+index 78288d7..af31d0f 100644
+--- a/qrexec/tests/tools/qrexec_policy_exec.py
++++ b/qrexec/tests/tools/qrexec_policy_exec.py
+@@ -427,6 +427,15 @@ def test_022_deny_no_guivm(policy, system_info, agent_service):
+     assert agent_service.mock_calls == []
+ 
+ 
++def test_023_deny_source_not_in_system_info(policy, agent_service):
++    policy.set_deny()
++    retval = qrexec_policy_exec.get_result(
++        ["source-dm", "test-vm1", "service+arg"]
++    )
++    assert retval == "result=deny"
++    assert agent_service.mock_calls == []
++
++
+ def test_030_just_evaluate_allow(policy, agent_service):
+     policy.set_allow("test-vm1")
+     retval = qrexec_policy_exec.get_result(
+@@ -484,6 +493,22 @@ def test_033_just_evaluate_ask_assume_yes(policy, agent_service):
+     assert agent_service.mock_calls == []
+ 
+ 
++def test_035_path_option(policy, agent_service):
++    policy.set_deny(notify=False)
++    retval = qrexec_policy_exec.get_result(
++        [
++            "--path",
++            "/run/qubes/policy.d",
++            "--path",
++            "/etc/qubes/policy.d",
++            "source",
++            "test-vm1",
++            "service+arg",
++        ]
++    )
++    assert retval == "result=deny"
++
++
+ def test_034_allow_policy_exec(policy, agent_service):
+     policy.set_allow("test-vm1")
+     with mock.patch("subprocess.call", return_value=0) as m, mock.patch(

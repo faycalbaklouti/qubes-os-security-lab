@@ -1,0 +1,41 @@
+From f70faef2f52532cb81b0a2ceae1e677b45f6a476 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 05:56:57 +0000
+Subject: [PATCH] Clean up the qubes.RestoreById FIFO directory on exit
+
+When tar2qfile stops reading early, for example after the selected
+files, the command writing the backup gets SIGPIPE. wait then returned
+141 and set -e ended the script before it removed the temporary
+directory with the FIFO.
+
+Remove the directory from an EXIT trap and ignore the status of the
+command, as the comment above says the tar2qfile status is the one that
+counts.
+---
+ qubes-rpc/qubes.RestoreById | 6 +++---
+ 1 file changed, 3 insertions(+), 3 deletions(-)
+
+diff --git a/qubes-rpc/qubes.RestoreById b/qubes-rpc/qubes.RestoreById
+index 3b880ae..92cd181 100755
+--- a/qubes-rpc/qubes.RestoreById
++++ b/qubes-rpc/qubes.RestoreById
+@@ -52,6 +52,7 @@ else
+   COMMAND=$(echo "$backup_location" | cut -d ' ' -f 1)
+   if command -v "$COMMAND" >/dev/null; then
+     tmpdir=$(mktemp -d)
++    trap 'rm -rf "$tmpdir"' EXIT
+     mkfifo "$tmpdir/backup-data"
+     echo "Redirecting $backup_location to STDOUT" >&2
+     # Parsing args to handle quotes correctly
+@@ -69,9 +70,8 @@ else
+     # restore error. So instead of that, use tar2qfile exit code (and have dom0
+     # detect if anything wrong with actual data)
+     retcode=$?
+-    wait $!
+-    rm "$tmpdir/backup-data"
+-    rmdir "$tmpdir"
++    # the retrieving process may get EPIPE, as explained above
++    wait $! || true
+     exit "$retcode"
+   else
+     echo "Invalid command $COMMAND" >&2

@@ -1,0 +1,86 @@
+From a2d5965ec74c040cb6855e4f1c1f0c52d0ca0b9b Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 05:59:01 +0000
+Subject: [PATCH] Confirm every line in vm-log and handle NUL bytes
+
+vm-log answers each logged line with OK, but it skipped the answer for
+empty lines and for lines that start with a NUL byte. A sender that
+waits for one answer per line then waits forever.
+
+A NUL byte in a line also hid its real length from strlen(). A long
+line with a NUL near its start was not cut and not drained, so the rest
+of it was logged as a separate line.
+
+Read each line byte by byte, keep at most the maximum line size and
+drop the rest, and answer every line.
+---
+ qubes-rpc/vm-log.c | 44 +++++++++++++++++++++-----------------------
+ 1 file changed, 21 insertions(+), 23 deletions(-)
+
+diff --git a/qubes-rpc/vm-log.c b/qubes-rpc/vm-log.c
+index 638ffb4..500ca06 100644
+--- a/qubes-rpc/vm-log.c
++++ b/qubes-rpc/vm-log.c
+@@ -253,41 +253,39 @@ void handle_untrusted(const char *vm) {
+     printf("OK\n");
+     fflush(stdout);
+ 
+-    while (fgets(buffer, sizeof(buffer), stdin) != NULL) {
+-        // Determine the actual length of the string read (before NUL)
+-        size_t len = strlen(buffer);
+-
++    for (;;) {
++        // Read the line byte by byte, so that NUL bytes in it do not hide how
++        // much was read. Bytes after the maximum line size are dropped.
++        size_t len = 0;
+         int truncated = 0;
+-        // If fgets stopped due to buffer size (len >= MAX_LINE_SIZE + 1)
+-        // AND the last character is NOT '\n', the line was truncated.
+-        if (len == sizeof(buffer) - 1 && buffer[MAX_LINE_SIZE] != '\n') {
+-            truncated = 1;
++        int c;
+ 
+-            int c;
+-            while ((c = getchar()) != '\n' && c != EOF);
++        while ((c = getchar()) != '\n' && c != EOF) {
++            if (len < MAX_LINE_SIZE)
++                buffer[len++] = (char) c;
++            else
++                truncated = 1;
+         }
++        if (c == EOF && len == 0 && !truncated)
++            break;
++        buffer[len] = '\0';
+ 
+-        // Remove trailing newline and carriage return
+-        if (len > 0 && buffer[len - 1] == '\n') {
+-            buffer[--len] = '\0';
+-        }
++        // Remove trailing carriage return
+         if (len > 0 && buffer[len - 1] == '\r') {
+             buffer[--len] = '\0';
+         }
+ 
+-        // Check for empty lines
+-        if (len == 0 && !feof(stdin) && !truncated) {
+-            continue;
+-        }
++        // Empty lines are not logged, but still confirmed
++        if (len > 0 || truncated) {
++            int trusted_prio = sanitize(buffer, trusted_msg, MAX_LINE_SIZE);
+ 
+-        int trusted_prio = sanitize(buffer, trusted_msg, MAX_LINE_SIZE);
++            if (truncated) {
++                strcat(trusted_msg, "...");
++            }
+ 
+-        if (truncated) {
+-            strcat(trusted_msg, "...");
++            write_log(trusted_prio, trusted_msg, vm);
+         }
+ 
+-        write_log(trusted_prio, trusted_msg, vm);
+-
+         // confrimation to the sender
+         printf("OK\n");
+         fflush(stdout);

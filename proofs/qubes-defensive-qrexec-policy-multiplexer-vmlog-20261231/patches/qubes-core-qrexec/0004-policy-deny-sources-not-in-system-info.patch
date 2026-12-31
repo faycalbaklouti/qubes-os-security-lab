@@ -1,0 +1,30 @@
+From a8a5caabb974e91f28c586b42aa263eb36f94d7f Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 05:50:42 +0000
+Subject: [PATCH] policy: deny sources not in system info
+
+When policy denies a request from a source that is not in the domain
+list, for example a stubdomain such as sys-net-dm, looking up its GuiVM
+for the notification raised KeyError. The policy daemon then closed the
+connection without an answer instead of sending result=deny.
+
+Treat such a source as having no GuiVM, like NotifyAllowedResolution
+does.
+---
+ qrexec/tools/qrexec_policy_exec.py | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/qrexec/tools/qrexec_policy_exec.py b/qrexec/tools/qrexec_policy_exec.py
+index f19a4f4..e066400 100644
+--- a/qrexec/tools/qrexec_policy_exec.py
++++ b/qrexec/tools/qrexec_policy_exec.py
+@@ -396,7 +396,8 @@ async def handle_request(
+         log.info("%s denied: %s", log_prefix, err)
+ 
+         if err.notify and not just_evaluate:
+-            guivm = system_info["domains"][source]["guivm"]
++            # a stubdomain (like sys-net-dm) is not in the domains list
++            guivm = system_info["domains"].get(source, {}).get("guivm")
+             if guivm:
+                 await notify(
+                     guivm,

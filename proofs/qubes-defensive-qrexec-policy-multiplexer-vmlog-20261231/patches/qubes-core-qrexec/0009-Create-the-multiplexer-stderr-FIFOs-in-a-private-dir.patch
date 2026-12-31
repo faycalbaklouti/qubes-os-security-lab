@@ -1,0 +1,49 @@
+From 5cd5f13f3ba7537e07c72e058d4615cf6f74b9bb Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 05:54:38 +0000
+Subject: [PATCH] Create the multiplexer stderr FIFOs in a private directory
+
+qubes-rpc-multiplexer made its two stderr FIFOs in XDG_RUNTIME_DIR or
+/tmp under names that only depend on its process ID. If another user
+already had a file with such a name in /tmp, mkfifo failed and the
+service call was aborted.
+
+Make a directory with mktemp -d for the FIFOs and remove it together
+with them when the service has closed its stderr.
+---
+ lib/qubes-rpc-multiplexer | 15 ++++++++-------
+ 1 file changed, 8 insertions(+), 7 deletions(-)
+
+diff --git a/lib/qubes-rpc-multiplexer b/lib/qubes-rpc-multiplexer
+index 0c34d74..b499608 100755
+--- a/lib/qubes-rpc-multiplexer
++++ b/lib/qubes-rpc-multiplexer
+@@ -5,20 +5,21 @@ set -f
+ if [ -z "${QREXEC_SERVICE_PATH+x}" ]; then
+     QREXEC_SERVICE_PATH=/usr/local/etc/qubes-rpc:/etc/qubes-rpc
+ fi
+-tmpdir=${XDG_RUNTIME_DIR-/tmp}
++# a private directory, so nobody else can pre-create the FIFOs
++tmpdir=$(mktemp -d -- "${XDG_RUNTIME_DIR-/tmp}/qrexec-rpc.XXXXXX") || exit 1
+ 
+ # write stderr to both calling party and local log; be very careful about
+ # closing file descriptors here - if either stdout or stderr will not be closed
+ # when service process does the same - service call will hang (waiting for EOF
+ # on stdout/stderr)
+-stderr_pipe=$tmpdir/qrexec-rpc-stderr.$$
+-mkfifo -- "$stderr_pipe"
++stderr_pipe=$tmpdir/stderr
+ # tee can't write to file descriptor, nor /proc/self/fd/2 (EXIO on open)
+-return_stderr_pipe=$tmpdir/qrexec-rpc-stderr-return.$$
+-mkfifo -- "$return_stderr_pipe"
+-{ cat <"$return_stderr_pipe" >&2 2>/dev/null; rm -f -- "$return_stderr_pipe"; } </dev/null >/dev/null &
++return_stderr_pipe=$tmpdir/stderr-return
++mkfifo -- "$stderr_pipe" "$return_stderr_pipe" || { rm -rf -- "$tmpdir"; exit 1; }
++# cat ends after tee does, so the directory is not needed any more
++{ cat <"$return_stderr_pipe" >&2 2>/dev/null; rm -rf -- "$tmpdir"; } </dev/null >/dev/null &
+ { tee -- "$return_stderr_pipe" <"$stderr_pipe" |
+-       logger -t "$1-$2"; rm -f -- "$stderr_pipe"; } </dev/null >/dev/null 2>&1 &
++       logger -t "$1-$2"; } </dev/null >/dev/null 2>&1 &
+ exec 2>"$stderr_pipe"
+ 
+ if ! [ $# = 2 -o $# = 4 ] ; then

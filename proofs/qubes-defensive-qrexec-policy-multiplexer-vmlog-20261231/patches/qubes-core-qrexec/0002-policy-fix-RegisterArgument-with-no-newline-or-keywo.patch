@@ -1,0 +1,54 @@
+From 6d52db022c07331c4344bf3e7d2bccfce7b59415 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 05:47:56 +0000
+Subject: [PATCH] policy: fix RegisterArgument with no newline or keyword
+
+If the registered-arguments policy file does not end with a newline, the
+new rule gets glued to its last line and the whole policy fails to load.
+Add the missing newline before appending.
+
+policy.RegisterArgument also failed with KeyError when the requested
+target is a keyword such as @dispvm, because it read only
+QREXEC_REQUESTED_TARGET. Fall back to QREXEC_REQUESTED_TARGET_KEYWORD,
+so a keyword that is no valid source is refused with a log message.
+---
+ qubes-rpc-dom0/policy.RegisterArgument | 15 ++++++++++++---
+ 1 file changed, 12 insertions(+), 3 deletions(-)
+
+diff --git a/qubes-rpc-dom0/policy.RegisterArgument b/qubes-rpc-dom0/policy.RegisterArgument
+index c1af9dd..2967469 100755
+--- a/qubes-rpc-dom0/policy.RegisterArgument
++++ b/qubes-rpc-dom0/policy.RegisterArgument
+@@ -96,7 +96,11 @@ def main():
+         format='%(asctime)s %(message)s')
+ 
+     backend = os.environ['QREXEC_REMOTE_DOMAIN']
+-    frontend = os.environ['QREXEC_REQUESTED_TARGET']
++    if 'QREXEC_REQUESTED_TARGET' in os.environ:
++        frontend = os.environ['QREXEC_REQUESTED_TARGET']
++    else:
++        # qrexec passes a keyword like @dispvm without the @
++        frontend = '@' + os.environ['QREXEC_REQUESTED_TARGET_KEYWORD']
+     rpcname = os.environ['QREXEC_SERVICE_ARGUMENT']
+ 
+     logging.debug('%s %s → %s request, reading argument',
+@@ -145,12 +149,17 @@ def main():
+         except PolicySyntaxError as err:
+             die('%s: %s → %s %s argument failed: %s',
+                 rpcname, frontend, backend, argument, err)
+-        with open(str(POLICY_FILE), 'a') as file:
++        with open(str(POLICY_FILE), 'a+b') as file:
++            # a hand-edited file may lack the trailing newline
++            if file.seek(0, os.SEEK_END):
++                file.seek(-1, os.SEEK_END)
++                if file.read(1) != b'\n':
++                    file.write(b'\n')
+             logging.warning('%s: %s → %s %s argument allowed',
+                 rpcname, frontend, backend, argument)
+             logging.debug('%s: %s → %s %s adding rule %r',
+                 rpcname, frontend, backend, rule)
+-            file.write(rule)
++            file.write(rule.encode())
+ 
+ 
+ if __name__ == '__main__':

@@ -1,0 +1,136 @@
+From 3b360e59fd0283fec8b15b06ca05fc1a35b92a89 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 05:55:42 +0000
+Subject: [PATCH] tests: cover multiplexer FIFOs and SocketService symlink
+
+Check that qubes-rpc-multiplexer keeps its stderr FIFOs in a private
+directory and removes it, and that SocketService starts on a path that
+is a dangling symlink.
+---
+ qrexec/tests/multiplexer.py   | 71 +++++++++++++++++++++++++++++++++++
+ qrexec/tests/server.py        | 14 +++++++
+ rpm_spec/qubes-qrexec.spec.in |  1 +
+ 3 files changed, 86 insertions(+)
+ create mode 100644 qrexec/tests/multiplexer.py
+
+diff --git a/qrexec/tests/multiplexer.py b/qrexec/tests/multiplexer.py
+new file mode 100644
+index 0000000..e6141d1
+--- /dev/null
++++ b/qrexec/tests/multiplexer.py
+@@ -0,0 +1,71 @@
++# The Qubes OS Project, http://www.qubes-os.org
++#
++# Copyright (C) 2026 faycalbaklouti
++#
++# This library is free software; you can redistribute it and/or
++# modify it under the terms of the GNU Lesser General Public
++# License as published by the Free Software Foundation; either
++# version 2.1 of the License, or (at your option) any later version.
++#
++# This library is distributed in the hope that it will be useful,
++# but WITHOUT ANY WARRANTY; without even the implied warranty of
++# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
++# Lesser General Public License for more details.
++#
++# You should have received a copy of the GNU Lesser General Public
++# License along with this library; if not, see <https://www.gnu.org/licenses/>.
++
++import os
++import pathlib
++import shutil
++import subprocess
++import tempfile
++import unittest
++
++MULTIPLEXER = (
++    pathlib.Path(__file__).resolve().parents[2]
++    / "lib"
++    / "qubes-rpc-multiplexer"
++)
++
++
++@unittest.skipUnless(shutil.which("logger"), "logger is not installed")
++class TC_00_Multiplexer(unittest.TestCase):
++    def setUp(self):
++        self.tempdir = tempfile.TemporaryDirectory()
++        self.addCleanup(self.tempdir.cleanup)
++        self.runtime_dir = pathlib.Path(self.tempdir.name) / "runtime"
++        self.runtime_dir.mkdir()
++        rpc_dir = pathlib.Path(self.tempdir.name) / "rpc"
++        rpc_dir.mkdir()
++        service = rpc_dir / "test.Service"
++        service.write_text(
++            "#!/bin/sh\n"
++            "echo out\n"
++            "echo err >&2\n"
++            'cd "$XDG_RUNTIME_DIR" && stat -c "%F %a" -- *\n'
++        )
++        service.chmod(0o755)
++        self.env = {
++            "HOME": self.tempdir.name,
++            "PATH": os.environ["PATH"],
++            "QREXEC_SERVICE_PATH": str(rpc_dir),
++            "XDG_RUNTIME_DIR": str(self.runtime_dir),
++        }
++
++    def test_000_fifos_in_private_directory(self):
++        # communicate() returns when the background helpers closed stderr,
++        # that is after they removed the FIFOs
++        with subprocess.Popen(
++            [str(MULTIPLEXER), "test.Service", "src"],
++            env=self.env,
++            stdin=subprocess.DEVNULL,
++            stdout=subprocess.PIPE,
++            stderr=subprocess.PIPE,
++            text=True,
++        ) as proc:
++            stdout, stderr = proc.communicate(timeout=60)
++        self.assertEqual(proc.returncode, 0)
++        self.assertEqual(stdout, "out\ndirectory 700\n")
++        self.assertEqual(stderr, "err\n")
++        self.assertEqual(list(self.runtime_dir.iterdir()), [])
+diff --git a/qrexec/tests/server.py b/qrexec/tests/server.py
+index ae4250a..4cb5b85 100644
+--- a/qrexec/tests/server.py
++++ b/qrexec/tests/server.py
+@@ -22,6 +22,7 @@ import shutil
+ import os
+ import asyncio
+ import socket
++import stat
+ import unittest
+ from unittest import mock
+ 
+@@ -93,6 +94,19 @@ async def test_server(server):
+         }
+ 
+ 
++@pytest.mark.asyncio
++async def test_server_replaces_dangling_symlink(temp_dir):
++    socket_path = os.path.join(temp_dir, "Service")
++    os.symlink(os.path.join(temp_dir, "missing"), socket_path)
++
++    server = await MockService(socket_path).start()
++    try:
++        assert stat.S_ISSOCK(os.lstat(socket_path).st_mode)
++    finally:
++        server.close()
++        await server.wait_closed()
++
++
+ @pytest.mark.asyncio
+ async def test_call_socket_service_local(temp_dir, server):
+     for i in range(2):
+diff --git a/rpm_spec/qubes-qrexec.spec.in b/rpm_spec/qubes-qrexec.spec.in
+index f9a4be7..b00396d 100644
+--- a/rpm_spec/qubes-qrexec.spec.in
++++ b/rpm_spec/qubes-qrexec.spec.in
+@@ -195,6 +195,7 @@ rm -f %{name}-%{version}
+ %{python3_sitelib}/qrexec/tests/__init__.py
+ %{python3_sitelib}/qrexec/tests/__pycache__/*
+ %{python3_sitelib}/qrexec/tests/gtkhelpers.py
++%{python3_sitelib}/qrexec/tests/multiplexer.py
+ %{python3_sitelib}/qrexec/tests/rpcconfirmation.py
+ %{python3_sitelib}/qrexec/tests/server.py
+ 

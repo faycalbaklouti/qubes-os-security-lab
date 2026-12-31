@@ -1,0 +1,66 @@
+From 168b6438f94600958a816acec8e5ee220c0de2eb Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 05:52:59 +0000
+Subject: [PATCH] Fix qvm-run --user root --gui waiting for the session
+
+qubes.WaitForSession runs as the user of the call. For root it looked
+for a systemd user bus at /run/user/0, which does not exist, so the call
+failed with a bus error instead of waiting for the GUI session.
+
+When the service runs as root in a qube with GUI, wait for the session
+of the default user, with systemctl run through runuser as the firewall
+notifications do. Also keep the failed-units listing from ending the
+script early under set -e.
+---
+ qubes-rpc-base/qubes.WaitForSession | 23 ++++++++++++++++++++---
+ 1 file changed, 20 insertions(+), 3 deletions(-)
+
+diff --git a/qubes-rpc-base/qubes.WaitForSession b/qubes-rpc-base/qubes.WaitForSession
+index 013d28f..0230a56 100755
+--- a/qubes-rpc-base/qubes.WaitForSession
++++ b/qubes-rpc-base/qubes.WaitForSession
+@@ -1,8 +1,18 @@
+ #!/bin/sh
+ set -eu
+ 
++# systemctl --user, in the session of $as_user if set
++user_systemctl(){
++    if test -n "$as_user"; then
++        runuser -u "$as_user" -- systemctl --user "$@"
++    else
++        systemctl --user "$@"
++    fi
++}
++
+ # Wait for our session to complete.
+ wait_self_session(){
++    as_user=""
+     if ! test "$in_dom0" = "true" &&
+         test "$(qubesdb-read --default=True /qubes-gui-enabled)" = "True"
+     then
+@@ -10,15 +20,22 @@ wait_self_session(){
+         while ! test -e "/var/run/qubes/qrexec-server.$user.sock"; do
+             sleep 0.1
+         done
++        if test "$(id -u)" = 0; then
++            # Started with qvm-run --user root --gui: root has no session,
++            # so wait for the one of the GUI user.
++            as_user="$user"
++            XDG_RUNTIME_DIR="/run/user/$(id -u "$user")"
++            DBUS_SESSION_BUS_ADDRESS="unix:path=${XDG_RUNTIME_DIR}/bus"
++        fi
+     fi
+ 
+     true "${XDG_RUNTIME_DIR:="/run/user/$(id -u)"}"
+     true "${DBUS_SESSION_BUS_ADDRESS:="unix:path=${XDG_RUNTIME_DIR}/bus"}"
+-    export DBUS_SESSION_BUS_ADDRESS
++    export XDG_RUNTIME_DIR DBUS_SESSION_BUS_ADDRESS
+     rc=0
+-    systemctl --user --wait is-system-running >&2 || rc=$?
++    user_systemctl --wait is-system-running >&2 || rc=$?
+     if test "$rc" -gt 0; then
+-        LC_ALL=C TERM=dumb systemctl --user --failed --legend=no >&2
++        LC_ALL=C TERM=dumb user_systemctl --failed --legend=no >&2 || true
+     fi
+     exit "$rc"
+ }

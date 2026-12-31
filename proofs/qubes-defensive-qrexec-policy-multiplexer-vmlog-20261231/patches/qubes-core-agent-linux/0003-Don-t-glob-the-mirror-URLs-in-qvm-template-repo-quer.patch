@@ -1,0 +1,29 @@
+From 52fb3892d0ac2a79f312ece1314b5502066e99e6 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 05:57:13 +0000
+Subject: [PATCH] Don't glob the mirror URLs in qvm-template-repo-query
+
+The download command collected the dnf5 mirror URLs from the unquoted
+output of a command substitution. The shell applied pathname expansion
+to each URL, so a URL with ? or * could be replaced by the names of
+matching files in the current directory.
+
+Read the shuffled URLs into the array with mapfile, one per line.
+---
+ qubes-rpc/qvm-template-repo-query | 3 +--
+ 1 file changed, 1 insertion(+), 2 deletions(-)
+
+diff --git a/qubes-rpc/qvm-template-repo-query b/qubes-rpc/qvm-template-repo-query
+index 4b2bd02..d95a51e 100644
+--- a/qubes-rpc/qvm-template-repo-query
++++ b/qubes-rpc/qvm-template-repo-query
+@@ -91,8 +91,7 @@ elif [ "$1" = "download" ]; then
+     if $DNF5 && $DNF download --help | grep -q allmirrors; then
+         # The smartest case. DNF5 on Fedora 41 with --allmirrors patch
+         space_separated_urls="$($DNF download "${OPTS[@]}" --url --allmirrors "$SPEC")"
+-        readarray -d ' ' -t urls <<<"$space_separated_urls"
+-        urls=( $(shuf -e "${urls[@]}") )
++        mapfile -t urls <<<"$(tr -s ' \n' '\n' <<<"$space_separated_urls" | shuf)"
+     elif $DNF5; then
+         # The middle case. DNF5 on Fedora 41 before --allmirror patch
+         # TODO: Phase out after DNF5 --allmirrors patch is released
