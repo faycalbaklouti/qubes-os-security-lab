@@ -1,0 +1,56 @@
+From 6ba5a150aaea64dd845cb4822b59a2668e401faa Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 11:02:27 +0000
+Subject: [PATCH] Reject socket paths that do not fit in add-fd
+
+strncpy() copied up to sizeof(sun_path) bytes, so a path of 108 bytes or
+more got cut off or had no terminating NUL. Fail with an error when the
+path doesn't fit, and start from a zeroed address.
+
+While at it, compare the sendmsg() result as ssize_t and report a failed
+write to stdout, so the file builds with -Wall -Wextra -Werror.
+---
+ helpers/add-fd.c | 12 +++++++-----
+ 1 file changed, 7 insertions(+), 5 deletions(-)
+
+diff --git a/helpers/add-fd.c b/helpers/add-fd.c
+index 80220bb..5010ba1 100644
+--- a/helpers/add-fd.c
++++ b/helpers/add-fd.c
+@@ -20,12 +20,12 @@ void usage(char *arg0) {
+ 
+ int main(int argc, char **argv) {
+     int socket_fd, fd;
+-    struct sockaddr_un addr;
++    struct sockaddr_un addr = { .sun_family = AF_UNIX };
+     struct msghdr msg = { 0 };
+     struct iovec iov;
+     struct cmsghdr *cmsg;
+     char control[CMSG_SPACE(sizeof(int))];
+-    size_t datalen;
++    ssize_t datalen;
+ 
+     if (argc < 4) {
+         usage(argv[0]);
+@@ -36,8 +36,9 @@ int main(int argc, char **argv) {
+     if (socket_fd == -1)
+         err(1, "socket");
+ 
+-    addr.sun_family = AF_UNIX;
+-    strncpy(addr.sun_path, argv[1], sizeof(addr.sun_path));
++    if (strlen(argv[1]) >= sizeof(addr.sun_path))
++        errx(1, "socket path too long: %s", argv[1]);
++    strcpy(addr.sun_path, argv[1]);
+ 
+     if (connect(socket_fd, (struct sockaddr*)&addr, sizeof(addr)) == -1)
+         err(1, "connect");
+@@ -82,7 +83,8 @@ int main(int argc, char **argv) {
+             else if (len == -1)
+                 err(1, "read from socket");
+             buf[len] = 0;
+-            write(1, buf, len);
++            if (write(1, buf, len) < 0)
++                warn("write");
+             if (strstr(buf, argv[4]))
+                 break;
+         }

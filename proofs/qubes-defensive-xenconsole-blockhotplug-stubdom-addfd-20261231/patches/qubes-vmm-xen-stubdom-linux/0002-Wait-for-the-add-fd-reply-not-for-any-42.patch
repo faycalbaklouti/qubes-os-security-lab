@@ -1,0 +1,87 @@
+From 8bbac84765a446e51ad07872ffe95ff9f24b0918 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 11:02:27 +0000
+Subject: [PATCH] Wait for the add-fd reply, not for any "42"
+
+add-fd stopped at the first read() chunk that contained the string
+"42". The QMP greeting can contain it (a version or package number), so
+add-fd could exit before QEMU answered. When "42" arrived in two
+reads, it never matched and add-fd waited until QEMU closed the socket.
+
+Keep the data until a full line is there and search each line for the
+string. Make init pass the id member of the reply, which the QMP
+greeting doesn't have.
+---
+ helpers/add-fd.c | 31 +++++++++++++++++++++++--------
+ rootfs/init      |  2 +-
+ 2 files changed, 24 insertions(+), 9 deletions(-)
+
+diff --git a/helpers/add-fd.c b/helpers/add-fd.c
+index 5010ba1..67923ff 100644
+--- a/helpers/add-fd.c
++++ b/helpers/add-fd.c
+@@ -13,8 +13,8 @@ void usage(char *arg0) {
+     fprintf(stderr, "Open <file-to-add> and sends it to <socket> using SCM_RIGHTS.\n");
+     fprintf(stderr, "Use /dev/fd/N or /proc/self/fd/N as <file-to-add> to send already open FD.\n");
+     fprintf(stderr, "If <read-until> is provided, data is read from the socket,\n"
+-                    "until <read-until> or EOF is received; otherwise it's\n"
+-                    "closed immediately after sending the message.\n");
++                    "until a line containing <read-until> or EOF is received;\n"
++                    "otherwise it's closed immediately after sending the message.\n");
+ }
+ 
+ 
+@@ -74,19 +74,34 @@ int main(int argc, char **argv) {
+ 
+     if (argc >= 5) {
+         char buf[4097];
+-        int len;
++        size_t used = 0;
++        ssize_t len;
+ 
+         for (;;) {
+-            len = read(socket_fd, buf, sizeof(buf)-1);
++            char *line = buf, *eol;
++
++            len = read(socket_fd, buf + used, sizeof(buf) - 1 - used);
+             if (!len)
+                 break;
+             else if (len == -1)
+                 err(1, "read from socket");
+-            buf[len] = 0;
+-            if (write(1, buf, len) < 0)
++            if (write(1, buf + used, len) < 0)
+                 warn("write");
+-            if (strstr(buf, argv[4]))
+-                break;
++            used += len;
++            buf[used] = 0;
++
++            /* <read-until> may arrive in pieces, so look for it only in
++             * complete lines */
++            while ((eol = strchr(line, '\n')) != NULL) {
++                *eol = 0;
++                if (strstr(line, argv[4]))
++                    return 0;
++                line = eol + 1;
++            }
++            used -= line - buf;
++            memmove(buf, line, used + 1);
++            if (used == sizeof(buf) - 1)
++                errx(1, "line from socket too long");
+         }
+     }
+ 
+diff --git a/rootfs/init b/rootfs/init
+index 8a14250..729cd2b 100755
+--- a/rootfs/init
++++ b/rootfs/init
+@@ -200,7 +200,7 @@ while [ ! -e /tmp/qemu.qmp ]; do sleep 0.1; done
+ if [ -e /proc/self/fd/4 ]; then
+     qmp_hello=$'{"execute":"qmp_capabilities","id":1}\r\n'
+     qmp_addfd=$'{"execute":"add-fd", "arguments": { "fdset-id": 1 }, "id":42 }\r\n'
+-    add-fd /tmp/qemu.qmp /dev/fd/4 "$qmp_hello$qmp_addfd" "42"
++    add-fd /tmp/qemu.qmp /dev/fd/4 "$qmp_hello$qmp_addfd" '"id": 42}'
+     exec 4>&-
+ fi
+ 
