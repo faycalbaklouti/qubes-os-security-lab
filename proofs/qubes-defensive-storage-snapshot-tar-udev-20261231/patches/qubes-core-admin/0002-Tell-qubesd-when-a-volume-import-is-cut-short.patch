@@ -1,0 +1,81 @@
+From c9dd6fd35d3da99deb3cb3fa0f8c3f269abee913 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 00:59:54 +0000
+Subject: [PATCH 2/6] Tell qubesd when a volume import is cut short
+
+When the caller disappears after ImportBegin, for example because its
+qube was killed, the script exits without telling qubesd. The new
+volume stays in the importing state and blocks later imports.
+
+Report a failed import from the EXIT trap while one is pending. The
+trap reuses the call that the script sends at the end, so a normal
+import still sends it once.
+---
+ qubes-rpc/admin.vm.volume.Import | 31 +++++++++++++++++++++++--------
+ 1 file changed, 23 insertions(+), 8 deletions(-)
+
+diff --git a/qubes-rpc/admin.vm.volume.Import b/qubes-rpc/admin.vm.volume.Import
+index 0b82799e..eca07940 100755
+--- a/qubes-rpc/admin.vm.volume.Import
++++ b/qubes-rpc/admin.vm.volume.Import
+@@ -32,12 +32,30 @@
+ 
+ set -euo pipefail
+ 
++volume=$1
++
+ # make dd output consistent
+ export LC_ALL=C
+ 
+ # use temporary file, because env variables deal poorly with \0 inside
+ tmpfile=$(mktemp)
+-trap 'rm -f -- "$tmpfile"' EXIT
++import_pending=
++# send status notification to qubesd, and pass its response to the caller
++import_end() {
++    echo -ne "$1" | qubesd-query -c /var/run/qubesd.internal.sock \
++        "$QREXEC_REMOTE_DOMAIN" \
++        "internal.vm.volume.ImportEnd" \
++        "$QREXEC_REQUESTED_TARGET" \
++        "$volume"
++}
++# make qubesd drop the new volume when the import is cut short
++cleanup() {
++    rm -f -- "$tmpfile"
++    if [ -n "$import_pending" ]; then
++        import_end 'fail\nimport interrupted' >/dev/null || :
++    fi
++}
++trap cleanup EXIT
+ 
+ case "${0##*/}" in
+ admin.vm.volume.ImportWithSize) flags=(--single-line --max-bytes=21);;
+@@ -49,7 +67,7 @@ qubesd-query --null "${flags[@]}" -c /var/run/qubesd.internal.sock \
+     "$QREXEC_REMOTE_DOMAIN" \
+     "internal.vm.volume.ImportBegin" \
+     "$QREXEC_REQUESTED_TARGET" \
+-    "$1" >"$tmpfile"
++    "$volume" >"$tmpfile"
+ 
+ {
+     # Read response from qubesd
+@@ -66,6 +84,7 @@ qubesd-query --null "${flags[@]}" -c /var/run/qubesd.internal.sock \
+     read -r -d '' path
+ } < "$tmpfile"
+ 
++import_pending=1
+ error=""
+ 
+ # now process stdin into this path
+@@ -96,9 +115,5 @@ else
+     status="fail\n$error"
+ fi
+ 
+-# send status notification to qubesd, and pass its response to the caller
+-echo -ne "$status" | qubesd-query -c /var/run/qubesd.internal.sock \
+-    "$QREXEC_REMOTE_DOMAIN" \
+-    "internal.vm.volume.ImportEnd" \
+-    "$QREXEC_REQUESTED_TARGET" \
+-    "$1"
++import_pending=
++import_end "$status"

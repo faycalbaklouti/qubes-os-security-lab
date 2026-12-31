@@ -1,0 +1,71 @@
+From 63255df07d6692dd1040a39e9c00250287641a89 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 01:34:04 +0000
+Subject: [PATCH] Keep the slave cache of a block device out of /run/qubes
+
+udev-block-add-change wrote the slave cache of a device mapper device to
+/run/qubes, which the qubes group can write. A member could plant a
+symlink there and root would overwrite its target. udev-block-remove
+expanded the cache path unquoted and opened whatever was there. A
+planted FIFO hung it, and a symlink made it read any file. A line with a
+slash could make udevadm trigger unrelated devices.
+
+Write the cache to /run/qubes-block-slaves, which only root can write,
+through a temporary file. Accept only plain device names for the cache
+path and for each line. Read the cache only if it is a regular file and
+not a symlink.
+---
+ udev/udev-block-add-change | 11 ++++++++++-
+ udev/udev-block-remove     | 17 ++++++++++++-----
+ 2 files changed, 22 insertions(+), 6 deletions(-)
+
+diff --git a/udev/udev-block-add-change b/udev/udev-block-add-change
+index 5cb89ef..792b2a9 100755
+--- a/udev/udev-block-add-change
++++ b/udev/udev-block-add-change
+@@ -98,8 +98,17 @@ for dev in /sys$DEVPATH/slaves/*; do
+ done
+ 
+ # cache slave devices for remove event
++# The cache lives outside /run/qubes, which is writable by group qubes.
+ if [ -n "$DM_NAME" ]; then
+-    ls -1 /sys$DEVPATH/slaves/ > /run/qubes/block-slave-cache-$NAME
++    case $NAME in
++        ''|*[!A-Za-z0-9_.-]*) ;;
++        *)
++            install -d -m 0755 -o root -g root /run/qubes-block-slaves
++            cache_tmp=$(mktemp /run/qubes-block-slaves/.cache.XXXXXX) &&
++                ls -1 /sys$DEVPATH/slaves/ > "$cache_tmp" &&
++                mv -f "$cache_tmp" "/run/qubes-block-slaves/block-slave-cache-$NAME"
++            ;;
++    esac
+ fi
+ 
+ # then take care of this device:
+diff --git a/udev/udev-block-remove b/udev/udev-block-remove
+index 8fbfffb..5bab9a0 100755
+--- a/udev/udev-block-remove
++++ b/udev/udev-block-remove
+@@ -8,10 +8,17 @@ qubesdb-rm "$QDB_KEY/"
+ # This is meant to trigger watches
+ qubesdb-write /qubes-block-devices ''
+ 
+-if [ -r /run/qubes/block-slave-cache-$NAME ]; then
++slave_cache=/run/qubes-block-slaves/block-slave-cache-$NAME
++case $NAME in
++    ''|*[!A-Za-z0-9_.-]*) slave_cache= ;;
++esac
++if [ -n "$slave_cache" ] && [ -f "$slave_cache" ] && [ ! -L "$slave_cache" ]; then
+     # update info about underlying devices of device-mapper (if any);
+-    for dev in $(cat /run/qubes/block-slave-cache-$NAME); do
+-        udevadm trigger /sys/class/block/$dev
+-    done
+-    rm -f /run/qubes/block-slave-cache-$NAME
++    while IFS= read -r dev; do
++        case $dev in
++            ''|.*|*[!A-Za-z0-9_.-]*) continue;;
++        esac
++        udevadm trigger "/sys/class/block/$dev"
++    done < "$slave_cache"
++    rm -f "$slave_cache"
+ fi

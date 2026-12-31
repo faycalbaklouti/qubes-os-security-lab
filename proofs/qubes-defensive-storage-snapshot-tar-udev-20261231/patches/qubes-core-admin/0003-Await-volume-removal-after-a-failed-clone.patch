@@ -1,0 +1,48 @@
+From e0ed07f5c1f5c1888a644fff2c70db8c42355fa6 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 00:59:54 +0000
+Subject: [PATCH 3/6] Await volume removal after a failed clone
+
+VmCreationManager removes the volumes of a failed clone, but remove()
+is a coroutine and nothing awaited it. The cloned data stayed on disk
+and the following rmdir() of the qube directory failed with ENOTEMPTY,
+which replaced the original error.
+
+Make it an asynchronous context manager and await the removal.
+---
+ qubes/storage/__init__.py | 10 ++++++----
+ 1 file changed, 6 insertions(+), 4 deletions(-)
+
+diff --git a/qubes/storage/__init__.py b/qubes/storage/__init__.py
+index 912d05f6..a82816f7 100644
+--- a/qubes/storage/__init__.py
++++ b/qubes/storage/__init__.py
+@@ -750,7 +750,7 @@ class Storage:
+         """Clone volumes from the specified vm"""
+ 
+         self.vm.volumes = {}
+-        with VmCreationManager(self.vm):
++        async with VmCreationManager(self.vm):
+             await qubes.utils.void_coros_maybe(
+                 self.clone_volume(src_vm, vol_name)
+                 for vol_name in self.vm.volume_config.keys()
+@@ -1200,14 +1200,16 @@ class VmCreationManager:
+     def __init__(self, vm):
+         self.vm = vm
+ 
+-    def __enter__(self):
++    async def __aenter__(self):
+         pass
+ 
+-    def __exit__(self, type, value, tb):  # pylint: disable=redefined-builtin
++    async def __aexit__(
++        self, type, value, tb  # pylint: disable=redefined-builtin
++    ):
+         if type is not None and value is not None and tb is not None:
+             for volume in self.vm.volumes.values():
+                 try:
+-                    volume.remove()
++                    await qubes.utils.coro_maybe(volume.remove())
+                 except Exception:  # pylint: disable=broad-except
+                     pass
+             os.rmdir(self.vm.dir_path)

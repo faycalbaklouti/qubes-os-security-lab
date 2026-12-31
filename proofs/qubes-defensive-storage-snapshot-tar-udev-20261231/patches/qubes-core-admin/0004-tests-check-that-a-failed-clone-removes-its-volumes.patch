@@ -1,0 +1,50 @@
+From bc6e71377377d3cda640c28a8c88526ea0db9e46 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 00:59:54 +0000
+Subject: [PATCH 4/6] tests: check that a failed clone removes its volumes
+
+---
+ qubes/tests/storage.py | 25 +++++++++++++++++++++++++
+ 1 file changed, 25 insertions(+)
+
+diff --git a/qubes/tests/storage.py b/qubes/tests/storage.py
+index 4804e791..5dea9490 100644
+--- a/qubes/tests/storage.py
++++ b/qubes/tests/storage.py
+@@ -16,7 +16,9 @@
+ # You should have received a copy of the GNU Lesser General Public
+ # License along with this library; if not, see <https://www.gnu.org/licenses/>.
+ #
++import os
+ import shutil
++import tempfile
+ import unittest.mock
+ import qubes.log
+ import qubes.storage
+@@ -244,3 +246,26 @@ class TC_10_Storage(QubesTestCase):
+         storage = self.get_storage(qubes.storage.Storage.AVAILABLE_FRONTENDS)
+         with self.assertRaises(IndexError):
+             storage.unused_frontend()
++
++    def test_010_clone_failure_removes_volumes(self):
++        class AsyncVolume:
++            removed = False
++
++            async def remove(self):
++                self.removed = True
++
++        volume = AsyncVolume()
++        storage = self.get_storage([])
++        storage.vm.volume_config = {"root": {}}
++        storage.vm.dir_path = tempfile.mkdtemp()
++        self.addCleanup(shutil.rmtree, storage.vm.dir_path, True)
++
++        async def clone_volume(_src_vm, name):
++            storage.vm.volumes[name] = volume
++            raise RuntimeError("clone failed")
++
++        storage.clone_volume = clone_volume
++        with self.assertRaisesRegex(RuntimeError, "clone failed"):
++            self.loop.run_until_complete(storage.clone(unittest.mock.Mock()))
++        self.assertTrue(volume.removed)
++        self.assertFalse(os.path.exists(storage.vm.dir_path))

@@ -1,0 +1,51 @@
+From a0a12083474fe770b9b0a38cef257f0ac798287b Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 01:34:04 +0000
+Subject: [PATCH] Use a private directory for the udevadm wrapper
+
+resize-rootfs wrote its udevadm wrapper to a fixed path in /run/qubes
+and put that directory first in PATH. The qubes group can write to
+/run/qubes, and the directory has no sticky bit. A member could plant a
+partprobe there, or a symlink at the wrapper path, and root would run or
+overwrite it during a resize.
+
+Create the wrapper with mktemp directly under /run, which only root can
+write. Put that directory first in PATH. Remove it from an EXIT trap, so
+an error or a signal does not leave it behind.
+---
+ qubes-rpc/resize-rootfs | 12 ++++++++----
+ 1 file changed, 8 insertions(+), 4 deletions(-)
+
+diff --git a/qubes-rpc/resize-rootfs b/qubes-rpc/resize-rootfs
+index a5ef698..0092f90 100755
+--- a/qubes-rpc/resize-rootfs
++++ b/qubes-rpc/resize-rootfs
+@@ -39,6 +39,11 @@ case "$(stat -Lc %t:%T "$ROOTDEV")" in
+ 
+             # Resize partition table itself and xda3 partition
+             echo ',+' | sfdisk --no-reread --no-tell-kernel -q -N 3 "$DEV"
++            # Use a private directory directly under /run, which only root
++            # can write. /run/qubes is writable by group qubes and has no
++            # sticky bit, so a member could replace a directory there.
++            wrapper_dir=$(mktemp -d /run/qubes-resize-rootfs.XXXXXX)
++            trap 'rm -rf "$wrapper_dir"' EXIT
+             # and reload partition table; prefer partprobe over blockdev
+             # --rereadpt, as it works on mounted partitions
+             # On debian, partprobe is patched to do a udevadm settle which can
+@@ -48,13 +53,12 @@ case "$(stat -Lc %t:%T "$ROOTDEV")" in
+             # command path resolution to run a script that proxies to the
+             # udevadm adding a --timeout parameter if using the settle command.
+             # shellcheck disable=SC1117,SC2016
+-            echo "$(command -v udevadm)" '"$@" $([ "$1" = "settle" ] && echo --timeout=0)' > /run/qubes/udevadm
+-            chmod +x /run/qubes/udevadm
+-            PATH="/run/qubes:$PATH" partprobe "$DEV"
++            echo "$(command -v udevadm)" '"$@" $([ "$1" = "settle" ] && echo --timeout=0)' > "$wrapper_dir/udevadm"
++            chmod +x "$wrapper_dir/udevadm"
++            PATH="$wrapper_dir:$PATH" partprobe "$DEV"
+             while ! verify_partitions_synced "$DEV"; do
+                 sleep 1
+             done
+-            rm -f /run/qubes/udevadm
+             # Use block device directly to avoid potential dangling symlinks
+             ROOTDEV="$DEV"3
+         fi

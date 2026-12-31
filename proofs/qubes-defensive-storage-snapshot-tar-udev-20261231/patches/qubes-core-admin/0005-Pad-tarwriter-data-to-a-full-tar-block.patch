@@ -1,0 +1,26 @@
+From 6bf7a0313989af77edaa5dd5a161080d6ee7a944 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 00:59:54 +0000
+Subject: [PATCH 5/6] Pad tarwriter data to a full tar block
+
+GNU tar warned about a lone zero block for a file whose size is not a
+multiple of 512 bytes. tarwriter wrote the end-of-archive blocks right
+after the data, so tar read them at a shifted offset.
+
+Pad the data to a whole block first.
+---
+ qubes/tarwriter.py | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/qubes/tarwriter.py b/qubes/tarwriter.py
+index c681280f..29dd9ce2 100644
+--- a/qubes/tarwriter.py
++++ b/qubes/tarwriter.py
+@@ -197,6 +197,7 @@ def main(args=None):
+                 compress = None
+             output.write(tar_info.tobuf(tarfile.PAX_FORMAT))
+             copy_sparse_data(input_file, output, sparse_map)
++            output.write(b"\0" * (-tar_info.size % tarfile.BLOCKSIZE))
+             finalize(output)
+     if compress is not None:
+         compress.stdin.close()

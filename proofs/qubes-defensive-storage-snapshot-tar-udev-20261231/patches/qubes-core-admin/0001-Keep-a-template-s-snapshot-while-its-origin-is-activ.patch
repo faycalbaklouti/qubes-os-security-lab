@@ -1,0 +1,36 @@
+From fd133cfb0a81d24f4f7afc95b540c7c23dcb9e89 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 00:59:54 +0000
+Subject: [PATCH 1/6] Keep a template's snapshot while its origin is active
+
+Stopping an AppVM on a file pool removes the AppVM snapshot and then
+the devices it depended on. One of them is the snapshot of the running
+template. Its open count drops to zero once the AppVM snapshot is gone,
+so the template lost its copy-on-write snapshot while its origin device
+was still active.
+
+Skip a snapshot dependency while the origin device of its base image
+exists. The snapshot goes away together with that origin.
+---
+ linux/system-config/destroy-snapshot | 8 ++++++++
+ 1 file changed, 8 insertions(+)
+
+diff --git a/linux/system-config/destroy-snapshot b/linux/system-config/destroy-snapshot
+index 1dfd87ac..f6a2c2d5 100755
+--- a/linux/system-config/destroy-snapshot
++++ b/linux/system-config/destroy-snapshot
+@@ -66,6 +66,14 @@ for dev in $deps; do
+         losetup -d "$dev" 2> /dev/null || true
+         ;;
+       /dev/dm-*)
++        # keep a snapshot that its origin, still present, depends on
++        name=$(dmsetup info -c --noheadings -o name -- "$dev" 2>/dev/null) || continue
++        case $name in
++          (snapshot-*)
++            name=${name#snapshot-}
++            if [[ -e "/dev/mapper/origin-${name%%-*}" ]]; then continue; fi
++            ;;
++        esac
+         dmsetup remove --retry -- "$dev" 2> /dev/null || true
+         ;;
+     esac

@@ -1,0 +1,54 @@
+From ec024de357d9ee8f111c6a6d2e5fedf4fea94a97 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 01:00:01 +0000
+Subject: [PATCH 2/2] tests: check an archive with a spaced owner name
+
+---
+ qubesadmin/tests/backup/restore.py | 19 ++++++++++++++++++-
+ 1 file changed, 18 insertions(+), 1 deletion(-)
+
+diff --git a/qubesadmin/tests/backup/restore.py b/qubesadmin/tests/backup/restore.py
+index 22f7072..6e53d7c 100644
+--- a/qubesadmin/tests/backup/restore.py
++++ b/qubesadmin/tests/backup/restore.py
+@@ -36,11 +36,12 @@ class StopRestore(Exception):
+     pass
+ 
+ 
+-def tar_archive(name, data):
++def tar_archive(name, data, uname=''):
+     output = io.BytesIO()
+     with tarfile.open(fileobj=output, mode='w') as archive:
+         info = tarfile.TarInfo(name)
+         info.size = len(data)
++        info.uname = uname
+         archive.addfile(info, io.BytesIO(data))
+     return output.getvalue()
+ 
+@@ -50,6 +51,12 @@ def import_and_fail(stream):
+     raise qubesadmin.exc.QubesException('import failed')
+ 
+ 
++def save_file_size(path, stream, *, file_size):
++    stream.read()
++    with open(path, 'w', encoding='ascii') as output:
++        output.write(str(file_size))
++
++
+ class TC_00_BackupRestore(qubesadmin.tests.QubesTestCase):
+     def setUp(self):
+         super().setUp()
+@@ -168,3 +175,13 @@ class TC_00_BackupRestore(qubesadmin.tests.QubesTestCase):
+             [('dom0-home/user.000', tar_archive('user/file', b'data'))],
+             {'dom0-home/user': import_and_fail})
+         self.assertEqual(exitcode, 1)
++
++    def test_032_extract_owner_name_with_space(self):
++        size_path = os.path.join(self.restore.tmpdir, 'size')
++        exitcode = self.run_extract_worker(
++            [('vm1/private.img.000',
++              tar_archive('vm1/private.img', b'data', 'domain users'))],
++            {'vm1/private.img': functools.partial(save_file_size, size_path)})
++        self.assertEqual(exitcode, 0)
++        with open(size_path, encoding='ascii') as size_file:
++            self.assertEqual(size_file.read(), '4')
