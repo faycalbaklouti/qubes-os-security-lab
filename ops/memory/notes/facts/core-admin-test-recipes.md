@@ -55,17 +55,19 @@ For a fix followed by a regression-test commit, check the worktree before each o
 2. **Clean fix commit.** Run imports, lint and the existing suite. Include required import stubs and updates to existing assertions in the fix. In a Whonix add-on review (2026-12-27), stubs arrived a commit late, hiding import and lint failures.
 3. **Full PR head.** Run the suite with the new regression test. In core-admin#1069 (2026-12-27), copying that test into the fix checkout repeated the head run and left the intermediate commit untested.
 
+Capture pytest’s own exit status before filtering output. For a passing run, require status 0 and evidence the intended tests ran. Reject collection errors and empty runs. In the 2026-12-31 `qubes-app-u2f` review, `grep '^FAILED'` found nothing after an import error, so both base and patched checks appeared to pass. Check that `VERIFY_PYTHON` can import `fido2` and `pytest_asyncio` before running this suite.
+
 For the unpatched pytest run, require exit status 1 **and** evidence that the named test failed at the intended assertion. Keep import errors visible. On 2026-12-30, running `verify.sh` without the writer’s `EXTRA_PYTHONPATH` exposed a missing `ansible_runner` import in `qubes-desktop-linux-manager`. Pytest exited 4 before collecting any tests, but the harness counted any nonzero status as the expected failure.
 
 For packaging changes, check which binary the test actually runs. In `qubes-linux-pvgrub2` (2026-12-29), host `grub2-emu` tested unchanged configuration, never ran the patched Xen code and passed identically on both trees. The reviewer recommended keeping that demonstration in the proof bundle, not shipping it as a regression test. After dropping a test commit, get final review on the reduced tree.
 
 Read each suite’s result even when `verify.sh` ends with `ALL CHECKS AS EXPECTED`. On 2026-12-31, `qubes-builderv2` failed `tests/test_pipeline.py::test_fetch_runs_independently_per_component` on both base and head. The passing `qubes-builderv2-github` tests were a separate suite. Report the shared failure and compare tracebacks before attributing it to network access or treating it as unchanged.
 
-If the base already has type errors, compare the full diagnostics from the same command on the base, fix commit and final tree. Equal counts can hide a new error replacing an old one. In a 2026-12-27 qrexec review, the `mypy qrexec` diff showed only line numbers shifting after a deletion. Report “no new diagnostics”, not a clean pass.
+Check file coverage first. On 2026-12-31, `qubes-desktop-linux-manager` passed Black, but mypy checked only `qubes_config`, untouched by the patch. In `qubes-core-admin-client`, both trees had mypy errors and files Black would reformat.
 
-Check which files each tool covered before summarizing results across repositories. On 2026-12-31, `qubes-desktop-linux-manager` passed Black, but its configured mypy run covered only `qubes_config`, which the patch didn’t touch. In `qubes-core-admin-client`, both trees had mypy errors and files Black would reformat. When only totals match, report that and compare the diagnostics and `black --diff` output before claiming the patch added no issues.
+Compare full diagnostics and `black --diff` from identical commands on the base, fix commit and final tree. Equal totals can hide a new error replacing an old one. In the 2026-12-27 `mypy qrexec` diff, only line numbers shifted after a deletion. Report “no new diagnostics”, not a clean pass.
 
-Read the overall review verdict before reporting approval. On 2026-12-30 the reviewer approved the production changes (`production_code_verdict: SHIP`) but blocked the series (`verdict: CHANGES_NEEDED`). The test commits had fixture bugs that style checks missed.
+For series approval, see the 2026-12-30 overall verdict examples in [[notes/facts/public-ops-publishing.md]].
 
 ## GLib error assertions
 
