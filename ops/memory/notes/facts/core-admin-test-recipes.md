@@ -93,9 +93,9 @@ For direct `qubesd` tests, an empty reply alone doesn't prove a denial. On 2026-
 
 ## Resetting inherited audio and GUI defaults
 
-Before making a test qube the default GUI and audio provider, explicitly set its own `guivm` and `audiovm` to `dom0`. Include that setup in the written steps as well as the fixture. Otherwise the provider can inherit itself. The 2026-12-28 review found that `v4.3.54` and the reviewed `main` reject the GUI loop.
+Before making a test qube (`test-gui-audio` in W10-5-01) the default GUI and audio provider, set its own `guivm` and `audiovm` to `dom0` in both the fixture and the written steps. Otherwise it can inherit itself. The 2026-12-28 review reported that qubes-core-admin `v4.3.54` and later, including the reviewed `main`, reject the `default_guivm` change with “Loops in guivm are unsupported”.
 
-Distinguish the caller from the target when describing protected tags. In the reviewed `main`, `fire_event_for_permission()` sends the event to `self.src`, so `on_tag_set_or_remove` checks the caller. It does not prevent `qvm-tags` in dom0 from removing a service tag on another qube. The live-tested `v4.3.51` lacked the `guivm-` and `audiovm-` prefix protections added in `v4.3.54`.
+Distinguish the caller from the target when describing protected tags. In the reviewed `main`, `fire_event_for_permission()` sends the event to `self.src`, so `on_tag_set_or_remove` checks the caller. It blocks non-dom0 callers from changing protected tags but allows `qvm-tags` in dom0 to remove them from another qube. The live-tested `v4.3.51` lacked the `guivm-` and `audiovm-` prefix protections added in `v4.3.54`.
 
 Check derived state, not just the global preference. In the 2026-12-28 test of `qubes-core-dom0` 4.3.51-1, `qubes-prefs --default` restored `default_audiovm` and `default_guivm` to dom0, but an inheriting qube retained the previous service tags and audio domain ID. Check its `audiovm-*` and `guivm-*` tags and QubesDB `/qubes-audio-domain-xid` immediately after reset. For dom0 the expected tags are `audiovm-dom0` and `guivm-dom0`, with audio ID `0`. Include a second qube with explicit overrides and verify its tags stay unchanged.
 
