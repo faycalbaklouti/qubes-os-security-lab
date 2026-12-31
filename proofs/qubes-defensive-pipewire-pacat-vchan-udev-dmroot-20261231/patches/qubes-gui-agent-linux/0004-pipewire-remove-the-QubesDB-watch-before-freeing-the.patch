@@ -1,0 +1,34 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 10:00:00 +0000
+Subject: [PATCH 4/5] pipewire: remove the QubesDB watch before freeing the
+ module
+
+impl_decref() freed struct impl while its qdb_watch_source was still
+registered in the main loop, and never closed the QubesDB connection.
+A later QubesDB event ran qdb_cb() on freed memory, and the
+connection and its descriptor leaked.
+
+Remove the source from the loop before the connection is closed,
+then close it.
+---
+ pipewire/qubes-pw-module.c | 6 ++++++
+ 1 file changed, 6 insertions(+)
+
+diff --git a/pipewire/qubes-pw-module.c b/pipewire/qubes-pw-module.c
+index 24f6ee5..9d40aba 100644
+--- a/pipewire/qubes-pw-module.c
++++ b/pipewire/qubes-pw-module.c
+@@ -764,6 +764,12 @@ static void impl_decref(struct impl *impl)
+     spa_assert_se(old_refcount >= 1);
+     if (old_refcount > 1)
+         return;
++    if (impl->qdb != NULL) {
++        // Must do this first, so that EPOLL_CTL_DEL is called before the
++        // file descriptor is closed.
++        spa_loop_remove_source(impl->main_loop, &impl->qdb_watch_source);
++        qdb_close(impl->qdb);
++    }
+     if (impl->stream[PW_DIRECTION_OUTPUT].stream != NULL)
+         pw_stream_destroy(impl->stream[PW_DIRECTION_OUTPUT].stream);
+     else

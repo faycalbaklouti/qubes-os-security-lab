@@ -1,0 +1,28 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 10:00:00 +0000
+Subject: [PATCH 2/2] Free the XenStore path when closing a pending client
+
+libvchan_close() freed xs_path only for a connected vchan. A client
+that is still waiting for its server (xenvchan is NULL) holds the path
+it watches in xs_path, so closing such a handle leaked it.
+
+Free xs_path whenever it is set.
+---
+ vchan/io.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/vchan/io.c b/vchan/io.c
+index c05f93d..9beaa86 100644
+--- a/vchan/io.c
++++ b/vchan/io.c
+@@ -421,8 +421,8 @@ void libvchan_close(libvchan_t *ctrl) {
+             xs_rm(xs, 0, ctrl->xs_path);
+             xs_close(xs);
+         }
+-        free(ctrl->xs_path);
+     }
++    free(ctrl->xs_path);
+     /* this releases watches too */
+     if (ctrl->xs)
+         xs_close(ctrl->xs);

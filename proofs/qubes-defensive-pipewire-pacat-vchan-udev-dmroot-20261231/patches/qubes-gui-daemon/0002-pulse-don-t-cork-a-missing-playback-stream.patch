@@ -1,0 +1,40 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 10:00:00 +0000
+Subject: [PATCH 2/4] pulse: don't cork a missing playback stream
+
+pulseaudio_reconnect() drops the playback stream but keeps the vchan
+event that handles commands from the qube. A cork or uncork command
+that arrived in between passed NULL to libpulse, which aborts the
+daemon.
+
+Remember the cork state without a stream, as the existing comment
+says, and let context_state_callback() apply it once the new stream
+exists.
+---
+ pulse/pacat-simple-vchan.c | 5 +++--
+ 1 file changed, 3 insertions(+), 2 deletions(-)
+
+diff --git a/pulse/pacat-simple-vchan.c b/pulse/pacat-simple-vchan.c
+index d94a506..030ca63 100644
+--- a/pulse/pacat-simple-vchan.c
++++ b/pulse/pacat-simple-vchan.c
+@@ -484,7 +484,7 @@ static void vchan_rec_callback(pa_mainloop_api *UNUSED(a),
+                 g_mutex_unlock(&u->prop_mutex);
+                 break;
+             case QUBES_PA_SINK_CORK_CMD:
+-                if (pa_stream_is_corked(u->play_stream)) {
++                if (!u->play_stream || pa_stream_is_corked(u->play_stream)) {
+                     /* store it in case the stream isn't connected yet */
+                     u->play_corked = true;
+                     pacat_log("Stream already corked");
+@@ -506,7 +506,8 @@ static void vchan_rec_callback(pa_mainloop_api *UNUSED(a),
+                  * operation is in progress is not safe
+                  */
+                 u->play_corked = false;
+-                pa_stream_cork(u->play_stream, 0, NULL, u);
++                if (u->play_stream)
++                    pa_stream_cork(u->play_stream, 0, NULL, u);
+                 break;
+             default:
+                 break;

@@ -1,0 +1,49 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 10:00:00 +0000
+Subject: [PATCH 2/5] pipewire: use the audio domain ID from the module
+ arguments
+
+pipewire__module_init() parsed the audio domain ID argument but never
+stored it. impl->domid stayed 0, so a module configured for another
+audio qube connected to dom0. An argument that fails to parse fell
+back to the QubesDB lookup silently.
+
+Store the parsed ID, and fail to load the module when the argument is
+present but invalid. get_domid_from_props() returns -ENOENT for a
+missing argument so that the two cases can be told apart.
+---
+ pipewire/qubes-pw-module.c | 13 +++++++++----
+ 1 file changed, 9 insertions(+), 4 deletions(-)
+
+diff --git a/pipewire/qubes-pw-module.c b/pipewire/qubes-pw-module.c
+index f1d6860..d3ceae1 100644
+--- a/pipewire/qubes-pw-module.c
++++ b/pipewire/qubes-pw-module.c
+@@ -370,7 +370,7 @@ int get_domid_from_props(struct pw_properties *props) {
+     int res;
+     const char *peer_domain_prop = NULL;
+     if ((peer_domain_prop = pw_properties_get(props, QUBES_AUDIOVM_PW_KEY)) == NULL) {
+-        return -EINVAL;
++        return -ENOENT;
+     }
+     if ((res = parse_number(peer_domain_prop, INT_MAX / 2, &domid, "domain ID")) != 0) {
+         pw_log_debug("Cannot parse domid");
+@@ -1801,9 +1801,14 @@ int pipewire__module_init(struct pw_impl_module *module, const char *args)
+ 
+     {
+         int domid_from_props = get_domid_from_props(props);
+-        // If domid is not specified from pipewire module context,
+-        // then start the qubesdb watcher
+-        if (domid_from_props<0) {
++        if (domid_from_props >= 0) {
++            impl->domid = domid_from_props;
++        } else if (domid_from_props != -ENOENT) {
++            res = domid_from_props;
++            goto error;
++        } else {
++            // If domid is not specified from pipewire module context,
++            // then start the qubesdb watcher
+             qdb_handle_t qdb = qdb_open(NULL);
+             if (!qdb) {
+                 res = -errno;

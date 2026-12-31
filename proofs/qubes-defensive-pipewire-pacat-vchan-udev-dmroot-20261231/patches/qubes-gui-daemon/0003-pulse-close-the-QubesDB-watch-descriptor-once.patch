@@ -1,0 +1,38 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 10:00:00 +0000
+Subject: [PATCH 3/4] pulse: close the QubesDB watch descriptor once
+
+control_cleanup() closed the descriptor returned by qdb_watch_fd()
+and then called qdb_close() on the same connection, which closes it
+again. The second close fails with EBADF, or closes an unrelated
+descriptor that reused the number in between.
+
+Leave closing to qdb_close(). Nothing else read the stored copy of
+the descriptor, so drop the assignment too.
+---
+ pulse/pacat-simple-vchan.c | 4 ----
+ 1 file changed, 4 deletions(-)
+
+diff --git a/pulse/pacat-simple-vchan.c b/pulse/pacat-simple-vchan.c
+index 030ca63..8678bbb 100644
+--- a/pulse/pacat-simple-vchan.c
++++ b/pulse/pacat-simple-vchan.c
+@@ -1031,8 +1031,6 @@ static int setup_control(struct userdata *u) {
+         goto fail;
+     }
+ 
+-    u->control_socket_fd = socket_fd;
+-
+     return 0;
+ 
+ fail:
+@@ -1062,8 +1060,6 @@ static void control_cleanup(struct userdata *u) {
+ 
+     if (u->control_socket_event)
+         u->mainloop_api->io_free(u->control_socket_event);
+-    if (u->control_socket_fd > 0)
+-        close(u->control_socket_fd);
+     if (u->qdb_config_path)
+         free(u->qdb_config_path);
+     if (u->qdb_status_path)

@@ -1,0 +1,36 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 10:00:00 +0000
+Subject: [PATCH 2/3] Pass udev properties to refresh_another() as an array
+
+refresh_another() kept the udev properties of a device in one string
+and expanded it unquoted. A value with a TAB in it, such as a
+filesystem label, split into more words, and env ran the first word
+that is not NAME=VALUE as a command. Glob characters in a value were
+expanded too.
+
+Read one property per array element, and only accept lines that look
+like NAME=VALUE.
+---
+ udev/udev-block-add-change | 8 +++++---
+ 1 file changed, 5 insertions(+), 3 deletions(-)
+
+diff --git a/udev/udev-block-add-change b/udev/udev-block-add-change
+index 6e54295..6356c8a 100755
+--- a/udev/udev-block-add-change
++++ b/udev/udev-block-add-change
+@@ -58,9 +58,11 @@ is_used() {
+ refresh_another() {
+     # launch this script for other device
+     local devpath=$1
+-    local launch_env=$(udevadm info -q all -x -p "$devpath" \
+-            | grep ^E: | cut -d ' ' -f 2- | tr ' ' ':')
+-    env -i PATH=$PATH $launch_env $0
++    local -a launch_env
++    mapfile -t launch_env <<< "$(udevadm info -q all -x -p "$devpath" \
++            | grep -E '^E: [A-Za-z_][A-Za-z0-9_]*=' | cut -d ' ' -f 2- \
++            | tr ' ' ':')"
++    env -i PATH=$PATH "${launch_env[@]}" "$0"
+ }
+ 
+ is_attached() {

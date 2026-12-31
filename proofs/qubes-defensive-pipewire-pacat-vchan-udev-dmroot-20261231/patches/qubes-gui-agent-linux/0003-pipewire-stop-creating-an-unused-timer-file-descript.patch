@@ -1,0 +1,29 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 10:00:00 +0000
+Subject: [PATCH 3/5] pipewire: stop creating an unused timer file descriptor
+
+add_timeout_cb() creates one timerfd per stream. It then created a
+third one and dropped its descriptor, so every module load leaked a
+file descriptor of the PipeWire daemon. Remove it.
+---
+ pipewire/qubes-pw-module.c | 6 ------
+ 1 file changed, 6 deletions(-)
+
+diff --git a/pipewire/qubes-pw-module.c b/pipewire/qubes-pw-module.c
+index d3ceae1..24f6ee5 100644
+--- a/pipewire/qubes-pw-module.c
++++ b/pipewire/qubes-pw-module.c
+@@ -587,12 +587,6 @@ static int add_timeout_cb(struct spa_loop *loop,
+             return res;
+         impl->stream[i].timer.data = &impl->stream[i];
+     }
+-    timerfd = spa_system_timerfd_create(impl->data_system, CLOCK_MONOTONIC,
+-                                        SPA_FD_CLOEXEC | SPA_FD_NONBLOCK);
+-    if (timerfd < 0) {
+-        spa_assert_se(timerfd != -EPIPE);
+-        return timerfd;
+-    }
+     return 0;
+ }
+ 

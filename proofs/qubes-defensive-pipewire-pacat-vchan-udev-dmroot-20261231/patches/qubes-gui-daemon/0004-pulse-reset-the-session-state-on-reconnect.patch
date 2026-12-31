@@ -1,0 +1,55 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 10:00:00 +0000
+Subject: [PATCH 4/4] pulse: reset the session state on reconnect
+
+When the qube's audio vchan closes, main() cleans up and jumps back
+to the start with the same struct userdata. control_cleanup() left
+the freed QubesDB handles, paths and event pointer in it, and the
+drain, cork and recording-connect flags kept their old values. After
+a drain that the disconnect interrupted, every later drain request
+was ignored.
+
+Clear the pointers in control_cleanup() and the flags where the
+session starts.
+---
+ pulse/pacat-simple-vchan.c | 9 +++++++++
+ 1 file changed, 9 insertions(+)
+
+diff --git a/pulse/pacat-simple-vchan.c b/pulse/pacat-simple-vchan.c
+index 8678bbb..f45973f 100644
+--- a/pulse/pacat-simple-vchan.c
++++ b/pulse/pacat-simple-vchan.c
+@@ -1060,16 +1060,22 @@ static void control_cleanup(struct userdata *u) {
+ 
+     if (u->control_socket_event)
+         u->mainloop_api->io_free(u->control_socket_event);
++    u->control_socket_event = NULL;
+     if (u->qdb_config_path)
+         free(u->qdb_config_path);
++    u->qdb_config_path = NULL;
+     if (u->qdb_status_path)
+         free(u->qdb_status_path);
++    u->qdb_status_path = NULL;
+     if (u->qdb_request_path)
+         free(u->qdb_request_path);
++    u->qdb_request_path = NULL;
+     if (u->watch_qdb)
+         qdb_close(u->watch_qdb);
++    u->watch_qdb = NULL;
+     if (u->qdb)
+         qdb_close(u->qdb);
++    u->qdb = NULL;
+ }
+ 
+ static void connect_pa_daemon(struct userdata *u) {
+@@ -1246,6 +1252,9 @@ int main(int argc, char *argv[])
+ 
+ main:
+     u.ret = 1;
++    u.draining = false;
++    u.pending_play_cork = false;
++    u.rec_stream_connect_in_progress = false;
+ 
+     g_mutex_init(&u.prop_mutex);
+ 
