@@ -73,6 +73,10 @@ Compare full diagnostics and `black --diff` from identical commands on the base,
 
 For series approval, see the 2026-12-30 overall verdict examples in [[notes/facts/public-ops-publishing.md]].
 
+## Shell test doubles and exit status
+
+Run the test with the caller’s shell options and preserve the real command’s arguments and exit status in the stub. In the 2026-12-31 `tb-updater` review, a `safe-rm` stub added `-f`, so a second cleanup of the same file passed in the test but stopped the caller under `set -e`. Check that the caller reaches its expected return, not just that cleanup removed the file.
+
 ## GLib error assertions
 
 For a boolean GLib call with a `GError **` output, start with `GError *error = NULL` and assert both the expected return value and the error state: no error on success, a populated error on failure. The 2026-12-30 `qubes-libdnf` harness passed despite a non-Debian fixture without `VERSION_ID` returning `FALSE` with no error. It checked only the return value.
