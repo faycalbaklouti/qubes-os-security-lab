@@ -1,0 +1,66 @@
+From 84a84ed726fafe8d54fe74f9c62bdb75b1be86a2 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 11:32:59 +0000
+Subject: [PATCH] Hide PIN protocols when ctap.ClientPin is denied
+
+If the policy denies ctap.ClientPin, the proxy removes the supported
+PIN protocols from the GetInfo answer, so that the browser does not ask
+for a PIN that can never be checked. The change only reached the parsed
+object: the answer sent to the browser was still the original bytes
+from the key, so the browser kept prompting.
+
+Forget the original bytes whenever the wrapped response is replaced,
+and leave an error answer from the key alone instead of failing on it.
+---
+ qubesctap/client/qctap_proxy.py |  5 ++++-
+ qubesctap/protocol.py           | 11 +++++++++++
+ 2 files changed, 15 insertions(+), 1 deletion(-)
+
+diff --git a/qubesctap/client/qctap_proxy.py b/qubesctap/client/qctap_proxy.py
+index a2bfd0f..e9e5ed5 100644
+--- a/qubesctap/client/qctap_proxy.py
++++ b/qubesctap/client/qctap_proxy.py
+@@ -31,6 +31,7 @@ import platform
+ from types import FrameType
+ from typing import Optional, Callable
+ 
++from fido2.ctap import CtapError
+ from fido2.ctap1 import APDU, ApduError, RegistrationData, SignatureData
+ from fido2.ctap2 import AssertionResponse, AttestationResponse
+ from fido2.ctap2.pin import ClientPin
+@@ -137,10 +138,12 @@ class CTAPHIDQrexecDevice(hidemu.CTAPHIDDevice):
+         aware of it and won't prompt for a PIN during authentication,
+         which would otherwise result in a timeout.
+         """
++        if isinstance(wrapped_resp.data, CtapError):
++            return
+         # copy values of immutable Info object
+         resp_dict = {key: wrapped_resp.data[key] for key in wrapped_resp.data}
+         # do a job
+-        del resp_dict[0x06]
++        resp_dict.pop(0x06, None)
+         # construct new immutable Info object
+         _data = ctap2.Info.from_dict(resp_dict)
+         # replace data in wrapper
+diff --git a/qubesctap/protocol.py b/qubesctap/protocol.py
+index 487d4b7..a6c914a 100644
+--- a/qubesctap/protocol.py
++++ b/qubesctap/protocol.py
+@@ -372,6 +372,17 @@ class CborResponseWrapper(ResponseWrapper):
+         super().__init__(data)
+         self._raw_ok = raw_ok  # original CBOR bytes (without the status byte)
+ 
++    @property
++    def data(self):
++        """The wrapped object."""
++        return self._data
++
++    @data.setter
++    def data(self, value):
++        self._data = value
++        # the original bytes describe the previous object
++        self._raw_ok = None
++
+     def to_bytes(self) -> bytes:
+         """
+         Converts wrapped CTAP2 response to bytes and adds response code

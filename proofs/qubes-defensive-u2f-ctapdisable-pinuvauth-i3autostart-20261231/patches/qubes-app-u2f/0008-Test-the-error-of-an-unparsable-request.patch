@@ -1,0 +1,60 @@
+From d6c3b5eaf301fef9696f5d302cf1acedcd4a2ab4 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 11:34:02 +0000
+Subject: [PATCH] Test the error of an unparsable request
+
+---
+ qubesctap/tests/test_mux.py      |  8 ++++++++
+ qubesctap/tests/test_protocol.py | 19 +++++++++++++++++--
+ 2 files changed, 25 insertions(+), 2 deletions(-)
+
+diff --git a/qubesctap/tests/test_mux.py b/qubesctap/tests/test_mux.py
+index 3de74f5..4cccf56 100644
+--- a/qubesctap/tests/test_mux.py
++++ b/qubesctap/tests/test_mux.py
+@@ -113,3 +113,11 @@ async def test_mux_refuses_invalid_request(list_devices):
+         assert not response.is_ok
+     # no device was contacted
+     assert not token.called
++
++
++@pytest.mark.asyncio
++async def test_mux_answers_unparsable_request_with_ctap_error():
++    with mocked_stdio():
++        response = await mux(RequestWrapper.from_bytes(b"\x99"))
++
++    assert bytes(response) == b"\x01"
+diff --git a/qubesctap/tests/test_protocol.py b/qubesctap/tests/test_protocol.py
+index 82daf06..443bcd8 100644
+--- a/qubesctap/tests/test_protocol.py
++++ b/qubesctap/tests/test_protocol.py
+@@ -22,8 +22,9 @@ import pytest
+ from fido2.ctap import CtapError
+ from fido2.ctap1 import ApduError, APDU
+ 
+-from qubesctap.protocol import ApduResponseWrapper, CborResponseWrapper, \
+-    InvalidCommandError, InvalidRequest, RequestWrapper
++from qubesctap.protocol import ApduRequestWrapper, ApduResponseWrapper, \
++    CborRequestWrapper, CborResponseWrapper, InvalidCommandError, \
++    InvalidRequest, RequestWrapper
+ from qubesctap.tests.conftest import get_response_bytes, \
+     get_response_class, get_request_bytes, get_request_class, get_qrexec_arg
+ 
+@@ -156,3 +157,17 @@ def test_invalid_request_encodes_one_byte_code():
+     assert InvalidRequest(CtapError(CtapError.ERR.INVALID_COMMAND)) \
+         .return_code == b"\x01"
+     assert InvalidRequest(0x12).return_code == b"\x12"
++
++
++def test_from_bytes_unparsable_cbor_is_ctap_error():
++    request = RequestWrapper.from_bytes(b"\x99")
++
++    assert isinstance(request, CborRequestWrapper)
++    assert request.data.return_code == b"\x01"
++
++
++def test_from_bytes_unparsable_apdu_is_wrong_data():
++    request = RequestWrapper.from_bytes(b"\x00\x01\x00")
++
++    assert isinstance(request, ApduRequestWrapper)
++    assert request.data.return_code == b"\x6a\x80"

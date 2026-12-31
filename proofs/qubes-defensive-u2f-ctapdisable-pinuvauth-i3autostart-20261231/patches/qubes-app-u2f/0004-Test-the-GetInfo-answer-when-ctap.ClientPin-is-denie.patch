@@ -1,0 +1,71 @@
+From 848ceeeff061c00fd1fa65b96bd4cfc504adc3d5 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 11:33:05 +0000
+Subject: [PATCH] Test the GetInfo answer when ctap.ClientPin is denied
+
+Check the bytes handed to the browser, an answer without PIN protocols
+and an error answer.
+---
+ qubesctap/tests/test_qctap_proxy.py | 38 +++++++++++++++++++++++++++++
+ 1 file changed, 38 insertions(+)
+
+diff --git a/qubesctap/tests/test_qctap_proxy.py b/qubesctap/tests/test_qctap_proxy.py
+index 401bcbb..8bb9bab 100644
+--- a/qubesctap/tests/test_qctap_proxy.py
++++ b/qubesctap/tests/test_qctap_proxy.py
+@@ -28,10 +28,12 @@ from unittest.mock import AsyncMock, Mock, patch
+ 
+ import pytest
+ from fido2 import cbor
++from fido2.ctap import CtapError
+ from fido2.ctap1 import APDU, ApduError
+ from fido2.ctap2 import Ctap2
+ 
+ import qubesctap.client.qctap_proxy as entry
++from qubesctap import ctap2
+ from qubesctap.client import uhid, qctap_proxy
+ from qubesctap.protocol import CborResponseWrapper, RequestWrapper
+ from qubesctap.tests.conftest import get_request, \
+@@ -109,6 +111,42 @@ async def test_modify_info_removes_pin_protocols(monkeypatch):
+     assert 0x06 not in wrapped.data
+     assert wrapped.data[0x01] == "x"
+ 
++def test_modify_info_changes_the_bytes_sent_to_the_browser():
++    dev = qctap_proxy.CTAPHIDQrexecDevice("some-vm", name="x")
++    raw = b"\x00" + cbor.encode({0x01: ["FIDO_2_0"], 0x03: bytes(16), 0x06: [1]})
++    wrapped = CborResponseWrapper.from_bytes(raw, expected_type=ctap2.Info)
++    assert bytes(wrapped) == raw
++
++    dev._modify_info(wrapped)
++
++    assert not cbor.decode(bytes(wrapped)[1:]).get(0x06)
++
++
++def test_modify_info_without_pin_protocols(monkeypatch):
++    dev = qctap_proxy.CTAPHIDQrexecDevice("some-vm", name="x")
++
++    class FakeInfo(dict):
++        @staticmethod
++        def from_dict(d):
++            return FakeInfo(d)
++
++    monkeypatch.setattr(qctap_proxy.ctap2, "Info", FakeInfo)
++
++    wrapped = CborResponseWrapper(FakeInfo({0x01: "x"}))
++    dev._modify_info(wrapped)
++
++    assert wrapped.data == {0x01: "x"}
++
++
++def test_modify_info_keeps_error_answer():
++    dev = qctap_proxy.CTAPHIDQrexecDevice("some-vm", name="x")
++    wrapped = CborResponseWrapper(CtapError(CtapError.ERR.OTHER))
++
++    dev._modify_info(wrapped)
++
++    assert bytes(wrapped) == b"\x7f"
++
++
+ @pytest.mark.asyncio
+ async def test_handle_fido2_get_info_modifies_info_when_pin_disabled(monkeypatch):
+     dev = qctap_proxy.CTAPHIDQrexecDevice("some-vm", name="x")

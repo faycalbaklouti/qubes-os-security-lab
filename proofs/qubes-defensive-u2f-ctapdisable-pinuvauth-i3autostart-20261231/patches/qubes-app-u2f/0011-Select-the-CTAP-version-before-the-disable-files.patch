@@ -1,0 +1,95 @@
+From 161a6c738dcb366917509d1bb071601552bcf4a4 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 11:56:09 +0000
+Subject: [PATCH] Select the CTAP version before the disable files
+
+RequestWrapper.from_bytes() answered a disabled CTAP2 with the two-byte
+APDU status 0x6985 inside a CBOR wrapper. The proxy cannot send that
+status as a CTAPHID_CBOR byte, and sys-usb wrote it as a malformed CTAP2
+answer. With only ctap1-disable present, a CTAP1 request was parsed as
+CBOR and answered with a CBOR-wrapped APDU status. An empty request
+raised IndexError.
+
+Choose the protocol from the first byte, then apply the disable files:
+a disabled CTAP1 gives an APDU USE_NOT_SATISFIED, a disabled CTAP2
+gives the one-byte OPERATION_DENIED, and an empty request gets
+INVALID_COMMAND.
+
+A request that arrives over CTAPHID_CBOR must always get a one-byte
+CTAP2 error. raise_error(protocol="fido2") now maps USE_NOT_SATISFIED to
+OPERATION_DENIED and any other APDU status to INVALID_COMMAND.
+---
+ qubesctap/protocol.py | 40 +++++++++++++++++++++++++++++++++++-----
+ 1 file changed, 35 insertions(+), 5 deletions(-)
+
+diff --git a/qubesctap/protocol.py b/qubesctap/protocol.py
+index d1b979b..aa98c34 100644
+--- a/qubesctap/protocol.py
++++ b/qubesctap/protocol.py
+@@ -135,6 +135,28 @@ class RequestWrapper(CommunicatWrapper, ABC):
+     def __init__(self, data):
+         self.data = data
+ 
++    @staticmethod
++    def _refuse_disabled(
++            untrusted_data: bytes, disable_protocols: set
++    ) -> Optional["RequestWrapper"]:
++        """
++        Return the refusal for an empty request or one of a disabled protocol.
++
++        The protocol is chosen by the first byte before the disable files are
++        applied, so the refusal has the form of that protocol.
++        """
++        if not untrusted_data:
++            return CborRequestWrapper(
++                InvalidRequest(CtapError.ERR.INVALID_COMMAND))
++        if untrusted_data[0] == 0:
++            if 1 in disable_protocols:
++                return ApduRequestWrapper(
++                    InvalidRequest(APDU.USE_NOT_SATISFIED))
++        elif 2 in disable_protocols:
++            return CborRequestWrapper(
++                InvalidRequest(CtapError.ERR.OPERATION_DENIED))
++        return None
++
+     @staticmethod
+     def from_bytes(
+             untrusted_data: bytes, expected_type=None, credential_id_hash=None
+@@ -165,17 +187,20 @@ class RequestWrapper(CommunicatWrapper, ABC):
+                         "remove following files: %s",
+                         ", ".join(CTAP2_DISABLE_PATHS))
+ 
+-        req_type, _ = untrusted_data[0], untrusted_data[1:]
+-        if req_type == 0 and 1 not in disable_protocols:
++        refusal = RequestWrapper._refuse_disabled(
++            untrusted_data, disable_protocols)
++        if refusal is not None:
++            return refusal
++
++        req_type = untrusted_data[0]
++        if req_type == 0:
+             req_cls: Type[RequestWrapper] = ApduRequestWrapper
+             parser = ctap1.CommandAPDU.from_bytes
+             log.info("APDU request: use CTAP 1 protocol.")
+-        elif 2 not in disable_protocols:
++        else:
+             req_cls = CborRequestWrapper
+             parser = ctap2.Ctap2Request.from_bytes
+             log.info("Use CTAP 2 protocol.")
+-        else:
+-            return CborRequestWrapper(InvalidRequest(APDU.USE_NOT_SATISFIED))
+ 
+         # pylint: disable=broad-except
+         try:
+@@ -221,6 +246,11 @@ class RequestWrapper(CommunicatWrapper, ABC):
+         if isinstance(self.data, InvalidRequest):
+             code = int.from_bytes(self.data.return_code, "big")
+             if protocol == "fido2":
++                # CTAPHID_CBOR answers carry a one-byte CTAP2 error
++                if code == APDU.USE_NOT_SATISFIED:
++                    code = CtapError.ERR.OPERATION_DENIED
++                elif code > 0xff:
++                    code = CtapError.ERR.INVALID_COMMAND
+                 err: Union[CtapError, ApduError] = CtapError(code)
+             elif protocol == "u2f":
+                 err = ApduError(code)

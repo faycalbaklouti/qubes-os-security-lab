@@ -1,0 +1,39 @@
+From 9f0ea8c18d2bd4fc799b2bc30c87c67f6360d935 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 11:36:02 +0000
+Subject: [PATCH] Test the answer to a refused CTAPHID_CBOR request
+
+---
+ qubesctap/tests/test_hidemu.py | 14 +++++++++++++-
+ 1 file changed, 13 insertions(+), 1 deletion(-)
+
+diff --git a/qubesctap/tests/test_hidemu.py b/qubesctap/tests/test_hidemu.py
+index f4c62a2..3dc2b12 100644
+--- a/qubesctap/tests/test_hidemu.py
++++ b/qubesctap/tests/test_hidemu.py
+@@ -25,6 +25,7 @@ from unittest.mock import AsyncMock, Mock
+ 
+ import pytest
+ from fido2.ctap import CtapError
++from fido2.hid import CTAPHID
+ 
+ from qubesctap.client import hidemu
+ from qubesctap import const
+@@ -198,4 +199,15 @@ async def test_handle_hid_output_finished_channel_schedules_execute(monkeypatch)
+     assert created, "Expected at least one asyncio task to be scheduled"
+ 
+     # And since PING handler should run, it should try to write a response
+-    dev.write_ctaphid_response.assert_awaited()
+\ No newline at end of file
++    dev.write_ctaphid_response.assert_awaited()
++
++
++@pytest.mark.asyncio
++async def test_handle_ctaphid_cbor_answers_refused_request():
++    dev = hidemu.CTAPHIDDevice()
++    dev.write_ctaphid_response = AsyncMock()
++
++    await dev.handle_ctaphid_cbor(0x11223344, b"\x99")
++
++    dev.write_ctaphid_response.assert_awaited_once_with(
++        0x11223344, CTAPHID.CBOR, bytes((CtapError.ERR.INVALID_COMMAND,)))

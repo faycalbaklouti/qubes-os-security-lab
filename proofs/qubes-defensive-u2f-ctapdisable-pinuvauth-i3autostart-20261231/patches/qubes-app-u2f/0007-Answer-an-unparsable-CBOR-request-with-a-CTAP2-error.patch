@@ -1,0 +1,31 @@
+From 04cd35ee784e7ff62981758357e5bc97b274ad62 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 11:33:53 +0000
+Subject: [PATCH] Answer an unparsable CBOR request with a CTAP2 error
+
+A CBOR request that could not be parsed was refused with the APDU
+status word WRONG_DATA (0x6A80). A CTAP2 error is a single byte, so the
+browser got a malformed answer. Refuse such a request with
+INVALID_COMMAND, like a request of an unexpected type. An unparsable
+APDU still gets WRONG_DATA.
+---
+ qubesctap/protocol.py | 6 ++++--
+ 1 file changed, 4 insertions(+), 2 deletions(-)
+
+diff --git a/qubesctap/protocol.py b/qubesctap/protocol.py
+index 9838ac1..d1b979b 100644
+--- a/qubesctap/protocol.py
++++ b/qubesctap/protocol.py
+@@ -187,8 +187,10 @@ class RequestWrapper(CommunicatWrapper, ABC):
+             log.error("Parsing error: %s", str(err))
+             request = None
+         if request is None:
+-            log.warning("return InvalidRequest(WRONG_DATA)")
+-            return CborRequestWrapper(InvalidRequest(APDU.WRONG_DATA))
++            log.warning("refusing an unparsable request")
++            return req_cls(InvalidRequest(
++                APDU.WRONG_DATA if req_type == 0
++                else CtapError.ERR.INVALID_COMMAND))
+ 
+         result = req_cls(request)
+ 

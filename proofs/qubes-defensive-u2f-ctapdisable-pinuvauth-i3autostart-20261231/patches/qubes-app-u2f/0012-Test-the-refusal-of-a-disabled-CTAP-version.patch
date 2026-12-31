@@ -1,0 +1,159 @@
+From e03d64ec5e5db680b9b22dfdb678c4ad585f955a Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 11:57:10 +0000
+Subject: [PATCH] Test the refusal of a disabled CTAP version
+
+Cover ctap2-disable alone and with ctap1-disable through
+handle_ctaphid_cbor() and mux(), a CTAP1 request with only
+ctap1-disable, and empty or 0x00-prefixed payloads over CTAPHID_CBOR.
+Each answer must be one CTAP2 error byte, except a refused CTAP1
+request, which gets the APDU status.
+---
+ qubesctap/tests/conftest.py      | 15 ++++++++++++
+ qubesctap/tests/test_hidemu.py   | 25 +++++++++++++++++++
+ qubesctap/tests/test_mux.py      | 21 ++++++++++++++++
+ qubesctap/tests/test_protocol.py | 42 ++++++++++++++++++++++++++++++++
+ 4 files changed, 103 insertions(+)
+
+diff --git a/qubesctap/tests/conftest.py b/qubesctap/tests/conftest.py
+index 38e6a5a..94c9a96 100644
+--- a/qubesctap/tests/conftest.py
++++ b/qubesctap/tests/conftest.py
+@@ -22,6 +22,7 @@ import contextlib
+ import io
+ import sys
+ 
++import pytest
+ from fido2.ctap import CtapError
+ from fido2.ctap1 import ApduError, RegistrationData, SignatureData
+ from fido2.ctap2 import AttestationResponse, AssertionResponse
+@@ -127,3 +128,17 @@ class FakeQrexecClient:
+ 
+     async def communicate(self, _request: bytes):
+         return self.stdout, self.stderr
++
++
++@pytest.fixture
++def disable(monkeypatch, tmp_path):
++    """Return a function creating the disable file of each given CTAP version."""
++    def create(*protocols):
++        for number in (1, 2):
++            marker = tmp_path / f"ctap{number}-disable"
++            if number in protocols:
++                marker.touch()
++            monkeypatch.setattr(
++                f"qubesctap.protocol.CTAP{number}_DISABLE_PATHS",
++                [str(marker)])
++    return create
+diff --git a/qubesctap/tests/test_hidemu.py b/qubesctap/tests/test_hidemu.py
+index 3dc2b12..d270eb9 100644
+--- a/qubesctap/tests/test_hidemu.py
++++ b/qubesctap/tests/test_hidemu.py
+@@ -211,3 +211,28 @@ async def test_handle_ctaphid_cbor_answers_refused_request():
+ 
+     dev.write_ctaphid_response.assert_awaited_once_with(
+         0x11223344, CTAPHID.CBOR, bytes((CtapError.ERR.INVALID_COMMAND,)))
++
++
++@pytest.mark.asyncio
++@pytest.mark.parametrize("raw", (b"\x00\x01\x00", b""))
++async def test_handle_ctaphid_cbor_answers_non_cbor_request(raw):
++    dev = hidemu.CTAPHIDDevice()
++    dev.write_ctaphid_response = AsyncMock()
++
++    await dev.handle_ctaphid_cbor(0x11223344, raw)
++
++    dev.write_ctaphid_response.assert_awaited_once_with(
++        0x11223344, CTAPHID.CBOR, bytes((CtapError.ERR.INVALID_COMMAND,)))
++
++
++@pytest.mark.asyncio
++@pytest.mark.parametrize("protocols", ((2,), (1, 2)))
++async def test_handle_ctaphid_cbor_answers_disabled_ctap2(disable, protocols):
++    disable(*protocols)
++    dev = hidemu.CTAPHIDDevice()
++    dev.write_ctaphid_response = AsyncMock()
++
++    await dev.handle_ctaphid_cbor(0x11223344, b"\x04")
++
++    dev.write_ctaphid_response.assert_awaited_once_with(
++        0x11223344, CTAPHID.CBOR, bytes((CtapError.ERR.OPERATION_DENIED,)))
+diff --git a/qubesctap/tests/test_mux.py b/qubesctap/tests/test_mux.py
+index 4cccf56..f9c547e 100644
+--- a/qubesctap/tests/test_mux.py
++++ b/qubesctap/tests/test_mux.py
+@@ -121,3 +121,24 @@ async def test_mux_answers_unparsable_request_with_ctap_error():
+         response = await mux(RequestWrapper.from_bytes(b"\x99"))
+ 
+     assert bytes(response) == b"\x01"
++
++
++@pytest.mark.asyncio
++@pytest.mark.parametrize("protocols", ((2,), (1, 2)))
++async def test_mux_answers_disabled_ctap2_with_one_byte(disable, protocols):
++    disable(*protocols)
++
++    with mocked_stdio():
++        response = await mux(RequestWrapper.from_bytes(b"\x04"))
++
++    assert bytes(response) == bytes((CtapError.ERR.OPERATION_DENIED,))
++
++
++@pytest.mark.asyncio
++async def test_mux_answers_disabled_ctap1_with_apdu_status(disable):
++    disable(1)
++
++    with mocked_stdio():
++        response = await mux(RequestWrapper.from_bytes(b"\x00\x01\x00\x00\x00"))
++
++    assert bytes(response) == b"\x69\x85"
+diff --git a/qubesctap/tests/test_protocol.py b/qubesctap/tests/test_protocol.py
+index 443bcd8..ce75782 100644
+--- a/qubesctap/tests/test_protocol.py
++++ b/qubesctap/tests/test_protocol.py
+@@ -171,3 +171,45 @@ def test_from_bytes_unparsable_apdu_is_wrong_data():
+ 
+     assert isinstance(request, ApduRequestWrapper)
+     assert request.data.return_code == b"\x6a\x80"
++
++
++@pytest.mark.parametrize("protocols", ((2,), (1, 2)))
++def test_from_bytes_disabled_ctap2_is_one_byte_error(disable, protocols):
++    disable(*protocols)
++
++    request = RequestWrapper.from_bytes(get_request_bytes("GetInfo"))
++
++    assert isinstance(request, CborRequestWrapper)
++    assert request.data.return_code == b"\x27"
++
++
++def test_from_bytes_disabled_ctap1_refuses_apdu(disable):
++    disable(1)
++
++    request = RequestWrapper.from_bytes(b"\x00\x01\x00\x00\x00")
++
++    assert isinstance(request, ApduRequestWrapper)
++    assert request.data.return_code == b"\x69\x85"
++
++
++def test_from_bytes_disabled_ctap1_keeps_ctap2(disable):
++    disable(1)
++
++    request = RequestWrapper.from_bytes(get_request_bytes("GetInfo"))
++
++    assert not isinstance(request.data, InvalidRequest)
++
++
++def test_from_bytes_empty_request_is_ctap_error():
++    request = RequestWrapper.from_bytes(b"")
++
++    assert isinstance(request, CborRequestWrapper)
++    assert request.data.return_code == b"\x01"
++
++
++@pytest.mark.parametrize("raw", (b"", b"\x00\x01\x00"))
++def test_raise_error_fido2_is_one_byte_ctap_error(raw):
++    with pytest.raises(CtapError) as excinfo:
++        RequestWrapper.from_bytes(raw).raise_error(protocol="fido2")
++
++    assert excinfo.value.code == CtapError.ERR.INVALID_COMMAND

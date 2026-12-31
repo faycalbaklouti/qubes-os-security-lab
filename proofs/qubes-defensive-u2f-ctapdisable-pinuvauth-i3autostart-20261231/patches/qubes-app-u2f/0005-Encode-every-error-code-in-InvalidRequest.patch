@@ -1,0 +1,40 @@
+From 118ca93d24ddf8ecfc775c72a9d8bf2edb26eb60 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 11:33:11 +0000
+Subject: [PATCH] Encode every error code in InvalidRequest
+
+InvalidRequest turned an integer code into bytes through its hex
+digits, which fails for any code with an odd number of digits, such as
+the one byte CTAP2 error CTAP1_ERR_INVALID_COMMAND (0x01). Use
+int_to_bytes() like the rest of the module, and annotate it so that
+mypy still sees bytes.
+---
+ qubesctap/protocol.py | 2 +-
+ qubesctap/util.py     | 2 +-
+ 2 files changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/qubesctap/protocol.py b/qubesctap/protocol.py
+index a6c914a..9838ac1 100644
+--- a/qubesctap/protocol.py
++++ b/qubesctap/protocol.py
+@@ -57,7 +57,7 @@ class InvalidRequest:
+         if isinstance(return_code, CtapError):
+             return_code = return_code.code
+         if isinstance(return_code, int):
+-            return_code = bytes.fromhex(hex(return_code)[2:])
++            return_code = int_to_bytes(return_code)
+         self.return_code: bytes = return_code
+ 
+     def execute(self, _: Any) -> bytes:
+diff --git a/qubesctap/util.py b/qubesctap/util.py
+index 4bcde15..fc9cc88 100644
+--- a/qubesctap/util.py
++++ b/qubesctap/util.py
+@@ -195,6 +195,6 @@ def qrexec_arg(key_handle):
+     return hashlib.sha256(key_handle).hexdigest()[:32]
+ 
+ 
+-def int_to_bytes(num):
++def int_to_bytes(num: int) -> bytes:
+     """Helper method to write integer as bytes"""
+     return num.to_bytes((num.bit_length() + 7) // 8, "big")
