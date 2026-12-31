@@ -1,0 +1,38 @@
+From 8e7054a190838761f4183d901c5184e417b9f947 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 02:13:23 +0000
+Subject: [PATCH 1/4] qui-domains: escape error text before Pango markup
+
+The error dialogs of the domains widget pass the text of a
+QubesException straight to set_markup(). A message with "<", ">" or "&"
+in it, such as a libvirt XML error, fails to parse and the dialog shows
+no text. A tag in the message is interpreted instead of shown.
+
+Escape the exception text with GLib.markup_escape_text(), as the menu
+widget already does for text that a qube controls.
+---
+ qui/tray/domains.py | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/qui/tray/domains.py b/qui/tray/domains.py
+index 868513a..a39f150 100644
+--- a/qui/tray/domains.py
++++ b/qui/tray/domains.py
+@@ -88,7 +88,7 @@ class IconCache:
+ def show_error(title, text):
+     dialog = Gtk.MessageDialog(None, 0, Gtk.MessageType.ERROR, Gtk.ButtonsType.OK)
+     dialog.set_title(title)
+-    dialog.set_markup(text)
++    dialog.set_markup(GLib.markup_escape_text(text))
+     dialog.connect("response", lambda *x: dialog.destroy())
+     GLib.idle_add(dialog.show)
+ 
+@@ -260,7 +260,7 @@ class ShutdownItem(VMActionMenuItem):
+                 "The following error occurred:\n"
+                 "<tt>{1}</tt>\n\n"
+                 "Would you like to kill the qube?"
+-            ).format(self.vm.name, str(ex))
++            ).format(self.vm.name, GLib.markup_escape_text(str(ex)))
+             action = "kill"
+         return title, markup, action
+ 

@@ -1,0 +1,33 @@
+From 1ee49045ff07005498d759f312adee4dab084e0e Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 02:17:34 +0000
+Subject: [PATCH 3/3] xside: check the size of a pasted clipboard image
+
+get_qubes_clipboard_image() only compared width * height * 4 with the
+64 MiB protocol maximum. A 5120x1440 screenshot of two monitors passes
+that, but the GUI agent in the qube accepts at most 4096x4096 and exits
+on a larger image. All windows of the qube close. A width and height
+whose product wraps around also passed the check.
+
+Apply the same limits as handle_clipboard_data_image() does for an image
+from a qube, and compare the size with the limit of the target qube.
+---
+ gui-daemon/xside.c | 5 ++++-
+ 1 file changed, 4 insertions(+), 1 deletion(-)
+
+diff --git a/gui-daemon/xside.c b/gui-daemon/xside.c
+index d2897d3..b439e7e 100644
+--- a/gui-daemon/xside.c
++++ b/gui-daemon/xside.c
+@@ -1149,7 +1149,10 @@ static void get_qubes_clipboard_image(Ghandles *g, char **data, int *len,
+         PROTOCOL_VERSION_MAJOR, PROTOCOL_VERSION_MINOR);
+     metadata.successful = false;
+ 
+-    if (expected == 0 || expected > MAX_CLIPBOARD_IMAGE_BUFFER_SIZE) {
++    if (width == 0 || height == 0 ||
++            width > MAX_CLIPBOARD_IMAGE_WIDTH ||
++            height > MAX_CLIPBOARD_IMAGE_HEIGHT ||
++            expected > g->clipboard_image_buffer_size) {
+         clear_clipboard(&metadata);
+         return;
+     }

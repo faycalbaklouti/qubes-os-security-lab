@@ -1,0 +1,48 @@
+From e4c48e85feb36e033dfff3c071bc3ef40e53fb78 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 02:24:34 +0000
+Subject: [PATCH 4/4] tests: check a failed OCR page leaves the previous one
+ open
+
+---
+ qubespdfconverter/tests/test_client.py | 20 ++++++++++++++++++++
+ 1 file changed, 20 insertions(+)
+
+diff --git a/qubespdfconverter/tests/test_client.py b/qubespdfconverter/tests/test_client.py
+index 070414f..811a211 100644
+--- a/qubespdfconverter/tests/test_client.py
++++ b/qubespdfconverter/tests/test_client.py
+@@ -24,6 +24,7 @@ from qubespdfconverter.client import (
+     ERROR_LOGS,
+     Job,
+     QrexecError,
++    RepresentationError,
+     apply_ocr_default,
+     expand_dir,
+     run,
+@@ -157,6 +158,25 @@ class TC_ClientCancel(unittest.IsolatedAsyncioTestCase):
+         page_doc.close.assert_called_once()
+         self.assertFalse(png.exists())
+ 
++    async def test_005_failed_ocr_page_does_not_close_previous_page(self):
++        with tempfile.TemporaryDirectory() as tmpdir:
++            pdf = Path(tmpdir, "out.pdf")
++            for page in (1, 2):
++                Path(tmpdir, f"{page}.png").write_bytes(b"png")
++            base = BaseFile(Path("/tmp/test.pdf"), 2, pdf, ocr_lang="eng")
++            base.ocr_doc = mock.Mock()
++            base.ocr_tessdata_dir = Path("/tmp/tessdata")
++            first_doc = mock.Mock()
++
++            with mock.patch(
++                "qubespdfconverter.client.ocr.png_to_pdf_page",
++                side_effect=[first_doc, ValueError("bad page")],
++            ):
++                with self.assertRaises(RepresentationError):
++                    await base._save_ocr_reps([1, 2])
++
++        first_doc.close.assert_called_once()
++
+     async def test_006_cli_uses_configured_ocr_default(self):
+         params = {"ocr_lang": None}
+ 

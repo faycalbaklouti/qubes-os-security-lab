@@ -1,0 +1,43 @@
+From df717d825a12c090cd8adae19ac4a54fd4d8d869 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 02:20:00 +0000
+Subject: [PATCH 1/2] appmenus: ignore entries with a name too long for a file
+
+An entry that a template sends can have a name of up to 1000 bytes.
+That is legal in the template, where the file name limit is 255. The
+menu file of a DispVM adds up to 84 more bytes, so write_desktop_file()
+fails with ENAMETOOLONG. qvm-appmenus then stops before it updates any
+entry of that template and of the qubes based on it.
+
+Skip entries whose name leaves no room for the longest prefix, with a
+warning like the one for an ignored key.
+---
+ qubesappmenus/receive.py | 8 ++++++++
+ 1 file changed, 8 insertions(+)
+
+diff --git a/qubesappmenus/receive.py b/qubesappmenus/receive.py
+index 67dfe5d..52769d1 100755
+--- a/qubesappmenus/receive.py
++++ b/qubesappmenus/receive.py
+@@ -57,6 +57,10 @@ required_fields = ["Name"]
+ # limits
+ appmenus_line_size = 1024
+ appmenus_line_count = 100000
++# longest entry name that still fits NAME_MAX (255) in the file name of a
++# DispVM entry:
++# org.qubes-os.dispvm.<escaped name of a 31 character qube>.<name>.desktop
++appmenus_name_size = 163
+ 
+ # regexps for sanitization of retrieved values
+ std_re = re.compile(r"\A[/a-zA-Z0-9.,:&()_ +-]*\Z")
+@@ -172,6 +176,10 @@ def get_appmenus(vm):
+             name = untrusted_m.group(1)
+             assert '/' not in name
+             assert '\0' not in name
++            if len(name) > appmenus_name_size:
++                print("Warning: ignoring entry %s, its name is too long" %
++                    name[:appmenus_name_size], file=sys.stderr)
++                continue
+ 
+             untrusted_key = untrusted_m.group(2)
+             assert '\0' not in untrusted_key

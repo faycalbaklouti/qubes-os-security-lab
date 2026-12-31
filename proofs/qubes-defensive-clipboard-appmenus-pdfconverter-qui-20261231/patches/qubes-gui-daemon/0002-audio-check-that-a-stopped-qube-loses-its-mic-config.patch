@@ -1,0 +1,38 @@
+From 7bd8fdf45f7b5f4a1a4a839a31b8b002898dcc16 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 02:15:23 +0000
+Subject: [PATCH 2/3] audio: check that a stopped qube loses its mic config
+
+---
+ qubesguidaemon/tests/test_mic.py | 14 ++++++++++++++
+ 1 file changed, 14 insertions(+)
+
+diff --git a/qubesguidaemon/tests/test_mic.py b/qubesguidaemon/tests/test_mic.py
+index 893a1eb..c01230c 100644
+--- a/qubesguidaemon/tests/test_mic.py
++++ b/qubesguidaemon/tests/test_mic.py
+@@ -17,6 +17,7 @@
+ 
+ """Tests for the microphone extension"""
+ 
++import asyncio
+ import unittest
+ from unittest import mock
+ 
+@@ -101,3 +102,16 @@ class TestAudioInputRequest(unittest.TestCase):
+         vm = mock.Mock()
+         self.ext.on_domain_init_load(vm, "domain-load")
+         vm.watch_qdb_path.assert_called_once_with("/audio-input-request/")
++
++    def test_011_shutdown_removes_config(self):
++        vm = mock.MagicMock()
++        vm.name = "work"
++        vm.audiovm = self.audiovm
++        vm.fire_event_async = mock.AsyncMock()
++        mic = mock.Mock()
++        vm.devices["mic"].get_attached_devices.return_value = [mic]
++        with mock.patch.object(self.ext, "get_device", return_value=mic):
++            asyncio.run(self.ext.on_domain_shutdown(vm, "domain-shutdown"))
++        self.audiovm.untrusted_qdb.rm.assert_called_once_with(
++            "/audio-input-config/work"
++        )

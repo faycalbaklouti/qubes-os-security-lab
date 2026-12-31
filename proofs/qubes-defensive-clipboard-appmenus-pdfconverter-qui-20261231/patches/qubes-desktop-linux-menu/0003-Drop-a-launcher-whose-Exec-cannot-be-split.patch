@@ -1,0 +1,46 @@
+From af63ea31c284090ac84b6bd9544c9441c6f261f3 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 02:23:10 +0000
+Subject: [PATCH 3/4] Drop a launcher whose Exec cannot be split
+
+load_file() stored the new ApplicationInfo before load_data() had
+split the Exec line. A line with an unclosed quote raised ValueError
+out of the file event handler and left a half filled entry in the list.
+
+Fill the entry first, and remove the file from the list if that fails,
+as for a file that cannot be parsed at all.
+---
+ qubes_menu/desktop_file_manager.py | 18 +++++++++++-------
+ 1 file changed, 11 insertions(+), 7 deletions(-)
+
+diff --git a/qubes_menu/desktop_file_manager.py b/qubes_menu/desktop_file_manager.py
+index 2c605e1..9c55db8 100644
+--- a/qubes_menu/desktop_file_manager.py
++++ b/qubes_menu/desktop_file_manager.py
+@@ -292,15 +292,19 @@ class DesktopFileManager:
+             return
+ 
+         app_info = self.app_entries.get(path, None)
+-        if not app_info:
+-            new_entry = True
++        new_entry = app_info is None
++        if app_info is None:
+             app_info = ApplicationInfo(self.qapp, path)
+-            self.app_entries[path] = app_info
+-        else:
+-            new_entry = False
+-        app_info.load_data(entry)
+-
++        try:
++            app_info.load_data(entry)
++        except ValueError as ex:
++            logger.warning(
++                "Cannot load desktop entry file %s: %s", path, str(ex)
++            )
++            self.remove_file(path)
++            return
+         if new_entry:
++            self.app_entries[path] = app_info
+             for func in self._callbacks:
+                 func(app_info)
+ 

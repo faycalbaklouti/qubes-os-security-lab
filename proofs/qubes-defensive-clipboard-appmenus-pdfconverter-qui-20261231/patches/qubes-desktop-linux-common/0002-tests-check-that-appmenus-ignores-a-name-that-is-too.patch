@@ -1,0 +1,36 @@
+From a7228d59f3af1386f6dfcaa88f95cfc6f4228764 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 02:20:00 +0000
+Subject: [PATCH 2/2] tests: check that appmenus ignores a name that is too
+ long
+
+---
+ qubesappmenus/tests.py | 15 +++++++++++++++
+ 1 file changed, 15 insertions(+)
+
+diff --git a/qubesappmenus/tests.py b/qubesappmenus/tests.py
+index 1083f79..81d78d7 100644
+--- a/qubesappmenus/tests.py
++++ b/qubesappmenus/tests.py
+@@ -645,6 +645,21 @@ class TC_00_Appmenus(unittest.TestCase):
+         }
+         self.assertEqual(expected_appmenus, appmenus)
+ 
++    def test_101_get_appmenus_long_name(self):
++        def _run(service, **kwargs):
++            p = unittest.mock.Mock(returncode=0)
++            p.stdout = io.BytesIO(
++                ('/usr/share/applications/%s.desktop:Name=Long\n'
++                 '/usr/share/applications/%s.desktop:Name=Longest\n'
++                 '/usr/share/applications/xterm.desktop:Name=XTerm\n' %
++                 ('a' * 164, 'b' * 163)
++                 ).encode())
++            return p
++        vm = TestVM('test-vm', klass='TemplateVM', run_service=_run)
++        appmenus = qubesappmenus.receive.get_appmenus(vm)
++        self.assertEqual({'b' * 163: {'Name': 'Longest'},
++                          'xterm': {'Name': 'XTerm'}}, appmenus)
++
+     def test_110_create_template(self):
+         values = {
+             'Name': 'Document Viewer',

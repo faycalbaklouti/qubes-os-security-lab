@@ -1,0 +1,59 @@
+From 7884063dffb0796db75dfc09aa51777403e9b695 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 02:13:23 +0000
+Subject: [PATCH 2/4] qui-domains: check that error text is shown literally
+
+---
+ qui/tests/test_domains.py | 35 +++++++++++++++++++++++++++++++++++
+ 1 file changed, 35 insertions(+)
+
+diff --git a/qui/tests/test_domains.py b/qui/tests/test_domains.py
+index 3b82450..86b018d 100644
+--- a/qui/tests/test_domains.py
++++ b/qui/tests/test_domains.py
+@@ -3,6 +3,7 @@
+ # pylint: disable=protected-access,redefined-outer-name
+ 
+ import pytest
++from gi.repository import Pango
+ 
+ import qui.tray.domains as domains_widget
+ from qubesadmin.tests.mock_app import MockDispatcher, MockQube, MockQubes
+@@ -176,3 +177,37 @@ def test_disconnect_guivm_reset_handler(widget_factory):
+     assert not widget.dispatcher.handlers.get("property-reset:guivm")
+     # Restore the registrations so fixture cleanup can disconnect them normally.
+     widget.register_events()
++
++
++ERROR_TEXT = "can't open <domain type='xen'> & more"
++
++
++def test_error_dialog_shows_text_literally(monkeypatch):
++    markups = []
++    monkeypatch.setattr(domains_widget.GLib, "idle_add", lambda *_args: 0)
++    monkeypatch.setattr(
++        domains_widget.Gtk.MessageDialog,
++        "set_markup",
++        lambda _dialog, markup: markups.append(markup),
++    )
++    domains_widget.show_error("Error", ERROR_TEXT)
++    ok, _attrs, text, _accel = Pango.parse_markup(markups[0], -1, "\0")
++    assert ok
++    assert text == ERROR_TEXT
++
++
++def test_shutdown_error_shows_exception_literally(widget_factory):
++    widget = widget_factory()
++    submenu = widget.menu_items[widget.qapp.domains["untrusted"]].get_submenu()
++    item = next(
++        child
++        for child in submenu.get_children()
++        if isinstance(child, domains_widget.ShutdownItem)
++    )
++    _title, markup, action = item.shutdown_exception_body(
++        domains_widget.exc.QubesException(ERROR_TEXT)
++    )
++    assert action == "kill"
++    ok, _attrs, text, _accel = Pango.parse_markup(markup, -1, "\0")
++    assert ok
++    assert ERROR_TEXT in text

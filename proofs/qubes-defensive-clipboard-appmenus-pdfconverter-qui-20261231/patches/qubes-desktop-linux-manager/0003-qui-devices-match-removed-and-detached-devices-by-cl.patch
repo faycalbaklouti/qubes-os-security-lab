@@ -1,0 +1,73 @@
+From f148c2eb82725c998b37cdb05f3384b17465a3be Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 02:14:21 +0000
+Subject: [PATCH 3/4] qui-devices: match removed and detached devices by class
+
+Two devices of different classes can have the same port, for example a
+usb device and a webcam. The handlers for device-detach and
+device-removed looked only at the backend qube and the port, so they
+dropped the attachment or the entry of whichever device came first.
+
+Take the device class from the event name, as device_list_changed()
+does, and compare it too. vm_shutdown() passes the class of each device
+that it removes.
+---
+ qui/devices/device_widget.py | 15 +++++++++------
+ 1 file changed, 9 insertions(+), 6 deletions(-)
+
+diff --git a/qui/devices/device_widget.py b/qui/devices/device_widget.py
+index efc09f2..e0a558e 100644
+--- a/qui/devices/device_widget.py
++++ b/qui/devices/device_widget.py
+@@ -353,11 +353,13 @@ class DevicesTray(Gtk.Application):
+             if dev is not None:
+                 dev.update_description(device)
+ 
+-    def device_removed(self, vm, _event, port):
++    def device_removed(self, vm, event, port):
++        devclass = event.split(":", 1)[1]
+         for potential_dev_id, potential_dev in self.devices.items():
+             if (
+                 potential_dev.backend_domain.name != vm.name
+                 or potential_dev.port != str(port)
++                or potential_dev.device_class != devclass
+             ):
+                 continue
+             dev, dev_id = potential_dev, potential_dev_id
+@@ -667,7 +669,7 @@ class DevicesTray(Gtk.Application):
+ 
+         self.devices[dev_id].attachments.add(vm_wrapped)
+ 
+-    def device_detached(self, vm, _event, port, **_kwargs):
++    def device_detached(self, vm, event, port, **_kwargs):
+         try:
+             if not vm.is_running():
+                 return
+@@ -676,10 +678,11 @@ class DevicesTray(Gtk.Application):
+             return
+ 
+         port = str(port)
++        devclass = event.split(":", 1)[1]
+         vm_wrapped = backend.VM(vm)
+ 
+         for device in self.devices.values():
+-            if device.port == port:
++            if device.port == port and device.device_class == devclass:
+                 device.attachments.discard(vm_wrapped)
+ 
+     def vm_start(self, vm, _event, **_kwargs):
+@@ -716,11 +719,11 @@ class DevicesTray(Gtk.Application):
+         devs_to_remove = []
+         for dev in self.devices.values():
+             if dev.backend_domain == wrapped_vm:
+-                devs_to_remove.append(dev.port)
++                devs_to_remove.append((dev.device_class, dev.port))
+                 continue
+             dev.attachments.discard(wrapped_vm)
+-        for dev_port in devs_to_remove:
+-            self.device_removed(vm, None, port=dev_port)
++        for devclass, dev_port in devs_to_remove:
++            self.device_removed(vm, f"device-removed:{devclass}", port=dev_port)
+ 
+     def audio_input_blocked(self, vm, _event, **_kwargs):
+         """A qube tried to record audio, but the microphone is not attached

@@ -1,0 +1,58 @@
+From c4b6e39ac532fc3222b67e3f127a035d215dc561 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 02:18:49 +0000
+Subject: [PATCH] vmside: report a clipboard that the owner cannot convert
+
+When the owner of the selection refuses the conversion, or returns an
+empty property, process_xevent_selection() sent nothing. gui-daemon
+kept waiting for the copy. The clipboard of the previous qube stayed in
+dom0, and the user saw no warning. A later paste into another qube
+sent it there.
+
+Send an empty clipboard in both cases, as handle_clipboard_req() does
+when nobody owns the selection. Also free the data of the first
+property read, which leaked.
+---
+ gui-agent/vmside.c | 22 +++++++++++++++-------
+ 1 file changed, 15 insertions(+), 7 deletions(-)
+
+diff --git a/gui-agent/vmside.c b/gui-agent/vmside.c
+index c40c604..8ddfe38 100644
+--- a/gui-agent/vmside.c
++++ b/gui-agent/vmside.c
+@@ -1294,20 +1294,28 @@ static void process_xevent_selection(Ghandles * g, XSelectionEvent * ev)
+ {
+     int format, result;
+     Atom type;
+-    unsigned long len, bytes_left, dummy;
+-    unsigned char *data;
++    unsigned long len, bytes_left = 0, dummy;
++    unsigned char *data = NULL;
+     g->time = ev->time;
+ 
+     if (g->log_level > 0)
+         fprintf(stderr, "selection event, target=%s\n",
+                 XGetAtomName(g->display, ev->target));
+-    if (ev->requestor != g->stub_win || ev->property != g->qprop)
++    if (ev->requestor != g->stub_win ||
++            (ev->property != None && ev->property != g->qprop))
+         return;
+-    XGetWindowProperty(g->display, ev->requestor, g->qprop, 0, 0, 0,
+-            AnyPropertyType, &type, &format, &len,
+-            &bytes_left, &data);
+-    if (bytes_left <= 0)
++    if (ev->property == g->qprop) {
++        XGetWindowProperty(g->display, ev->requestor, g->qprop, 0, 0, 0,
++                AnyPropertyType, &type, &format, &len,
++                &bytes_left, &data);
++        XFree(data);
++    }
++    if (bytes_left <= 0) {
++        /* the owner refused the conversion or has nothing, tell xside */
++        send_clipboard_data(g->vchan, g->stub_win, NULL, 0,
++                g->protocol_version);
+         return;
++    }
+     result =
+         XGetWindowProperty(g->display, ev->requestor, g->qprop, 0,
+                 bytes_left, 0,

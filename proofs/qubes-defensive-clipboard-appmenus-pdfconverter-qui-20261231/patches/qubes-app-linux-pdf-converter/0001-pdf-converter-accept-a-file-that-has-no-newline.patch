@@ -1,0 +1,48 @@
+From bfa4ec012bc75be901c7077b7dfc2af755401579 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 02:24:34 +0000
+Subject: [PATCH 1/4] pdf-converter: accept a file that has no newline
+
+main() read the first line to look for a password, then read the rest
+and exited with an error when the rest was empty. A file without a
+newline byte is all in the first line, so it was refused as empty
+input. A short text file is one example.
+
+Read the rest of the input without that check and refuse the file only
+when the first line and the rest are both empty.
+---
+ qubespdfconverter/server.py | 14 +++-----------
+ 1 file changed, 3 insertions(+), 11 deletions(-)
+
+diff --git a/qubespdfconverter/server.py b/qubespdfconverter/server.py
+index addea4f..c8c0a9b 100644
+--- a/qubespdfconverter/server.py
++++ b/qubespdfconverter/server.py
+@@ -106,14 +106,6 @@ def send(data):
+     print(data, flush=True)
+ 
+ 
+-def recv_b():
+-    """Qrexec wrapper for receiving binary data from the client"""
+-    untrusted_data = sys.stdin.buffer.read()
+-    if not untrusted_data:
+-        raise EOFError
+-    return untrusted_data
+-
+-
+ class LibreOfficeMissingError(ValueError):
+     """Raised if LibreOffice is missing in the relevant template."""
+ 
+@@ -573,9 +565,9 @@ def main():
+         password = b""
+         prefix = first_line
+ 
+-    try:
+-        data = prefix + recv_b()
+-    except EOFError:
++    # A file without a newline is all in the first line
++    data = prefix + sys.stdin.buffer.read()
++    if not data:
+         sys.exit(1)
+ 
+     with TemporaryDirectory(prefix="qvm-sanitize") as tmpdir:

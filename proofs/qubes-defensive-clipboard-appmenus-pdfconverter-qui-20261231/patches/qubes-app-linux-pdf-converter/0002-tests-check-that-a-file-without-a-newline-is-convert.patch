@@ -1,0 +1,61 @@
+From 17234cfd8fe41887cd1ab9b43cb85c8dd4480fa5 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 02:24:34 +0000
+Subject: [PATCH 2/4] tests: check that a file without a newline is converted
+
+---
+ qubespdfconverter/tests/test_password.py | 34 ++++++++++++++++++++++++
+ 1 file changed, 34 insertions(+)
+
+diff --git a/qubespdfconverter/tests/test_password.py b/qubespdfconverter/tests/test_password.py
+index daf74aa..a80bbba 100644
+--- a/qubespdfconverter/tests/test_password.py
++++ b/qubespdfconverter/tests/test_password.py
+@@ -22,6 +22,7 @@ from qubespdfconverter.server import (
+     VideoRenderer,
+     create_renderer,
+     LibreOfficeMissingError,
++    main as server_main,
+     renderer_name_for_path,
+ )
+ 
+@@ -650,6 +651,39 @@ class TC_ServerBackwardCompat(unittest.TestCase):
+         self.assertEqual(data, pdf_bytes)
+ 
+ 
++    def test_file_without_newline_is_converted(self):
++        """A file that has no newline is not mistaken for an empty one."""
++        stdin = mock.Mock(buffer=io.BytesIO(b"%PDF-1.4 no newline"))
++        renderer = mock.Mock()
++        with mock.patch("sys.stdin", stdin), mock.patch(
++            "qubespdfconverter.server.parser.parse_args",
++            return_value=mock.Mock(resolution=300),
++        ), mock.patch(
++            "qubespdfconverter.server.renderer_name_for_path",
++            return_value="pdf",
++        ), mock.patch(
++            "qubespdfconverter.server.create_renderer", return_value=renderer
++        ) as create_mock, mock.patch(
++            "qubespdfconverter.server.BaseFile"
++        ), mock.patch(
++            "qubespdfconverter.server.asyncio.run"
++        ):
++            server_main()
++
++        create_mock.assert_called_once()
++
++    def test_empty_input_exits(self):
++        stdin = mock.Mock(buffer=io.BytesIO(b""))
++        with mock.patch("sys.stdin", stdin), mock.patch(
++            "qubespdfconverter.server.parser.parse_args",
++            return_value=mock.Mock(resolution=300),
++        ):
++            with self.assertRaises(SystemExit) as raised:
++                server_main()
++
++        self.assertEqual(raised.exception.code, 1)
++
++
+ class TC_ClientPassword(unittest.IsolatedAsyncioTestCase):
+     """Tests for client-side password sending."""
+ 
