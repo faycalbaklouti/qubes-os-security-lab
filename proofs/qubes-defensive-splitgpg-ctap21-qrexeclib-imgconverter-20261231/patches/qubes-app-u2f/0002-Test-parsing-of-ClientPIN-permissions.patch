@@ -1,0 +1,41 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 05:57:24 +0000
+Subject: [PATCH] Test parsing of ClientPIN permissions
+
+Check that a ClientPIN request carries the permissions and the
+permissions RP ID in keys 0x09 and 0x0A and encodes back unchanged.
+---
+ qubesctap/tests/test_protocol.py | 11 +++++++++++
+ 1 file changed, 11 insertions(+)
+
+diff --git a/qubesctap/tests/test_protocol.py b/qubesctap/tests/test_protocol.py
+index d287f81..3678c9c 100644
+--- a/qubesctap/tests/test_protocol.py
++++ b/qubesctap/tests/test_protocol.py
+@@ -19,7 +19,9 @@
+ # Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301,
+ # USA.
+ import pytest
++from fido2 import cbor
+ from fido2.ctap1 import ApduError, APDU
++from fido2.ctap2 import Ctap2
+ 
+ from qubesctap.protocol import ApduResponseWrapper, CborResponseWrapper, \
+     InvalidCommandError, InvalidRequest, RequestWrapper
+@@ -103,6 +105,15 @@ def test_cbor_request_wrapper(action):
+     assert isinstance(request.data, get_request_class(action))
+ 
+ 
++def test_cbor_request_client_pin_permissions():
++    expected = bytes([Ctap2.CMD.CLIENT_PIN]) + cbor.encode({
++        1: 2, 2: 0x09, 6: b"\x33" * 16, 9: 0x02, 10: "example.com"})
++    request = RequestWrapper.from_bytes(expected)
++    assert request.data.permissions == 0x02
++    assert request.data.permissions_rpid == "example.com"
++    assert bytes(request) == expected
++
++
+ def test_from_bytes_rejects_unexpected():
+     request = RequestWrapper.from_bytes(
+         get_request_bytes("GetAssertion"),

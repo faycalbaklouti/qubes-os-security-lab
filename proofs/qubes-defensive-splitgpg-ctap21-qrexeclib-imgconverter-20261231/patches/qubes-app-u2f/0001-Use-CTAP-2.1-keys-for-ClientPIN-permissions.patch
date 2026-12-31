@@ -1,0 +1,33 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 05:57:16 +0000
+Subject: [PATCH] Use CTAP 2.1 keys for ClientPIN permissions
+
+ClientPIN numbered its fields by position. That put the permissions and
+the permissions RP ID at keys 0x07 and 0x08, but CTAP 2.1 reserves
+those and defines them as 0x09 and 0x0A. A request with permissions
+lost them when parsed, and the check that compares the re-encoded
+request with the input failed.
+
+Skip the two reserved keys when numbering the fields.
+---
+ qubesctap/ctap2.py | 6 ++++++
+ 1 file changed, 6 insertions(+)
+
+diff --git a/qubesctap/ctap2.py b/qubesctap/ctap2.py
+index a622016..cd0515f 100644
+--- a/qubesctap/ctap2.py
++++ b/qubesctap/ctap2.py
+@@ -439,6 +439,12 @@ class ClientPIN(Ctap2Request):
+     permissions: Optional[int]
+     permissions_rpid: Optional[str]
+ 
++    @classmethod
++    def _get_field_key(cls, field: Field) -> int:
++        # CTAP 2.1 reserves keys 0x07 and 0x08, permissions are 0x09 and 0x0A
++        key = super()._get_field_key(field)
++        return key + 2 if key >= 7 else key
++
+     def execute(self, ctap: Ctap2) -> ClientPINResponse:
+         """
+         Sends the Client PIN protocol request to the authenticator and

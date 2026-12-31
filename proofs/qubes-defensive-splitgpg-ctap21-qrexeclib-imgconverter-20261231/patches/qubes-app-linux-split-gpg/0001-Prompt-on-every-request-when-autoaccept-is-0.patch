@@ -1,0 +1,29 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 05:50:41 +0000
+Subject: [PATCH] Prompt on every request when autoaccept is 0
+
+With QUBES_GPG_AUTOACCEPT=0 every request should ask for confirmation.
+The expiry check used a strict comparison, so a request arriving in the
+same second as the last approval counted as still inside the window and
+skipped the prompt.
+
+Treat the window as expired when stat_time + autoaccept equals the
+current time.
+---
+ qubes.Gpg.service | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/qubes.Gpg.service b/qubes.Gpg.service
+index 7672809..c5941e7 100755
+--- a/qubes.Gpg.service
++++ b/qubes.Gpg.service
+@@ -29,7 +29,7 @@ seconds="$(( $QUBES_GPG_AUTOACCEPT % 60 ))s";
+ stat_file="/var/run/qubes-gpg-split/stat.$QREXEC_REMOTE_DOMAIN"
+ stat_time=$(stat -c %Y "$stat_file" 2>/dev/null || echo 0)
+ now=$(date +%s)
+-if [ $(($stat_time + $QUBES_GPG_AUTOACCEPT)) -lt "$now" ]; then
++if [ $(($stat_time + $QUBES_GPG_AUTOACCEPT)) -le "$now" ]; then
+     echo "$USER" | /etc/qubes-rpc/qubes.WaitForSession >/dev/null 2>/dev/null
+     msg_text="Do you allow VM '$QREXEC_REMOTE_DOMAIN' to access your GPG keys"
+     msg_text="$msg_text\n(now and for the following $(unit $days)$(unit $hours)$(unit $minutes)$(unit $seconds))?"

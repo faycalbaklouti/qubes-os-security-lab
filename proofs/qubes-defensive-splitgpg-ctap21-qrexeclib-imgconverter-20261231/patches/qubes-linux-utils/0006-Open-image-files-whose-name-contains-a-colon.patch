@@ -1,0 +1,29 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 06:06:54 +0000
+Subject: [PATCH] Open image files whose name contains a colon
+
+Image.get_through_dvm() always took the text before the first colon as
+the file type. For 2026-12-31_12:00:00.png it then tried to open
+00:00.png and failed.
+
+Split off a file type only if no file with the full name exists.
+---
+ imgconverter/qubesimgconverter/__init__.py | 4 +++-
+ 1 file changed, 3 insertions(+), 1 deletion(-)
+
+diff --git a/imgconverter/qubesimgconverter/__init__.py b/imgconverter/qubesimgconverter/__init__.py
+index 6624fc6..789aba2 100644
+--- a/imgconverter/qubesimgconverter/__init__.py
++++ b/imgconverter/qubesimgconverter/__init__.py
+@@ -301,7 +301,9 @@ get_from_stream(), get_from_vm(), get_xdg_icon_from_vm(), get_through_dvm()'''
+         '''Master end of image filter: writes untrusted image to stdout and
+ expects header+RGBA on stdin. This method is invoked from qvm-imgconverter-client.'''
+ 
+-        if ':' in filename:
++        # a name that exists as is, for example with a time in it, has no
++        # file type prefix
++        if ':' in filename and not os.path.exists(filename):
+             filetype, filename = filename.split(':', 1)
+             sys.stdout.buffer.write('{0}:-\n'.format(filetype).encode())
+         else:

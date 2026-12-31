@@ -1,0 +1,104 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 06:03:07 +0000
+Subject: [PATCH] tests: cover key descriptions and the subkey keyring
+
+Check that estream_unescape() reads two hex digits, that a long UID
+fits into SETKEYDESC with its fingerprints, and that
+setup_subkey_keyring() neither hangs on a chatty exporter nor hides the
+exporter messages on failure.
+---
+ splitgpg2/test_server.py | 76 +++++++++++++++++++++++++++++++++++++++-
+ 1 file changed, 75 insertions(+), 1 deletion(-)
+
+diff --git a/splitgpg2/test_server.py b/splitgpg2/test_server.py
+index 7893a9e..23b9c11 100644
+--- a/splitgpg2/test_server.py
++++ b/splitgpg2/test_server.py
+@@ -28,7 +28,7 @@ import base64
+ import re
+ from unittest import TestCase
+ from unittest import mock
+-from . import GpgServer, load_config_files
++from . import GpgServer, KeyInfo, MAX_LINE_LENGTH, load_config_files
+ from typing import Union, Optional, Sequence, Tuple, List, Mapping, Any
+ 
+ class SimplePinentry(asyncio.Protocol):
+@@ -867,3 +867,77 @@ Name-Email: user@localhost
+             if i.startswith('ssb:-:'):
+                 found_subkey = True
+         self.assertTrue(found_subkey, f'Subkey not exported: not found in {stdout.decode()}')
++
++
++class TC_Helpers(TestCase):
++    """Tests that don't need a running gpg-agent"""
++
++    def test_000_estream_unescape(self) -> None:
++        self.assertEqual(GpgServer.estream_unescape(rb'a\x3ab\xaa\\\n'),
++                         b'a:b\xaa\\\n')
++
++    def test_001_setkeydesc_long_uid(self) -> None:
++        loop = asyncio.new_event_loop()
++        self.addCleanup(loop.close)
++        gpg_server = GpgServer(mock.Mock(), mock.Mock(), 'testvm')
++        written: List[bytes] = []
++        gpg_server.agent_writer = mock.Mock(
++            write=written.append)
++        gpg_server.agent_reader = asyncio.StreamReader(loop=loop)
++        gpg_server.agent_reader.feed_data(b'OK\n')
++        key = KeyInfo(b'scESC')
++        key.fingerprint = b'A' * 40
++        key.keygrip = b'B' * 40
++        key.first_uid = "\u00e9".encode() * 400
++        gpg_server.keygrip_map = {key.keygrip: key}
++
++        loop.run_until_complete(gpg_server.setkeydesc(key.keygrip))
++
++        self.assertEqual(len(written), 1)
++        self.assertLessEqual(len(written[0]), MAX_LINE_LENGTH)
++        self.assertIn(b'Fingerprint:+' + b'A' * 40, written[0])
++
++    def setup_fake_gpg(self, script: str) -> Tuple[GpgServer, mock.Mock]:
++        bin_dir = tempfile.TemporaryDirectory()
++        self.addCleanup(bin_dir.cleanup)
++        gpg = os.path.join(bin_dir.name, 'gpg')
++        with open(gpg, 'w') as gpg_file:
++            gpg_file.write('#!/usr/bin/python3\n' + script)
++        os.chmod(gpg, 0o755)
++        patcher = mock.patch.dict(
++            os.environ, PATH=bin_dir.name + os.pathsep + os.environ['PATH'])
++        patcher.start()
++        self.addCleanup(patcher.stop)
++        gpg_server = GpgServer(mock.Mock(), mock.Mock(), 'testvm')
++        log = mock.Mock()
++        gpg_server.log = log
++        gnupghome = tempfile.TemporaryDirectory()
++        self.addCleanup(gnupghome.cleanup)
++        gpg_server.source_keyring_dir = gnupghome.name
++        gpg_server.gnupghome = os.path.join(gnupghome.name, 'subkeys')
++        os.mkdir(gpg_server.gnupghome)
++        return gpg_server, log
++
++    def test_002_subkey_keyring_exporter_messages(self) -> None:
++        # a bounded alarm turns a hang into a failure
++        gpg_server, log = self.setup_fake_gpg(
++            'import signal, sys\n'
++            'signal.alarm(20)\n'
++            'if "--import" in sys.argv:\n'
++            '    sys.stdin.buffer.read()\n'
++            'else:\n'
++            '    sys.stderr.buffer.write(b"E" * 131072)\n'
++            '    sys.stderr.buffer.flush()\n')
++        gpg_server.setup_subkey_keyring()
++        log.warning.assert_not_called()
++
++    def test_003_subkey_keyring_failure_logged(self) -> None:
++        gpg_server, log = self.setup_fake_gpg(
++            'import sys\n'
++            'print("gpg: secret key failed", file=sys.stderr)\n'
++            'sys.exit(2)\n')
++        gpg_server.setup_subkey_keyring()
++        logged = ' '.join(
++            str(arg) for call in log.warning.call_args_list
++            for arg in call.args)
++        self.assertIn('secret key failed', logged)

@@ -1,0 +1,28 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 06:05:12 +0000
+Subject: [PATCH] Report invalid directory names with a positive errno
+
+process_one_file_dir() passed the negative error from the name check to
+do_exit(). The receiver sent it as 0xFFFFFFAC instead of EILSEQ, so the
+sender didn't recognize the error and printed "Unknown error -84". The
+file and symlink handlers already negate the value.
+
+Negate it here too.
+---
+ qrexec-lib/unpack.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/qrexec-lib/unpack.c b/qrexec-lib/unpack.c
+index 91f75bd..6b1ed6c 100644
+--- a/qrexec-lib/unpack.c
++++ b/qrexec-lib/unpack.c
+@@ -402,7 +402,7 @@ static void process_one_file_dir(struct file_header *untrusted_hdr,
+     char *path_dup;
+     int rc = qubes_pure_validate_file_name_v2((const uint8_t *)untrusted_name, flags);
+     if (rc != 0)
+-        do_exit(rc, untrusted_name); /* FIXME: better error message */
++        do_exit(-rc, untrusted_name); /* FIXME: better error message */
+     if ((path_dup = strdup(untrusted_name)) == NULL)
+         do_exit(ENOMEM, untrusted_name);
+     safe_dirfd = opendir_safe(AT_FDCWD, path_dup, &last_segment);

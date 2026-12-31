@@ -1,0 +1,31 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 06:01:09 +0000
+Subject: [PATCH] Keep a check-only Authenticate check-only
+
+Authenticate.execute() always sent the enforce byte to the token, so a
+check-only request, used to probe whether a key handle belongs to the
+token, made the token wait for a touch.
+
+Send the check-only byte for a check-only request. Other requests still
+make the token enforce user presence.
+---
+ qubesctap/ctap1.py | 5 ++++-
+ 1 file changed, 4 insertions(+), 1 deletion(-)
+
+diff --git a/qubesctap/ctap1.py b/qubesctap/ctap1.py
+index a78685f..3551fb2 100644
+--- a/qubesctap/ctap1.py
++++ b/qubesctap/ctap1.py
+@@ -333,7 +333,10 @@ class Authenticate(CommandAPDU):
+     def execute(self, ctap: Ctap1) -> SignatureData:
+         response = ctap.send_apdu(
+             ins=Ctap1.INS.AUTHENTICATE,
+-            p1=0x03,
++            # keep a check-only request check-only, but never let the client
++            # skip the user presence check
++            p1=(U2F_AUTH.CHECK_ONLY if self.p1 == U2F_AUTH.CHECK_ONLY
++                else U2F_AUTH.ENFORCE),
+             data=self.request_data,
+         )
+         result = SignatureData(response)

@@ -1,0 +1,30 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 06:05:50 +0000
+Subject: [PATCH] Free the path when a directory is created
+
+process_one_file_dir() returned without freeing its copy of the path
+after it created the directory, so the receiver leaked one allocation
+per directory. It also called close() on AT_FDCWD for top-level
+directories.
+
+Free the path and close the descriptor only when it was opened.
+---
+ qrexec-lib/unpack.c | 4 +++-
+ 1 file changed, 3 insertions(+), 1 deletion(-)
+
+diff --git a/qrexec-lib/unpack.c b/qrexec-lib/unpack.c
+index 6b1ed6c..84d53aa 100644
+--- a/qrexec-lib/unpack.c
++++ b/qrexec-lib/unpack.c
+@@ -411,7 +411,9 @@ static void process_one_file_dir(struct file_header *untrusted_hdr,
+     // it allows to transfer r.x directory contents, as we create it rwx initially
+     struct stat buf;
+     if (!mkdirat(safe_dirfd, last_segment, 0700)) {
+-        close(safe_dirfd);
++        if (safe_dirfd != AT_FDCWD)
++            close(safe_dirfd);
++        free(path_dup);
+         return;
+     }
+     if (errno != EEXIST)

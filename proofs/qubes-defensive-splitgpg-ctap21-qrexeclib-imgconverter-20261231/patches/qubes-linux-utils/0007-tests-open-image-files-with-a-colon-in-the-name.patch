@@ -1,0 +1,61 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 06:07:42 +0000
+Subject: [PATCH] tests: open image files with a colon in the name
+
+Check that get_through_dvm() sends a file with a colon in its name as
+it is, and still splits off an explicit file type.
+---
+ imgconverter/qubesimgconverter/test.py | 32 ++++++++++++++++++++++++++
+ 1 file changed, 32 insertions(+)
+
+diff --git a/imgconverter/qubesimgconverter/test.py b/imgconverter/qubesimgconverter/test.py
+index 070290b..e640bb4 100644
+--- a/imgconverter/qubesimgconverter/test.py
++++ b/imgconverter/qubesimgconverter/test.py
+@@ -6,6 +6,10 @@ try:
+     from io import BytesIO
+ except ImportError:
+     from cStringIO import StringIO as BytesIO
++import os
++import subprocess
++import sys
++import tempfile
+ import unittest
+ 
+ 
+@@ -94,6 +98,34 @@ class TestCaseImage(unittest.IsolatedAsyncioTestCase):
+         with self.assertRaisesRegex(ValueError, 'Header too long'):
+             image = await qubesimgconverter.Image.get_from_stream_async(reader)
+ 
++    def run_get_through_dvm(self, filename):
++        env = dict(os.environ, PYTHONPATH=os.path.dirname(
++            os.path.dirname(qubesimgconverter.__file__)))
++        # nothing answers on stdin, so only the output to the DisposableVM
++        # is of interest
++        return subprocess.run(
++            [sys.executable, '-c',
++             'import sys, qubesimgconverter;'
++             'qubesimgconverter.Image.get_through_dvm(sys.argv[1])',
++             filename],
++            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
++            stderr=subprocess.DEVNULL, env=env, check=False).stdout
++
++    def test_30_get_through_dvm_colon_in_name(self):
++        with tempfile.TemporaryDirectory() as tmpdir:
++            path = os.path.join(tmpdir, '2026-12-31_12:00:00.png')
++            with open(path, 'wb') as image_file:
++                image_file.write(b'image')
++            self.assertEqual(self.run_get_through_dvm(path), b'-\nimage')
++
++    def test_31_get_through_dvm_file_type(self):
++        with tempfile.TemporaryDirectory() as tmpdir:
++            path = os.path.join(tmpdir, 'drawing')
++            with open(path, 'wb') as image_file:
++                image_file.write(b'image')
++            self.assertEqual(self.run_get_through_dvm('svg:' + path),
++                             b'svg:-\nimage')
++
+ 
+ class TestCaseFunctionsAndConstants(unittest.TestCase):
+     def test_00_imghdrlen(self):

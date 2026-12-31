@@ -1,0 +1,38 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 06:01:05 +0000
+Subject: [PATCH] Test padding of the last CTAPHID frame
+
+Check that the unused part of the last continuation frame is zero.
+---
+ qubesctap/tests/test_hidemu.py | 19 ++++++++++++++++++-
+ 1 file changed, 18 insertions(+), 1 deletion(-)
+
+diff --git a/qubesctap/tests/test_hidemu.py b/qubesctap/tests/test_hidemu.py
+index f4c62a2..0107e0b 100644
+--- a/qubesctap/tests/test_hidemu.py
++++ b/qubesctap/tests/test_hidemu.py
+@@ -198,4 +198,21 @@ async def test_handle_hid_output_finished_channel_schedules_execute(monkeypatch)
+     assert created, "Expected at least one asyncio task to be scheduled"
+ 
+     # And since PING handler should run, it should try to write a response
+-    dev.write_ctaphid_response.assert_awaited()
+\ No newline at end of file
++    dev.write_ctaphid_response.assert_awaited()
++
++
++@pytest.mark.asyncio
++async def test_write_ctaphid_response_zero_pads_last_frame():
++    frames = []
++
++    class Device(hidemu.CTAPHIDDevice):
++        async def write_uhid_req(self, event, **kwargs):
++            frames.append(kwargs["data"])
++
++    # one init frame and two continuation frames, the last one almost empty
++    await Device().write_ctaphid_response(
++        0x12345678, 0x10, b"A" * 57 + b"B" * 59 + b"C" * 4)
++
++    assert len(frames) == 3
++    # skip the channel id and the sequence number
++    assert frames[2][5:] == b"CCCC" + bytes(const.HID_FRAME_SIZE - 5 - 4)

@@ -1,0 +1,41 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 05:51:10 +0000
+Subject: [PATCH] Don't read a signature from stdin twice
+
+When the signature comes from stdin, qubes-gpg-client duplicated
+descriptor 0 for the signature but left descriptor 0 pointing at the
+same input. The multiplexer polls descriptor 0 first, so it forwarded
+the whole signature to the server's stdin and the signature descriptor
+stayed empty.
+
+Point descriptor 0 at /dev/null after stdin moved to the signature
+descriptor.
+---
+ src/gpg-common.c | 12 ++++++++++--
+ 1 file changed, 10 insertions(+), 2 deletions(-)
+
+diff --git a/src/gpg-common.c b/src/gpg-common.c
+index 9b440db..62c1f9c 100644
+--- a/src/gpg-common.c
++++ b/src/gpg-common.c
+@@ -124,9 +124,17 @@ static void handle_opt_verify(char **untrusted_sig_path_ptr, int *input_list, in
+     if (is_client) {
+         /* arguments on client side are trusted */
+         char *sig_path = *untrusted_sig_path_ptr;
+-        if (!strcmp(sig_path, "-"))
++        if (!strcmp(sig_path, "-")) {
+             cur_fd = fcntl(0, F_DUPFD_CLOEXEC, 3);
+-        else
++            /* The signature is now read from cur_fd.  Don't let fd 0 consume
++             * the same input and leave cur_fd empty. */
++            if (cur_fd >= 0) {
++                int null_fd = open("/dev/null", O_RDONLY|O_CLOEXEC|O_NOCTTY);
++                if (null_fd < 0 || dup3(null_fd, 0, O_CLOEXEC) < 0)
++                    err(1, "redirect stdin to /dev/null");
++                close(null_fd);
++            }
++        } else
+             cur_fd = open(sig_path, O_RDONLY|O_CLOEXEC|O_NOCTTY);
+         if (cur_fd < 0)
+             err(1, "open sig file %s", sig_path);

@@ -1,0 +1,36 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 06:01:06 +0000
+Subject: [PATCH] Stop waiting for hung devices in mux
+
+_mux() waits for the devices in a loop that only ends once every device
+has answered. A device that never answers kept the call open forever.
+
+Give up after USER_TIMEOUT seconds in total and answer with a timeout
+error.
+---
+ qubesctap/sys_usb/mux.py | 10 ++++++++++
+ 1 file changed, 10 insertions(+)
+
+diff --git a/qubesctap/sys_usb/mux.py b/qubesctap/sys_usb/mux.py
+index 897f51d..bd5df30 100644
+--- a/qubesctap/sys_usb/mux.py
++++ b/qubesctap/sys_usb/mux.py
+@@ -107,7 +107,17 @@ async def _mux(*, request, devices, timeout):
+         return None
+ 
+     response = None
++    deadline = asyncio.get_running_loop().time() + const.USER_TIMEOUT
+     while pending:
++        if asyncio.get_running_loop().time() >= deadline:
++            # don't keep the call open for a device that never answers
++            for fut in pending:
++                fut.cancel()
++            if response is None:
++                response = CborResponseWrapper(
++                    CtapError(CtapError.ERR.TIMEOUT))
++            break
++
+         done, pending = await asyncio.wait(
+             pending,
+             timeout=timeout,

@@ -1,0 +1,49 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 06:01:10 +0000
+Subject: [PATCH] Test the control byte sent by Authenticate
+
+Check the byte that Authenticate sends to the token for each of the
+accepted control bytes.
+---
+ qubesctap/tests/test_protocol.py | 23 +++++++++++++++++++++++
+ 1 file changed, 23 insertions(+)
+
+diff --git a/qubesctap/tests/test_protocol.py b/qubesctap/tests/test_protocol.py
+index 3678c9c..49ceaee 100644
+--- a/qubesctap/tests/test_protocol.py
++++ b/qubesctap/tests/test_protocol.py
+@@ -23,6 +23,7 @@ from fido2 import cbor
+ from fido2.ctap1 import ApduError, APDU
+ from fido2.ctap2 import Ctap2
+ 
++from qubesctap.ctap1 import Authenticate, U2F_AUTH
+ from qubesctap.protocol import ApduResponseWrapper, CborResponseWrapper, \
+     InvalidCommandError, InvalidRequest, RequestWrapper
+ from qubesctap.tests.conftest import get_response_bytes, \
+@@ -142,3 +143,25 @@ def test_from_bytes_restricts_to_credential():
+         get_request_bytes("GetAssertion"), expected_type=expected)
+     assert not isinstance(unrestricted.data, InvalidRequest)
+     assert list(unrestricted.qrexec_args) == [arg]
++
++
++@pytest.mark.parametrize(
++    "requested, sent",
++    (
++        (U2F_AUTH.CHECK_ONLY, U2F_AUTH.CHECK_ONLY),
++        (U2F_AUTH.ENFORCE, U2F_AUTH.ENFORCE),
++        (U2F_AUTH.NO_ENFORCE, U2F_AUTH.ENFORCE),
++    ),
++)
++def test_authenticate_forwards_control_byte(requested, sent):
++    sent_p1 = []
++
++    class FakeCtap1:
++        def send_apdu(self, ins, p1, data):
++            sent_p1.append(p1)
++            return b"\x01" + bytes(4) + b"\x30\x00"
++
++    request_data = bytes(32 + 32) + b"\x04ABCD"
++    Authenticate(0x00, 0x02, requested, 0x00, request_data, 0).execute(
++        FakeCtap1())
++    assert sent_p1 == [sent]

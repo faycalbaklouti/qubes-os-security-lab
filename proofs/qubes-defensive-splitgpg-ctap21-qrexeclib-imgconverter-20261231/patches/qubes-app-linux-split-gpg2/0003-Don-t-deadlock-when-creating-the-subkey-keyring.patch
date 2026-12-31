@@ -1,0 +1,69 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 06:02:00 +0000
+Subject: [PATCH] Don't deadlock when creating the subkey keyring
+
+setup_subkey_keyring() read no output from the exporter while the
+importer was running. If the exporter wrote more than a pipe buffer to
+stderr, it blocked, the importer never saw the end of its input, and
+the server hung at startup. The failure message also logged the pipe
+objects instead of their contents.
+
+Write the exporter messages to a temporary file and read the importer
+output while waiting for it. Log the text that was read.
+---
+ splitgpg2/__init__.py | 28 +++++++++++++++++-----------
+ 1 file changed, 17 insertions(+), 11 deletions(-)
+
+diff --git a/splitgpg2/__init__.py b/splitgpg2/__init__.py
+index efd55f0..bed9769 100755
+--- a/splitgpg2/__init__.py
++++ b/splitgpg2/__init__.py
+@@ -42,6 +42,7 @@ import socket
+ import string
+ import subprocess
+ import sys
++import tempfile
+ import time
+ from typing import Optional, Dict, Callable, Awaitable, Tuple, Pattern, List, \
+      Union, Any, TypeVar, Set, TYPE_CHECKING, Coroutine, Sequence, cast
+@@ -336,23 +337,28 @@ class GpgServer:
+         import_cmd = xferflags + ('--import', '--homedir', self.gnupghome,)
+         self.log.info('Creating subkeys-only keyring in %r from original keyring %r',
+                       self.gnupghome, self.source_keyring_dir)
+-        with subprocess.Popen(export_cmd,
+-                              stdout=subprocess.PIPE,
+-                              stdin=subprocess.DEVNULL,
+-                              stderr=subprocess.PIPE) as exporter, (
+-             subprocess.Popen(import_cmd,
+-                              stdin=exporter.stdout,
+-                              stdout=subprocess.PIPE,
+-                              stderr=subprocess.PIPE)) as importer:
+-            pass
++        # The exporter's messages go to a file: nobody reads a pipe while the
++        # importer is running and a full pipe would block the exporter.
++        with tempfile.TemporaryFile() as exporter_stderr:
++            with subprocess.Popen(export_cmd,
++                                  stdout=subprocess.PIPE,
++                                  stdin=subprocess.DEVNULL,
++                                  stderr=exporter_stderr) as exporter, (
++                 subprocess.Popen(import_cmd,
++                                  stdin=exporter.stdout,
++                                  stdout=subprocess.PIPE,
++                                  stderr=subprocess.PIPE)) as importer:
++                importer_stdout, importer_stderr = importer.communicate()
++            exporter_stderr.seek(0)
++            exporter_output = exporter_stderr.read()
+         if exporter.returncode or importer.returncode:
+             self.log.warning('Unable to export keys.  If your key has a '
+                              'passphrase, you might want to save it to a '
+                              'file and use passphrase-file and '
+                              'pinentry-mode loopback in gpg.conf.')
+-            self.log.warning("Exporter output: %s", exporter.stderr)
++            self.log.warning("Exporter output: %s", exporter_output)
+             self.log.warning("Importer output: %s %s",
+-                             importer.stdout, importer.stderr)
++                             importer_stdout, importer_stderr)
+         self.log.info('Subkey-only keyring %r created',
+                       self.gnupghome)
+ 

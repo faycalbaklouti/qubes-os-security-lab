@@ -1,0 +1,27 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 06:01:04 +0000
+Subject: [PATCH] Zero-pad the last CTAPHID continuation frame
+
+write_ctaphid_response() reuses one packet for all continuation frames.
+The data of a short last frame kept the tail of the previous frame, so
+the padding sent to the browser contained old response bytes.
+
+Clear the data field before copying each chunk.
+---
+ qubesctap/client/hidemu.py | 2 ++
+ 1 file changed, 2 insertions(+)
+
+diff --git a/qubesctap/client/hidemu.py b/qubesctap/client/hidemu.py
+index 5271066..63eedd3 100644
+--- a/qubesctap/client/hidemu.py
++++ b/qubesctap/client/hidemu.py
+@@ -255,6 +255,8 @@ class CTAPHIDDevice(uhid.UHIDDevice):
+ 
+         while data:
+             packet.cont.seq = next(seq)
++            # the short last frame must not carry the previous one's bytes
++            ctypes.memset(packet.cont.data, 0, chunk_size)
+             ctypes.memmove(packet.cont.data, data, min(len(data), chunk_size))
+             data = data[chunk_size:]
+ 

@@ -1,0 +1,33 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 06:06:48 +0000
+Subject: [PATCH] Retry interrupted reads in copy_file
+
+copy_file() returned COPY_FILE_READ_ERROR when read() failed with
+EINTR, so a signal arriving during a file copy aborted it.
+
+Retry the read in that case.
+---
+ qrexec-lib/copy-file.c | 5 ++++-
+ 1 file changed, 4 insertions(+), 1 deletion(-)
+
+diff --git a/qrexec-lib/copy-file.c b/qrexec-lib/copy-file.c
+index 7231bc3..aa6fa84 100644
+--- a/qrexec-lib/copy-file.c
++++ b/qrexec-lib/copy-file.c
+@@ -1,3 +1,4 @@
++#include <errno.h>
+ #include <unistd.h>
+ #include "ioall.h"
+ #include "libqubes-rpc-filecopy.h"
+@@ -20,7 +21,9 @@ int copy_file(int outfd, int infd, long long size, unsigned long *crc32)
+             count = sizeof buf;
+         else
+             count = size - written;
+-        ret = read(infd, buf, count);
++        do {
++            ret = read(infd, buf, count);
++        } while (ret < 0 && errno == EINTR);
+         if (!ret)
+             return COPY_FILE_READ_EOF;
+         if (ret < 0)

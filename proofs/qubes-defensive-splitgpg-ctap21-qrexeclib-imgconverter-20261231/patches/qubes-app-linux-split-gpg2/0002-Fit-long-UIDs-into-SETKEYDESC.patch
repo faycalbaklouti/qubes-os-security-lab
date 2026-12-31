@@ -1,0 +1,50 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 06:01:50 +0000
+Subject: [PATCH] Fit long UIDs into SETKEYDESC
+
+setkeydesc() sent the whole UID to the agent. Escaping turns a non-ASCII
+byte into three characters, so a UID of about 300 such bytes made the
+line longer than the agent accepts. agent_write() raised an
+AssertionError and every SIGKEY or SETKEY for that key failed.
+
+Cut the UID so that the escaped line fits. The fingerprints stay in the
+description.
+---
+ splitgpg2/__init__.py | 23 +++++++++++++++++------
+ 1 file changed, 17 insertions(+), 6 deletions(-)
+
+diff --git a/splitgpg2/__init__.py b/splitgpg2/__init__.py
+index c5be2e4..efd55f0 100755
+--- a/splitgpg2/__init__.py
++++ b/splitgpg2/__init__.py
+@@ -838,12 +838,23 @@ class GpgServer:
+                 subkey_desc = b''
+             assert key is not None, 'no key?'
+ 
+-            desc = b'%s\nFingerprint: %s%s' % (
+-                    (b'UID: ' + key.first_uid.split(b'\n')[0])
+-                    if key.first_uid is not None
+-                    else b'',
+-                    key.fingerprint,
+-                    subkey_desc)
++            fingerprints = b'\nFingerprint: %s%s' % (
++                    key.fingerprint, subkey_desc)
++            uid = b''
++            if key.first_uid is not None:
++                uid = key.first_uid.split(b'\n')[0]
++                # Escaping can make a byte three times longer and the agent
++                # refuses lines over MAX_LINE_LENGTH.
++                max_uid_length = (
++                        MAX_LINE_LENGTH - len(b'SETKEYDESC \n')
++                        - len(self.percent_plus_escape(
++                            b'UID: ' + fingerprints))) // 3
++                if len(uid) > max_uid_length:
++                    # drop a character cut in the middle
++                    uid = uid[:max_uid_length].decode(
++                        'utf-8', 'ignore').encode()
++                uid = b'UID: ' + uid
++            desc = uid + fingerprints
+ 
+         assert self.agent_writer is not None, "no writer?"
+         self.agent_write(b'SETKEYDESC %s\n' % self.percent_plus_escape(desc), self.agent_writer)

@@ -1,0 +1,47 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 05:51:54 +0000
+Subject: [PATCH] tests: verify a signature from stdin and accept -v
+
+Check that the client reads a signature from stdin when verifying, and
+that it accepts the -v short option.
+---
+ tests/splitgpg/tests.py | 25 +++++++++++++++++++++++++
+ 1 file changed, 25 insertions(+)
+
+diff --git a/tests/splitgpg/tests.py b/tests/splitgpg/tests.py
+index 546cbf7..b9e93f2 100644
+--- a/tests/splitgpg/tests.py
++++ b/tests/splitgpg/tests.py
+@@ -293,6 +293,31 @@ class TC_00_Direct(SplitGPGBase):
+                 stderr.decode(),
+             )
+ 
++    def test_034_verify_signature_from_stdin(self):
++        cmd = "qubes-gpg-client-wrapper -a --sign"
++        p = self.frontend.run(cmd, passio_popen=True, passio_stderr=True)
++        signature, stderr = p.communicate(b"Test message")
++        self.assertEqual(
++            p.returncode, 0, "{} failed: {}".format(cmd, stderr.decode())
++        )
++
++        cmd = "qubes-gpg-client-wrapper --verify -"
++        p = self.frontend.run(cmd, passio_popen=True, passio_stderr=True)
++        stdout, stderr = p.communicate(signature)
++        self.assertEqual(
++            p.returncode, 0, "{} failed: {}".format(cmd, stderr.decode())
++        )
++        self.assertIn("\ngpg: Good signature from", stderr.decode())
++
++    def test_035_short_verbose_option(self):
++        cmd = "qubes-gpg-client-wrapper -v --list-keys"
++        p = self.frontend.run(cmd, passio_popen=True, passio_stderr=True)
++        stdout, stderr = p.communicate()
++        self.assertEqual(
++            p.returncode, 0, "{} failed: {}".format(cmd, stderr.decode())
++        )
++        self.assertIn("Qubes test", stdout.decode())
++
+     def test_040_import(self):
+         # see comment in setUp()
+         gpg_time_opts = f"--faked-system-time {int(time.time()) - 600}!"
