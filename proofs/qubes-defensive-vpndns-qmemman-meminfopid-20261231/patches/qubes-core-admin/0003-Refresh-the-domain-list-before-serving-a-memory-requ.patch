@@ -1,0 +1,95 @@
+From d7005fee11f7a6338477e53b3322f66427b9b649 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 02:56:09 +0000
+Subject: [PATCH 3/4] Refresh the domain list before serving a memory request
+
+A client that asked for memory for a new domain sets a flag so that the
+domain list is refreshed before the next event. Only the xenstore
+watcher looked at it. A request over qmemman.sock that arrived before
+the watcher saw the domain, as when a preloaded disposable sets its
+memory, failed with a KeyError or a TypeError and the client got no
+answer. Let the request handler check the flag too, and read the
+memory of the requested domains before using it.
+---
+ qubes/qmemman/systemstate.py |  1 +
+ qubes/tools/qmemmand.py      | 19 +++++++++++++------
+ 2 files changed, 14 insertions(+), 6 deletions(-)
+
+diff --git a/qubes/qmemman/systemstate.py b/qubes/qmemman/systemstate.py
+index 4137a12e..66d00a03 100644
+--- a/qubes/qmemman/systemstate.py
++++ b/qubes/qmemman/systemstate.py
+@@ -344,6 +344,7 @@ class SystemState:
+ 
+         self.release_unclaimed_mem()
+         domid_list = list(dom_memset.keys())
++        self.refresh_mem_actual(domid_list)
+         dom_dict = {
+             domid: state
+             for domid, state in self.dom_dict.items()
+diff --git a/qubes/tools/qmemmand.py b/qubes/tools/qmemmand.py
+index 6bf97b7d..40714a2e 100644
+--- a/qubes/tools/qmemmand.py
++++ b/qubes/tools/qmemmand.py
+@@ -47,7 +47,7 @@ system_state = qubes.qmemman.systemstate.SystemState()
+ # VM, but not yet used (see #1389). To fix that, system_state should be updated
+ # (refresh domain list) before processing other changes, every time some
+ # process requested memory for a new VM, before releasing the lock. Then
+-# XS_Watcher will check this flag before processing other event.
++# XS_Watcher and QMemmanReqHandler check this flag before any other event.
+ force_refresh_domain_list = False
+ 
+ 
+@@ -143,6 +143,12 @@ class XSWatcher:
+                 GLOBAL_LOCK.release()
+                 self.log.debug("GLOBAL_LOCK released")
+ 
++    def refresh_domain_list_if_requested(self):
++        global force_refresh_domain_list
++        if force_refresh_domain_list:
++            self.domain_list_changed(refresh_only=True)
++            force_refresh_domain_list = False
++
+     def meminfo_changed(self, domid):
+         self.log.debug("meminfo_changed(domid={!r})".format(domid))
+         untrusted_meminfo_key = self.handle.read(
+@@ -155,10 +161,7 @@ class XSWatcher:
+         with GLOBAL_LOCK:
+             self.log.debug("GLOBAL_LOCK acquired")
+             try:
+-                global force_refresh_domain_list
+-                if force_refresh_domain_list:
+-                    self.domain_list_changed(refresh_only=True)
+-                    force_refresh_domain_list = False
++                self.refresh_domain_list_if_requested()
+                 if domid not in self.watch_token_dict:
+                     # Domain was just destroyed.
+                     return
+@@ -185,6 +188,8 @@ class QMemmanReqHandler(socketserver.BaseRequestHandler):
+     handle() method to implement communication to the client.
+     """
+ 
++    xs_watcher = None
++
+     def handle(self):
+         self.log = logging.getLogger("qmemman.daemon.reqhandler")
+ 
+@@ -213,6 +218,7 @@ class QMemmanReqHandler(socketserver.BaseRequestHandler):
+                 self.log.debug("GLOBAL_LOCK acquired")
+ 
+                 got_lock = True
++                self.xs_watcher.refresh_domain_list_if_requested()
+ 
+                 resp = "INVALID_ARG"
+                 if self.data.isdigit():
+@@ -340,5 +346,6 @@ def main():
+         sock.sendall(b"READY=1")
+         sock.close()
+ 
++    QMemmanReqHandler.xs_watcher = XSWatcher()
+     threading.Thread(target=server.serve_forever).start()
+-    XSWatcher().watch_loop()
++    QMemmanReqHandler.xs_watcher.watch_loop()
+-- 
+2.43.0
+

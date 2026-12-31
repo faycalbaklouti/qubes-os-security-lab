@@ -1,0 +1,51 @@
+From bd631b8823ad037bcbc064b876af09b31b116720 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 02:56:09 +0000
+Subject: [PATCH 4/4] tests: check a request for a domain that is new to
+ qmemman
+
+---
+ qubes/tests/qmemman.py | 30 ++++++++++++++++++++++++++++++
+ 1 file changed, 30 insertions(+)
+
+diff --git a/qubes/tests/qmemman.py b/qubes/tests/qmemman.py
+index 1648906e..b43c385e 100644
+--- a/qubes/tests/qmemman.py
++++ b/qubes/tests/qmemman.py
+@@ -357,3 +357,33 @@ class TC_01_Qmemman_daemon(qubes.tests.QubesTestCase):
+         ):
+             self.state.do_balance()
+         mem_set.assert_called_once_with("0", 1200 * MB)
++
++    def test_010_request_for_new_domain_refreshes_domain_list(self):
++        self.state.xc.domain_getinfo.return_value = [
++            {"domid": 5, "paused": 0, "mem_kb": 400 * 1024}
++        ]
++        watcher = self.qmemmand.XSWatcher()
++        watcher.handle = unittest.mock.Mock()
++        watcher.handle.ls.return_value = ["5"]
++        watcher.handle.read.return_value = b"5"
++        client, server = socket.socketpair()
++        client.sendall(b"5:%d\n" % (500 * MB))
++        client.shutdown(socket.SHUT_WR)
++        with (
++            unittest.mock.patch.object(
++                self.qmemmand, "system_state", self.state
++            ),
++            unittest.mock.patch.object(
++                self.qmemmand, "force_refresh_domain_list", True
++            ),
++            unittest.mock.patch.object(
++                self.qmemmand.QMemmanReqHandler,
++                "xs_watcher",
++                watcher,
++                create=True,
++            ),
++        ):
++            self.qmemmand.QMemmanReqHandler(server, ("", 0), None)
++        server.close()
++        self.assertEqual(client.recv(1024), b"OK\n")
++        client.close()
+-- 
+2.43.0
+

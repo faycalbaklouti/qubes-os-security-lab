@@ -1,0 +1,35 @@
+From 00d28c1dcc1de9b972c8edb83b2f55a0a4b5e014 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 02:50:14 +0000
+Subject: [PATCH] Wake meminfo-writer even with a process ID above 65535
+
+The agent refused to signal meminfo-writer when its process ID was
+above 65535. Linux allows process IDs up to 4194304, and a qube with
+kernel.pid_max raised can give such a process ID to the writer. The
+writer then never started, so qmemman got no memory statistics from
+the qube and could not balance its memory.
+
+Only the check for process IDs 1 and below stays. It keeps kill() from
+signalling init, the agent's own process group or every process.
+---
+ agent/qrexec-agent.c | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/agent/qrexec-agent.c b/agent/qrexec-agent.c
+index 94fa05c..ab06e84 100644
+--- a/agent/qrexec-agent.c
++++ b/agent/qrexec-agent.c
+@@ -450,8 +450,8 @@ static void wake_meminfo_writer(void)
+     }
+ 
+     fclose(f);
+-    if (pid <= 1 || pid > 0xffff) {
+-        /* check within acceptable range */
++    if (pid <= 1) {
++        /* check within acceptable range, pid_max can be above 0xffff */
+         return;
+     }
+     if (kill(pid, SIGUSR1) < 0) {
+-- 
+2.43.0
+

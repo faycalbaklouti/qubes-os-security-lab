@@ -1,0 +1,50 @@
+From a429506b15705a477207284c3f8d9a184776a76e Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 02:49:17 +0000
+Subject: [PATCH] network: use the DNS servers of a link that routes all
+ queries
+
+When a VPN link has the routing domain "~." in systemd-resolved, all
+queries go to its servers. qubes-setup-dnat-to-ns still used the global
+servers whenever one existed. Without a global server it used the first
+link in the list, which is usually the uplink and not the VPN. Qubes
+behind the VPN qube could then get their DNS answers from a server
+outside the tunnel.
+
+Read the Domains property of systemd-resolved and use only the servers
+of the links with "~." when there are some. A link that routes all
+queries but has no IPv4 server leaves the list empty, so the existing
+rules drop IPv4 DNS requests instead of sending them to another link.
+---
+ network/qubes-setup-dnat-to-ns | 8 ++++++++
+ 1 file changed, 8 insertions(+)
+
+diff --git a/network/qubes-setup-dnat-to-ns b/network/qubes-setup-dnat-to-ns
+index caf95e4..2e1151f 100755
+--- a/network/qubes-setup-dnat-to-ns
++++ b/network/qubes-setup-dnat-to-ns
+@@ -62,6 +62,9 @@ def get_dns_resolved():
+                            dbus_interface='org.freedesktop.DBus.Properties')
+         if dns is None:
+             return get_dns_resolv_conf()
++        domains = resolve1.Get('org.freedesktop.resolve1.Manager',
++                               'Domains',
++                               dbus_interface='org.freedesktop.DBus.Properties')
+ 
+     except dbus.exceptions.DBusException as s:
+         error = s.get_dbus_name()
+@@ -72,6 +75,11 @@ def get_dns_resolved():
+         ) or error.startswith('org.freedesktop.systemd1.'):
+             return get_dns_resolv_conf()
+         raise
++    # An interface with the routing domain "~." (a VPN) gets all queries from
++    # systemd-resolved, so only use its servers.
++    catch_all = {ifindex for ifindex, domain, _ in domains if domain == '.'}
++    if any(entry[0] in catch_all for entry in dns):
++        dns = [entry for entry in dns if entry[0] in catch_all]
+     # Only keep IPv4 entries. systemd-resolved is trusted to return valid
+     # addresses.
+     dns = [entry for entry in dns if entry[1] == 2]
+-- 
+2.43.0
+

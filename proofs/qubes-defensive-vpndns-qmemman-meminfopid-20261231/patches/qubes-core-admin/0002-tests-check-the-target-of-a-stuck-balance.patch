@@ -1,0 +1,69 @@
+From 8c30632a7ef85fb8b2d6bd95a36f90ef114a48c1 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 02:56:09 +0000
+Subject: [PATCH 2/4] tests: check the target of a stuck balance
+
+---
+ qubes/tests/qmemman.py | 42 ++++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 42 insertions(+)
+
+diff --git a/qubes/tests/qmemman.py b/qubes/tests/qmemman.py
+index b520227c..1648906e 100644
+--- a/qubes/tests/qmemman.py
++++ b/qubes/tests/qmemman.py
+@@ -16,6 +16,9 @@
+ #
+ # You should have received a copy of the GNU General Public
+ # License along with this library; if not, see <https://www.gnu.org/licenses/>.
++import importlib
++import socket
++import sys
+ import unittest.mock
+ 
+ import qubes.qmemman.domainstate
+@@ -315,3 +318,42 @@ class TC_00_Qmemman_algo(qubes.tests.QubesTestCase):
+                 ("5", 697932185),
+             ],
+         )
++
++
++def import_with_xen_stubs(name):
++    stubs = {
++        mod: unittest.mock.MagicMock()
++        for mod in ("xen", "xen.lowlevel", "xen.lowlevel.xc", "xen.lowlevel.xs")
++    }
++    with unittest.mock.patch.dict(sys.modules, stubs):
++        return importlib.import_module(name)
++
++
++class TC_01_Qmemman_daemon(qubes.tests.QubesTestCase):
++    def setUp(self):
++        super().setUp()
++        self.systemstate = import_with_xen_stubs("qubes.qmemman.systemstate")
++        self.qmemmand = import_with_xen_stubs("qubes.tools.qmemmand")
++        self.state = self.systemstate.SystemState()
++        self.state.xc = unittest.mock.Mock()
++        self.state.xs = unittest.mock.Mock()
++        self.state.xs.read.return_value = None
++
++    def test_000_balance_fallback_keeps_memory_of_acceptor(self):
++        self.state.dom_dict["0"] = construct_dominfo(
++            "0", mem_actual=1200 * MB, last_target=1200 * MB
++        )
++        with (
++            unittest.mock.patch.object(self.state, "mem_set") as mem_set,
++            unittest.mock.patch.object(self.state, "refresh_mem_actual"),
++            unittest.mock.patch.object(
++                self.state, "get_free_xen_mem", return_value=-1300 * MB
++            ),
++            unittest.mock.patch.object(
++                qubes.qmemman.algo, "balance", return_value=[("0", 1500 * MB)]
++            ),
++            unittest.mock.patch("os.path.isfile", return_value=False),
++            unittest.mock.patch("time.sleep"),
++        ):
++            self.state.do_balance()
++        mem_set.assert_called_once_with("0", 1200 * MB)
+-- 
+2.43.0
+

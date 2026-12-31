@@ -1,0 +1,41 @@
+From 10a8716000b12ac6b5cadbe377c6950492d8a1e7 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 02:56:09 +0000
+Subject: [PATCH 1/4] Do not lower a stuck domain below the balance request
+
+When a domain does not give back memory, do_balance() gives up and
+sets the target of the domain it was waiting for to what Xen has
+free. With memory assigned to other domains but not yet used, that
+number is negative, so the domain got a negative target. Keep the
+target at the balance request, or at what the domain holds if it was
+to receive memory.
+---
+ qubes/qmemman/systemstate.py | 10 +++++++---
+ 1 file changed, 7 insertions(+), 3 deletions(-)
+
+diff --git a/qubes/qmemman/systemstate.py b/qubes/qmemman/systemstate.py
+index 769f55e8..4137a12e 100644
+--- a/qubes/qmemman/systemstate.py
++++ b/qubes/qmemman/systemstate.py
+@@ -609,11 +609,15 @@ class SystemState:
+                         domid, memset_reqs, prev_mem_actual
+                     )
+                     assert isinstance(dom.mem_actual, int)
++                    # Not below the request, nor below what a receiver holds.
+                     self.mem_set(
+                         domid,
+-                        self.get_free_xen_mem()
+-                        + dom.mem_actual
+-                        - XEN_FREE_MEM_LEFT,
++                        max(
++                            self.get_free_xen_mem()
++                            + dom.mem_actual
++                            - XEN_FREE_MEM_LEFT,
++                            min(mem, dom.mem_actual),
++                        ),
+                     )
+                     return
+ 
+-- 
+2.43.0
+
