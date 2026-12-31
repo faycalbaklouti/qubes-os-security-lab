@@ -1,0 +1,36 @@
+From 1ea9e927ebcc53fb42a0d71840f5a768ac98c9b6 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 14:40:24 +0000
+Subject: [PATCH 04/11] Fail when the kernel truncated received descriptors
+
+The control buffer of read_from_socket() holds 28 descriptors. When a
+peer sent more, the kernel closed the rest and set MSG_CTRUNC, which
+was ignored. The queued descriptors then no longer matched the
+messages. Return TransError::FdsTruncated.
+---
+ wl-secproxy/wl-proxy/src/trans.rs | 5 +++++
+ 1 file changed, 5 insertions(+)
+
+diff --git a/wl-secproxy/wl-proxy/src/trans.rs b/wl-secproxy/wl-proxy/src/trans.rs
+index b9c2bc4..d6ba3fa 100644
+--- a/wl-secproxy/wl-proxy/src/trans.rs
++++ b/wl-secproxy/wl-proxy/src/trans.rs
+@@ -81,6 +81,8 @@ pub enum TransError {
+     FdDuplicate(#[source] io::Error),
+     #[error("more than {MAX_QUEUED_FDS} file descriptors are waiting for a message")]
+     TooManyFds,
++    #[error("the kernel dropped file descriptors that did not fit in the control buffer")]
++    FdsTruncated,
+ }
+ 
+ pub(crate) trait Transport {
+@@ -238,6 +240,9 @@ fn read_from_socket(
+     if msg.bytes == 0 {
+         return Err(TransError::Closed);
+     }
++    if msg.flags.contains(rustix::net::ReturnFlags::CTRUNC) {
++        return Err(TransError::FdsTruncated);
++    }
+     buffer.valid_bytes += msg.bytes;
+     for cmsg in control.drain() {
+         if let rustix::net::RecvAncillaryMessage::ScmRights(iter) = cmsg {

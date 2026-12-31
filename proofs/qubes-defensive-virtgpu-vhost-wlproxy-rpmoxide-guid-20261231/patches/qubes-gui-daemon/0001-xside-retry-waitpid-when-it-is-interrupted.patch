@@ -1,0 +1,28 @@
+From 8c68f1edabecd2c4a2e8db5c39563be391d220a7 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 14:51:40 +0000
+Subject: [PATCH 1/8] xside: retry waitpid() when it is interrupted
+
+run_clipboard_rpc() ignored the result of waitpid(). When a signal
+interrupted the call, the function read the uninitialized status
+and returned while the qrexec client still ran. Retry like
+evaluate_clipboard_policy_domU() does.
+---
+ gui-daemon/xside.c | 4 +++-
+ 1 file changed, 3 insertions(+), 1 deletion(-)
+
+diff --git a/gui-daemon/xside.c b/gui-daemon/xside.c
+index d2897d3..c1016cb 100644
+--- a/gui-daemon/xside.c
++++ b/gui-daemon/xside.c
+@@ -1249,7 +1249,9 @@ static int run_clipboard_rpc(Ghandles * g, enum clipboard_op op) {
+             perror("execl");
+             _exit(1);
+         default:
+-            waitpid(pid, &status, 0);
++            /* this can only fail with EINTR, on which we retry */
++            while (waitpid(pid, &status, 0) == -1)
++                assert(errno == EINTR && "invalid return from kernel");
+     }
+     return WIFEXITED(status) && WEXITSTATUS(status) == 0;
+ }

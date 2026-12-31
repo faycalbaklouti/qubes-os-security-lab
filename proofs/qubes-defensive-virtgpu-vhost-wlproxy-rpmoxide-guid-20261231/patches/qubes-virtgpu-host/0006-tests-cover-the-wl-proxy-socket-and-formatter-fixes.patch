@@ -1,0 +1,115 @@
+From a5afd5f2245f1e975eb668c72f31f737883e28e6 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 14:43:09 +0000
+Subject: [PATCH 06/11] tests: cover the wl-proxy socket and formatter fixes
+
+Feed descriptors until the queue refuses them. Read from a socket
+whose peer closed. Receive 30 descriptors in one message. Format an
+array and a string into a buffer that holds old data.
+---
+ wl-secproxy/wl-proxy/src/trans.rs | 95 +++++++++++++++++++++++++++++++
+ 1 file changed, 95 insertions(+)
+
+diff --git a/wl-secproxy/wl-proxy/src/trans.rs b/wl-secproxy/wl-proxy/src/trans.rs
+index d6ba3fa..32e3f15 100644
+--- a/wl-secproxy/wl-proxy/src/trans.rs
++++ b/wl-secproxy/wl-proxy/src/trans.rs
+@@ -465,3 +465,98 @@ impl OutputSwapchain {
+         Ok((all_bytes, all_fds))
+     }
+ }
++
++#[cfg(test)]
++mod tests {
++    use {
++        super::*,
++        rustix::net::{
++            AddressFamily, SendAncillaryBuffer, SendAncillaryMessage, SendFlags, SocketFlags,
++            SocketType, sendmsg, socketpair,
++        },
++        std::fs::File,
++    };
++
++    fn dev_null() -> OwnedFd {
++        File::open("/dev/null").unwrap().into()
++    }
++
++    fn socket_pair() -> (OwnedFd, OwnedFd) {
++        socketpair(
++            AddressFamily::UNIX,
++            SocketType::STREAM,
++            SocketFlags::CLOEXEC,
++            None,
++        )
++        .unwrap()
++    }
++
++    #[test]
++    fn queue_of_received_fds_is_bounded() {
++        let mut buffer = InputBuffer::default();
++        let mut fds = VecDeque::new();
++        let mut queued = 0;
++        while queued < 560 {
++            let new_fds = (0..28).map(|_| dev_null()).collect();
++            if feed_input(&mut buffer, &mut fds, &[], new_fds).is_err() {
++                break;
++            }
++            queued += 28;
++        }
++        assert!(queued < 560, "{queued} descriptors were queued");
++    }
++
++    #[test]
++    fn end_of_stream_closes_the_connection() {
++        let (reader, writer) = socket_pair();
++        drop(writer);
++        let mut buffer = InputBuffer::default();
++        let mut fds = VecDeque::new();
++        let result = read_from_socket(reader.as_fd(), &mut buffer, &mut fds);
++        assert!(matches!(result, Err(TransError::Closed)), "{result:?}");
++    }
++
++    #[test]
++    fn truncated_descriptors_are_an_error() {
++        let (reader, writer) = socket_pair();
++        let sent: Vec<OwnedFd> = (0..30).map(|_| dev_null()).collect();
++        let borrowed: Vec<BorrowedFd<'_>> = sent.iter().map(|fd| fd.as_fd()).collect();
++        let mut control_buf = [MaybeUninit::uninit(); 256];
++        let mut control = SendAncillaryBuffer::new(&mut control_buf);
++        assert!(control.push(SendAncillaryMessage::ScmRights(&borrowed)));
++        sendmsg(
++            &writer,
++            &[io::IoSlice::new(b"data")],
++            &mut control,
++            SendFlags::empty(),
++        )
++        .unwrap();
++        let mut buffer = InputBuffer::default();
++        let mut fds = VecDeque::new();
++        let error = read_from_socket(reader.as_fd(), &mut buffer, &mut fds).unwrap_err();
++        assert!(error.to_string().contains("file descriptors"), "{error}");
++    }
++
++    #[test]
++    fn padding_of_arrays_and_strings_is_zeroed() {
++        let mut buffer = OutputBuffer::default();
++        as_bytes_mut(&mut buffer.buffer).fill(0xaa);
++        {
++            let mut fmt = buffer.formatter().unwrap();
++            fmt.words([42, 0]);
++            fmt.array(&[1, 2, 3, 4, 5]);
++            fmt.string("ab");
++        }
++        let mut expected = Vec::new();
++        expected.extend_from_slice(&42u32.to_ne_bytes());
++        expected.extend_from_slice(&(28u32 << 16).to_ne_bytes());
++        expected.extend_from_slice(&5u32.to_ne_bytes());
++        expected.extend_from_slice(&[1, 2, 3, 4, 5, 0, 0, 0]);
++        expected.extend_from_slice(&3u32.to_ne_bytes());
++        expected.extend_from_slice(&[b'a', b'b', 0, 0]);
++        assert_eq!(
++            &as_bytes(&buffer.buffer)[..buffer.valid_to_byte],
++            &expected[..]
++        );
++    }
++}

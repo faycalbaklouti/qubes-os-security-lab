@@ -1,0 +1,43 @@
+From 88e46b54f7a60d173d830c31a92f41170ed90c8c Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 14:52:07 +0000
+Subject: [PATCH 4/8] xside: retry getrandom() in ebuf_random_delay()
+
+The loop used continue after a failed getrandom(), which jumps to the
+loop condition. The condition then read ebuf_rand_data, which was not
+set, and could end the loop with that value as the delay. Retry on
+EINTR and exit on any other failure.
+---
+ gui-daemon/xside.c | 12 ++++++++----
+ 1 file changed, 8 insertions(+), 4 deletions(-)
+
+diff --git a/gui-daemon/xside.c b/gui-daemon/xside.c
+index 014170c..9bb37d4 100644
+--- a/gui-daemon/xside.c
++++ b/gui-daemon/xside.c
+@@ -3030,7 +3030,7 @@ static uint32_t ebuf_random_delay(uint32_t upper_bound, uint32_t lower_bound)
+ {
+     uint32_t maxval;
+     uint32_t randval;
+-    size_t randsize;
++    ssize_t randsize;
+     union ebuf_rand ebuf_rand_data;
+ 
+     if (lower_bound >= upper_bound) {
+@@ -3044,9 +3044,13 @@ static uint32_t ebuf_random_delay(uint32_t upper_bound, uint32_t lower_bound)
+     maxval = upper_bound - lower_bound + 1;
+ 
+     do {
+-        randsize = getrandom(ebuf_rand_data.raw, sizeof(uint32_t), 0);
+-        if (randsize != sizeof(uint32_t))
+-            continue;
++        do
++            randsize = getrandom(ebuf_rand_data.raw, sizeof(uint32_t), 0);
++        while (randsize == -1 && errno == EINTR);
++        if (randsize != (ssize_t)sizeof(uint32_t)) {
++            perror("getrandom");
++            exit(1);
++        }
+     } while (ebuf_rand_data.val > UINT32_MAX - ((uint32_t)((((uint64_t)UINT32_MAX) + 1) % maxval)));
+ 
+     randval = ebuf_rand_data.val % maxval;

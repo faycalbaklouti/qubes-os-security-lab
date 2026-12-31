@@ -1,0 +1,58 @@
+From 89f6b0f0178cd3a385b3f6d4769579fe2575011f Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 14:31:51 +0000
+Subject: [PATCH 2/6] tests: keep the loop running after a failed client setup
+
+Connect two clients to a listening source whose callback fails every
+time. The source has to accept both clients and the event loop has to
+keep dispatching.
+---
+ src/source/listen.rs | 38 ++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 38 insertions(+)
+
+diff --git a/src/source/listen.rs b/src/source/listen.rs
+index acd119b..69d414c 100644
+--- a/src/source/listen.rs
++++ b/src/source/listen.rs
+@@ -165,3 +165,41 @@ impl EventSource for ListeningSocketSource {
+         self.socket.unregister(poll)
+     }
+ }
++
++#[cfg(test)]
++mod tests {
++    use std::{cell::Cell, fs, rc::Rc, time::Duration};
++
++    use calloop::EventLoop;
++
++    use super::*;
++
++    #[test]
++    fn failed_client_setup_does_not_stop_the_loop() {
++        let dir = std::env::temp_dir().join(format!("wl-listen-test-{}", std::process::id()));
++        fs::create_dir_all(&dir).unwrap();
++        let path = dir.join("wayland-test");
++        let source = ListeningSocketSource::with_path(&path).unwrap();
++        let mut event_loop: EventLoop<()> = EventLoop::try_new().unwrap();
++        let setups = Rc::new(Cell::new(0));
++        let counter = setups.clone();
++        event_loop
++            .handle()
++            .insert_source(source, move |_, _, _| {
++                counter.set(counter.get() + 1);
++                Err(anyhow::anyhow!("client setup failed"))
++            })
++            .unwrap();
++
++        for expected in 1..=2 {
++            let _client = UnixStream::connect(&path).unwrap();
++            event_loop
++                .dispatch(Some(Duration::from_secs(5)), &mut ())
++                .unwrap();
++            assert_eq!(setups.get(), expected);
++        }
++
++        drop(event_loop);
++        fs::remove_dir_all(&dir).unwrap();
++    }
++}

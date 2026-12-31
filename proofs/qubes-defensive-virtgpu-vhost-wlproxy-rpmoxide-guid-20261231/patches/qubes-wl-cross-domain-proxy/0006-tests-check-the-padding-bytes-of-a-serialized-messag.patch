@@ -1,0 +1,46 @@
+From c0cd6034a8c5f030f4464369f73d562194ce6740 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 14:34:20 +0000
+Subject: [PATCH 6/6] tests: check the padding bytes of a serialized message
+
+Write an array and a string into a buffer filled with 0xaa and compare
+the result with the expected wire bytes, padding included.
+---
+ src/wl_proto/wire.rs | 26 ++++++++++++++++++++++++++
+ 1 file changed, 26 insertions(+)
+
+diff --git a/src/wl_proto/wire.rs b/src/wl_proto/wire.rs
+index 464a57f..9ec56f4 100644
+--- a/src/wl_proto/wire.rs
++++ b/src/wl_proto/wire.rs
+@@ -315,4 +315,30 @@ mod tests {
+         .unwrap();
+         assert_eq!(rebuilt, msg);
+     }
++
++    #[test]
++    fn padding_is_zeroed() {
++        // a reused buffer still holds the bytes of earlier messages
++        let mut bytes_buffer = [0xaa; 64];
++        let mut fd_buffer = Vec::<RawFd>::new();
++
++        let msg = Message::<u32, RawFd> {
++            sender_id: 42,
++            opcode: 7,
++            args: smallvec![
++                Argument::Array(vec![1, 2, 3, 4, 5].into()),
++                Argument::Str(Some(Box::new(CString::new(&b"ab"[..]).unwrap()))),
++            ],
++        };
++        let written = write_to_buffers(&msg, &mut bytes_buffer[..], &mut fd_buffer).unwrap();
++
++        let mut expected = Vec::new();
++        expected.extend_from_slice(&42u32.to_ne_bytes());
++        expected.extend_from_slice(&((28u32 << 16) | 7).to_ne_bytes());
++        expected.extend_from_slice(&5u32.to_ne_bytes());
++        expected.extend_from_slice(&[1, 2, 3, 4, 5, 0, 0, 0]);
++        expected.extend_from_slice(&3u32.to_ne_bytes());
++        expected.extend_from_slice(&[b'a', b'b', 0, 0]);
++        assert_eq!(&bytes_buffer[..written], &expected[..]);
++    }
+ }

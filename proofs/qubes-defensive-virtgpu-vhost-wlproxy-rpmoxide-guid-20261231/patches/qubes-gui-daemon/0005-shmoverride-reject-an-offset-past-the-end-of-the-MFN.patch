@@ -1,0 +1,25 @@
+From d4ee7c3d5759db53961d37637105075c1baf3199 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 14:52:20 +0000
+Subject: [PATCH 5/8] shmoverride: reject an offset past the end of the MFNs
+
+shm_segsz_mfns() subtracted the offset from the mapped size without a
+check. An empty MFN list or an offset beyond the pages gave a size near
+SIZE_MAX. Return 0, the value the function already uses for a bad list.
+---
+ shmoverride/shmoverride.c | 2 ++
+ 1 file changed, 2 insertions(+)
+
+diff --git a/shmoverride/shmoverride.c b/shmoverride/shmoverride.c
+index ce71a29..f6b50f8 100644
+--- a/shmoverride/shmoverride.c
++++ b/shmoverride/shmoverride.c
+@@ -127,6 +127,8 @@ static size_t shm_segsz_mfns(struct shm_args_hdr *shm_args) {
+             ((uint8_t *) shm_args) + sizeof(struct shm_args_hdr));
+     if (shm_args_mfns->count > MAX_MFN_COUNT)
+         return 0; // this is considered an error
++    if (shm_args_mfns->off >= shm_args_mfns->count * XC_PAGE_SIZE)
++        return 0; // also an error: nothing is left to map
+     return shm_args_mfns->count * XC_PAGE_SIZE - shm_args_mfns->off;
+ }
+ 

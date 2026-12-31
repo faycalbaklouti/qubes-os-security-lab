@@ -1,0 +1,26 @@
+From dd9fe41da09e01c3c0f41094723f4ff9866e1b7e Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 14:39:53 +0000
+Subject: [PATCH 03/11] Treat end of stream as a closed connection
+
+read_from_socket() returned Ok when recvmsg() read zero bytes. A peer
+that only shut down its sending side then woke up the epoll loop
+forever. Return TransError::Closed instead.
+---
+ wl-secproxy/wl-proxy/src/trans.rs | 3 +++
+ 1 file changed, 3 insertions(+)
+
+diff --git a/wl-secproxy/wl-proxy/src/trans.rs b/wl-secproxy/wl-proxy/src/trans.rs
+index 842dc8b..b9c2bc4 100644
+--- a/wl-secproxy/wl-proxy/src/trans.rs
++++ b/wl-secproxy/wl-proxy/src/trans.rs
+@@ -235,6 +235,9 @@ fn read_from_socket(
+         Err(rustix::io::Errno::AGAIN) => return Ok(()),
+         Err(e) => return Err(TransError::ReadFromSocket(e.into())),
+     };
++    if msg.bytes == 0 {
++        return Err(TransError::Closed);
++    }
+     buffer.valid_bytes += msg.bytes;
+     for cmsg in control.drain() {
+         if let rustix::net::RecvAncillaryMessage::ScmRights(iter) = cmsg {

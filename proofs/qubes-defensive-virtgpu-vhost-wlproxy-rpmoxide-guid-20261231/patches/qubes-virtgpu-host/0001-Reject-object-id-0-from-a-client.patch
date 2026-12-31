@@ -1,0 +1,35 @@
+From 0fead356d4c4bd083aab58429a37db95c4ba144e Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 14:39:22 +0000
+Subject: [PATCH 01/11] Reject object id 0 from a client
+
+Id 0 is the null object in the Wayland wire format, but
+set_client_id() only rejected ids in the server range. A client could
+create an object with id 0, and requests addressed to 0 then reached
+it. Report NotClientId for 0.
+---
+ wl-secproxy/wl-proxy/src/object.rs | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/wl-secproxy/wl-proxy/src/object.rs b/wl-secproxy/wl-proxy/src/object.rs
+index 9969357..2967e8a 100644
+--- a/wl-secproxy/wl-proxy/src/object.rs
++++ b/wl-secproxy/wl-proxy/src/object.rs
+@@ -397,7 +397,7 @@ pub(crate) enum IdError {
+     HasClientId(u32),
+     #[error("there are no client ids available")]
+     NoClientSpace,
+-    #[error("the id {0} is too large to be a client id")]
++    #[error("the id {0} is not a valid client id")]
+     NotClientId(u32),
+     #[error("the client id {0} is already in use")]
+     ClientIdInUse(u32),
+@@ -522,7 +522,7 @@ impl ObjectCore {
+         slf: Rc<dyn Object>,
+     ) -> Result<(), IdError> {
+         self.check_client_destroyed(client)?;
+-        if id >= MIN_SERVER_ID {
++        if id == 0 || id >= MIN_SERVER_ID {
+             return Err(IdError::NotClientId(id));
+         }
+         let objects = &mut *client.endpoint.objects.borrow_mut();

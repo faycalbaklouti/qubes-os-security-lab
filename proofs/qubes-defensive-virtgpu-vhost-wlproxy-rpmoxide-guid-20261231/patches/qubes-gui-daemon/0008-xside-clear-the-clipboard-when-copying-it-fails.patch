@@ -1,0 +1,56 @@
+From 8187b8e62f3e509e6ec72331c25a03a45e7577b3 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 15:00:57 +0000
+Subject: [PATCH 8/8] xside: clear the clipboard when copying it fails
+
+The copy handlers emptied the clipboard file of the other kind and then
+failed to write their own. The metadata and the source name still
+described the previous copy, so a paste used the incomplete file with
+the source of that copy. Clear the clipboard, as the oversized case
+does.
+---
+ gui-daemon/xside.c | 6 ++++++
+ 1 file changed, 6 insertions(+)
+
+diff --git a/gui-daemon/xside.c b/gui-daemon/xside.c
+index 468cff0..1acf6e5 100644
+--- a/gui-daemon/xside.c
++++ b/gui-daemon/xside.c
+@@ -1431,15 +1431,18 @@ static void handle_clipboard_data(Ghandles * g, unsigned int untrusted_len)
+     file = fopen(QUBES_CLIPBOARD_FILENAME, "w");
+     if (!file) {
+         show_error_message(g, "secure copy: failed to open file " QUBES_CLIPBOARD_FILENAME);
++        clear_clipboard(&metadata);
+         goto error;
+     }
+     if (fwrite(untrusted_data, 1, untrusted_data_sz, file) != untrusted_data_sz) {
+         fclose(file);
+         show_error_message(g, "secure copy: failed to write to file " QUBES_CLIPBOARD_FILENAME);
++        clear_clipboard(&metadata);
+         goto error;
+     }
+     if (fclose(file) < 0) {
+         show_error_message(g, "secure copy: failed to close file " QUBES_CLIPBOARD_FILENAME);
++        clear_clipboard(&metadata);
+         goto error;
+     }
+     save_clipboard_source_vmname(g->vmname);
+@@ -1565,15 +1568,18 @@ static void handle_clipboard_data_image(Ghandles * g, unsigned int untrusted_len
+     file = fopen(QUBES_CLIPBOARD_IMAGE_FILENAME, "w");
+     if (!file) {
+         show_error_message(g, "secure copy: failed to open file " QUBES_CLIPBOARD_IMAGE_FILENAME);
++        clear_clipboard(&metadata);
+         goto error;
+     }
+     if (fwrite(untrusted_data, 1, untrusted_data_sz, file) != untrusted_data_sz) {
+         fclose(file);
+         show_error_message(g, "secure copy: failed to write to file " QUBES_CLIPBOARD_IMAGE_FILENAME);
++        clear_clipboard(&metadata);
+         goto error;
+     }
+     if (fclose(file) < 0) {
+         show_error_message(g, "secure copy: failed to close file " QUBES_CLIPBOARD_IMAGE_FILENAME);
++        clear_clipboard(&metadata);
+         goto error;
+     }
+     save_clipboard_source_vmname(g->vmname);

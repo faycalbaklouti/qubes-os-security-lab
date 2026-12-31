@@ -1,0 +1,56 @@
+From 5605bd7c2a4cac27392bd4e7aaa104a43becee6e Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 14:48:01 +0000
+Subject: [PATCH 11/11] tests: fail a channel fence without a worker
+
+Create a cross-domain context that never got CMD_INIT and submit a
+fence on the channel ring. The call has to return
+InvalidCrossDomainState.
+---
+ rutabaga-gfx/src/cross_domain/context.rs | 36 ++++++++++++++++++++++++
+ 1 file changed, 36 insertions(+)
+
+diff --git a/rutabaga-gfx/src/cross_domain/context.rs b/rutabaga-gfx/src/cross_domain/context.rs
+index 981b7de..5c04bfc 100644
+--- a/rutabaga-gfx/src/cross_domain/context.rs
++++ b/rutabaga-gfx/src/cross_domain/context.rs
+@@ -887,3 +887,39 @@ impl Drop for CrossDomainContext {
+         }
+     }
+ }
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    fn context() -> CrossDomainContext {
++        CrossDomainContext {
++            paths: None,
++            state: None,
++            context_resources: Default::default(),
++            item_state: Default::default(),
++            fence_handler: RutabagaFenceHandler::new(|_| {}),
++            internal_sockets: Default::default(),
++            worker_thread: None,
++            resample_evt: None,
++            kill_evt: None,
++            wayland_proxy_factory: None,
++        }
++    }
++
++    #[test]
++    fn channel_fence_without_a_worker_is_an_error() {
++        let fence = RutabagaFence {
++            flags: 0,
++            fence_id: 1,
++            ctx_id: 1,
++            ring_idx: CROSS_DOMAIN_CHANNEL_RING as u8,
++        };
++        let result = context().context_create_fence(fence);
++        let error = result.err();
++        assert!(
++            matches!(error, Some(RutabagaError::InvalidCrossDomainState)),
++            "{error:?}"
++        );
++    }
++}

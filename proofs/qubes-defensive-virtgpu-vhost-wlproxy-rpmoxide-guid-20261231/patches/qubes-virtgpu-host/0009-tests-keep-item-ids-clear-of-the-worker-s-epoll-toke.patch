@@ -1,0 +1,40 @@
+From 67ce32306887ab7c9344818a62656c35a26a8fd2 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 14:46:30 +0000
+Subject: [PATCH 09/11] tests: keep item ids clear of the worker's epoll tokens
+
+Add three event items to a fresh item table. None of them may get
+an id that the worker uses as an epoll token.
+---
+ rutabaga-gfx/src/cross_domain/common.rs | 21 +++++++++++++++++++++
+ 1 file changed, 21 insertions(+)
+
+diff --git a/rutabaga-gfx/src/cross_domain/common.rs b/rutabaga-gfx/src/cross_domain/common.rs
+index afbc58a..821bd87 100644
+--- a/rutabaga-gfx/src/cross_domain/common.rs
++++ b/rutabaga-gfx/src/cross_domain/common.rs
+@@ -312,3 +312,24 @@ pub fn add_item(item_state: &CrossDomainItemState, item: CrossDomainItem) -> u32
+ 
+     item_id
+ }
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn item_ids_do_not_collide_with_epoll_tokens() {
++        let item_state = CrossDomainItemState::default();
++        let tokens = [
++            CROSS_DOMAIN_CONTEXT_CHANNEL_ID,
++            CROSS_DOMAIN_RESAMPLE_ID,
++            CROSS_DOMAIN_KILL_ID,
++        ];
++        for _ in 0..3 {
++            let (signaler, waiter) = create_event_pair().unwrap();
++            let item = CrossDomainItem::Event(Arc::new(waiter), Arc::new(signaler));
++            let id = add_item(&item_state, item);
++            assert!(!tokens.contains(&u64::from(id)), "item id {id} is a token");
++        }
++    }
++}

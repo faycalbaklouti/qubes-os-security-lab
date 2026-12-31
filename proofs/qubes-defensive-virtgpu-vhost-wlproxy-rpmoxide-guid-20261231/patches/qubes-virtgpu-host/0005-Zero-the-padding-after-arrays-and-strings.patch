@@ -1,0 +1,43 @@
+From 44cb06cc4e9b1087c741b7882ed3181365fc9645 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 14:41:07 +0000
+Subject: [PATCH 05/11] Zero the padding after arrays and strings
+
+The proxy reuses its output buffers, so the bytes that pad an array or
+a string to a word boundary held data of earlier messages. Write zeros
+there.
+---
+ wl-secproxy/wl-proxy/src/wire.rs | 14 +++++++++-----
+ 1 file changed, 9 insertions(+), 5 deletions(-)
+
+diff --git a/wl-secproxy/wl-proxy/src/wire.rs b/wl-secproxy/wl-proxy/src/wire.rs
+index 8ead06b..8fbcf10 100644
+--- a/wl-secproxy/wl-proxy/src/wire.rs
++++ b/wl-secproxy/wl-proxy/src/wire.rs
+@@ -10,17 +10,21 @@ impl MessageFormatter<'_> {
+     #[inline(always)]
+     pub(crate) fn array(&mut self, data: &[u8]) {
+         self.words([data.len() as u32]);
+-        as_bytes_mut(&mut self.buffer[self.words_written..])[..data.len()].copy_from_slice(data);
+-        self.words_written += (data.len() + 3) / 4;
++        let words = (data.len() + 3) / 4;
++        let tail = as_bytes_mut(&mut self.buffer[self.words_written..][..words]);
++        tail[..data.len()].copy_from_slice(data);
++        tail[data.len()..].fill(0);
++        self.words_written += words;
+     }
+ 
+     #[inline(always)]
+     pub(crate) fn string(&mut self, data: &str) {
+         let len = data.len() + 1;
+         self.words([len as u32]);
+-        let tail = as_bytes_mut(&mut self.buffer[self.words_written..]);
++        let words = (len + 3) / 4;
++        let tail = as_bytes_mut(&mut self.buffer[self.words_written..][..words]);
+         tail[..data.len()].copy_from_slice(data.as_bytes());
+-        tail[data.len()] = 0;
+-        self.words_written += (len + 3) / 4;
++        tail[data.len()..].fill(0);
++        self.words_written += words;
+     }
+ }

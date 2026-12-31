@@ -1,0 +1,84 @@
+From 19998701426f923f1005b5c02e641ddc83203b9a Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 14:29:09 +0000
+Subject: [PATCH 2/2] tests: cover a non-ASCII name in the lead comparison
+
+Build a package whose header name has a two-byte character at bytes 64
+and 65, so that the lead check cuts it. Reading this package must give
+InvalidData. A package with a matching lead name still has to load.
+---
+ rpm-writer/tests/lead_name_mismatch.rs | 65 ++++++++++++++++++++++++++
+ 1 file changed, 65 insertions(+)
+ create mode 100644 rpm-writer/tests/lead_name_mismatch.rs
+
+diff --git a/rpm-writer/tests/lead_name_mismatch.rs b/rpm-writer/tests/lead_name_mismatch.rs
+new file mode 100644
+index 0000000..be87433
+--- /dev/null
++++ b/rpm-writer/tests/lead_name_mismatch.rs
+@@ -0,0 +1,65 @@
++extern crate openpgp_parser;
++extern crate rpm_crypto;
++extern crate rpm_parser;
++extern crate rpm_writer;
++use openpgp_parser::signature::AllowWeakHashes;
++use rpm_writer::{HeaderBuilder, HeaderEntry, HeaderKind};
++use std::ffi::{CStr, CString};
++use std::io::ErrorKind;
++const RPMSIGTAG_SIZE: u32 = 1000;
++const RPMTAG_NAME: u32 = 1000;
++const RPMTAG_VERSION: u32 = 1001;
++const RPMTAG_RELEASE: u32 = 1002;
++const RPMTAG_OS: u32 = 1021;
++const RPMTAG_ARCH: u32 = 1022;
++
++fn package(lead_name: &[u8], header_name: &CStr) -> Vec<u8> {
++    let mut package = vec![0u8; 96];
++    package[..4].copy_from_slice(&[0xed, 0xab, 0xee, 0xdb]);
++    // lead version 3.0, binary package
++    package[4] = 3;
++    // unknown architecture and OS names get number 255
++    package[8..10].copy_from_slice(&255u16.to_be_bytes());
++    package[10..10 + lead_name.len()].copy_from_slice(lead_name);
++    package[76..78].copy_from_slice(&255u16.to_be_bytes());
++    package[78..80].copy_from_slice(&5u16.to_be_bytes());
++    let mut sig_builder = HeaderBuilder::new(HeaderKind::Signature);
++    sig_builder.push(RPMSIGTAG_SIZE, HeaderEntry::U32(&[0]));
++    sig_builder.emit(&mut package).unwrap();
++    let padding = ((package.len() + 7) & !7) - package.len();
++    package.extend_from_slice(&[0u8; 7][..padding]);
++    let mut main_builder = HeaderBuilder::new(HeaderKind::Main);
++    let one = CStr::from_bytes_with_nul(b"1\0").unwrap();
++    let other = CStr::from_bytes_with_nul(b"other\0").unwrap();
++    main_builder.push(RPMTAG_NAME, HeaderEntry::String(header_name));
++    main_builder.push(RPMTAG_VERSION, HeaderEntry::String(one));
++    main_builder.push(RPMTAG_RELEASE, HeaderEntry::String(one));
++    main_builder.push(RPMTAG_OS, HeaderEntry::String(other));
++    main_builder.push(RPMTAG_ARCH, HeaderEntry::String(other));
++    main_builder.emit(&mut package).unwrap();
++    package
++}
++
++#[test]
++fn matching_lead_name_is_accepted() {
++    let name = CStr::from_bytes_with_nul(b"pkg\0").unwrap();
++    let package = package(b"pkg-1-1", name);
++    let token = rpm_crypto::init(None);
++    rpm_parser::RPMPackage::read(&mut &package[..], AllowWeakHashes::No, token)
++        .map(drop)
++        .unwrap();
++}
++
++#[test]
++fn mismatch_at_a_multibyte_character_is_an_error() {
++    // The character spans bytes 64 and 65 of the name, and the lead name
++    // is cut at byte 65.
++    let name = CString::new(format!("{}é", "a".repeat(64))).unwrap();
++    let package = package(b"pkg-1-1", &name);
++    let token = rpm_crypto::init(None);
++    let error = rpm_parser::RPMPackage::read(&mut &package[..], AllowWeakHashes::No, token)
++        .map(drop)
++        .unwrap_err();
++    assert_eq!(error.kind(), ErrorKind::InvalidData);
++    assert!(error.to_string().starts_with("name in lead"));
++}

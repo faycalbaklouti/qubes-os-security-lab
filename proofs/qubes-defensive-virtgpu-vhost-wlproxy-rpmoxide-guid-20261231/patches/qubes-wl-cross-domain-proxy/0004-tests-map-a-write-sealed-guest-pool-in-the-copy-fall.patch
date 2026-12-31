@@ -1,0 +1,40 @@
+From c676fca427b796a18c1a7efa0bab9c5bcb088f8e Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 14:33:40 +0000
+Subject: [PATCH 4/6] tests: map a write-sealed guest pool in the copy fallback
+
+Create a memfd, seal it against writes and hand it to the shm pool
+handler as the guest pool, like a client that sealed its pool.
+---
+ src/source/channel/wayland.rs | 21 +++++++++++++++++++++
+ 1 file changed, 21 insertions(+)
+
+diff --git a/src/source/channel/wayland.rs b/src/source/channel/wayland.rs
+index 38a921f..0dc8aac 100644
+--- a/src/source/channel/wayland.rs
++++ b/src/source/channel/wayland.rs
+@@ -1006,3 +1006,24 @@ impl ProtocolState {
+         }
+     }
+ }
++
++#[cfg(test)]
++mod tests {
++    use rustix::fs::{fcntl_add_seals, ftruncate, memfd_create};
++
++    use super::*;
++
++    fn memfd(size: u64) -> OwnedFd {
++        let fd = memfd_create("shm-pool-test", MemfdFlags::ALLOW_SEALING).unwrap();
++        ftruncate(&fd, size).unwrap();
++        fd
++    }
++
++    #[test]
++    fn copy_pool_accepts_a_guest_memfd_sealed_against_writes() {
++        let guest_fd = memfd(4096);
++        fcntl_add_seals(&guest_fd, SealFlags::WRITE).unwrap();
++        let host_fd = memfd(4096);
++        ShmPoolHandler::new_copy(guest_fd, host_fd, NonZero::new(1).unwrap(), 4096).unwrap();
++    }
++}

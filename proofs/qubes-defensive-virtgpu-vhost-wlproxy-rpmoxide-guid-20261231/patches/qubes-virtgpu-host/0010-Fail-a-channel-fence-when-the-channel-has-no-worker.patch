@@ -1,0 +1,40 @@
+From c06b52f9042332b7982aef426c411ec97e188531 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 14:47:24 +0000
+Subject: [PATCH 10/11] Fail a channel fence when the channel has no worker
+
+context_create_fence() logged a warning and dropped a channel fence
+when the context had no state, so the guest command that waited for
+the fence never completed. A context initialized with channel type 0
+has a state but no worker, and the jobs queued for it never ran.
+Return InvalidCrossDomainState in both cases.
+---
+ rutabaga-gfx/src/cross_domain/context.rs | 15 ++++-----------
+ 1 file changed, 4 insertions(+), 11 deletions(-)
+
+diff --git a/rutabaga-gfx/src/cross_domain/context.rs b/rutabaga-gfx/src/cross_domain/context.rs
+index 28cb31c..981b7de 100644
+--- a/rutabaga-gfx/src/cross_domain/context.rs
++++ b/rutabaga-gfx/src/cross_domain/context.rs
+@@ -847,17 +847,10 @@ impl RutabagaContext for CrossDomainContext {
+     ) -> RutabagaResult<Option<MagmaGpuHandle>> {
+         match fence.ring_idx as u32 {
+             CROSS_DOMAIN_QUERY_RING => self.fence_handler.call(fence),
+-            CROSS_DOMAIN_CHANNEL_RING => {
+-                if let Some(state) = &self.state {
+-                    state.add_job(CrossDomainJob::HandleFence(fence));
+-                } else {
+-                    log::warn!(
+-                        "channel fence {} on ctx {} with NO state!",
+-                        fence.fence_id,
+-                        fence.ctx_id
+-                    );
+-                }
+-            }
++            CROSS_DOMAIN_CHANNEL_RING => match (&self.state, &self.worker_thread) {
++                (Some(state), Some(_)) => state.add_job(CrossDomainJob::HandleFence(fence)),
++                _ => return Err(RutabagaError::InvalidCrossDomainState),
++            },
+             _ => return Err(MagmaGpuError::WithContext("unexpected ring type").into()),
+         }
+ 

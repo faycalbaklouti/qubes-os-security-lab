@@ -1,0 +1,44 @@
+From b4566d5d2ff9340a4ecdcb50ef05e2ce56eeedba Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 14:39:40 +0000
+Subject: [PATCH 02/11] Bound the queue of received file descriptors
+
+feed_input() appended every descriptor of a guest send to the queue and
+never refused any. A guest that sends descriptors without messages that
+take them could exhaust the file descriptors of the proxy. Fail the
+feed with TooManyFds when 256 are already waiting.
+---
+ wl-secproxy/wl-proxy/src/trans.rs | 6 ++++++
+ 1 file changed, 6 insertions(+)
+
+diff --git a/wl-secproxy/wl-proxy/src/trans.rs b/wl-secproxy/wl-proxy/src/trans.rs
+index 0c09719..842dc8b 100644
+--- a/wl-secproxy/wl-proxy/src/trans.rs
++++ b/wl-secproxy/wl-proxy/src/trans.rs
+@@ -17,6 +17,7 @@ const BUFFER_LEN: usize = MAX_MESSAGE_WORDS * 2;
+ const BUFFER_SIZE: usize = BUFFER_LEN * WORD_SIZE;
+ const HEADER_WORDS: usize = 2;
+ const HEADER_SIZE: usize = HEADER_WORDS * WORD_SIZE;
++const MAX_QUEUED_FDS: usize = 256;
+ 
+ pub(crate) struct InputBuffer {
+     buffer: [u32; BUFFER_LEN],
+@@ -78,6 +79,8 @@ pub enum TransError {
+     MessageNotAligned(usize),
+     #[error("failed to duplicate fd")]
+     FdDuplicate(#[source] io::Error),
++    #[error("more than {MAX_QUEUED_FDS} file descriptors are waiting for a message")]
++    TooManyFds,
+ }
+ 
+ pub(crate) trait Transport {
+@@ -200,6 +203,9 @@ pub(crate) fn feed_input(
+     if buffer.valid_bytes + data.len() > BUFFER_SIZE {
+         return Err(TransError::MessageTooLarge(data.len()));
+     }
++    if fds.len() + new_fds.len() > MAX_QUEUED_FDS {
++        return Err(TransError::TooManyFds);
++    }
+     let buf = as_bytes_mut(&mut buffer.buffer);
+     buf[buffer.valid_bytes..buffer.valid_bytes + data.len()].copy_from_slice(data);
+     buffer.valid_bytes += data.len();

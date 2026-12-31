@@ -1,0 +1,26 @@
+From 31c727d16ad91ece0620bd8149c4c74be679fd00 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 14:32:53 +0000
+Subject: [PATCH 3/6] channel: map the guest SHM pool read-only
+
+The copy fallback only reads the guest pool, on every commit. It mapped
+the pool writable, which fails with EPERM for a memfd sealed against
+writes. The udmabuf path rejects exactly those pools, so a client that
+sealed its pool could not create it.
+---
+ src/source/channel/wayland.rs | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/src/source/channel/wayland.rs b/src/source/channel/wayland.rs
+index 7ef8c87..38a921f 100644
+--- a/src/source/channel/wayland.rs
++++ b/src/source/channel/wayland.rs
+@@ -82,7 +82,7 @@ impl ShmPoolHandler {
+         res_handle: NonZero<u32>,
+         size: usize,
+     ) -> io::Result<Self> {
+-        let guest_mmap = MmapGuard::map_fd(&guest_fd, size, PROT_READ | PROT_WRITE)
++        let guest_mmap = MmapGuard::map_fd(&guest_fd, size, PROT_READ)
+             .inspect_err(|_| error!("Failed to mmap guest shm pool."))?;
+         let host_mmap = MmapGuard::map_fd(&host_fd, size, PROT_READ | PROT_WRITE)
+             .inspect_err(|_| error!("Failed to mmap host shm pool."))?;

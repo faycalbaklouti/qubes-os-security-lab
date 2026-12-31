@@ -1,0 +1,29 @@
+From 40dcd15c36e24a9185709dc9f6be355cd7a87f4d Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 14:46:15 +0000
+Subject: [PATCH 08/11] Keep item ids clear of the worker's epoll tokens
+
+add_item() gave id 2 and 3 to the first two descriptors, and the
+cross-domain worker uses these ids as its epoll tokens for the resample
+and kill events. An event descriptor with one of them was handled as
+the wrong event. Start allocating above the reserved tokens.
+---
+ rutabaga-gfx/src/cross_domain/common.rs | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/rutabaga-gfx/src/cross_domain/common.rs b/rutabaga-gfx/src/cross_domain/common.rs
+index bbfbe4b..afbc58a 100644
+--- a/rutabaga-gfx/src/cross_domain/common.rs
++++ b/rutabaga-gfx/src/cross_domain/common.rs
+@@ -282,9 +282,9 @@ pub struct CrossDomainItems {
+ 
+ impl Default for CrossDomainItems {
+     fn default() -> Self {
+-        // Odd for descriptors, and even for requirement blobs.
++        // Descriptor ids start above the ids that the worker uses as epoll tokens.
+         CrossDomainItems {
+-            descriptor_id: 1,
++            descriptor_id: CROSS_DOMAIN_KILL_ID as u32,
+             read_pipe_id: CROSS_DOMAIN_PIPE_READ_START,
+             table: Default::default(),
+         }

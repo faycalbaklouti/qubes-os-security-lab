@@ -1,0 +1,27 @@
+From 003f1b9879ac3c664a4e89cba3481e041d5426c5 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 14:51:54 +0000
+Subject: [PATCH 3/8] xside: fail the paste when the clipboard file is short
+
+get_qubes_clipboard() stored the result of fread() in an int and tested
+it for less than zero, which never happens. A read error or a file that
+shrank after ftell() gave a shorter clipboard and no error message.
+Compare the count with the size, as get_qubes_clipboard_image() does.
+---
+ gui-daemon/xside.c | 3 +--
+ 1 file changed, 1 insertion(+), 2 deletions(-)
+
+diff --git a/gui-daemon/xside.c b/gui-daemon/xside.c
+index b2eff13..014170c 100644
+--- a/gui-daemon/xside.c
++++ b/gui-daemon/xside.c
+@@ -1096,8 +1096,7 @@ static void get_qubes_clipboard(Ghandles *g, char **data, int *len, uint32_t ev_
+         clear_clipboard(&metadata);
+         return;
+     }
+-    *len=fread(*data, 1, *len, file);
+-    if (*len < 0) {
++    if (fread(*data, 1, *len, file) != (size_t)*len) {
+         *len = 0;
+         free(*data);
+         *data=NULL;

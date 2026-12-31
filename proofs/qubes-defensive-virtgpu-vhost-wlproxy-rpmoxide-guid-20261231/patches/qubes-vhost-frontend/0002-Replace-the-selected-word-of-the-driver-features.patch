@@ -1,0 +1,30 @@
+From 5f9610b45fc057415c8e5c081226627c2b106d34 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 14:50:03 +0000
+Subject: [PATCH 2/3] Replace the selected word of the driver features
+
+A write to DriverFeatures sets the 32 bits that DriverFeaturesSel
+selects. The code ORed the new word into the old value, so bits from an
+earlier negotiation stayed set, for example after the guest driver was
+reloaded. Replace the word.
+---
+ src/mmio.rs | 5 +++--
+ 1 file changed, 3 insertions(+), 2 deletions(-)
+
+diff --git a/src/mmio.rs b/src/mmio.rs
+index 9e3c77b..2f727d5 100644
+--- a/src/mmio.rs
++++ b/src/mmio.rs
+@@ -54,9 +54,10 @@ fn get_dom_size(domid: u16) -> Result<usize> {
+     }
+ }
+ 
+-/// Returns `features` combined with `word` as the 32-bit word selected by `sel`.
++/// Returns `features` with the 32-bit word selected by `sel` replaced by `word`.
+ fn write_features_word(features: u64, sel: u32, word: u32) -> u64 {
+-    features | (u64::from(word) << (32 * sel))
++    let shift = 32 * sel;
++    (features & !(u64::from(u32::MAX) << shift)) | (u64::from(word) << shift)
+ }
+ 
+ struct VirtQueue {

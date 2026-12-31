@@ -1,0 +1,33 @@
+From e3183763e843a5d1ffaf0660978cb36b04a780a5 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 14:44:24 +0000
+Subject: [PATCH 07/11] tests: reject object id 0 from a client
+
+Bind a callback to client id 0 of a virtual client. The binding has to
+fail with NotClientId.
+---
+ wl-secproxy/wl-proxy/src/object.rs | 14 ++++++++++++++
+ 1 file changed, 14 insertions(+)
+
+diff --git a/wl-secproxy/wl-proxy/src/object.rs b/wl-secproxy/wl-proxy/src/object.rs
+index 2967e8a..200d4e3 100644
+--- a/wl-secproxy/wl-proxy/src/object.rs
++++ b/wl-secproxy/wl-proxy/src/object.rs
+@@ -684,3 +684,17 @@ fn display_error<'a>(
+         error,
+     }
+ }
++
++#[cfg(test)]
++mod tests {
++    use {super::*, crate::protocols::wayland::wl_callback::WlCallback};
++
++    #[test]
++    fn client_id_zero_is_rejected() {
++        let state = State::builder().without_server().build().unwrap();
++        let client = state.add_virtual_client().unwrap();
++        let callback = state.create_object::<WlCallback>(1);
++        let result = callback.core().set_client_id(&client, 0, callback.clone());
++        assert!(matches!(result, Err(IdError::NotClientId(0))), "{result:?}");
++    }
++}
