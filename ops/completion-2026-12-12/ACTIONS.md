@@ -1407,3 +1407,4 @@
 - 2026-12-29 07:45 UTC (posted manually by the user, own GitHub client) opened https://github.com/QubesOS/qubes-core-libvirt/pull/58
 - 2026-12-29 16:33 UTC (posted manually by the user, own GitHub client) comment https://github.com/QubesOS/qubes-issues/issues/11508#issuecomment-8192346658
 - 2026-12-29 17:23 UTC (posted manually by the user, own GitHub client) comment https://github.com/QubesOS/qubes-issues/issues/11508#issuecomment-8193690750
+- 2026-12-31T14:50:16Z | PR-REVISION+REPLY | QubesOS/qubes-gui-daemon#209 | head=06adf2dd0acfa381a7f15622db639ee8a2f0d4cd (tree=95ecdd7dbf058f206cd6557b26542b8c3a6c861a, proof=ed94a27a24fe8cafef748a3f4af554cb644d0b65) | inline reply https://github.com/QubesOS/qubes-gui-daemon/pull/209#discussion_r5110127209 answering @marmarek review discussion_r5108720389
