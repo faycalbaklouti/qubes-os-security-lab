@@ -36,4 +36,4 @@ Every repository has the fix commits first and the commits that only add tests l
 - Pillar keys that only dom0 can see, the list mode of `qvm.devices` and the `groupmems` call in the default disposable state stay as they are. Other patch sets cover them.
 - `qvm.prefs` does not check `test=True` before it assigns or unassigns a device. That is older behavior, and the new unassign step shares it.
 
-Written with AI assistance: Gemini 4 Carbon found the bugs and Claude Sonnet 5.5 wrote the patches, tests and this file, while the review by Gemini 4 Neon is still open.
+Written with AI assistance: Gemini 4 Carbon found the bugs and Claude Sonnet 5.5 wrote the patches, tests and this file, and Gemini 4 Neon reviewed them, without hand checks.

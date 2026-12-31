@@ -32,5 +32,4 @@ The script clones each repository at the audited base commit and applies the pat
 
 Nothing ran on a live Qubes OS system, on real Whonix machines or on a Mirage unikernel. The IPv6 conntrack format comes from the output documented in the original report, not from a live capture.
 
-Models used: discovery by Gemini 4 Neon, patches, tests, harnesses and this page by Claude Sonnet 5.5, review by Gemini 4 Carbon.
-Written with AI assistance.
+Written with AI assistance: Gemini 4 Neon found the bugs and reviewed the patches, and Claude Sonnet 5.5 wrote the patches, tests, harnesses and this page, without hand checks.
