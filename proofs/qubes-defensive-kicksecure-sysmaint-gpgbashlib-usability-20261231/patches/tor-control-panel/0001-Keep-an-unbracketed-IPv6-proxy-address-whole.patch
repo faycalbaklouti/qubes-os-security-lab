@@ -1,0 +1,32 @@
+From ae563124bd985448a4071c95b8d3d82e8c327e7a Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 19:28:26 +0000
+Subject: [PATCH 1/4] Keep an unbracketed IPv6 proxy address whole
+
+tcpl_parse_torrc treats the text after the last colon of a proxy address
+as a port. For a proxy line with an IPv6 address and no port, such as
+HTTPSProxy 2001:db8::1, it returns the host 2001:db8: and the port 1.
+
+Put an address with more than one colon and no bracket inside brackets
+before splitting off the port. A bracketed address with a port,
+[2001:db8::1]:8080, already parsed correctly, and the writer prints the
+host as it is stored, so the brackets survive a round trip.
+---
+ .../dist-packages/tor_control_panel/tor_control_panel_lib.py  | 4 ++++
+ 1 file changed, 4 insertions(+)
+
+diff --git a/usr/lib/python3/dist-packages/tor_control_panel/tor_control_panel_lib.py b/usr/lib/python3/dist-packages/tor_control_panel/tor_control_panel_lib.py
+index 9ab9728..aa64b3c 100755
+--- a/usr/lib/python3/dist-packages/tor_control_panel/tor_control_panel_lib.py
++++ b/usr/lib/python3/dist-packages/tor_control_panel/tor_control_panel_lib.py
+@@ -544,6 +544,10 @@ def tcpl_parse_torrc(
+                 )
+                 ## TODO: Consider validating hostnames / IP addresses here.
+                 host_str: str = torrc_bit_list[1]
++                if host_str.count(":") > 1 and not host_str.startswith("["):
++                    ## An IPv6 address without brackets can't have a port.
++                    ## The last bit isn't a port, so keep the whole address.
++                    host_str = f"[{host_str}]"
+                 host_bit_list: list[str] = host_str.split(":")
+                 if len(host_bit_list) > 1:
+                     try:

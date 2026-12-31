@@ -1,0 +1,59 @@
+From 5ae12777497677ab87ac7971095904866ac4031f Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 19:18:35 +0000
+Subject: [PATCH 04/12] Check the archive line in verify_bitcoind
+
+The example checks the downloaded archive with sha256sum
+--ignore-missing --check SHA256SUMS. If SHA256SUMS has no line for the
+archive, sha256sum finds nothing to check and exits 0, so any archive
+passes as long as the signatures on SHA256SUMS are valid. A failed
+check ends only the subshell that runs it, and the script goes on to
+verify the signatures.
+
+Feed sha256sum only the line of the archive and use --strict, so a
+missing line fails, and end the script when the check fails.
+---
+ usr/share/doc/gpg-bash-lib/examples/verify_bitcoind | 10 ++++++----
+ 1 file changed, 6 insertions(+), 4 deletions(-)
+
+diff --git a/usr/share/doc/gpg-bash-lib/examples/verify_bitcoind b/usr/share/doc/gpg-bash-lib/examples/verify_bitcoind
+index 79a15ff..7ef6bcf 100755
+--- a/usr/share/doc/gpg-bash-lib/examples/verify_bitcoind
++++ b/usr/share/doc/gpg-bash-lib/examples/verify_bitcoind
+@@ -12,6 +12,7 @@
+ # Settings
+ bitcoind_version='22.0'
+ bitcoind_folder="/usr/share/gpg-bash-lib/examples/bitcoind-${bitcoind_version}"
++bitcoind_archive="bitcoin-${bitcoind_version}-x86_64-linux-gnu.tar.gz"
+ bitcoind_keys_folder='/usr/share/gpg-bash-lib/misc/bitcoind-pub-keys.d'
+ bitcoind_SHA256_file="${bitcoind_folder}/SHA256SUMS"
+ bitcoind_sig_file="${bitcoind_folder}/SHA256SUMS.asc"
+@@ -77,9 +78,9 @@ bitcoind_begin() {
+ 
+     echo "Downloading source files"
+ 
+-    download https://bitcoincore.org/bin/bitcoin-core-${bitcoind_version}/bitcoin-${bitcoind_version}-x86_64-linux-gnu.tar.gz \
++    download https://bitcoincore.org/bin/bitcoin-core-${bitcoind_version}/${bitcoind_archive} \
+         $bitcoind_folder \
+-        bitcoin-${bitcoind_version}-x86_64-linux-gnu.tar.gz
++        ${bitcoind_archive}
+ 
+     download https://bitcoincore.org/bin/bitcoin-core-${bitcoind_version}/SHA256SUMS \
+         $bitcoind_folder \
+@@ -92,13 +93,14 @@ bitcoind_begin() {
+     echo "Verifying archive checksum"
+     (
+     cd $bitcoind_folder || exit 1
+-    if ! sha256sum --status --ignore-missing --check SHA256SUMS; then
++    # Check the archive only. A SHA256SUMS file without a line for it must fail.
++    if ! awk -v name="$bitcoind_archive" '$2 == name || $2 == "*" name' SHA256SUMS | sha256sum --status --strict --check -; then
+         echo "  File integrity check failed" >&2
+         exit 1
+     else
+         echo "  Checksum OK"
+     fi
+-    )
++    ) || exit 1
+ 
+     source "/usr/libexec/gpg-bash-lib/source_all"
+ 

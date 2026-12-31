@@ -1,0 +1,52 @@
+From 9eb5e1821ec6025c6c9617109c9c7a960277a946 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 19:11:03 +0000
+Subject: [PATCH 7/8] Permit reloading services that already run
+
+A sysmaint session permits restart of a running unit, but denies reload,
+try-restart, force-reload and reload-or-restart even for one. Package
+upgrades call these actions, so the running service stays on its old
+configuration while the others are restarted.
+
+Treat these actions like restart: permit them when the unit is already
+active.
+---
+ usr/libexec/user-sysmaint-split/policy-rc.d | 13 +++++++------
+ 1 file changed, 7 insertions(+), 6 deletions(-)
+
+diff --git a/usr/libexec/user-sysmaint-split/policy-rc.d b/usr/libexec/user-sysmaint-split/policy-rc.d
+index c3b85cb..1e2b12d 100755
+--- a/usr/libexec/user-sysmaint-split/policy-rc.d
++++ b/usr/libexec/user-sysmaint-split/policy-rc.d
+@@ -8,7 +8,8 @@
+ 
+ ## systemd actions:
+ ## - 'stop' and 'force-stop' are always permitted.
+-## - 'restart' is only allowed if the systemd unit is already running (active).
++## - 'restart', 'try-restart', 'reload', 'force-reload' and 'reload-or-restart'
++##   are only allowed if the systemd unit is already running (active).
+ ## - 'start' is always denied.
+ ## - "other" actions (if any) are always denied.
+ 
+@@ -41,16 +42,16 @@ fi
+ 
+ for action in "${action_list[@]}"; do
+   case "${action}" in
+-    stop|force-stop|restart)
++    stop|force-stop|restart|try-restart|reload|force-reload|reload-or-restart)
+       ## action stop: permit
+       ## action force-stop: permit
+-      ## action restart: if...
+-      if [ "${action}" = 'restart' ]; then
++      ## action restart and the other restart or reload actions: if...
++      if [ "${action}" != 'stop' ] && [ "${action}" != 'force-stop' ]; then
+         if [ "$(systemctl is-active -- "${unit_name}")" != 'active' ]; then
+-          true "INFO: action restart: The systemd unit is NOT already running (active), deny (re)start."
++          true "INFO: action ${action}: The systemd unit is NOT already running (active), deny (re)start."
+           exit 101
+         fi
+-        true "INFO: action restart: The systemd unit IS already running (active), permit (re)start."
++        true "INFO: action ${action}: The systemd unit IS already running (active), permit (re)start."
+       fi
+       ;;
+     *)

@@ -1,0 +1,39 @@
+From 00ca4910ab3ed912fdae695f727d075dddf849d7 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 19:20:23 +0000
+Subject: [PATCH 10/12] Unescape the notation data of a signature
+
+gpg writes the data of a notation with %XX escapes in the status file,
+for example my%20report.txt for the file name my report.txt. The
+library compares the escaped text with the name of the file, so
+file@name never matches a file name with a space, and the file is
+reported as tampered with.
+
+Decode the escapes before storing the notation. Keep data with %00 as
+it is, because a NUL byte would cut the decoded name short.
+---
+ usr/libexec/gpg-bash-lib/modules.d/50_common | 11 ++++++++++-
+ 1 file changed, 10 insertions(+), 1 deletion(-)
+
+diff --git a/usr/libexec/gpg-bash-lib/modules.d/50_common b/usr/libexec/gpg-bash-lib/modules.d/50_common
+index 74adc42..52130e3 100755
+--- a/usr/libexec/gpg-bash-lib/modules.d/50_common
++++ b/usr/libexec/gpg-bash-lib/modules.d/50_common
+@@ -459,7 +459,16 @@ gpg_bash_lib_function_parse_status_file() {
+          gpg_bash_lib_internal_notation_name="$three"
+       fi
+       if [ "$two" = "NOTATION_DATA" ]; then
+-         gpg_bash_lib_output_notation[$gpg_bash_lib_internal_notation_name]="$three"
++         ## gpg writes a space as %20 and a percent sign as %25. Double the
++         ## backslashes first, because %b interprets them.
++         ## A NUL byte would end the decoded text early, so keep the escaped text
++         ## of such data. It does not match a file name.
++         gpg_bash_lib_internal_notation_data="$three"
++         if [[ "$three" != *%00* ]]; then
++            gpg_bash_lib_internal_notation_data="${three//\\/\\\\}"
++            printf -v gpg_bash_lib_internal_notation_data '%b' "${gpg_bash_lib_internal_notation_data//%/\\x}"
++         fi
++         gpg_bash_lib_output_notation[$gpg_bash_lib_internal_notation_name]="$gpg_bash_lib_internal_notation_data"
+       fi
+       if [ "$two" = "TRUST_ULTIMATE" ]; then
+          gpg_bash_lib_internal_trust_ultimate="true"

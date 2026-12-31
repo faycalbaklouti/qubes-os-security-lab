@@ -1,0 +1,55 @@
+From 69b161df1d59bfe6a9422417dd87aa0cecc9c2bf Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 19:19:00 +0000
+Subject: [PATCH 06/12] Do not recreate the temporary folder by name
+
+gpg_bash_lib_function_variables makes the temporary folder with mktemp,
+deletes it and creates it again with mkdir and chmod under the same
+name. Another user of the machine can take the name in between. The
+variable also keeps the name after gpg_bash_lib_function_cleanup
+deleted the folder, so the next verification in the same shell creates
+the folder under the old name again.
+
+Use the folder that mktemp created. When a call finds the name of a
+folder that an earlier call allocated, let mktemp create a new one. A
+folder that the caller names is still deleted and created again, as the
+documentation says.
+---
+ usr/libexec/gpg-bash-lib/modules.d/50_common | 17 +++++++++++++----
+ 1 file changed, 13 insertions(+), 4 deletions(-)
+
+diff --git a/usr/libexec/gpg-bash-lib/modules.d/50_common b/usr/libexec/gpg-bash-lib/modules.d/50_common
+index cc63224..a61cc41 100755
+--- a/usr/libexec/gpg-bash-lib/modules.d/50_common
++++ b/usr/libexec/gpg-bash-lib/modules.d/50_common
+@@ -60,7 +60,13 @@ gpg_bash_lib_function_init() {
+ gpg_bash_lib_function_variables() {
+    trap "gpg_bash_lib_function_error_handler" ERR
+ 
+-   [ -n "$gpg_bash_lib_input_temp_folder" ] || gpg_bash_lib_input_temp_folder="$(mktemp --directory)"
++   if [ -z "$gpg_bash_lib_input_temp_folder" ] \
++      || [ "$gpg_bash_lib_input_temp_folder" = "${gpg_bash_lib_internal_temp_folder_by_lib:-}" ]; then
++      ## Never reuse the name of a folder that an earlier call created and
++      ## deleted. Let mktemp create a new one.
++      gpg_bash_lib_input_temp_folder="$(mktemp --directory)"
++      gpg_bash_lib_internal_temp_folder_by_lib="$gpg_bash_lib_input_temp_folder"
++   fi
+    gpg_bash_lib_output_failure_status="false"
+    gpg_bash_lib_output_diagnostic_message=""
+    gpg_bash_lib_internal_gpg_verify_status_fd_file="$gpg_bash_lib_input_temp_folder/gpg_bash_lib_internal_gpg_verify_status_fd_file"
+@@ -95,9 +101,12 @@ gpg_bash_lib_function_variables() {
+    [ -n "$gpg_bash_lib_input_verify_timeout_after" ] || gpg_bash_lib_input_verify_timeout_after="10"
+    [ -n "$gpg_bash_lib_input_verify_kill_after" ] || gpg_bash_lib_input_verify_kill_after="10"
+ 
+-   safe-rm --recursive --force -- "$gpg_bash_lib_input_temp_folder"
+-   mkdir --parents "$gpg_bash_lib_input_temp_folder"
+-   chmod --recursive 700 "$gpg_bash_lib_input_temp_folder"
++   if [ ! "$gpg_bash_lib_input_temp_folder" = "${gpg_bash_lib_internal_temp_folder_by_lib:-}" ]; then
++      ## A folder of the caller is deleted before usage to make sure it is clean.
++      safe-rm --recursive --force -- "$gpg_bash_lib_input_temp_folder"
++      mkdir --parents "$gpg_bash_lib_input_temp_folder"
++      chmod --recursive 700 "$gpg_bash_lib_input_temp_folder"
++   fi
+    test -d "$gpg_bash_lib_input_temp_folder"
+ }
+ 

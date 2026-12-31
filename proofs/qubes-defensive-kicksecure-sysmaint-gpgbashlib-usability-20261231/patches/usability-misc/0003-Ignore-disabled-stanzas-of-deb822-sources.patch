@@ -1,0 +1,67 @@
+From 6727a4687ffb1faab3fd1a420db73cd3dfd270d4 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 19:26:10 +0000
+Subject: [PATCH 3/6] Ignore disabled stanzas of deb822 sources
+
+get_pattern_sources_deb822_debian looks for a stanza that matches the
+patterns, but it does not read the Enabled field. debian.sources of
+anon-apt-sources-list has the onion and fasttrack stanzas with
+Enabled: no, and they still match, so the installer sets apt_onion=1
+and fasttrack_found=1 on a system that uses neither.
+
+Skip a stanza whose Enabled field is a false value of APT.
+---
+ usr/bin/dist-installer-cli | 12 +++++++++---
+ 1 file changed, 9 insertions(+), 3 deletions(-)
+
+diff --git a/usr/bin/dist-installer-cli b/usr/bin/dist-installer-cli
+index fa417f6..46d9dea 100755
+--- a/usr/bin/dist-installer-cli
++++ b/usr/bin/dist-installer-cli
+@@ -1632,8 +1632,8 @@ get_pattern_sources_debian() {
+ ## Detect if repository is configured in the deb822 format sources.
+ get_pattern_sources_deb822_debian() {
+   local file types_pattern uris_pattern suites_pattern components_pattern \
+-    current_types current_uris current_suites current_components match_hit \
+-    line file_contents
++    current_types current_uris current_suites current_components current_enabled \
++    match_hit line file_contents
+ 
+   file="${1:-}"
+   types_pattern="${2:-}"
+@@ -1645,6 +1645,7 @@ get_pattern_sources_deb822_debian() {
+   current_uris=""
+   current_suites=""
+   current_components=""
++  current_enabled=""
+ 
+   file_contents="$(cat -- "${file}")"
+   ## Add an extra blank line at the end of the file so that the loop processes
+@@ -1659,7 +1660,9 @@ get_pattern_sources_deb822_debian() {
+     line="$(sed 's/^\s*//; s/\s*$//;' <<< "${line}")"
+     if [ -z "${line}" ]; then
+       match_hit='yes'
+-      if [ -n "${types_pattern}" ] \
++      if [[ "${current_enabled,,}" =~ ^(no|false|without|off|disable|0)$ ]]; then
++        match_hit='no'
++      elif [ -n "${types_pattern}" ] \
+         && ! [[ "${current_types}" =~ ${types_pattern} ]]; then
+         match_hit='no'
+       elif [ -n "${uris_pattern}" ] \
+@@ -1681,6 +1684,7 @@ get_pattern_sources_deb822_debian() {
+       current_uris=""
+       current_suites=""
+       current_components=""
++      current_enabled=""
+     fi
+ 
+     if [[ "${line}" =~ ^Types: ]]; then
+@@ -1691,6 +1695,8 @@ get_pattern_sources_deb822_debian() {
+       current_suites="$(cut -d' ' -f2- <<< "${line}")"
+     elif [[ "${line}" =~ ^Components: ]]; then
+       current_components="$(cut -d' ' -f2- <<< "${line}")"
++    elif [[ "${line}" =~ ^Enabled: ]]; then
++      current_enabled="$(cut -d' ' -f2- <<< "${line}")"
+     fi
+   done <<< "${file_contents}"
+ 

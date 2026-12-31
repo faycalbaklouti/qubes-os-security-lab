@@ -1,0 +1,32 @@
+From eb9bf3d4301c0be16278b92685159ec7e71bffb0 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 19:25:51 +0000
+Subject: [PATCH 2/6] Check that the SHA512 list names the downloaded file
+
+check_hash runs sha512sum --check --strict on the .sha512sums file. That
+only checks the files that the list names. If the download folder holds
+an older image and the list names only that one, the check passes and
+the new image is not verified.
+
+Fail unless the list has a line for the downloaded file.
+---
+ usr/bin/dist-installer-cli | 6 ++++++
+ 1 file changed, 6 insertions(+)
+
+diff --git a/usr/bin/dist-installer-cli b/usr/bin/dist-installer-cli
+index 9cf1414..fa417f6 100755
+--- a/usr/bin/dist-installer-cli
++++ b/usr/bin/dist-installer-cli
+@@ -3942,6 +3942,12 @@ check_hash() {
+   shafile="${1}"
+   dir="$(dirname -- "${shafile}")"
+   log info "Checking SHA512 checksum: '${shafile}'"
++  ## The checksum tool only checks the files that the list names. A list
++  ## without the downloaded file would pass without checking it.
++  if ! awk -v name="${guest_file}.${guest_file_ext}" '$2 == name || $2 == "*" name { found = 1 } END { exit !found }' "${shafile}"; then
++    log error "SHA512 checksum list '${shafile}' does not contain '${guest_file}.${guest_file_ext}'."
++    return 1
++  fi
+   ## $checkhash needs to be executed on the same folder as the compared file.
+   log info "Changing to directory: '${dir}'"
+   if [ -n "${target_user}" ]; then

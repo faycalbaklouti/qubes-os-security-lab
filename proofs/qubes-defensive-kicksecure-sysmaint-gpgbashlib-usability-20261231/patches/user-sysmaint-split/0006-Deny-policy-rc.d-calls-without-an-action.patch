@@ -1,0 +1,43 @@
+From 779048d5baeb659283b14f7651babc283d8873d6 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 19:10:57 +0000
+Subject: [PATCH 6/8] Deny policy-rc.d calls without an action
+
+policy-rc.d reads $1 and $2 unchecked. A call with fewer than two
+arguments dies on the unbound variable under nounset. A call with an
+empty action has no action to deny, so the loop never runs and the
+script exits 0, which permits the action.
+
+Read the arguments with defaults and deny a call without an action.
+---
+ usr/libexec/user-sysmaint-split/policy-rc.d | 13 +++++++++----
+ 1 file changed, 9 insertions(+), 4 deletions(-)
+
+diff --git a/usr/libexec/user-sysmaint-split/policy-rc.d b/usr/libexec/user-sysmaint-split/policy-rc.d
+index 6ba01b4..c3b85cb 100755
+--- a/usr/libexec/user-sysmaint-split/policy-rc.d
++++ b/usr/libexec/user-sysmaint-split/policy-rc.d
+@@ -25,14 +25,19 @@ fi
+ 
+ unit_name=""
+ action_list=()
+-if [ "$1" == "--quiet" ]; then
++if [ "${1-}" == "--quiet" ]; then
+   shift
+ fi
+-if [ "$1" == "--list" ]; then
++if [ "${1-}" == "--list" ]; then
+   exit 0
+ fi
+-unit_name="$1"
+-IFS=' ' read -r -a action_list <<< "$2"
++unit_name="${1-}"
++IFS=' ' read -r -a action_list <<< "${2-}"
++
++## Nothing to judge, for example a missing action: deny.
++if [ "${#action_list[@]}" = '0' ]; then
++  exit 101
++fi
+ 
+ for action in "${action_list[@]}"; do
+   case "${action}" in

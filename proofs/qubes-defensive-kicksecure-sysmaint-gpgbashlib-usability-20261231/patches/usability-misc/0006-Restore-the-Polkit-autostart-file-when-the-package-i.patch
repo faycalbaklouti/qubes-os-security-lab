@@ -1,0 +1,40 @@
+From 93802ab0b7c9a05a996221eb891f33843a931a69 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 19:26:33 +0000
+Subject: [PATCH 6/6] Restore the Polkit autostart file when the package is
+ gone
+
+avoid-needless-polkit-agent moves the autostart file of the Polkit agent
+away in user sessions and moves it back in sysmaint sessions, but only
+while user-sysmaint-split is installed. After the package is removed the
+script exits at once, so the moved file is never put back and the agent
+no longer starts.
+
+Treat a missing package like a sysmaint session and restore the file.
+---
+ usr/libexec/usability-misc/avoid-needless-polkit-agent | 9 ++++-----
+ 1 file changed, 4 insertions(+), 5 deletions(-)
+
+diff --git a/usr/libexec/usability-misc/avoid-needless-polkit-agent b/usr/libexec/usability-misc/avoid-needless-polkit-agent
+index 3c795dd..ba8f14b 100755
+--- a/usr/libexec/usability-misc/avoid-needless-polkit-agent
++++ b/usr/libexec/usability-misc/avoid-needless-polkit-agent
+@@ -8,14 +8,13 @@ set -o nounset
+ set -o errtrace
+ set -o pipefail
+ 
+-if ! package-installed-check user-sysmaint-split ; then
+-  exit 0
+-fi
+-
+ polkit_agent_desktop_path='/etc/xdg/autostart/polkit-mate-authentication-agent-1.desktop'
+ polkit_agent_desktop_disabled_path='/var/lib/usability-misc/polkit-mate-authentication-agent-1.desktop.disabled-by-security-misc'
+ 
+-if [ "$(get-kernel-param 'boot-role')" = 'sysmaint' ]; then
++## Without user-sysmaint-split the agent is needed in every session. Put back
++## an autostart file that an earlier boot moved away.
++if ! package-installed-check user-sysmaint-split \
++  || [ "$(get-kernel-param 'boot-role')" = 'sysmaint' ]; then
+   if [ -f "${polkit_agent_desktop_disabled_path}" ]; then
+     mv --verbose -- "${polkit_agent_desktop_disabled_path}" "${polkit_agent_desktop_path}" || true
+   fi

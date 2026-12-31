@@ -1,0 +1,37 @@
+From a6d24173d2512779da2734bd064f28374e31e4c8 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 19:10:03 +0000
+Subject: [PATCH 5/8] Make blocked qrexec services fail and log
+
+qubes-rpc-block replaces a blocked qrexec service in a sysmaint
+session. It prints its message on standard output, which is the data
+channel of the service, and exits 0, so the caller sees a success with
+the message as the result. When notify-send fails, for example without
+a desktop session, errexit ends the script before it logs anything.
+
+Print the message on standard error, ignore a failing notify-send and
+exit 126.
+---
+ usr/libexec/user-sysmaint-split/qubes-rpc-block | 7 +++++--
+ 1 file changed, 5 insertions(+), 2 deletions(-)
+
+diff --git a/usr/libexec/user-sysmaint-split/qubes-rpc-block b/usr/libexec/user-sysmaint-split/qubes-rpc-block
+index baddd6e..a2bbb7f 100755
+--- a/usr/libexec/user-sysmaint-split/qubes-rpc-block
++++ b/usr/libexec/user-sysmaint-split/qubes-rpc-block
+@@ -14,10 +14,13 @@ if [ -z "$rpc_config_file" ]; then
+ fi
+ msg="Qrexec action '${rpc_config_file}' is prohibited when booted into 'PERSISTENT Mode - SYSMAINT Session'."
+ 
+-printf '%s\n' "${msg}"
++## Standard output is the data channel of the qrexec service.
++printf '%s\n' "${msg}" >&2
+ if command -v notify-send >/dev/null 2>/dev/null; then
+-  notify-send --app-name='user-sysmaint-split' 'Qrexec action blocked!' "${msg}"
++  notify-send --app-name='user-sysmaint-split' 'Qrexec action blocked!' "${msg}" || true
+ fi
+ if command -v logger >/dev/null 2>/dev/null; then
+   logger -t 'user-sysmaint-split' "${msg}"
+ fi
++## Fail, so the caller does not take the block for a success.
++exit 126

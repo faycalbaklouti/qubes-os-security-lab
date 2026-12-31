@@ -1,0 +1,41 @@
+From 532e2b037098ea71b17bbf3ae42d0b5f9ed7770e Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 19:09:19 +0000
+Subject: [PATCH 2/8] Refuse removing sysmaint in standalone qubes
+
+remove_sysmaint_qubes refuses to purge user-sysmaint-split in a
+TemplateVM, because the purge would persist across reboots. A
+standalone qube has a persistent root volume too, but it only has
+/run/qubes/this-is-appvm, so the purge went ahead and removed the
+package for good.
+
+Also refuse when Qubes DB reports /qubes-vm-persistence as full.
+---
+ usr/libexec/user-sysmaint-split/sysmaint-boot | 11 ++++++-----
+ 1 file changed, 6 insertions(+), 5 deletions(-)
+
+diff --git a/usr/libexec/user-sysmaint-split/sysmaint-boot b/usr/libexec/user-sysmaint-split/sysmaint-boot
+index 9bd9fb3..74e84cf 100755
+--- a/usr/libexec/user-sysmaint-split/sysmaint-boot
++++ b/usr/libexec/user-sysmaint-split/sysmaint-boot
+@@ -391,14 +391,15 @@ parse_user_sysmaint_split_config() {
+ }
+ 
+ remove_sysmaint_qubes() {
+-   if [ -f /run/qubes/this-is-templatevm ]; then
+-     ## We don't support using unrestricted admin mode in templates, because
+-     ## the uninstallation of user-sysmaint-split would persist across
+-     ## reboots.
++   if [ -f /run/qubes/this-is-templatevm ] \
++      || [ "$(qubesdb-read /qubes-vm-persistence 2>/dev/null)" = 'full' ]; then
++     ## We don't support using unrestricted admin mode in templates and
++     ## standalone qubes, because the uninstallation of user-sysmaint-split
++     ## would persist across reboots.
+      ##
+      ## Don't make this an error, to avoid cluttering up systemcheck too much.
+      ## systemcheck will already detect this condition and warn about it.
+-     printf '%s\n' "INFO: Refusing to remove user-sysmaint-split even though kernel parameter 'remove-sysmaint-qubes' is present, because this is a TemplateVM." >&2
++     printf '%s\n' "INFO: Refusing to remove user-sysmaint-split even though kernel parameter 'remove-sysmaint-qubes' is present, because the root volume of this qube is persistent." >&2
+      return 0
+    fi
+ 

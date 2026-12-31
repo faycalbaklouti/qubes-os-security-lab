@@ -1,0 +1,34 @@
+From 405e84f0ca87f3355c3e3707a7263def3b2b1210 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 19:20:35 +0000
+Subject: [PATCH 11/12] Reset the ERR trap in deinit when there was none
+
+gpg_bash_lib_function_init stores the ERR trap of the caller, and
+deinit sets it again. When the caller had no ERR trap, the stored
+command is empty, and trap "" ERR installs an empty trap instead of
+removing it. trap -p ERR then shows a trap after verification that was
+not there before.
+
+Reset the trap with trap - ERR in that case.
+---
+ usr/libexec/gpg-bash-lib/modules.d/50_common | 7 ++++++-
+ 1 file changed, 6 insertions(+), 1 deletion(-)
+
+diff --git a/usr/libexec/gpg-bash-lib/modules.d/50_common b/usr/libexec/gpg-bash-lib/modules.d/50_common
+index 52130e3..171c931 100755
+--- a/usr/libexec/gpg-bash-lib/modules.d/50_common
++++ b/usr/libexec/gpg-bash-lib/modules.d/50_common
+@@ -651,7 +651,12 @@ gpg_bash_lib_function_deinit() {
+    fi
+ 
+    true "$FUNCNAME: restoring previously existing trap."
+-   trap "$gpg_bash_lib_internal_existing_trap" ERR
++   if [ -n "$gpg_bash_lib_internal_existing_trap" ]; then
++      trap "$gpg_bash_lib_internal_existing_trap" ERR
++   else
++      ## An empty trap command would ignore ERR instead of resetting it.
++      trap - ERR
++   fi
+ }
+ 
+ gpg_bash_lib_function_end() {

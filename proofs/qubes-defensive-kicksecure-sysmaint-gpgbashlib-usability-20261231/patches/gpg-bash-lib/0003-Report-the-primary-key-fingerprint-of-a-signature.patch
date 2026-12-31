@@ -1,0 +1,95 @@
+From 6c90e722090832211f932bfa18cd160c28988909 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 19:18:14 +0000
+Subject: [PATCH 03/12] Report the primary key fingerprint of a signature
+
+gpg_bash_lib_output_fingerprint_in_hex holds the third field of the
+VALIDSIG status line, which is the key that made the signature. For a
+signature by a subkey this is the subkey. Signatures by two subkeys of
+one primary key give two different fingerprints, so a script that counts
+distinct signers counts one person twice, and a list of primary keys
+never matches.
+
+Store the twelfth field, the primary key, in
+gpg_bash_lib_output_fingerprint_in_hex, and fall back to the third field
+when gpg does not send it. The fingerprint of the signing key is now in
+gpg_bash_lib_output_subkey_fingerprint_in_hex.
+
+The trusted keys of verify_bitcoind are primary keys now. It listed
+CFB16E21C950F67FA95E558F2EEB9F5CC09526C1, a subkey, so list its primary
+key E777299FC265DD04793070EB944D35F9AC3DB76A instead.
+---
+ README.mediawiki                                    |  5 ++++-
+ usr/libexec/gpg-bash-lib/modules.d/50_common        | 12 ++++++++----
+ usr/share/doc/gpg-bash-lib/examples/verify_bitcoind |  2 +-
+ 3 files changed, 13 insertions(+), 6 deletions(-)
+
+diff --git a/README.mediawiki b/README.mediawiki
+index 2b7fdff..f9a0fed 100644
+--- a/README.mediawiki
++++ b/README.mediawiki
+@@ -350,10 +350,13 @@ fi
+ </pre>
+ 
+ ===== <tt>gpg_bash_lib_output_fingerprint_in_hex</tt> =====
+-* possible values: The fingerprint of the key that signed the file in hex or <tt>""</tt> in case of unsuccessful verification.
++* possible values: The fingerprint in hex of the primary key of the key that signed the file, or <tt>""</tt> in case of unsuccessful verification. If a subkey signed the file, this is the fingerprint of its primary key.
+ * recommendation: May or may not be useful to show this value in your script (in verbose mode). Since we expect a separate folder that contains the only keys that will be accepted (see variable <tt>gpg_bash_lib_input_key_import_dir</tt>), it seems unnecessary to check for the fingerprint.
+ * example content: <tt>F38633B0A3F06A55CC0076C81081641AC4D57DB9</tt>
+ 
++===== <tt>gpg_bash_lib_output_subkey_fingerprint_in_hex</tt> =====
++* possible values: The fingerprint in hex of the key that made the signature, which can be a subkey, or <tt>""</tt> in case of unsuccessful verification.
++
+ ===== <tt>gpg_bash_lib_output_current_unixtime</tt> =====
+ * possible values: integer, unixtime at time of running this library.
+ 
+diff --git a/usr/libexec/gpg-bash-lib/modules.d/50_common b/usr/libexec/gpg-bash-lib/modules.d/50_common
+index e061a41..cc63224 100755
+--- a/usr/libexec/gpg-bash-lib/modules.d/50_common
++++ b/usr/libexec/gpg-bash-lib/modules.d/50_common
+@@ -78,6 +78,7 @@ gpg_bash_lib_function_variables() {
+    gpg_bash_lib_output_goodsig_status="false"
+    gpg_bash_lib_output_validsig_status="false"
+    gpg_bash_lib_output_fingerprint_in_hex=""
++   gpg_bash_lib_output_subkey_fingerprint_in_hex=""
+    gpg_bash_lib_output_current_unixtime=""
+    gpg_bash_lib_output_current_time=""
+    gpg_bash_lib_output_signed_on_unixtime_minus_current_unixtime=""
+@@ -407,9 +408,9 @@ gpg_bash_lib_function_parse_status_file() {
+    gpg_bash_lib_internal_trust_ultimate="false"
+    while read -r -d $'\n' gpg_bash_lib_internal_line; do
+       true "gpg_bash_lib_internal_line: $gpg_bash_lib_internal_line"
+-      local one two three four five
+-      read -r one two three four five _ <<< "$gpg_bash_lib_internal_line"
+-      true "one: $one | two: $two | three: $three | four: $four | five: $five"
++      local one two three four five twelve
++      read -r one two three four five _ _ _ _ _ _ twelve _ <<< "$gpg_bash_lib_internal_line"
++      true "one: $one | two: $two | three: $three | four: $four | five: $five | twelve: $twelve"
+       if [ ! "$one" = "[GNUPG:]" ]; then
+          ## XXX: Are there cases where gnupg exits 0, but status messages still
+          ##      do not start with [GNUPG:]?
+@@ -420,7 +421,10 @@ gpg_bash_lib_function_parse_status_file() {
+       fi
+       if [ "$two" = "VALIDSIG" ]; then
+          gpg_bash_lib_output_validsig_status="true"
+-         gpg_bash_lib_output_fingerprint_in_hex="$three"
++         ## The third field is the key that made the signature, which can be a
++         ## subkey. The twelfth field is the primary key and is optional.
++         gpg_bash_lib_output_subkey_fingerprint_in_hex="$three"
++         gpg_bash_lib_output_fingerprint_in_hex="${twelve:-$three}"
+          gpg_bash_lib_output_signed_on_unixtime="$five"
+       fi
+       if [ "$two" = "NOTATION_NAME" ]; then
+diff --git a/usr/share/doc/gpg-bash-lib/examples/verify_bitcoind b/usr/share/doc/gpg-bash-lib/examples/verify_bitcoind
+index f2995e3..79a15ff 100755
+--- a/usr/share/doc/gpg-bash-lib/examples/verify_bitcoind
++++ b/usr/share/doc/gpg-bash-lib/examples/verify_bitcoind
+@@ -21,7 +21,7 @@ bitcoind_sig_file="${bitcoind_folder}/SHA256SUMS.asc"
+ #   The script will ignore verifying keys listed in $bitcoind_untrusted_key_hashes
+ #   From the remaining keys (all keys - trusted keys - untrusted keys) at least $bitcoind_min_confirm number
+ #   of keys needs to check out
+-bitcoind_trusted_key_hashes=('152812300785C96444D3334D17565732E08E5E41' 'D1DBF2C4B96F2DEBF4C16654410108112E7EA81F' 'CFB16E21C950F67FA95E558F2EEB9F5CC09526C1')
++bitcoind_trusted_key_hashes=('152812300785C96444D3334D17565732E08E5E41' 'D1DBF2C4B96F2DEBF4C16654410108112E7EA81F' 'E777299FC265DD04793070EB944D35F9AC3DB76A')
+ bitcoind_untrusted_key_hashes=('0CCBAAFD76A2ECE2CCD3141DE2FFD5B1D88CA97D')
+ bitcoind_min_confirm=4
+ 

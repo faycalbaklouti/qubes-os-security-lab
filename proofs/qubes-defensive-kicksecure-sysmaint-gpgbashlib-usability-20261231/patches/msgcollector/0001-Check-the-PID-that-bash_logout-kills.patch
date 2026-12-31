@@ -1,0 +1,32 @@
+From 5caa61e7b1252212695c3e800796585077864cb7 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 19:30:39 +0000
+Subject: [PATCH 1/2] Check the PID that bash_logout kills
+
+bash.bash_logout.anondist passes the content of msgdispatcher_pidcli to
+kill if it is not empty. A value such as 0 or -1 makes kill signal a
+whole process group or every process of the user.
+
+Kill only a positive integer, and read the file with a timeout of one
+second.
+---
+ etc/bash.bash_logout.anondist | 6 ++++--
+ 1 file changed, 4 insertions(+), 2 deletions(-)
+
+diff --git a/etc/bash.bash_logout.anondist b/etc/bash.bash_logout.anondist
+index e9e9618..b987eea 100755
+--- a/etc/bash.bash_logout.anondist
++++ b/etc/bash.bash_logout.anondist
+@@ -17,8 +17,10 @@ if [ ! "$(tty)" = "/dev/tty1" ]; then
+    true
+ else
+    if [ -f "${msgcollector_run_dir}/msgdispatcher_pidcli" ]; then
+-      pid="$(cat "${msgcollector_run_dir}/msgdispatcher_pidcli")"
+-      if [ ! "${pid}" = "" ]; then
++      ## Bound the read. Signal only a process ID: a zero would
++      ## signal the whole process group.
++      pid="$(timeout 1 cat -- "${msgcollector_run_dir}/msgdispatcher_pidcli")" || pid=""
++      if is_positive_integer "${pid}"; then
+          kill -s sigterm "${pid}"
+       fi
+    fi

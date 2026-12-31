@@ -1,0 +1,51 @@
+From bd231c2548b3a02fde6767945417827b94eae88e Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 19:18:45 +0000
+Subject: [PATCH 05/12] Require an alright signature in verify_bitcoind
+
+bitcoind_check_output counts a signature when
+gpg_bash_lib_output_validsig_status is true. That variable only says
+that gpg found a valid signature. A signature that is older than the
+maximum age, or dated in the future, still has it, and the freshness
+check of the library, which sets gpg_bash_lib_output_alright_status,
+is ignored.
+
+Count a signature only when gpg_bash_lib_output_alright_status is true.
+Release signatures are not renewed, so set the maximum age to ten years
+instead of the default of one month.
+---
+ usr/share/doc/gpg-bash-lib/examples/verify_bitcoind | 7 ++++++-
+ 1 file changed, 6 insertions(+), 1 deletion(-)
+
+diff --git a/usr/share/doc/gpg-bash-lib/examples/verify_bitcoind b/usr/share/doc/gpg-bash-lib/examples/verify_bitcoind
+index 7ef6bcf..c5679b5 100755
+--- a/usr/share/doc/gpg-bash-lib/examples/verify_bitcoind
++++ b/usr/share/doc/gpg-bash-lib/examples/verify_bitcoind
+@@ -26,6 +26,10 @@ bitcoind_trusted_key_hashes=('152812300785C96444D3334D17565732E08E5E41' 'D1DBF2C
+ bitcoind_untrusted_key_hashes=('0CCBAAFD76A2ECE2CCD3141DE2FFD5B1D88CA97D')
+ bitcoind_min_confirm=4
+ 
++# Signatures of a release are not renewed, so accept old ones. The library still
++# rejects a signature that is dated in the future.
++bitcoind_max_signature_age_in_seconds=$((10 * 365 * 24 * 60 * 60))
++
+ 
+ # Output deciding variables (not settings)
+ declare -a trusted_used=()
+@@ -148,6 +152,7 @@ verify_signature() {
+     ## Set up gpg-bash
+     gpg_bash_lib_input_key_import_dir=$bitcoind_keys_folder
+     gpg_bash_lib_input_file_name_enforce="false"
++    gpg_bash_lib_input_maximum_age_in_seconds=$bitcoind_max_signature_age_in_seconds
+     gpg_bash_lib_input_cleanup="true"
+     gpg_bash_lib_input_data_file=$bitcoind_SHA256_file    # We are actually not verifying the archive but the only the SHA256SUMS file here
+     gpg_bash_lib_input_sig_file=$tmp_signature_file
+@@ -173,7 +178,7 @@ bitcoind_check_output() {
+     else
+ 
+         # Check if the signature was validated
+-        if [ "$gpg_bash_lib_output_validsig_status" = "true" ]; then
++        if [ "$gpg_bash_lib_output_alright_status" = "true" ]; then
+             echo "Signature by key $gpg_bash_lib_output_fingerprint_in_hex was validated OK"
+ 
+             # Check if it is one of our trusted keys:

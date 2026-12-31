@@ -1,0 +1,29 @@
+From da9f21bd18631ae9dd4e2f508ce378828b61aa3e Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 19:19:42 +0000
+Subject: [PATCH 09/12] Match error status keywords only
+
+parse_status_file rejects a signature when the status file contains
+BADSIG, ERROR and some other words anywhere, in any case. gpg copies the
+user ID of the signer and the notations into the status file, so a valid
+signature by Alice Error-Handler is rejected.
+
+Match the keyword right after [GNUPG:].
+---
+ usr/libexec/gpg-bash-lib/modules.d/50_common | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/usr/libexec/gpg-bash-lib/modules.d/50_common b/usr/libexec/gpg-bash-lib/modules.d/50_common
+index 6945ee2..74adc42 100755
+--- a/usr/libexec/gpg-bash-lib/modules.d/50_common
++++ b/usr/libexec/gpg-bash-lib/modules.d/50_common
+@@ -425,7 +425,8 @@ gpg_bash_lib_function_parse_status_file() {
+    ## SIGEXPIRED -> deprecated as per gnupg documentation DETAILS file
+ 
+    ## Sanity test.
+-   if grep -i "BADSIG\|EXPSIG\|EXPKEYSIG\|REVKEYSIG\|ERRSIG\|NODATA\|UNEXPECTED\|NO_PUBKEY\|NO_SECKEY\|ERROR" "$gpg_bash_lib_internal_gpg_verify_status_fd_file" >/dev/null 2>/dev/null; then
++   ## Match the status keyword only. A user ID or a notation can contain any text.
++   if grep -E "^\[GNUPG:\] (BADSIG|EXPSIG|EXPKEYSIG|REVKEYSIG|ERRSIG|NODATA|UNEXPECTED|NO_PUBKEY|NO_SECKEY|ERROR)( |$)" "$gpg_bash_lib_internal_gpg_verify_status_fd_file" >/dev/null 2>/dev/null; then
+       gpg_bash_lib_output_validsig_status="false"
+       gpg_bash_lib_output_alright_status="false"
+       return 0

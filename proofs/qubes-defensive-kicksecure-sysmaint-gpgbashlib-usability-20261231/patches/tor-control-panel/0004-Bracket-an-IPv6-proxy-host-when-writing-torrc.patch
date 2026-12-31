@@ -1,0 +1,65 @@
+From 2c1673c4155ebc3f9b774a39ed90b52129883a14 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 20:12:50 +0000
+Subject: [PATCH 4/4] Bracket an IPv6 proxy host when writing torrc
+
+The Host field of the proxy page takes an IPv6 address as it is, and
+tcpl_write_torrc prints the host, a colon and the port. For 2001:db8::1
+and port 8080 that is 2001:db8::1:8080. This is another IPv6 address, so
+the port is lost, and reading the file back gives the host with the port
+glued on.
+
+Print an IPv6 host in brackets, in one function that the three proxy
+types share.
+---
+ .../tor_control_panel/tor_control_panel_lib.py | 18 +++++++++++++++---
+ 1 file changed, 15 insertions(+), 3 deletions(-)
+
+diff --git a/usr/lib/python3/dist-packages/tor_control_panel/tor_control_panel_lib.py b/usr/lib/python3/dist-packages/tor_control_panel/tor_control_panel_lib.py
+index aa64b3c..a64dd66 100755
+--- a/usr/lib/python3/dist-packages/tor_control_panel/tor_control_panel_lib.py
++++ b/usr/lib/python3/dist-packages/tor_control_panel/tor_control_panel_lib.py
+@@ -428,6 +428,18 @@ def tcpl_make_tor_conf_info_sane(
+     return out_tor_conf_info
+ 
+ 
++def tcpl_proxy_endpoint(tor_conf_info: TcplTorConfInfo) -> str:
++    """
++    Gets the host and port of the configured proxy as torrc wants them. An IPv6
++    address needs brackets, otherwise the port reads as part of the address.
++    """
++    assert tor_conf_info.proxy_host is not None
++    host: str = tor_conf_info.proxy_host
++    if ":" in host and not host.startswith("["):
++        host = f"[{host}]"
++    return f"{host}:{str(tor_conf_info.proxy_port)}"
++
++
+ def tcpl_default_port_for_protocol(protocol: str) -> int:
+     """
+     Returns the default port number for a proxy protocol.
+@@ -660,7 +672,7 @@ ClientTransportPlugin {bridge_type} {tcpl_bridge_transport_dict[bridge_type]}
+             assert tor_conf_info.proxy_host is not None
+             assert tor_conf_info.proxy_port is not None
+             torrc_contents += f"""\
+-HTTPSProxy {tor_conf_info.proxy_host}:{str(tor_conf_info.proxy_port)}
++HTTPSProxy {tcpl_proxy_endpoint(tor_conf_info)}
+ """
+             if (
+                 tor_conf_info.proxy_username is not None
+@@ -677,13 +689,13 @@ else ""}
+             assert tor_conf_info.proxy_host is not None
+             assert tor_conf_info.proxy_port is not None
+             torrc_contents += f"""\
+-Socks4Proxy {tor_conf_info.proxy_host}:{str(tor_conf_info.proxy_port)}
++Socks4Proxy {tcpl_proxy_endpoint(tor_conf_info)}
+ """
+         case "SOCKS5":
+             assert tor_conf_info.proxy_host is not None
+             assert tor_conf_info.proxy_port is not None
+             torrc_contents += f"""\
+-Socks5Proxy {tor_conf_info.proxy_host}:{str(tor_conf_info.proxy_port)}
++Socks5Proxy {tcpl_proxy_endpoint(tor_conf_info)}
+ """
+             if (
+                 tor_conf_info.proxy_username is not None

@@ -1,0 +1,98 @@
+From 9514a46efe25fb3c61caa41f9b8e989442e60ef6 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 19:19:36 +0000
+Subject: [PATCH 08/12] Report errors without an error command
+
+The library calls an error command that it does not define. A failed
+sanity check, for example the missing ultimate trust after VALIDSIG,
+prints "error: command not found" instead of the message. source_all
+does the same when the module directory is missing.
+
+Define gpg_bash_lib_function_error in 50_common for the checks of the
+library, and print the messages of source_all directly, because it runs
+before the modules are loaded.
+---
+ usr/libexec/gpg-bash-lib/modules.d/50_common | 17 ++++++++++++-----
+ usr/libexec/gpg-bash-lib/source_all          |  4 ++--
+ 2 files changed, 14 insertions(+), 7 deletions(-)
+
+diff --git a/usr/libexec/gpg-bash-lib/modules.d/50_common b/usr/libexec/gpg-bash-lib/modules.d/50_common
+index d4e9bf9..6945ee2 100755
+--- a/usr/libexec/gpg-bash-lib/modules.d/50_common
++++ b/usr/libexec/gpg-bash-lib/modules.d/50_common
+@@ -22,6 +22,13 @@ $gpg_bash_lib_output_diagnostic_message"
+    exit 1
+ }
+ 
++## The caller does not have to provide an error command. Returning non-zero
++## runs the ERR trap, which exits.
++gpg_bash_lib_function_error() {
++   printf '%s\n' "$0: ERROR: $*" >&2
++   return 1
++}
++
+ gpg_bash_lib_function_extract_trap_cmd() {
+    ## Thanks to Richard Hansen - http://stackoverflow.com/a/7287873/2605155
+    printf '%s\n' "$3"
+@@ -333,7 +340,7 @@ gpg_bash_lib_function_verify() {
+    fi
+ 
+    if [ ! "$gpg_bash_lib_output_gpg_fingerprint_exit_code" = "0" ]; then
+-      error "Dry run of 'gpg --fingerprint' failed!"
++      gpg_bash_lib_function_error "Dry run of 'gpg --fingerprint' failed!"
+    fi
+ 
+    ## }}
+@@ -434,7 +441,7 @@ gpg_bash_lib_function_parse_status_file() {
+       if [ ! "$one" = "[GNUPG:]" ]; then
+          ## XXX: Are there cases where gnupg exits 0, but status messages still
+          ##      do not start with [GNUPG:]?
+-         error "gpg_bash_lib_internal_line did not start with '[GNUPG:]'!"
++         gpg_bash_lib_function_error "gpg_bash_lib_internal_line did not start with '[GNUPG:]'!"
+       fi
+       if [ "$two" = "GOODSIG" ]; then
+          gpg_bash_lib_output_goodsig_status="true"
+@@ -470,13 +477,13 @@ gpg_bash_lib_function_parse_status_file() {
+    ## Sanity test.
+    if [ "$gpg_bash_lib_output_validsig_status" = "true" ]; then
+       if [ ! "$gpg_bash_lib_internal_trust_ultimate" = "true" ]; then
+-         error "gpg_bash_lib_internal_trust_ultimate not set to 'true'!"
++         gpg_bash_lib_function_error "gpg_bash_lib_internal_trust_ultimate not set to 'true'!"
+       fi
+    fi
+ 
+    if [ "$gpg_bash_lib_output_validsig_status" = "true" ]; then
+       if [ "$gpg_bash_lib_output_signed_on_unixtime" = "" ]; then
+-         error "gpg_bash_lib_output_signed_on_unixtime is empty!"
++         gpg_bash_lib_function_error "gpg_bash_lib_output_signed_on_unixtime is empty!"
+       fi
+    fi
+ 
+@@ -486,7 +493,7 @@ gpg_bash_lib_function_parse_status_file() {
+       if [[ "$gpg_bash_lib_output_signed_on_unixtime" != *[!0-9]* ]]; then
+          true "'$gpg_bash_lib_output_signed_on_unixtime' is strictly numeric."
+       else
+-         error "gpg_bash_lib_output_signed_on_unixtime is NOT strictly numeric, it is: $gpg_bash_lib_output_signed_on_unixtime"
++         gpg_bash_lib_function_error "gpg_bash_lib_output_signed_on_unixtime is NOT strictly numeric, it is: $gpg_bash_lib_output_signed_on_unixtime"
+       fi
+    fi
+ 
+diff --git a/usr/libexec/gpg-bash-lib/source_all b/usr/libexec/gpg-bash-lib/source_all
+index 8191265..2600ecd 100755
+--- a/usr/libexec/gpg-bash-lib/source_all
++++ b/usr/libexec/gpg-bash-lib/source_all
+@@ -7,12 +7,12 @@ if [ "${gpg_bash_lib_input_script_source_dir:-}" = "" ]; then
+    if [ -d "/usr/libexec/gpg-bash-lib/modules.d" ]; then
+       gpg_bash_lib_input_script_source_dir="/usr/libexec/gpg-bash-lib/modules.d"
+    else
+-      error "ERROR: $0: variable gpg_bash_lib_input_script_source_dir is unset and could not be auto detected!"
++      printf '%s\n' "ERROR: $0: variable gpg_bash_lib_input_script_source_dir is unset and could not be auto detected!" >&2
+       return 0
+    fi
+ else
+    if [ ! -d "$gpg_bash_lib_input_script_source_dir" ]; then
+-      error "ERROR: $0: variable gpg_bash_lib_input_script_source_dir set to $gpg_bash_lib_input_script_source_dir but folder does not exist!"
++      printf '%s\n' "ERROR: $0: variable gpg_bash_lib_input_script_source_dir set to $gpg_bash_lib_input_script_source_dir but folder does not exist!" >&2
+       return 0
+    fi
+ fi

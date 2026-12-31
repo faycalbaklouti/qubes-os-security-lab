@@ -1,0 +1,82 @@
+From ec64ee09f78cc9e5ed57d8c5a097fb39d295e4d6 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 19:19:20 +0000
+Subject: [PATCH 07/12] Trust every primary key of a key file
+
+gpg_bash_lib_function_import_keys_to_temp_dir imports all keys of a file
+but only sets the ownertrust of the first one. A signature by any other
+key of the file gets no ultimate trust, which makes the sanity check
+after VALIDSIG fail.
+
+List the primary key of every key in the file and set the ownertrust of
+each.
+---
+ usr/libexec/gpg-bash-lib/modules.d/50_common | 23 +++++++++++++++-----
+ 1 file changed, 17 insertions(+), 6 deletions(-)
+
+diff --git a/usr/libexec/gpg-bash-lib/modules.d/50_common b/usr/libexec/gpg-bash-lib/modules.d/50_common
+index a61cc41..d4e9bf9 100755
+--- a/usr/libexec/gpg-bash-lib/modules.d/50_common
++++ b/usr/libexec/gpg-bash-lib/modules.d/50_common
+@@ -117,7 +117,7 @@ gpg_bash_lib_function_sanity_tests() {
+    command -v mktemp >/dev/null
+ }
+ 
+-gpg_bash_lib_function_key_file_to_first_primary_fingerprint() {
++gpg_bash_lib_function_key_file_to_primary_fingerprints() {
+    trap "gpg_bash_lib_function_error_handler" ERR
+ 
+    ## example command:
+@@ -166,7 +166,8 @@ gpg_bash_lib_function_key_file_to_first_primary_fingerprint() {
+ 
+    local gpg_bash_lib_internal_key_fingerprint_output gpg_bash_lib_internal_first_three
+    local gpg_bash_lib_internal_fingerprint_without_collons gpg_bash_lib_internal_key_file_path
+-   local gpg_bash_lib_internal_fingerprint_final
++   local gpg_bash_lib_internal_fingerprint_final gpg_bash_lib_internal_expect_primary
++   gpg_bash_lib_internal_expect_primary="false"
+    gpg_bash_lib_internal_key_file_path="$1"
+    gpg_bash_lib_internal_key_fingerprint_output="$( \
+       timeout \
+@@ -184,9 +185,19 @@ gpg_bash_lib_function_key_file_to_first_primary_fingerprint() {
+    )"
+    while read -r -d $'\n' gpg_bash_lib_internal_line; do
+       gpg_bash_lib_internal_first_three="${gpg_bash_lib_internal_line:0:3}"
++      ## The first fpr line after a pub line is the primary key. The fpr lines
++      ## after sub lines are subkeys.
++      if [ "$gpg_bash_lib_internal_first_three" = "pub" ]; then
++         gpg_bash_lib_internal_expect_primary="true"
++         continue
++      fi
+       if [ ! "$gpg_bash_lib_internal_first_three" = "fpr" ]; then
+          continue
+       fi
++      if [ ! "$gpg_bash_lib_internal_expect_primary" = "true" ]; then
++         continue
++      fi
++      gpg_bash_lib_internal_expect_primary="false"
+       ## Example gpg_bash_lib_internal_line:
+       ## fpr:::::::::916B8D99C38EAF5E8ADC7A2A8D66066A2EEACCDA:
+       gpg_bash_lib_internal_fingerprint_without_collons="${gpg_bash_lib_internal_line//:/}"
+@@ -195,9 +206,8 @@ gpg_bash_lib_function_key_file_to_first_primary_fingerprint() {
+       gpg_bash_lib_internal_fingerprint_final="${gpg_bash_lib_internal_fingerprint_without_collons/fpr/}"
+       ## Example gpg_bash_lib_internal_fingerprint_final:
+       ## 916B8D99C38EAF5E8ADC7A2A8D66066A2EEACCDA
+-      break
++      echo "$gpg_bash_lib_internal_fingerprint_final"
+    done < <( echo "$gpg_bash_lib_internal_key_fingerprint_output" )
+-   echo "$gpg_bash_lib_internal_fingerprint_final"
+ }
+ 
+ gpg_bash_lib_function_alright_maybe() {
+@@ -257,8 +267,9 @@ gpg_bash_lib_function_import_keys_to_temp_dir() {
+                --import "$gpg_bash_lib_internal_key" \
+                2>&1 \
+          )"
+-      gpg_bash_lib_internal_primary_key_fingerprint="$(gpg_bash_lib_function_key_file_to_first_primary_fingerprint "$gpg_bash_lib_internal_key")"
+-      echo "$gpg_bash_lib_internal_primary_key_fingerprint:6:" | \
++      ## A key file can hold several keys. Trust the primary key of each.
++      gpg_bash_lib_function_key_file_to_primary_fingerprints "$gpg_bash_lib_internal_key" | \
++         sed 's/$/:6:/' | \
+          gpg \
+                --batch \
+                --no-options \
