@@ -4,6 +4,7 @@ provenance: "inferred, not a user decision"
 ---
 ## Explicit
 
+- [2026-12-31] qubes-gui-daemon#209, review 6573601215: Marek suggested keeping modifier state in sync even without input focus and excluding non-modifiers when unfocused. He flagged two possible regressions: Shift+click on an unfocused window becoming a plain click, and a spurious modifier release when dragging between windows of one qube across another qube or dom0.
 - [2026-12-28] qubes-issues#11500, 8149814797: Marek proposed “Feature request: support @dispvm:uuid:... syntax” for the issue only, not core-qrexec#275. He saw `uuid:` as direct-name only.
 - [2026-12-27] qubes-desktop-linux-common#79, another’s PR: Marek asked to drop dom0 from the clipboard tool name, use a local name for sys-gui. He suggested X timestamps (wrap can yield zero).
 - [2026-12-25] qubes-core-qubesdb#80: Marek said he’d take only the first commit, calling the rest too complex. On 2026-10-20 he had called the first two acceptable and questioned the third.
