@@ -1,0 +1,51 @@
+From 3377cb7996f500100d12c9056bb0824d7f46832d Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 19:00:00 +0000
+Subject: [PATCH 01/10] torbrowser: escape the start command in the error
+ message
+
+When the browser exits with an error, the dialog shows the command it
+was started with, including the URL. The command went into the HTML
+message as it was, so a URL like https://example.org/<b>text</b> was
+shown as markup.
+
+Escape &, < and > before the command is put into the message.
+
+diff --git a/usr/bin/torbrowser b/usr/bin/torbrowser
+index 17b6541..af4e751 100755
+--- a/usr/bin/torbrowser
++++ b/usr/bin/torbrowser
+@@ -846,21 +846,31 @@ tb_start_tor_browser() {
+    tb_run_function tb_handle_exit_code
+ }
+ 
++tb_html_escape() {
++   local text="$1"
++   text="${text//&/"&amp;"}"
++   text="${text//</"&lt;"}"
++   text="${text//>/"&gt;"}"
++   printf '%s' "${text}"
++}
++
+ tb_handle_exit_code() {
+    [ -n "${OPEN_LINK_CONFIRMATION_COUNTER}" ] || OPEN_LINK_CONFIRMATION_COUNTER="0"
+ 
+    if [ ! "${tb_exit_code}" = "0" ]; then
++      local tb_start_command_html
++      tb_start_command_html="$(tb_html_escape "${tb_start_command_temp}")"
+       local MSG="<p>${tb_title} ended with non-zero (error) exit code!<br></br>
+ <br></br>
+ ${tb_title} was started with:<br></br>
+-<br></br><code>${tb_start_command_temp}</code>
++<br></br><code>${tb_start_command_html}</code>
+ <br></br>
+ <br></br>${tb_title} exited with code: <code>${tb_exit_code}</code>
+ <br></br>OPEN_LINK_CONFIRMATION_COUNTER: <code>${OPEN_LINK_CONFIRMATION_COUNTER}</code>
+ <br></br>
+ <br></br>To see this for yourself, you could try: <blockquote>Start Menu -> System -> QTerminal
+ <br></br>Then run:
+-<br></br><code>${tb_start_command_temp}</code></blockquote>
++<br></br><code>${tb_start_command_html}</code></blockquote>
+ 
+ See online documentation:
+ <br></br><a href=${tb_documentation_base_url_clearnet}/wiki/${tb_wiki}#Crash_Errors>${tb_documentation_base_url_clearnet}/wiki/${tb_wiki}#Crash_Errors</a></p>"

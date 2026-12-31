@@ -1,0 +1,50 @@
+From 4d9eb74ce6cf4b22bf60b31ab4b6b4b489e55725 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 19:00:00 +0000
+Subject: [PATCH 09/10] i2pbrowser/mullvadbrowser: pass the original LC_ALL on
+
+Both wrappers save LC_ALL in OLD_LC_ALL and set LC_ALL=C before they
+run torbrowser, but they did not export OLD_LC_ALL. torbrowser then
+saw LC_ALL=C as the original value and started the browser with it,
+which breaks the localization of the browser.
+
+Export OLD_LC_ALL. torbrowser takes the variable as it is when it is
+set, also when it is empty, because LC_ALL was unset originally.
+
+diff --git a/usr/bin/i2pbrowser b/usr/bin/i2pbrowser
+index d47fb4d..94c9ec5 100755
+--- a/usr/bin/i2pbrowser
++++ b/usr/bin/i2pbrowser
+@@ -11,6 +11,7 @@ shopt -s inherit_errexit
+ shopt -s shift_verbose
+ 
+ OLD_LC_ALL="${LC_ALL:-}"
++export OLD_LC_ALL
+ export LC_ALL=C
+ 
+ # shellcheck source=../../../helper-scripts/usr/libexec/helper-scripts/strings.bsh
+diff --git a/usr/bin/mullvadbrowser b/usr/bin/mullvadbrowser
+index f51ee3a..d2b6eb2 100755
+--- a/usr/bin/mullvadbrowser
++++ b/usr/bin/mullvadbrowser
+@@ -11,6 +11,7 @@ shopt -s inherit_errexit
+ shopt -s shift_verbose
+ 
+ OLD_LC_ALL="${LC_ALL:-}"
++export OLD_LC_ALL
+ export LC_ALL=C
+ 
+ # shellcheck source=../../../helper-scripts/usr/libexec/helper-scripts/strings.bsh
+diff --git a/usr/bin/torbrowser b/usr/bin/torbrowser
+index 5d3614a..f525fb4 100755
+--- a/usr/bin/torbrowser
++++ b/usr/bin/torbrowser
+@@ -14,7 +14,7 @@ set -o errtrace
+ shopt -s inherit_errexit
+ shopt -s shift_verbose
+ 
+-if [ -z "${OLD_LC_ALL:-}" ]; then
++if [ ! -v OLD_LC_ALL ]; then
+   OLD_LC_ALL="${LC_ALL:-}"
+ fi
+ export LC_ALL=C

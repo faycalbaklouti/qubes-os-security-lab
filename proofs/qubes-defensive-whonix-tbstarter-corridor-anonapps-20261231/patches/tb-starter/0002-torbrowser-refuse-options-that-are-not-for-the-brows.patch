@@ -1,0 +1,55 @@
+From 19f63edf953928f32236e618e2aa54e5f1d7649a Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 19:00:00 +0000
+Subject: [PATCH 02/10] torbrowser: refuse options that are not for the browser
+
+torbrowser hands its arguments to Firefox after the options that it
+adds itself. An argument that starts with a dash is read as a Firefox
+option, so torbrowser started with another profile, a new instance, a
+headless run or the debugger server when it got the matching option.
+
+Pass on URLs and the options of the examples in torbrowser(1), plus the
+private window option. Refuse every other argument that starts with a
+dash and show which one it was. This is stricter than the "parameters
+are passed to Tor Browser" of the man page.
+
+diff --git a/usr/bin/torbrowser b/usr/bin/torbrowser
+index af4e751..b625fef 100755
+--- a/usr/bin/torbrowser
++++ b/usr/bin/torbrowser
+@@ -263,6 +263,27 @@ tb_preparation() {
+    #"${output}" "${output_opts[@]}" --forget
+ }
+ 
++tb_check_arguments() {
++   ## Anything the browser gets that starts with a dash is an option for it,
++   ## for example --profile. Allow only the options that are in use.
++   local argument
++   for argument in "$@"; do
++      case "${argument}" in
++      --new-tab | --new-window | --private-window | --start | --lang=*)
++         true
++         ;;
++      -*)
++         local argument_html MSG
++         argument_html="$(tb_html_escape "${argument}")"
++         MSG="<p>Not starting ${tb_title}: unsupported option <code>${argument_html}</code></p>"
++         "${output}" "${output_opts[@]}" --messagex --typex "error" --titlex "${TITLE}" --message "${MSG}" --done
++         "${output}" "${output_opts[@]}" --messagecli --typecli "error" --titlecli "${TITLE}" --message "${MSG}" --done
++         exit 1
++         ;;
++      esac
++   done
++}
++
+ tb_config_folder_parser() {
+    [ -n "${tb_settings_folder}" ] || tb_settings_folder="torbrowser.d"
+ 
+@@ -926,6 +947,7 @@ main_function() {
+    tb_run_function root_check "$@"
+    tb_run_function tb_preparation "$@"
+    tb_run_function tb_config_folder_parser "$@"
++   tb_run_function tb_check_arguments "$@"
+    tb_run_function tb_check_allowed
+    tb_run_function tb_sysmaint_check
+    tb_run_function tb_templatevm_check "$@"

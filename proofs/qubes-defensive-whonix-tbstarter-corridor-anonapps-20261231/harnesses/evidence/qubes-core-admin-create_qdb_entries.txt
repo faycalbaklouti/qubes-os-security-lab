@@ -1,0 +1,59 @@
+# qubes-core-admin 8e45f31d198d5e70a991e77ab38395ea60424ada
+# qubes/vm/qubesvm.py, QubesVM.create_qdb_entries
+    def create_qdb_entries(self):
+        """Create entries in Qubes DB."""
+        # pylint: disable=no-member
+
+        self.untrusted_qdb.write("/name", self.name)
+        self.untrusted_qdb.write("/type", self.__class__.__name__)
+        self.untrusted_qdb.write("/default-user", self.get_default_user())
+        self.untrusted_qdb.write("/qubes-vm-updateable", str(self.updateable))
+        self.untrusted_qdb.write(
+            "/qubes-vm-persistence", "full" if self.updateable else "rw-only"
+        )
+        self.untrusted_qdb.write("/qubes-debug-mode", str(int(self.debug)))
+        try:
+            self.untrusted_qdb.write(
+                "/qubes-base-template", get_active_template(self).name
+            )
+        except AttributeError:
+            self.untrusted_qdb.write("/qubes-base-template", "")
+
+        self.untrusted_qdb.write(
+            "/qubes-random-seed", base64.b64encode(qubes.utils.urandom(64))
+        )
+
+        if self.provides_network:
+            # '/qubes-netvm-network' value is only checked for being non empty
+            self.untrusted_qdb.write("/qubes-netvm-network", str(self.gateway))
+            self.untrusted_qdb.write("/qubes-netvm-gateway", str(self.gateway))
+            if self.gateway6:  # pylint: disable=using-constant-test
+                self.untrusted_qdb.write(
+                    "/qubes-netvm-gateway6", str(self.gateway6)
+                )
+            self.untrusted_qdb.write("/qubes-netvm-netmask", str(self.netmask))
+
+            for i, addr in zip(("primary", "secondary"), self.dns):
+                self.untrusted_qdb.write("/qubes-netvm-{}-dns".format(i), addr)
+
+        self.update_qdb_netvm_entries()
+
+        tzname = qubes.utils.get_timezone()
+        if tzname and not self.features.check_with_template(
+            "anon-timezone", False
+        ):
+            self.untrusted_qdb.write("/qubes-timezone", tzname)
+        else:
+            self.untrusted_qdb.rm("/qubes-timezone")
+
+        self.untrusted_qdb.write("/qubes-block-devices", "")
+        self.untrusted_qdb.write("/qubes-usb-devices", "")
+
+        self.fire_event("domain-qdb-create")
+
+# qubes/vm/dispvm.py, DispVM.create_qdb_entries
+    def create_qdb_entries(self) -> None:
+        super().create_qdb_entries()
+        self.untrusted_qdb.write("/qubes-vm-persistence", "none")
+        if self.has_ephemeral_storage:
+            self.untrusted_qdb.write("/qubes-ephemeral-storage", "1")

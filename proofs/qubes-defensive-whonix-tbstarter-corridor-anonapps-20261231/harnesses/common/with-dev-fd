@@ -1,0 +1,24 @@
+#!/bin/sh
+# with-dev-fd COMMAND...: run COMMAND where /dev/fd exists.
+#
+# Process substitution needs /dev/fd. Some build hosts and containers have a
+# /dev without it. In that case this script runs COMMAND in a private mount
+# namespace with a tmpfs on /dev that has the basic device nodes and the
+# usual links, and the real /dev is not touched.
+if test -e /dev/fd; then
+	exec "$@"
+fi
+exec unshare --mount sh -e -c '
+	old=$(mktemp -d)
+	mount --bind /dev "$old"
+	mount -t tmpfs tmpfs /dev
+	for n in null zero full random urandom tty; do
+		touch "/dev/$n"
+		mount --bind "$old/$n" "/dev/$n"
+	done
+	ln -s /proc/self/fd /dev/fd
+	ln -s /proc/self/fd/0 /dev/stdin
+	ln -s /proc/self/fd/1 /dev/stdout
+	ln -s /proc/self/fd/2 /dev/stderr
+	exec "$@"
+' sh "$@"

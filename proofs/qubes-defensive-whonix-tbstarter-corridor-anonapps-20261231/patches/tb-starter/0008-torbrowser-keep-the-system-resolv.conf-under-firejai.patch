@@ -1,0 +1,38 @@
+From a439dfd8f801edf023c014f80c3def079ba01a0d Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 19:00:00 +0000
+Subject: [PATCH 08/10] torbrowser: keep the system resolv.conf under firejail
+
+The firejail options always named resolv.conf.kicksecure. In Whonix
+/etc/resolv.conf points to resolv.conf.whonix, which firejail then
+removed from /etc, so the sandboxed browser had no resolv.conf.
+
+Name the file that /etc/resolv.conf resolves to, and resolv.conf itself
+when it is a plain file.
+
+diff --git a/usr/bin/torbrowser b/usr/bin/torbrowser
+index 11bf8a0..5d3614a 100755
+--- a/usr/bin/torbrowser
++++ b/usr/bin/torbrowser
+@@ -830,9 +830,19 @@ tb_firejail_set_options() {
+    ## https://github.com/netblue30/firejail/issues/2863
+    tb_firejailopts[${#tb_firejailopts[@]}]="--whitelist=${tb_browser_folder}"
+ 
+-   ## /etc/resolv.conf is a symlink to /etc/resolv.conf.kicksecure in Kicksecure.
++   ## /etc/resolv.conf is a symlink to /etc/resolv.conf.kicksecure in Kicksecure
++   ## and to /etc/resolv.conf.whonix in Whonix.
+    ## https://github.com/netblue30/firejail/issues/2966
+-   tb_firejailopts[${#tb_firejailopts[@]}]="--private-etc=resolv.conf.kicksecure"
++   local resolv_conf_real
++   resolv_conf_real="$(readlink --canonicalize -- /etc/resolv.conf)" || true
++   case "${resolv_conf_real}" in
++   /etc/?*)
++      tb_firejailopts[${#tb_firejailopts[@]}]="--private-etc=${resolv_conf_real#/etc/}"
++      ;;
++   *)
++      tb_firejailopts[${#tb_firejailopts[@]}]="--private-etc=resolv.conf"
++      ;;
++   esac
+ 
+    tb_firejailopts[${#tb_firejailopts[@]}]="--profile=torbrowser-launcher"
+ 

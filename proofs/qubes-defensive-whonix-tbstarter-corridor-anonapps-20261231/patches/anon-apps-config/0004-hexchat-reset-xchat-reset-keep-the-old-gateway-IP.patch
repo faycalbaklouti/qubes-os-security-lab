@@ -1,0 +1,65 @@
+From 112f6d58909a55397986fbb1edd7e8595bd80fae Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 19:00:00 +0000
+Subject: [PATCH 4/4] hexchat-reset/xchat-reset: keep the old gateway IP
+
+qubes-whonix replaces the default gateway IP 10.152.152.10 in
+hexchat.conf and xchat.conf with the real one when a Qubes-Whonix qube
+starts. The reset scripts copy the default files back. The proxy host
+was then the default IP again until the next start, and a proxy that
+the user set up in the meantime pointed to an address that is not the
+gateway.
+
+Take net_proxy_host from the backup of the old file, when it has only
+hexadecimal digits, dots and colons.
+
+diff --git a/usr/bin/hexchat-reset b/usr/bin/hexchat-reset
+index 7e3fd19..89f3034 100755
+--- a/usr/bin/hexchat-reset
++++ b/usr/bin/hexchat-reset
+@@ -42,6 +42,20 @@ fi
+ mkdir --parents ~/.config/hexchat
+ cp -r -- /etc/skel/.config/hexchat ~/.config/
+ 
++## qubes-whonix replaces the default gateway IP in this file. Keep the one in
++## the old file.
++if [ -f "${backup_folder}/hexchat.conf" ]; then
++   old_proxy_host="$(sed -n 's/^net_proxy_host = //p' "${backup_folder}/hexchat.conf")"
++   case "${old_proxy_host}" in
++   "" | *[!0-9a-fA-F:.]*)
++      true
++      ;;
++   *)
++      sed -i "s/^net_proxy_host = .*/net_proxy_host = ${old_proxy_host}/" ~/.config/hexchat/hexchat.conf
++      ;;
++   esac
++fi
++
+ true "INFO: Done."
+ true "INFO: A backup can be found: ${backup_folder} - feel free to delete it."
+ true "INFO: Be sure to change your Tor circuit before reconnecting to IRC!"
+diff --git a/usr/bin/xchat-reset b/usr/bin/xchat-reset
+index bf1a327..54fc39a 100755
+--- a/usr/bin/xchat-reset
++++ b/usr/bin/xchat-reset
+@@ -42,6 +42,20 @@ fi
+ mkdir --parents ~/.xchat2
+ cp -r /etc/skel/.xchat2 ~/
+ 
++## qubes-whonix replaces the default gateway IP in this file. Keep the one in
++## the old file.
++if [ -f "${backup_folder}/xchat.conf" ]; then
++   old_proxy_host="$(sed -n 's/^net_proxy_host = //p' "${backup_folder}/xchat.conf")"
++   case "${old_proxy_host}" in
++   "" | *[!0-9a-fA-F:.]*)
++      true
++      ;;
++   *)
++      sed -i "s/^net_proxy_host = .*/net_proxy_host = ${old_proxy_host}/" ~/.xchat2/xchat.conf
++      ;;
++   esac
++fi
++
+ true "INFO: Done."
+ true "INFO: A backup can be found: ${backup_folder} - feel free to delete it."
+ true "INFO: Be sure to change your Tor circuit before reconnecting to IRC!"
