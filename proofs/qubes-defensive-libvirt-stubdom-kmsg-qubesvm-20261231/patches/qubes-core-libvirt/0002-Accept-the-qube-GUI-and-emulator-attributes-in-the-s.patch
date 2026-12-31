@@ -1,0 +1,214 @@
+From a28f5b97221337e2cf488363a159ebbfe8a05cea Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 07:33:56 +0000
+Subject: [PATCH] Accept the qube GUI and emulator attributes in the schema
+
+The patched domaincommon.rng rejects the XML that qubesd generates.
+An emulator without a path does not allow cmdline, and the qubes
+graphics element requires a domain attribute. The driver takes the
+domain as optional and uses dom0 when it is missing.
+
+Allow cmdline on the emulator without a path and make domain optional.
+---
+ 0003-libxl-Stubdom-emulator-type.patch           | 13 +++++++++----
+ ...rictreset-attribute-to-PCI-host-devices.patch |  2 +-
+ 0008-libxl-add-linux-stubdom-support.patch       |  4 ++--
+ ...xl-add-support-for-qubes-graphic-device.patch | 16 +++++++++-------
+ ...ibxl-add-support-for-stubdom_mem-option.patch | 10 +++++-----
+ ...port-for-emulator-kernel-and-ramdisk-pa.patch |  4 ++--
+ ...rManagementFiltering-for-PCI-PM-control.patch |  4 ++--
+ 7 files changed, 30 insertions(+), 23 deletions(-)
+
+diff --git a/0003-libxl-Stubdom-emulator-type.patch b/0003-libxl-Stubdom-emulator-type.patch
+index 703f52e8be74..e2badc031000 100644
+--- a/0003-libxl-Stubdom-emulator-type.patch
++++ b/0003-libxl-Stubdom-emulator-type.patch
+@@ -16,9 +16,9 @@
+  docs/formatdomain.rst             | 14 +++++++++++
+  src/conf/domain_conf.c            | 42 +++++++++++++++++++++++++++++--
+  src/conf/domain_conf.h            | 10 ++++++++
+- src/conf/schemas/domaincommon.rng | 28 ++++++++++++++++++++-
++ src/conf/schemas/domaincommon.rng | 33 +++++++++++++++++++++++-
+  src/libxl/libxl_conf.c            | 19 ++++++++++++++
+- 5 files changed, 110 insertions(+), 3 deletions(-)
++ 5 files changed, 115 insertions(+), 3 deletions(-)
+ 
+ diff --git a/docs/formatdomain.rst b/docs/formatdomain.rst
+ index e4eb2d9ba3..9420921712 100644
+@@ -162,10 +162,10 @@
+  VIR_ENUM_DECL(virDomainRNGModel);
+  VIR_ENUM_DECL(virDomainRNGBackend);
+ diff --git a/src/conf/schemas/domaincommon.rng b/src/conf/schemas/domaincommon.rng
+-index 6009b0a5e2..6347d80597 100644
++index 6009b0a5e2..430f6dbd8f 100644
+ --- a/src/conf/schemas/domaincommon.rng
+ +++ b/src/conf/schemas/domaincommon.rng
+-@@ -4390,7 +4390,33 @@
++@@ -4390,7 +4390,38 @@
+      -->
+    <define name="emulator">
+      <element name="emulator">
+@@ -194,6 +194,11 @@
+ +              <value>stubdom</value>
+ +            </choice>
+ +          </attribute>
+++          <optional>
+++            <attribute name="cmdline">
+++              <text/>
+++            </attribute>
+++          </optional>
+ +          <empty/>
+ +        </group>
+ +      </choice>
+diff --git a/0005-Add-nostrictreset-attribute-to-PCI-host-devices.patch b/0005-Add-nostrictreset-attribute-to-PCI-host-devices.patch
+index 6fb92f4f0129..42a723b4867b 100644
+--- a/0005-Add-nostrictreset-attribute-to-PCI-host-devices.patch
++++ b/0005-Add-nostrictreset-attribute-to-PCI-host-devices.patch
+@@ -101,7 +101,7 @@
+          virDomainHostdevSubsys subsys;
+          virDomainHostdevCaps caps;
+ diff --git a/src/conf/schemas/domaincommon.rng b/src/conf/schemas/domaincommon.rng
+-index 6347d80597..94b02b5508 100644
++index 430f6dbd8f..fa9fbcb4a2 100644
+ --- a/src/conf/schemas/domaincommon.rng
+ +++ b/src/conf/schemas/domaincommon.rng
+ @@ -3851,6 +3851,11 @@
+diff --git a/0008-libxl-add-linux-stubdom-support.patch b/0008-libxl-add-linux-stubdom-support.patch
+index fb477fc6da92..29577100d456 100644
+--- a/0008-libxl-add-linux-stubdom-support.patch
++++ b/0008-libxl-add-linux-stubdom-support.patch
+@@ -41,7 +41,7 @@
+      VIR_DOMAIN_EMULATOR_TYPE_LAST
+  } virDomainEmulatorType;
+ diff --git a/src/conf/schemas/domaincommon.rng b/src/conf/schemas/domaincommon.rng
+-index 94b02b5508..e83c91c05b 100644
++index fa9fbcb4a2..5fb618c276 100644
+ --- a/src/conf/schemas/domaincommon.rng
+ +++ b/src/conf/schemas/domaincommon.rng
+ @@ -4402,6 +4402,7 @@
+@@ -59,7 +59,7 @@
+ +              <value>stubdom-linux</value>
+              </choice>
+            </attribute>
+-           <empty/>
++           <optional>
+ diff --git a/src/libxl/libxl_conf.c b/src/libxl/libxl_conf.c
+ index 93e96d2843..f9b001cf2e 100644
+ --- a/src/libxl/libxl_conf.c
+diff --git a/0009-libxl-add-support-for-qubes-graphic-device.patch b/0009-libxl-add-support-for-qubes-graphic-device.patch
+index 99b7daf97416..fdc9a6f93b04 100644
+--- a/0009-libxl-add-support-for-qubes-graphic-device.patch
++++ b/0009-libxl-add-support-for-qubes-graphic-device.patch
+@@ -10,7 +10,7 @@
+ ---
+  src/conf/domain_conf.c            | 43 +++++++++++++++++++++++++++++++
+  src/conf/domain_conf.h            |  5 ++++
+- src/conf/schemas/domaincommon.rng | 13 ++++++++++
++ src/conf/schemas/domaincommon.rng | 15 +++++++++++
+  src/libxl/libxl_conf.c            | 11 ++++++++
+  src/libxl/libxl_domain.c          |  1 +
+  src/libxl/libxl_driver.c          |  1 +
+@@ -22,7 +22,7 @@
+  src/qemu/qemu_process.c           |  5 ++++
+  src/qemu/qemu_validate.c          |  1 +
+  src/vmx/vmx.c                     |  1 +
+- 14 files changed, 89 insertions(+)
++ 14 files changed, 91 insertions(+)
+ 
+ diff --git a/src/conf/domain_conf.c b/src/conf/domain_conf.c
+ index 332c2259d0..845377690f 100644
+@@ -144,10 +144,10 @@
+              char *rendernode;
+          } egl_headless;
+ diff --git a/src/conf/schemas/domaincommon.rng b/src/conf/schemas/domaincommon.rng
+-index e83c91c05b..9c085456a0 100644
++index 5fb618c276..aab490170e 100644
+ --- a/src/conf/schemas/domaincommon.rng
+ +++ b/src/conf/schemas/domaincommon.rng
+-@@ -4545,6 +4545,19 @@
++@@ -4550,6 +4550,21 @@
+              <ref name="listenElements"/>
+            </interleave>
+          </group>
+@@ -155,9 +155,11 @@
+ +          <attribute name="type">
+ +            <value>qubes</value>
+ +          </attribute>
+-+          <attribute name="domain">
+-+            <text/>
+-+          </attribute>
+++          <optional>
+++            <attribute name="domain">
+++              <text/>
+++            </attribute>
+++          </optional>
+ +          <optional>
+ +            <attribute name="log_level">
+ +              <data type="integer"/>
+diff --git a/0010-libxl-add-support-for-stubdom_mem-option.patch b/0010-libxl-add-support-for-stubdom_mem-option.patch
+index d78aae559984..22c8374c25ad 100644
+--- a/0010-libxl-add-support-for-stubdom_mem-option.patch
++++ b/0010-libxl-add-support-for-stubdom_mem-option.patch
+@@ -73,7 +73,7 @@
+       * to handle support. A few assign specific data values to the option.
+       * See virDomainDefFeaturesCheckABIStability() for details. */
+ diff --git a/src/conf/schemas/domaincommon.rng b/src/conf/schemas/domaincommon.rng
+-index 9c085456a0..b63758d001 100644
++index aab490170e..17d3277997 100644
+ --- a/src/conf/schemas/domaincommon.rng
+ +++ b/src/conf/schemas/domaincommon.rng
+ @@ -4411,6 +4411,11 @@
+@@ -88,10 +88,10 @@
+            <ref name="absFilePath"/>
+          </group>
+          <group>
+-@@ -4421,6 +4426,11 @@
+-               <value>stubdom-linux</value>
+-             </choice>
+-           </attribute>
++@@ -4426,6 +4431,11 @@
++               <text/>
++             </attribute>
++           </optional>
+ +          <optional>
+ +            <attribute name="memory">
+ +              <ref name="memoryKB"/>
+diff --git a/0011-libxl-add-support-for-emulator-kernel-and-ramdisk-pa.patch b/0011-libxl-add-support-for-emulator-kernel-and-ramdisk-pa.patch
+index 3e29e1f6fa3e..8aef9440cf42 100644
+--- a/0011-libxl-add-support-for-emulator-kernel-and-ramdisk-pa.patch
++++ b/0011-libxl-add-support-for-emulator-kernel-and-ramdisk-pa.patch
+@@ -62,7 +62,7 @@
+      /* Most {caps_,hyperv_,kvm_,}feature options utilize a virTristateSwitch
+       * to handle support. A few assign specific data values to the option.
+ diff --git a/src/conf/schemas/domaincommon.rng b/src/conf/schemas/domaincommon.rng
+-index b63758d001..5ab90926d2 100644
++index 17d3277997..8b9f2ab9d2 100644
+ --- a/src/conf/schemas/domaincommon.rng
+ +++ b/src/conf/schemas/domaincommon.rng
+ @@ -4416,6 +4416,16 @@
+@@ -82,7 +82,7 @@
+            <ref name="absFilePath"/>
+          </group>
+          <group>
+-@@ -4431,6 +4441,16 @@
++@@ -4436,6 +4446,16 @@
+                <ref name="memoryKB"/>
+              </attribute>
+            </optional>
+diff --git a/0016-Add-powerManagementFiltering-for-PCI-PM-control.patch b/0016-Add-powerManagementFiltering-for-PCI-PM-control.patch
+index a2ac1b9d35c3..303e50c9370e 100644
+--- a/0016-Add-powerManagementFiltering-for-PCI-PM-control.patch
++++ b/0016-Add-powerManagementFiltering-for-PCI-PM-control.patch
+@@ -56,10 +56,10 @@
+      union {
+          virDomainHostdevSubsys subsys;
+ diff --git a/src/conf/schemas/domaincommon.rng b/src/conf/schemas/domaincommon.rng
+-index 5ab90926d2..0b34c4624a 100644
++index 8b9f2ab9d2..4ac2a7e07f 100644
+ --- a/src/conf/schemas/domaincommon.rng
+ +++ b/src/conf/schemas/domaincommon.rng
+-@@ -6864,6 +6864,11 @@
++@@ -6871,6 +6871,11 @@
+              <ref name="virYesNo"/>
+            </attribute>
+          </optional>

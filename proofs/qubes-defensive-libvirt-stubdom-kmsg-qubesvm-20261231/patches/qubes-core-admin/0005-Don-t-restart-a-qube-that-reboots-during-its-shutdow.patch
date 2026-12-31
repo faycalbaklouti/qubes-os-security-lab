@@ -1,0 +1,67 @@
+From a7011533a5cfe3e2a9ee4099084938f867391137 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 07:22:41 +0000
+Subject: [PATCH] Don't restart a qube that reboots during its shutdown
+
+A guest that answers a shutdown request with a reboot raised
+STOPPED_REBOOT, and qubesd then restarted it when allowed_reboots
+permitted, although the user had asked to shut it down.
+
+Remember the shutdown request and skip the allowed_reboots handling
+when it is set.
+---
+ qubes/vm/qubesvm.py | 11 ++++++++++-
+ 1 file changed, 10 insertions(+), 1 deletion(-)
+
+diff --git a/qubes/vm/qubesvm.py b/qubes/vm/qubesvm.py
+index 2162041f71d7..e72dde885d81 100644
+--- a/qubes/vm/qubesvm.py
++++ b/qubes/vm/qubesvm.py
+@@ -1297,6 +1297,7 @@ class QubesVM(qubes.vm.mix.net.NetVMMixin, qubes.vm.LocalVM):
+ 
+         self.skip_unpause_event = None
+         self._start_requested = False
++        self._shutdown_requested = False
+ 
+         if xml is None:
+             # we are creating new VM and attributes came through kwargs
+@@ -1485,6 +1486,7 @@ class QubesVM(qubes.vm.mix.net.NetVMMixin, qubes.vm.LocalVM):
+         MUST NOT be called when domain is running.
+         """
+         async with self._domain_stopped_lock:
++            self._shutdown_requested = False
+             # Don't accept any new stopped event's till a new VM has been
+             # created. If we didn't received any stopped event or it wasn't
+             # handled yet we will handle this in the next lines.
+@@ -1946,9 +1948,14 @@ class QubesVM(qubes.vm.mix.net.NetVMMixin, qubes.vm.LocalVM):
+             # Set this immediately such that we don't generate events twice if
+             # an exception gets thrown.
+             self._domain_stopped_event_handled = True
++            shutdown_requested = self._shutdown_requested
++            self._shutdown_requested = False
+ 
+             try:
+-                if detail == libvirt.VIR_DOMAIN_EVENT_STOPPED_REBOOT:
++                if (
++                    detail == libvirt.VIR_DOMAIN_EVENT_STOPPED_REBOOT
++                    and not shutdown_requested
++                ):
+                     self._check_and_increment_reboot_counter()
+                     self.log.info(
+                         "Reboot requested, allowed to start: %s",
+@@ -2055,6 +2062,7 @@ class QubesVM(qubes.vm.mix.net.NetVMMixin, qubes.vm.LocalVM):
+                 return await self.kill()
+ 
+             self._power_state = "Halting"
++            self._shutdown_requested = True
+             # Some libvirt actions have a global lock on a domain, blocking
+             # a lot of libvirt operations and even qubesd. When possible to
+             # act without it, do so to avoid the whole qubesd hanging.
+@@ -2098,6 +2106,7 @@ class QubesVM(qubes.vm.mix.net.NetVMMixin, qubes.vm.LocalVM):
+ 
+         except Exception as ex:
+             self._power_state = old_power_state
++            self._shutdown_requested = False
+             await self.fire_event_async(
+                 "domain-shutdown-failed", reason=str(ex)
+             )

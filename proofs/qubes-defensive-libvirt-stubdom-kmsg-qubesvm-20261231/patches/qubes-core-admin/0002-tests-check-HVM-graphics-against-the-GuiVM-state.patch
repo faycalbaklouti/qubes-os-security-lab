@@ -1,0 +1,50 @@
+From 123336be7456a7c1c9d19f2f19885794b94f2df5 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 07:20:15 +0000
+Subject: [PATCH] tests: check HVM graphics against the GuiVM state
+
+Cover a missing, dom0, running and stopped GuiVM.
+---
+ qubes/tests/vm/qubesvm.py | 29 +++++++++++++++++++++++++++++
+ 1 file changed, 29 insertions(+)
+
+diff --git a/qubes/tests/vm/qubesvm.py b/qubes/tests/vm/qubesvm.py
+index d6257e61e152..d8ae1c6b88d1 100644
+--- a/qubes/tests/vm/qubesvm.py
++++ b/qubes/tests/vm/qubesvm.py
+@@ -1282,6 +1282,35 @@ class TC_90_QubesVM(QubesVMTestsMixin, qubes.tests.QubesTestCase):
+             lxml.etree.XML(libvirt_xml), lxml.etree.XML(expected)
+         )
+ 
++    def test_601_libvirt_xml_hvm_graphics_guivm(self):
++        dom0 = self.get_vm("dom0", vm=qubes.vm.adminvm.AdminVM(self.app, None))
++        guivm = self.get_vm(name="guivm")
++        vm = self.get_vm(uuid="7db78950-c467-4863-94d1-af59806384ea")
++        vm.netvm = None
++        vm.virt_mode = "hvm"
++        qubes_gui = {"type": "qubes"}
++        cases = {
++            "no_guivm": (None, False, []),
++            "dom0": (dom0, False, [qubes_gui]),
++            "guivm_running": (
++                guivm,
++                True,
++                [{**qubes_gui, "domain": "test-inst-guivm"}],
++            ),
++            "guivm_stopped": (guivm, False, []),
++        }
++        for name, (value, running, expected) in cases.items():
++            with self.subTest(name):
++                vm.guivm = value
++                with unittest.mock.patch.object(
++                    guivm, "is_running", lambda running=running: running
++                ):
++                    xml = lxml.etree.XML(vm.create_config_file())
++                self.assertEqual(
++                    [g.attrib for g in xml.findall("devices/graphics")],
++                    expected,
++                )
++
+     def test_600_libvirt_xml_hvm_with_qemu_args(self):
+         my_uuid = "7db78950-c467-4863-94d1-af59806384ea"
+         expected = """<domain type="xen">

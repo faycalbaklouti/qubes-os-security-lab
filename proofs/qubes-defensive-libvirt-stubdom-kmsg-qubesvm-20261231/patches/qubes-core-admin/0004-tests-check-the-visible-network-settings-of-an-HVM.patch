@@ -1,0 +1,68 @@
+From 5a9574bf65de27082896809465900580937ab61c Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 07:21:35 +0000
+Subject: [PATCH] tests: check the visible network settings of an HVM
+
+Cover net.fake-ip, net.fake-gateway and a dotted or prefix-length
+net.fake-netmask, in the stubdomain command line and in
+visible_netmask.
+---
+ qubes/tests/vm/mix/net.py | 14 ++++++++++++++
+ qubes/tests/vm/qubesvm.py | 19 +++++++++++++++++++
+ 2 files changed, 33 insertions(+)
+
+diff --git a/qubes/tests/vm/mix/net.py b/qubes/tests/vm/mix/net.py
+index 9b1f8916e4ce..6062d4dcedb4 100644
+--- a/qubes/tests/vm/mix/net.py
++++ b/qubes/tests/vm/mix/net.py
+@@ -346,6 +346,20 @@ class TC_00_NetVMMixin(
+         self.assertPropertyInvalidValue(vm, "ip", "1111.2222.3333.4444")
+         # TODO: implement and add here: 0.0.0.0, 333.333.333.333
+ 
++    def test_152_visible_netmask(self):
++        vm = self.get_vm()
++        self.setup_netvms(vm)
++        self.assertEqual(vm.visible_netmask, "255.255.255.255")
++        for fake, expected in (
++            ("255.255.255.0", "255.255.255.0"),
++            ("24", "255.255.255.0"),
++            ("16", "255.255.0.0"),
++            ("0", "0.0.0.0"),
++        ):
++            with self.subTest(fake):
++                vm.features["net.fake-netmask"] = fake
++                self.assertEqual(vm.visible_netmask, expected)
++
+     def test_160_ip6(self):
+         vm = self.get_vm()
+         self.setup_netvms(vm)
+diff --git a/qubes/tests/vm/qubesvm.py b/qubes/tests/vm/qubesvm.py
+index d8ae1c6b88d1..3bcce9339958 100644
+--- a/qubes/tests/vm/qubesvm.py
++++ b/qubes/tests/vm/qubesvm.py
+@@ -2320,6 +2320,25 @@ class TC_90_QubesVM(QubesVMTestsMixin, qubes.tests.QubesTestCase):
+                 ),
+             )
+ 
++    def test_612_libvirt_xml_network_fake_addresses(self):
++        netvm = self.get_vm(qid=2, name="netvm", provides_network=True)
++        vm = self.get_vm(uuid="7db78950-c467-4863-94d1-af59806384ea")
++        vm.netvm = netvm
++        vm.virt_mode = "hvm"
++        vm.features["net.fake-ip"] = "192.168.100.50"
++        vm.features["net.fake-gateway"] = "192.168.100.1"
++        for netmask in ("255.255.255.0", "24"):
++            with self.subTest(netmask):
++                vm.features["net.fake-netmask"] = netmask
++                xml = lxml.etree.XML(vm.create_config_file())
++                self.assertEqual(
++                    xml.find("devices/emulator").get("cmdline"),
++                    "-qubes-audio:audiovm_xid=-1 "
++                    "-qubes-net:client_ip=192.168.100.50,"
++                    "dns_0=10.139.1.1,dns_1=10.139.1.2,"
++                    "gw=192.168.100.1,netmask=255.255.255.0",
++                )
++
+     def test_611_libvirt_xml_audiovm(self):
+         my_uuid = "7db78950-c467-4863-94d1-af59806384ea"
+         expected = """<domain type="xen">

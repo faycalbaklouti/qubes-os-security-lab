@@ -1,0 +1,57 @@
+From b04196d9cddbf9dddab89c34b92a1455ba9735b6 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 07:21:06 +0000
+Subject: [PATCH] Pass the visible network settings to the HVM stubdomain
+
+With net.fake-ip, net.fake-gateway or net.fake-netmask set, the
+stubdomain DHCP server still handed the guest the real address and
+gateway, which the NetVM does not translate and which should stay
+hidden from the guest.
+
+Pass visible_ip, visible_gateway and visible_netmask to -qubes-net.
+Make visible_netmask return a dotted quad for a prefix length such as
+24, as udhcpd cannot parse one.
+---
+ qubes/vm/mix/net.py       | 9 +++++----
+ templates/libvirt/xen.xml | 6 +++---
+ 2 files changed, 8 insertions(+), 7 deletions(-)
+
+diff --git a/qubes/vm/mix/net.py b/qubes/vm/mix/net.py
+index 8fabb070969e..030ca4e8f71f 100644
+--- a/qubes/vm/mix/net.py
++++ b/qubes/vm/mix/net.py
+@@ -198,10 +198,11 @@ class NetVMMixin(qubes.events.Emitter):
+ 
+     @qubes.stateless_property
+     def visible_netmask(self):
+-        """Netmask as seen by the domain."""
+-        return self.features.check_with_template("net.fake-netmask", None) or (
+-            self.netvm.netmask if self.netvm else None
+-        )
++        """Netmask as seen by the domain, in dotted-quad form."""
++        netmask = self.features.check_with_template("net.fake-netmask", None)
++        if netmask and netmask.isdigit():
++            return str(ipaddress.IPv4Network((0, int(netmask))).netmask)
++        return netmask or (self.netvm.netmask if self.netvm else None)
+ 
+     #
+     # used in netvms (provides_network=True)
+diff --git a/templates/libvirt/xen.xml b/templates/libvirt/xen.xml
+index 76a47d50c08b..e80d73c615a1 100644
+--- a/templates/libvirt/xen.xml
++++ b/templates/libvirt/xen.xml
+@@ -200,11 +200,11 @@
+                     {% endif %}
+                     {% if vm.netvm %}
+                       {% if vm.features.check_with_template('linux-stubdom', True) %}
+-                        cmdline="{{ qemu_opts_common }} -qubes-net:client_ip={{ vm.ip -}}
++                        cmdline="{{ qemu_opts_common }} -qubes-net:client_ip={{ vm.visible_ip -}}
+                             ,dns_0={{ vm.dns[0] -}}
+                             ,dns_1={{ vm.dns[1] -}}
+-                            ,gw={{ vm.netvm.gateway -}}
+-                            ,netmask={{ vm.netmask }}"
++                            ,gw={{ vm.visible_gateway -}}
++                            ,netmask={{ vm.visible_netmask }}"
+                       {% else %}
+                         cmdline="{{ qemu_opts_common }} -net lwip,client_ip={{ vm.ip -}}
+                             ,server_ip={{ vm.dns[1] -}}

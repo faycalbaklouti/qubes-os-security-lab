@@ -1,0 +1,66 @@
+From df895cc06a4f70a117bd95a37c2bff705603aa79 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 07:27:14 +0000
+Subject: [PATCH] Clear the kernel log with dmesg, not /proc/kmsg
+
+The init script read /proc/kmsg to drop the boot messages that show
+the KASLR layout. That only moves the reader's own position, so every
+record stayed in the ring buffer and dmesg and
+syslog(SYSLOG_ACTION_READ_ALL) still returned all of them.
+
+Run dmesg -c before starting QEMU, which clears the ring buffer for
+those readers. Enable the BusyBox applet and link it into the rootfs.
+---
+ busybox/busybox.config |  2 +-
+ rootfs/gen             |  1 +
+ rootfs/init            | 10 +---------
+ 3 files changed, 3 insertions(+), 10 deletions(-)
+
+diff --git a/busybox/busybox.config b/busybox/busybox.config
+index b61e07c67c2e..9ed4905bc8fa 100644
+--- a/busybox/busybox.config
++++ b/busybox/busybox.config
+@@ -527,7 +527,7 @@ CONFIG_FEATURE_BLKID_TYPE=y
+ CONFIG_BLOCKDEV=y
+ # CONFIG_CAL is not set
+ # CONFIG_CHRT is not set
+-# CONFIG_DMESG is not set
++CONFIG_DMESG=y
+ # CONFIG_FEATURE_DMESG_PRETTY is not set
+ # CONFIG_EJECT is not set
+ # CONFIG_FEATURE_EJECT_SCSI is not set
+diff --git a/rootfs/gen b/rootfs/gen
+index 1bafdbe2125d..5717c25c0175 100755
+--- a/rootfs/gen
++++ b/rootfs/gen
+@@ -29,6 +29,7 @@ for i in \
+     brctl \
+     cat \
+     cut \
++    dmesg \
+     grep \
+     head \
+     ip \
+diff --git a/rootfs/init b/rootfs/init
+index 8a142506c08f..eb63255a0f7e 100755
+--- a/rootfs/init
++++ b/rootfs/init
+@@ -148,17 +148,9 @@ if [ $(echo "$dm_args" | grep -cim1 "ifname=") -eq 1 ]; then
+ fi
+ ) &
+ 
+-(
+-set +x
+ # Clear kernel log buffer to avoid leaking kaslr layout information
+ # Messages are still written to xen console
+-echo "Clearing kmsg buffer..." > /dev/kmsg
+-while read -r line; do
+-    if [ $(echo "$line" | grep -cim1 "Clearing kmsg buffer...") -eq 1 ]; then
+-        break
+-    fi
+-done < /proc/kmsg
+-) &
++dmesg -c >/dev/null
+ 
+ # wait for pulseaudio startup just before starting qemu
+ if [ -n "$audio_model" ]; then

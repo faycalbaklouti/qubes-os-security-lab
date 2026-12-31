@@ -1,0 +1,48 @@
+From 1ee740c17fd020ffb86b8638d49420cb5f871c30 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 07:37:00 +0000
+Subject: [PATCH] Give each block device a unique target in the libvirt XML
+
+Two persistent CD-ROM assignments both got xvdd. With more than three
+extra volumes, the volumes reached xvdi, where the assigned devices
+start, so two disks shared that target as well.
+
+Use xvdd only for the first CD-ROM and continue assigned devices after
+the last volume.
+---
+ templates/libvirt/devices/block.xml | 4 +++-
+ templates/libvirt/xen.xml           | 4 ++--
+ 2 files changed, 5 insertions(+), 3 deletions(-)
+
+diff --git a/templates/libvirt/devices/block.xml b/templates/libvirt/devices/block.xml
+index 25295566a1ae..5b90cc47a644 100644
+--- a/templates/libvirt/devices/block.xml
++++ b/templates/libvirt/devices/block.xml
+@@ -3,9 +3,11 @@
+     <source dev="{{ device.device_node }}" />
+     {%- if 'frontend-dev' in options %}
+     <target dev="{{ options.get('frontend-dev') }}" />
+-    {%- elif options.get('devtype', 'disk') == 'cdrom' and not vm.kernel %}
++    {%- elif options.get('devtype', 'disk') == 'cdrom' and not vm.kernel
++             and not counter.get('xvdd') %}
+     <!-- prefer xvdd for CDROM -->
+     <target dev="xvdd" />
++        {% if counter.update({'xvdd': True}) %}{% endif %}
+     {%- else %}
+     <target dev="xvd{{dd[counter.i]}}" />
+         {% if counter.update({'i': counter.i + 1}) %}{% endif %}
+diff --git a/templates/libvirt/xen.xml b/templates/libvirt/xen.xml
+index 6c8730fc9c7d..a894dddb115e 100644
+--- a/templates/libvirt/xen.xml
++++ b/templates/libvirt/xen.xml
+@@ -160,8 +160,8 @@
+                 </disk>
+             {% endfor %}
+ 
+-            {# start external devices from xvdi #}
+-            {% set counter = {'i': 3} %}
++            {# start external devices from xvdi, after the volumes #}
++            {% set counter = {'i': [counter.i, 3] | max} %}
+             {% for assignment in vm.devices.block.get_assigned_devices(True) %}
+                 {% for device in assignment.devices %}
+                     {% set options = assignment.options %}

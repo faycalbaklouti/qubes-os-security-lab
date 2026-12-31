@@ -1,0 +1,132 @@
+From 9a9ed0044a20cbb6f4d7ad3de05c91d0750c2b86 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 07:18:37 +0000
+Subject: [PATCH] Don't start the HVM display without a running GuiVM
+
+xen.xml emitted <graphics type="qubes"/> without a domain attribute
+when the GuiVM was None or not running. libvirt then passes domid 0
+to the stubdomain, so its GUI vchan and framebuffer grants get bound to
+dom0.
+
+Emit the element only when the GuiVM is running, and name the GuiVM
+unless it is dom0.
+---
+ qubes/tests/vm/qubesvm.py | 13 -------------
+ templates/libvirt/xen.xml |  8 +++++---
+ 2 files changed, 5 insertions(+), 16 deletions(-)
+
+diff --git a/qubes/tests/vm/qubesvm.py b/qubes/tests/vm/qubesvm.py
+index 58d7dd7fa83f..d6257e61e152 100644
+--- a/qubes/tests/vm/qubesvm.py
++++ b/qubes/tests/vm/qubesvm.py
+@@ -1200,7 +1200,6 @@ class TC_90_QubesVM(QubesVMTestsMixin, qubes.tests.QubesTestCase):
+             <video>
+                 <model type="vga"/>
+             </video>
+-            <graphics type="qubes"/>
+             <console type="pty">
+                 <target type="xen" port="0"/>
+             </console>
+@@ -1327,9 +1326,6 @@ class TC_90_QubesVM(QubesVMTestsMixin, qubes.tests.QubesTestCase):
+             <video>
+                 <model type="vga"/>
+             </video>
+-            <graphics type="qubes"
+-            log_level="2"
+-            />
+             <console type="pty">
+                 <target type="xen" port="0"/>
+             </console>
+@@ -1390,7 +1386,6 @@ class TC_90_QubesVM(QubesVMTestsMixin, qubes.tests.QubesTestCase):
+             <video>
+                 <model type="vga"/>
+             </video>
+-            <graphics type="qubes"/>
+             <console type="pty">
+                 <target type="xen" port="0"/>
+             </console>
+@@ -1459,7 +1454,6 @@ class TC_90_QubesVM(QubesVMTestsMixin, qubes.tests.QubesTestCase):
+             <video>
+                 <model type="vga"/>
+             </video>
+-            <graphics type="qubes"/>
+             <console type="pty">
+                 <target type="xen" port="0"/>
+             </console>
+@@ -1768,7 +1762,6 @@ class TC_90_QubesVM(QubesVMTestsMixin, qubes.tests.QubesTestCase):
+             <video>
+                 <model type="vga"/>
+             </video>
+-            <graphics type="qubes"/>
+             <console type="pty">
+                 <target type="xen" port="0"/>
+             </console>
+@@ -1884,7 +1877,6 @@ class TC_90_QubesVM(QubesVMTestsMixin, qubes.tests.QubesTestCase):
+             <video>
+                 <model type="vga"/>
+             </video>
+-            <graphics type="qubes"/>
+             <console type="pty">
+                 <target type="xen" port="0"/>
+             </console>
+@@ -2056,7 +2048,6 @@ class TC_90_QubesVM(QubesVMTestsMixin, qubes.tests.QubesTestCase):
+             <video>
+                 <model type="vga"/>
+             </video>
+-            <graphics type="qubes"/>
+             <console type="pty">
+                 <target type="xen" port="0"/>
+             </console>
+@@ -2155,7 +2146,6 @@ class TC_90_QubesVM(QubesVMTestsMixin, qubes.tests.QubesTestCase):
+             <video>
+                 <model type="vga"/>
+             </video>
+-            <graphics type="qubes"/>
+             <console type="pty">
+                 <target type="xen" port="0"/>
+             </console>
+@@ -2264,7 +2254,6 @@ class TC_90_QubesVM(QubesVMTestsMixin, qubes.tests.QubesTestCase):
+             <video>
+                 <model type="vga"/>
+             </video>
+-            <graphics type="qubes"/>
+             <console type="pty">
+                 <target type="xen" port="0"/>
+             </console>
+@@ -2351,7 +2340,6 @@ class TC_90_QubesVM(QubesVMTestsMixin, qubes.tests.QubesTestCase):
+             <video>
+                 <model type="vga"/>
+             </video>
+-            <graphics type="qubes"/>
+             <console type="pty">
+                 <target type="xen" port="0"/>
+             </console>
+@@ -2466,7 +2454,6 @@ class TC_90_QubesVM(QubesVMTestsMixin, qubes.tests.QubesTestCase):
+             <video>
+                 <model type="vga"/>
+             </video>
+-            <graphics type="qubes"/>
+             <console type="pty">
+                 <target type="xen" port="0"/>
+             </console>
+diff --git a/templates/libvirt/xen.xml b/templates/libvirt/xen.xml
+index 9a898c336782..76a47d50c08b 100644
+--- a/templates/libvirt/xen.xml
++++ b/templates/libvirt/xen.xml
+@@ -232,11 +232,13 @@
+                     <video>
+                         <model type="{{ vm.features.check_with_template('video-model', 'vga') }}"/>
+                     </video>
+-                    {% if vm.features.check_with_template('linux-stubdom', True) %}
++                    {# Without a running GuiVM the stubdomain would bind its
++                       GUI to dom0, so leave the display out. #}
++                    {% if vm.features.check_with_template('linux-stubdom', True)
++                        and vm.guivm and vm.guivm.is_running() %}
+                         {# TODO only add qubes gui if gui-agent is not installed in HVM #}
+                         <graphics type="qubes"
+-                        {% if vm.guivm and vm.guivm.is_running()
+-                            and vm.guivm.name != "dom0" -%}
++                        {% if vm.guivm.name != "dom0" -%}
+                         domain="{{vm.guivm.name}}"
+                         {% endif -%}
+                         {% if vm.debug -%}

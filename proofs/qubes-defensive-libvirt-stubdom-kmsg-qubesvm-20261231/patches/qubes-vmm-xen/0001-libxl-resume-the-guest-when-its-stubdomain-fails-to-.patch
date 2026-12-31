@@ -1,0 +1,95 @@
+From bf5c0fbccead020ed6a40e024112b6bb5da746d4 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 07:32:00 +0000
+Subject: [PATCH] libxl: resume the guest when its stubdomain fails to suspend
+
+The suspend patch suspends the guest first and its stubdomain second.
+The stubdomain suspend can fail, for example with no PV control support
+or no suspend in time. Then libxl returned the error and left the guest
+stuck in SHUTDOWN_suspend, while libvirt and qubesd still reported it as
+running.
+
+Resume the guest in that case, in the patch that adds the stubdomain
+suspend.
+---
+ 0610-libxl-Properly-suspend-stubdomains.patch | 26 +++++++++++++------
+ 1 file changed, 18 insertions(+), 8 deletions(-)
+
+diff --git a/0610-libxl-Properly-suspend-stubdomains.patch b/0610-libxl-Properly-suspend-stubdomains.patch
+index ac8475b0b091..72cfdea2daf2 100644
+--- a/0610-libxl-Properly-suspend-stubdomains.patch
++++ b/0610-libxl-Properly-suspend-stubdomains.patch
+@@ -20,4 +20,7 @@
+ called by this new callback.
+ 
++If suspending the stubdomain fails, resume the guest. It is already
++suspended by then and nothing else would resume it.
++
+ Saving the state doesn't work on Qubes for two reasons:
+  - save/restore consoles are not enabled (as requiring qemu in dom0)
+@@ -29,10 +32,10 @@
+ Signed-off-by: Demi Marie Obenour <demi@invisiblethingslab.com>
+ ---
+- tools/libs/light/libxl_dom_suspend.c | 175 +++++++++++++++++++++++----
++ tools/libs/light/libxl_dom_suspend.c | 182 +++++++++++++++++++++++----
+  tools/libs/light/libxl_internal.h    |   1 +
+- 2 files changed, 154 insertions(+), 22 deletions(-)
++ 2 files changed, 161 insertions(+), 22 deletions(-)
+ 
+ diff --git a/tools/libs/light/libxl_dom_suspend.c b/tools/libs/light/libxl_dom_suspend.c
+-index f57b19a4823c..ade27d9719ff 100644
++index f57b19a4823c..d8ea77c7041c 100644
+ --- a/tools/libs/light/libxl_dom_suspend.c
+ +++ b/tools/libs/light/libxl_dom_suspend.c
+@@ -58,5 +61,5 @@
+      if (type == LIBXL_DOMAIN_TYPE_INVALID) goto out;
+      dsps->type = type;
+-@@ -67,36 +68,123 @@ out:
++@@ -67,36 +68,130 @@ out:
+      return rc;
+  }
+@@ -65,4 +68,6 @@
+ +                                       libxl__domain_suspend_state *dsps,
+ +                                       int rc);
+++static int domain_resume_raw(libxl__gc *gc, uint32_t domid,
+++                             int suspend_cancel);
+ +
+ +int libxl__domain_suspend_init(libxl__egc *egc,
+@@ -146,4 +151,9 @@
+ +        LOGD(ERROR, dsps->domid,
+ +             "failed to suspend device model (stubdom id %d), rc=%d", dm_dsps->domid, rc);
+++        /*
+++         * The guest is already suspended and nothing else would resume it, so
+++         * cancel its suspend.
+++         */
+++        domain_resume_raw(gc, dsps->domid, 1);
+ +    } else {
+ +        LOGD(DEBUG, dsps->domid,
+@@ -191,5 +201,5 @@
+          LOGD(ERROR, dsps->domid,
+               "failed to suspend device model, rc=%d", rc);
+-@@ -123,8 +211,6 @@ static void domain_suspend_common_done(libxl__egc *egc,
++@@ -123,8 +218,6 @@ static void domain_suspend_common_done(libxl__egc *egc,
+                                         libxl__domain_suspend_state *dsps,
+                                         int rc);
+@@ -200,5 +210,5 @@
+                                  libxl__domain_suspend_state *dsps, int rc);
+  
+-@@ -301,6 +387,7 @@ static void domain_suspend_common_wait_guest(libxl__egc *egc,
++@@ -301,6 +394,7 @@ static void domain_suspend_common_wait_guest(libxl__egc *egc,
+                                       suspend_common_wait_guest_timeout,
+                                       60*1000);
+@@ -208,5 +218,5 @@
+  
+   err:
+-@@ -491,6 +578,7 @@ void libxl__dm_resume(libxl__egc *egc,
++@@ -491,6 +585,7 @@ void libxl__dm_resume(libxl__egc *egc,
+  {
+      STATE_AO_GC(dmrs->ao);
+@@ -216,5 +226,5 @@
+      /* Convenience aliases */
+      libxl_domid domid = dmrs->domid;
+-@@ -505,14 +593,57 @@ void libxl__dm_resume(libxl__egc *egc,
++@@ -505,14 +600,57 @@ void libxl__dm_resume(libxl__egc *egc,
+      if (rc) goto out;
+  

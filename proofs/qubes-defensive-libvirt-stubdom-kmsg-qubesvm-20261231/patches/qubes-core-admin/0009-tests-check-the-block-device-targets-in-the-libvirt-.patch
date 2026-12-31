@@ -1,0 +1,98 @@
+From a31344c404002ad49bab186be8dcc635b1c9a0f3 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 07:37:39 +0000
+Subject: [PATCH] tests: check the block device targets in the libvirt XML
+
+Cover two CD-ROM assignments and more extra volumes than the three
+that fit before xvdi.
+---
+ qubes/tests/vm/qubesvm.py | 69 +++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 69 insertions(+)
+
+diff --git a/qubes/tests/vm/qubesvm.py b/qubes/tests/vm/qubesvm.py
+index 9a2c4d184c45..534b769ffc0d 100644
+--- a/qubes/tests/vm/qubesvm.py
++++ b/qubes/tests/vm/qubesvm.py
+@@ -24,6 +24,7 @@ import base64
+ import os
+ import subprocess
+ import tempfile
++import types
+ 
+ import unittest
+ import uuid
+@@ -2658,6 +2659,74 @@ class TC_90_QubesVM(QubesVMTestsMixin, qubes.tests.QubesTestCase):
+             lxml.etree.XML(libvirt_xml), lxml.etree.XML(expected)
+         )
+ 
++    def test_615_libvirt_xml_block_targets(self):
++        vm = self.get_vm(uuid="7db78950-c467-4863-94d1-af59806384ea")
++        vm.netvm = None
++        vm.virt_mode = "hvm"
++        dom0 = types.SimpleNamespace(name="dom0")
++
++        def volume(name):
++            return types.SimpleNamespace(
++                name=name,
++                path="/dev/test/" + name,
++                devtype="disk",
++                rw=True,
++                domain=None,
++            )
++
++        def assignment(node, devtype):
++            device = types.SimpleNamespace(
++                device_node=node, backend_domain=dom0
++            )
++            return types.SimpleNamespace(
++                devices=[device], options={"devtype": devtype}
++            )
++
++        volumes = [
++            volume(name)
++            for name in (
++                "root",
++                "private",
++                "volatile",
++                "extra1",
++                "extra2",
++                "extra3",
++                "extra4",
++            )
++        ]
++        assigned = [
++            assignment("/dev/loop0", "cdrom"),
++            assignment("/dev/loop1", "cdrom"),
++            assignment("/dev/loop2", "disk"),
++        ]
++        with unittest.mock.patch.object(
++            type(vm),
++            "block_devices",
++            new_callable=unittest.mock.PropertyMock,
++            return_value=volumes,
++        ), unittest.mock.patch.object(
++            vm.devices["block"],
++            "get_assigned_devices",
++            return_value=assigned,
++        ):
++            xml = lxml.etree.XML(vm.create_config_file())
++        targets = [t.get("dev") for t in xml.findall("devices/disk/target")]
++        self.assertEqual(
++            targets,
++            [
++                "xvda",
++                "xvdb",
++                "xvdc",
++                "xvdf",
++                "xvdg",
++                "xvdh",
++                "xvdi",
++                "xvdd",
++                "xvdj",
++                "xvdk",
++            ],
++        )
++
+     def test_616_libvirt_xml_private_changes(self):
+         """private-changes is xvde, other extra volumes start at xvdf"""
+         vm = self.get_vm(uuid="7db78950-c467-4863-94d1-af59806384ea")

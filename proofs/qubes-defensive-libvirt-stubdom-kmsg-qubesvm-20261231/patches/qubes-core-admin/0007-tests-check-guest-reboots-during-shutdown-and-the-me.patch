@@ -1,0 +1,116 @@
+From 73ea87348f223fb0d899e2b91ea17657834b3016 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 07:25:24 +0000
+Subject: [PATCH] tests: check guest reboots during shutdown and the memory XML
+
+A reboot during a host shutdown must not restart the qube. The
+libvirt XML must not get a maxMemory below memory or for PCI qubes.
+---
+ qubes/tests/vm/qubesvm.py | 67 +++++++++++++++++++++++++++++++++++++++
+ test-packages/libvirt.py  |  1 +
+ 2 files changed, 68 insertions(+)
+
+diff --git a/qubes/tests/vm/qubesvm.py b/qubes/tests/vm/qubesvm.py
+index 3bcce9339958..9a2c4d184c45 100644
+--- a/qubes/tests/vm/qubesvm.py
++++ b/qubes/tests/vm/qubesvm.py
+@@ -30,6 +30,7 @@ import uuid
+ from uuid import UUID
+ import datetime
+ 
++import libvirt
+ import lxml.etree
+ import unittest.mock
+ 
+@@ -2339,6 +2340,51 @@ class TC_90_QubesVM(QubesVMTestsMixin, qubes.tests.QubesTestCase):
+                     "gw=192.168.100.1,netmask=255.255.255.0",
+                 )
+ 
++    def test_614_memory_hotplug_with_pci(self):
++        vm = self.get_vm()
++        vm.virt_mode = "pvh"
++        vm.features["memory-hotplug"] = True
++        with unittest.mock.patch.object(vm.app.vmm, "is_xen", True):
++            self.assertTrue(vm.use_memory_hotplug)
++            with unittest.mock.patch.object(
++                vm.devices["pci"],
++                "get_assigned_devices",
++                return_value=[unittest.mock.Mock(devices=[])],
++            ):
++                self.assertFalse(vm.use_memory_hotplug)
++
++    def test_613_libvirt_xml_memory(self):
++        vm = self.get_vm(uuid="7db78950-c467-4863-94d1-af59806384ea")
++        vm.netvm = None
++        vm.virt_mode = "pvh"
++        vm.kernel = None
++        vm.memory = 400
++        # hotplug, maxmem, PCI assigned -> memory, maxMemory
++        cases = {
++            "hotplug": (True, 800, False, "400", "800"),
++            "hotplug_maxmem_below_memory": (True, 300, False, "400", None),
++            "maxmem_below_memory": (False, 300, False, "400", None),
++            "pci": (True, 800, True, "400", None),
++        }
++        for name, (hotplug, maxmem, pci, memory, max_memory) in cases.items():
++            with self.subTest(name):
++                vm.maxmem = maxmem
++                with unittest.mock.patch.object(
++                    type(vm),
++                    "use_memory_hotplug",
++                    new_callable=unittest.mock.PropertyMock,
++                    return_value=hotplug,
++                ), unittest.mock.patch.object(
++                    vm.devices["pci"],
++                    "get_assigned_devices",
++                    return_value=(
++                        [unittest.mock.Mock(devices=[])] if pci else []
++                    ),
++                ):
++                    xml = lxml.etree.XML(vm.create_config_file())
++                self.assertEqual(xml.findtext("memory"), memory)
++                self.assertEqual(xml.findtext("maxMemory"), max_memory)
++
+     def test_611_libvirt_xml_audiovm(self):
+         my_uuid = "7db78950-c467-4863-94d1-af59806384ea"
+         expected = """<domain type="xen">
+@@ -3189,6 +3235,27 @@ class TC_90_QubesVM(QubesVMTestsMixin, qubes.tests.QubesTestCase):
+                 with self.assertRaises(qubes.exc.QubesVMShutdownTimeoutError):
+                     self.loop.run_until_complete(vm.shutdown())
+ 
++    @unittest.mock.patch("qubes.vm.qubesvm.QubesVM.libvirt_domain")
++    def test_651_reboot_during_shutdown(self, mock_libvirt_domain):
++        vm = self.get_vm()
++        vm.allowed_reboots = -1
++        vm.start = unittest.mock.AsyncMock()
++        vm.save_mem = unittest.mock.AsyncMock()
++        vm.fire_event_async = unittest.mock.AsyncMock()
++        for name, shutdown_requested in (("guest", False), ("host", True)):
++            with self.subTest(name):
++                vm.start.reset_mock()
++                vm._domain_stopped_event_handled = False
++                vm._shutdown_requested = shutdown_requested
++                self.loop.run_until_complete(
++                    vm._domain_stopped_coro(
++                        detail=libvirt.VIR_DOMAIN_EVENT_STOPPED_REBOOT
++                    )
++                )
++                self.loop.run_until_complete(asyncio.sleep(0))
++                self.assertEqual(vm.start.called, not shutdown_requested)
++                self.assertFalse(vm._shutdown_requested)
++
+     @unittest.mock.patch("asyncio.create_subprocess_exec")
+     def test_700_run_service(self, mock_subprocess):
+         start_mock = unittest.mock.AsyncMock()
+diff --git a/test-packages/libvirt.py b/test-packages/libvirt.py
+index 763c415e5472..b0cd909912c2 100644
+--- a/test-packages/libvirt.py
++++ b/test-packages/libvirt.py
+@@ -81,6 +81,7 @@ VIR_DOMAIN_EVENT_STOPPED_DESTROYED = 1
+ VIR_DOMAIN_EVENT_STOPPED_FAILED = 5
+ VIR_DOMAIN_EVENT_STOPPED_FROM_SNAPSHOT = 6
+ VIR_DOMAIN_EVENT_STOPPED_MIGRATED = 3
++VIR_DOMAIN_EVENT_STOPPED_REBOOT = 8
+ VIR_DOMAIN_EVENT_STOPPED_SAVED = 4
+ VIR_DOMAIN_EVENT_STOPPED_SHUTDOWN = 0
+ 
