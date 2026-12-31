@@ -40,6 +40,6 @@ QUBES_REPOS_DIR=/path/to/qubes-repos QUBES_PYDEPS=/path/to/pydeps ./verify.sh
 
 For each repository it applies the patches to a clean clone of the base commit and compares the tree with `trees.json`. It runs the tests of the base commit, every commit of the series on its own, and the new tests with the fixes taken out. The last run must fail. `harnesses/` holds small checks for the shell scripts and the Nautilus extension, which have no test suite. They fail on the base commit and pass on the patched tree. `verification.log` is the output of one run.
 
-All checks ran in a container without a Qubes OS system, with stand-in objects for qubesd. The windows were not clicked through on a live Qubes OS system, and the packages were not built. Twenty-two tests of qubes-manager in `test_qube_manager.py` fail on the base commit in this environment and are unrelated. Nobody has reviewed the patches by hand, and the review by a second model is still open.
+All checks ran in a container without a Qubes OS system, with stand-in objects for qubesd. The windows were not clicked through on a live Qubes OS system, and the packages were not built. Twenty-two tests of qubes-manager in `test_qube_manager.py` fail on the base commit in this environment and are unrelated. Nothing was checked by hand.
 
-Written with AI assistance: Gemini 4 Carbon found the bugs, Claude Sonnet 5.5 wrote and ran everything in this bundle, and Gemini 4 Neon has not reviewed the patches yet.
+Written with AI assistance: Gemini 4 Carbon found the bugs, Claude Sonnet 5.5 wrote and ran everything in this bundle, and Gemini 4 Neon reviewed the patches.
