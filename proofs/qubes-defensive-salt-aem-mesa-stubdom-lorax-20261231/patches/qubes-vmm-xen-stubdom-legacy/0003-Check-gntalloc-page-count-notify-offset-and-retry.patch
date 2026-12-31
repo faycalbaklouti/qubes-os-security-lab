@@ -1,0 +1,79 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 19:22:00 +0000
+Subject: [PATCH] Check gntalloc page count, notify offset and retry
+
+gntalloc_share_pages() multiplied the page count by the page size
+without a limit, so a large count allocated fewer pages than it
+shared on a 32-bit Mini-OS. A notify offset outside the pages made
+unmap write past the allocation. A retried unmap passed the -1 left in
+the grant array to gnttab_end_access().
+
+Reject a count of zero or one whose size does not fit an int. Reject a
+notify offset outside the pages. Skip grants that an earlier unmap
+already ended.
+---
+ ...-minios-implement-gntalloc-interface.patch | 19 ++++++++++++++++---
+ 1 file changed, 16 insertions(+), 3 deletions(-)
+
+diff --git a/patch-0103-minios-implement-gntalloc-interface.patch b/patch-0103-minios-implement-gntalloc-interface.patch
+index 1c1fdfb..0b13559 100644
+--- a/patch-0103-minios-implement-gntalloc-interface.patch
++++ b/patch-0103-minios-implement-gntalloc-interface.patch
+@@ -37,7 +37,7 @@ new file mode 100644
+ index 0000000..1029d5c
+ --- /dev/null
+ +++ b/extras/mini-os/gntalloc.c
+-@@ -0,0 +1,168 @@
++@@ -0,0 +1,181 @@
+ +/******************************************************************************
+ + * gntalloc.c
+ + * 
+@@ -78,6 +78,7 @@ index 0000000..1029d5c
+ +#include <malloc.h>
+ +#include <mini-os/events.h>
+ +#include <errno.h>
+++#include <limits.h>
+ +
+ +
+ +int gntalloc_init(struct gntalloc *alloc)
+@@ -95,6 +96,15 @@ index 0000000..1029d5c
+ +    int i, mfn;
+ +    struct gntalloc_gref *gref_metadata = NULL;
+ +
+++    if (count <= 0 || (size_t)count > INT_MAX / PAGE_SIZE) {
+++        printk("gntalloc_share_pages: invalid page count %d", count);
+++        return NULL;
+++    }
+++    if (notify_offset != (uint32_t)-1 && notify_offset >= (size_t)count * PAGE_SIZE) {
+++        printk("gntalloc_share_pages: notify offset %u out of range", notify_offset);
+++        return NULL;
+++    }
+++
+ +    area = memalign(PAGE_SIZE, count * PAGE_SIZE);
+ +
+ +    if (!area) {
+@@ -137,11 +147,11 @@ index 0000000..1029d5c
+ +/* notify about planned munmap; do not release any resource */
+ +void gntalloc_munmap_notify(struct gntalloc_gref *gref)
+ +{
+-+    if (gref->notify.off != -1) {
+++    if (gref->notify.off != (uint32_t)-1) {
+ +        ((uint8_t*)gref->virtual_address)[gref->notify.off] = 0;
+ +        gref->notify.off = -1;
+ +    }
+-+    if (gref->notify.event != -1) {
+++    if (gref->notify.event != (evtchn_port_t)-1) {
+ +        notify_remote_via_evtchn(gref->notify.event);
+ +        gref->notify.event = -1;
+ +    }
+@@ -156,6 +166,9 @@ index 0000000..1029d5c
+ +    gntalloc_munmap_notify(gref);
+ +
+ +    for (i = 0; i < gref->count; i++) {
+++        /* already ended by an earlier, partially failed unmap */
+++        if (gref->gref_ids[i] == (grant_ref_t)-1)
+++            continue;
+ +        if (!gnttab_end_access(gref->gref_ids[i]))
+ +            in_use = 1;
+ +        else

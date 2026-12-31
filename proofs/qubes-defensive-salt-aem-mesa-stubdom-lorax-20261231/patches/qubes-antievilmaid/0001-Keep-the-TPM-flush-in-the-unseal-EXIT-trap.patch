@@ -1,0 +1,72 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 19:12:00 +0000
+Subject: [PATCH] Keep the TPM flush in the unseal EXIT trap
+
+validatetpm sources anti-evil-maid-lib-tpm2 on TPM 2.0, and its EXIT
+trap flushes the TPM state. That trap replaced unseal's umount trap, so
+an error before the unmount left the AEM device mounted. The later
+"trap - EXIT" then dropped the flush for the rest of the script.
+
+Move the flush into tpmcleanup(), a no-op on TPM 1.2, and run it
+together with the unmount. The flush also runs when the unmount fails,
+and the script still exits with an error then.
+---
+ 90anti-evil-maid/anti-evil-maid-unseal | 6 ++++--
+ sbin/anti-evil-maid-lib-tpm1           | 5 +++++
+ sbin/anti-evil-maid-lib-tpm2           | 5 ++++-
+ 3 files changed, 13 insertions(+), 3 deletions(-)
+
+diff --git a/90anti-evil-maid/anti-evil-maid-unseal b/90anti-evil-maid/anti-evil-maid-unseal
+index 9ad70ce..a3128c0 100755
+--- a/90anti-evil-maid/anti-evil-maid-unseal
++++ b/90anti-evil-maid/anti-evil-maid-unseal
+@@ -75,6 +75,8 @@ trap 'umount "$MNT"' EXIT
+ log "Initializing TPM..."
+ modprobe tpm_tis
+ validatetpm || exit 1
++# validatetpm may install an EXIT trap of its own, so keep it next to ours
++trap 'if umount "$MNT"; then tpmcleanup; else tpmcleanup; false; fi' EXIT
+ ip link set dev lo up
+ mkdir -p "${TPMS_DIR%/*}"
+ log "Copying sealed AEM secrets..."
+@@ -91,8 +93,8 @@ SEALED_SECRET_FRE=$TPM_DIR/$LABEL/secret.fre.sealed2
+ 
+ log "Unmounting $DEV (\"$LABEL\")..."
+ umount "$MNT"
+-# remove umount trap set after mount
+-trap - EXIT
++# the device is unmounted, only the TPM cleanup is left
++trap tpmcleanup EXIT
+ 
+ if [ "$(blockdev --getro "$DEV")" = 1 ]; then
+     message "You should now unplug the AEM device if it is intentionally read-only."
+diff --git a/sbin/anti-evil-maid-lib-tpm1 b/sbin/anti-evil-maid-lib-tpm1
+index 71b0ef0..777e91b 100644
+--- a/sbin/anti-evil-maid-lib-tpm1
++++ b/sbin/anti-evil-maid-lib-tpm1
+@@ -1,3 +1,8 @@
++tpmcleanup() {
++    # TPM 1.2 tools leave no state in the TPM that needs flushing
++    :
++}
++
+ tpmid() {
+     tpm_id
+ }
+diff --git a/sbin/anti-evil-maid-lib-tpm2 b/sbin/anti-evil-maid-lib-tpm2
+index a9d1014..9d5d570 100644
+--- a/sbin/anti-evil-maid-lib-tpm2
++++ b/sbin/anti-evil-maid-lib-tpm2
+@@ -13,7 +13,10 @@ export TPM2TOOLS_TCTI="device:/dev/tpm0"
+ # be correct (otherwise you can get "out of memory", but tpm2_getcap won't show
+ # anything and tpm2_flushcontext won't clean anything unless $TPM2TOOLS_TCTI
+ # is set as above)
+-trap 'tpm2_flushcontext -tls' EXIT
++tpmcleanup() {
++    tpm2_flushcontext -tls
++}
++trap tpmcleanup EXIT
+ 
+ tpmid() {
+     tpm2_id

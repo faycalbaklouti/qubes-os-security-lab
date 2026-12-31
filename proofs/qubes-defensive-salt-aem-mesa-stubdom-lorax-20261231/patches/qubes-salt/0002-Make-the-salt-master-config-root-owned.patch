@@ -1,0 +1,42 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 19:04:00 +0000
+Subject: [PATCH] Make the salt-master config root-owned
+
+salt-master starts as root and reads /etc/salt/master and master.d
+before it drops to the salt user. Both were owned by salt, so a
+compromised salt account could set "user: root" and get a root master
+on the next restart. Own them by root:salt, read-only for the group.
+
+Config files edited by the administrator keep their old owner on
+upgrade, so %post changes it explicitly. The recursive chown of
+gpgkeys is gone: %attr already covers it, and it ran as root over a
+tree the salt user controls.
+---
+ salt.spec.in | 6 +++---
+ 1 file changed, 3 insertions(+), 3 deletions(-)
+
+diff --git a/salt.spec.in b/salt.spec.in
+index 009acc4..0f68c6c 100644
+--- a/salt.spec.in
++++ b/salt.spec.in
+@@ -301,8 +301,8 @@ mkdir -p %{buildroot}%{_sysconfdir}/%{name}/gpgkeys
+ %{_bindir}/%{name}-run
+ %{_unitdir}/%{name}-master.service
+ %{_sysusersdir}/salt.conf
+-%config(noreplace) %attr(0750, salt, salt) %{_sysconfdir}/%{name}/master
+-%config(noreplace) %attr(0750, salt, salt) %{_sysconfdir}/%{name}/master.d
++%config(noreplace) %attr(0640, root, salt) %{_sysconfdir}/%{name}/master
++%config(noreplace) %attr(0750, root, salt) %{_sysconfdir}/%{name}/master.d
+ %config(noreplace) %attr(0750, salt, salt) %{_sysconfdir}/%{name}/pki/master
+ %config(noreplace) %attr(0750, salt, salt) %{_sysconfdir}/%{name}/gpgkeys
+ 
+@@ -360,7 +360,7 @@ mkdir -p %{buildroot}%{_sysconfdir}/%{name}/gpgkeys
+ %sysusers_create_compat %{SOURCE22}
+ 
+ %post master
+-chown salt:salt %{_sysconfdir}/%{name}/gpgkeys -R
++chown -h root:salt %{_sysconfdir}/%{name}/master %{_sysconfdir}/%{name}/master.d
+ %systemd_post %{name}-master.service
+ 
+ %post syndic

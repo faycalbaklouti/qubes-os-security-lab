@@ -1,0 +1,157 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 19:16:00 +0000
+Subject: [PATCH] vdrm: check shmem setup and blob alignment
+
+The vdrm client patch waited for rsp_mem_offset without a limit, used
+the offset without comparing it to the buffer size, and aligned sizes
+with a blob alignment it never checked.
+
+Give up after five seconds without an offset. Fail the connection when
+the offset leaves no room for a response in the shmem buffer or the
+alignment is not a power of two. Align the shmem buffer like other
+blobs, unmap the same size on close, and refuse a buffer size that
+wraps to zero when aligned.
+---
+ 0001-vdrm-client-buffer-support.patch | 74 ++++++++++++++++++++++++---
+ 1 file changed, 66 insertions(+), 8 deletions(-)
+
+diff --git a/0001-vdrm-client-buffer-support.patch b/0001-vdrm-client-buffer-support.patch
+index 6caca6f..9b831df 100644
+--- a/0001-vdrm-client-buffer-support.patch
++++ b/0001-vdrm-client-buffer-support.patch
+@@ -39,9 +39,11 @@ diff --git a/src/virtio/vdrm/vdrm_virtgpu.c b/src/virtio/vdrm/vdrm_virtgpu.c
+  #include <string.h>
+  #include <sys/mman.h>
+  #include <xf86drm.h>
+-@@ -14,7 +15,11 @@
++@@ -13,10 +14,16 @@
++ #include "drm-uapi/virtgpu_drm.h"
+  #include "util/libsync.h"
+  #include "util/log.h"
+++#include "util/os_time.h"
+  #include "util/perf/cpu_trace.h"
+ +#include "util/u_math.h"
+  
+@@ -50,8 +52,11 @@ diff --git a/src/virtio/vdrm/vdrm_virtgpu.c b/src/virtio/vdrm/vdrm_virtgpu.c
+ +#endif
+  
+  #define SHMEM_SZ 0x4000
+++#define SHMEM_INIT_TIMEOUT_NS (5ull * 1000 * 1000 * 1000)
+  
+-@@ -27,6 +32,7 @@
++ #define virtgpu_ioctl(fd, name, args...) ({                          \
++       MESA_TRACE_SCOPE(#name);                                       \
++@@ -27,10 +34,17 @@
+  struct virtgpu_device {
+     struct vdrm_device base;
+     uint32_t shmem_handle;
+@@ -59,7 +64,17 @@ diff --git a/src/virtio/vdrm/vdrm_virtgpu.c b/src/virtio/vdrm/vdrm_virtgpu.c
+     int fd;
+  };
+  DEFINE_CAST(vdrm_device, virtgpu_device)
+-@@ -158,18 +164,26 @@ virtgpu_bo_create(struct vdrm_device *vd
++ 
+++static size_t
+++shmem_size(const struct virtgpu_device *vgdev)
+++{
+++   return align64(SHMEM_SZ, vgdev->blob_alignment);
+++}
+++
++ static int
++ virtgpu_execbuf_locked(struct vdrm_device *vdev, struct vdrm_execbuf_params *p,
++                        void *command, unsigned size)
++@@ -158,18 +172,31 @@ virtgpu_bo_create(struct vdrm_device *vd
+  {
+     struct virtgpu_device *vgdev = to_virtgpu_device(vdev);
+     struct drm_virtgpu_resource_create_blob args = {
+@@ -86,41 +101,84 @@ diff --git a/src/virtio/vdrm/vdrm_virtgpu.c b/src/virtio/vdrm/vdrm_virtgpu.c
+  
+     simple_mtx_assert_locked(&vdev->eb_lock);
+  
+++   if (size > UINT64_MAX - (vgdev->blob_alignment - 1)) {
+++      mesa_loge("buffer size %zu is too large", size);
+++      return 0;
+++   }
+++
+ +   args.size = align64(size, vgdev->blob_alignment);
+     ret = virtgpu_ioctl(vgdev->fd, VIRTGPU_RESOURCE_CREATE_BLOB, &args);
+     if (ret) {
+        mesa_loge("buffer allocation failed: %s", strerror(errno));
+-@@ -323,8 +337,9 @@ init_shmem(struct virtgpu_device *vgdev)
++@@ -270,7 +297,7 @@ virtgpu_close(struct vdrm_device *vdev)
++ {
++    struct virtgpu_device *vgdev = to_virtgpu_device(vdev);
++ 
++-   munmap(vdev->shmem, SHMEM_SZ);
+++   munmap(vdev->shmem, shmem_size(vgdev));
++    gem_close(vgdev, vgdev->shmem_handle);
++ }
++ 
++@@ -323,9 +350,10 @@ init_shmem(struct virtgpu_device *vgdev)
+  {
+     struct vdrm_device *vdev = &vgdev->base;
+     struct drm_virtgpu_resource_create_blob args = {
+ -         .blob_mem   = VIRTGPU_BLOB_MEM_HOST3D,
+ -         .blob_flags = VIRTGPU_BLOB_FLAG_USE_MAPPABLE,
++-         .size       = SHMEM_SZ,
+ +         // .blob_mem   = VIRTGPU_BLOB_MEM_HOST3D,
+ +         .blob_mem   = VIRTGPU_BLOB_MEM_GUEST,
+ +         .blob_flags = VIRTGPU_BLOB_FLAG_USE_MAPPABLE | VIRTGPU_BLOB_FLAG_USE_SHAREABLE,
+-          .size       = SHMEM_SZ,
+++         .size       = shmem_size(vgdev),
+           .blob_id    = 0,
+     };
+-@@ -345,7 +360,10 @@ init_shmem(struct virtgpu_device *vgdev)
++    int ret;
++@@ -345,11 +373,32 @@ init_shmem(struct virtgpu_device *vgdev)
+        return ret;
+     }
+  
+ -   uint32_t offset = vdev->shmem->rsp_mem_offset;
+ +   uint32_t offset;
+-+   while (!(offset = __atomic_load_n(&vdev->shmem->rsp_mem_offset, __ATOMIC_ACQUIRE)))
+++   const int64_t deadline = os_time_get_nano() + SHMEM_INIT_TIMEOUT_NS;
+++   while (!(offset = __atomic_load_n(&vdev->shmem->rsp_mem_offset, __ATOMIC_ACQUIRE))) {
+++      if (os_time_get_nano() > deadline) {
+++         mesa_loge("timed out waiting for the host to set up the shmem buffer");
+++         goto fail;
+++      }
+ +      sched_yield();
+++   }
+++
+++   if (offset < sizeof(*vdev->shmem) || offset >= args.size ||
+++       args.size - offset < align(sizeof(struct vdrm_ccmd_rsp), 8)) {
+++      mesa_loge("invalid shmem response offset: %u", offset);
+++      goto fail;
+++   }
+ +
+     vdev->rsp_mem_len = args.size - offset;
+     vdev->rsp_mem = &((uint8_t *)vdev->shmem)[offset];
+  
+-@@ -401,6 +419,10 @@ vdrm_virtgpu_connect(int fd, uint32_t co
++    return 0;
+++
+++fail:
+++   munmap(vdev->shmem, args.size);
+++   gem_close(vgdev, vgdev->shmem_handle);
+++   vgdev->shmem_handle = 0;
+++   return -1;
++ }
++ 
++ static uint64_t
++@@ -401,6 +450,15 @@ vdrm_virtgpu_connect(int fd, uint32_t co
+  
+     vgdev->fd = fd;
+  
+ +   vgdev->blob_alignment = get_param(fd, VIRTGPU_PARAM_BLOB_ALIGNMENT);
+ +   if (!vgdev->blob_alignment)
+ +      vgdev->blob_alignment = 1;
+++   if (!util_is_power_of_two_nonzero(vgdev->blob_alignment)) {
+++      mesa_loge("invalid blob alignment: %u", vgdev->blob_alignment);
+++      free(vgdev);
+++      return NULL;
+++   }
+ +
+     ret = init_shmem(vgdev);
+     if (ret) {

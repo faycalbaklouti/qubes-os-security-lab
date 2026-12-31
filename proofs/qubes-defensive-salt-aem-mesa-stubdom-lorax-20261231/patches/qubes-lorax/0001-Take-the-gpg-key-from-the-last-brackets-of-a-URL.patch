@@ -1,0 +1,64 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 19:23:00 +0000
+Subject: [PATCH] Take the gpg key from the last brackets of a URL
+
+The patch for per-repository gpg keys failed on a repository URL with
+brackets in it: an assertion error when the URL did not end in a
+bracket, and a ValueError with two opening brackets. The assertion also
+vanishes under python -O, which would leave a half-parsed URL.
+
+Treat the text in the final brackets as the key and everything before
+them as the URL. A URL that does not end in a closing bracket is used
+as it is.
+---
+ ...llow-specify-gpg-key-for-a-repository.patch | 18 ++++++++----------
+ 1 file changed, 8 insertions(+), 10 deletions(-)
+
+diff --git a/0001-Allow-specify-gpg-key-for-a-repository.patch b/0001-Allow-specify-gpg-key-for-a-repository.patch
+index 835faf6..1b81b92 100644
+--- a/0001-Allow-specify-gpg-key-for-a-repository.patch
++++ b/0001-Allow-specify-gpg-key-for-a-repository.patch
+@@ -14,8 +14,8 @@ Signed-off-by: Marek Marczykowski-Górecki <marmarek@invisiblethingslab.com>
+ Signed-off-by: Frédéric Pierret (fepitre) <frederic.epitre@orange.fr>
+ ---
+  src/pylorax/cmdline.py |  4 ++--
+- src/pylorax/dnfbase.py | 10 ++++++++++
+- 2 files changed, 12 insertions(+), 2 deletions(-)
++ src/pylorax/dnfbase.py | 8 ++++++++
++ 2 files changed, 10 insertions(+), 2 deletions(-)
+ 
+ diff --git a/src/pylorax/cmdline.py b/src/pylorax/cmdline.py
+ index 652ffbbd..e755ee57 100644
+@@ -43,25 +43,23 @@ diff --git a/src/pylorax/dnfbase.py b/src/pylorax/dnfbase.py
+ index c4d514f1..3404ddd0 100644
+ --- a/src/pylorax/dnfbase.py
+ +++ b/src/pylorax/dnfbase.py
+-@@ -130,6 +130,11 @@ def get_dnf_base_object(installroot, sources, mirrorlists=None, repos=None,
++@@ -130,6 +130,10 @@ def get_dnf_base_object(installroot, sources, mirrorlists=None, repos=None,
+              continue
+          repo_name = "lorax-repo-%d" % i
+          repo = dnf.repo.Repo(repo_name, conf)
+-+        if '(' in r and ')' in r:
+-+            assert r[-1] == ')'
+-+            r, gpgkey = r[:-1].split('(')
+++        if r.endswith(')') and '(' in r:
+++            r, gpgkey = r[:-1].rsplit('(', 1)
+ +            repo.gpgkey = [gpgkey]
+ +            repo.gpgcheck = True
+          repo.baseurl = [r]
+          if proxy:
+              repo.proxy = proxy
+-@@ -150,6 +155,11 @@ def get_dnf_base_object(installroot, sources, mirrorlists=None, repos=None,
++@@ -150,6 +154,10 @@ def get_dnf_base_object(installroot, sources, mirrorlists=None, repos=None,
+              continue
+          repo_name = "lorax-mirrorlist-%d" % i
+          repo = dnf.repo.Repo(repo_name, conf)
+-+        if '(' in r and ')' in r:
+-+            assert r[-1] == ')'
+-+            r, gpgkey = r[:-1].split('(')
+++        if r.endswith(')') and '(' in r:
+++            r, gpgkey = r[:-1].rsplit('(', 1)
+ +            repo.gpgkey = [gpgkey]
+ +            repo.gpgcheck = True
+          repo.mirrorlist = r

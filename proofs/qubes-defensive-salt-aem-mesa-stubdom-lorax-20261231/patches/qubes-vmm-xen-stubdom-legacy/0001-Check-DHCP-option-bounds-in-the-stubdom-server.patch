@@ -1,0 +1,176 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 19:20:00 +0000
+Subject: [PATCH] Check DHCP option bounds in the stubdom server
+
+The DHCP server in the stubdomain read option bytes past the end of
+the options field. It also used a requested address or server ID
+without checking that the option had four bytes, so a short option made
+it echo stack bytes in ciaddr. The server ID check was then overwritten
+by the requested address check, so a REQUEST that named another server
+got an acknowledgement. Pad options were skipped as if they had a
+length.
+
+Keep every option inside its field and read addresses only from options
+of four bytes or more. Skip pad options, require both the server ID and
+the requested address to match, and clear the message before filling
+it.
+---
+ stubdom-dhcp/dhcpserver.c | 66 ++++++++++++++++++++++++++-------------
+ 1 file changed, 44 insertions(+), 22 deletions(-)
+
+diff --git a/stubdom-dhcp/dhcpserver.c b/stubdom-dhcp/dhcpserver.c
+index 02a06d6..4393fed 100644
+--- a/stubdom-dhcp/dhcpserver.c
++++ b/stubdom-dhcp/dhcpserver.c
+@@ -33,6 +33,7 @@ struct S_DhcpOptions
+ int process_dhcp_msg (struct dhcp_msg *msg, int *pSize);
+ int fill_dhcp_options (struct dhcp_msg *msg, int nDhcpType);
+ static u8_t *dhcp_get_option_ptr(struct dhcp_msg *msg, u8_t option_type);
++static int get_option_addr(struct dhcp_msg *msg, u8_t option_type, uint32_t *addr);
+ void recv_from_lwip(void *arg, struct udp_pcb *upcb, struct pbuf *p,
+ 		                               struct ip_addr *addr, u16_t port);
+ int bind_dhcp(void);
+@@ -69,7 +70,7 @@ void lwip_dhcp_config(const char *param, const char *value) {
+ void recv_from_lwip(void *arg, struct udp_pcb *upcb, struct pbuf *p,
+ 		                       struct ip_addr *addr, u16_t port)
+ {
+-	struct dhcp_msg msg;
++	struct dhcp_msg msg = { 0 };
+ 	struct pbuf *cur, *p_out;
+ 	int offset;
+ 	int nSize = 0;
+@@ -175,6 +176,7 @@ int bind_dhcp()
+ int process_dhcp_msg (struct dhcp_msg *msg, int *pSize)
+ {
+ 	unsigned char 	*p;
++	uint32_t       	addr;
+ 	int            	i, nDhcpType = 0;
+ 	int				isOK = 1;
+ 
+@@ -184,7 +186,7 @@ int process_dhcp_msg (struct dhcp_msg *msg, int *pSize)
+ 		/*search DHCP message type*/
+ 		p = dhcp_get_option_ptr (msg, DHCP_OPTION_MESSAGE_TYPE);
+ 
+-		if (p!=NULL) 
++		if (p!=NULL && p[1] >= 1)
+ 		{
+ 			/*找到*/
+ 			nDhcpType = *(p+2);
+@@ -206,10 +208,9 @@ int process_dhcp_msg (struct dhcp_msg *msg, int *pSize)
+         case 0           	:    /*BootP*/
+ 		case DHCP_DISCOVER	:
+ 			/* perhaps client prefer some IP? */
+-            p  = dhcp_get_option_ptr(msg, DHCP_OPTION_REQUESTED_IP);
+-            if (p!=NULL)
++            if (get_option_addr(msg, DHCP_OPTION_REQUESTED_IP, &addr))
+             {
+-            	msg->ciaddr = * (struct ip_addr *) (p+2); 
++            msg->ciaddr.addr = addr;
+                	fprintf(stderr, "DHCP: Client requested address %x\n", msg->ciaddr.addr);
+             }
+ 
+@@ -231,18 +232,16 @@ int process_dhcp_msg (struct dhcp_msg *msg, int *pSize)
+ 			LWIP_DEBUGF(DHCP_DEBUG | 1, ("DHCPREQUEST:\n"));
+ 
+ 			/*search field server ID if specified should be us*/
+-			p = dhcp_get_option_ptr (msg, DHCP_OPTION_SERVER_ID);
+-			if (p != NULL)
++			if (get_option_addr(msg, DHCP_OPTION_SERVER_ID, &addr))
+ 			{
+-			  isOK = (*(uint32_t*)(p+2) == server_ip.addr);
++			  isOK = (addr == server_ip.addr);
+ 			}
+ 
+ 			/*search field REQUEST ADDR in options
+ 			  if specified should fit database*/
+-			p  = dhcp_get_option_ptr (msg, DHCP_OPTION_REQUESTED_IP);
+-			if (p!=NULL)
++			if (get_option_addr(msg, DHCP_OPTION_REQUESTED_IP, &addr))
+ 			{
+-			  isOK = ( *(uint32_t*)(p+2) == dhcp_params.ip.addr ) ;
++			  isOK = isOK && ( addr == dhcp_params.ip.addr ) ;
+ 			}
+ 			if (isOK)
+ 			{
+@@ -293,6 +292,17 @@ int process_dhcp_msg (struct dhcp_msg *msg, int *pSize)
+ 
+ } // process_dhcp_msg
+ 
++/* copy the address of an option, if it is long enough to have one */
++static int get_option_addr(struct dhcp_msg *msg, u8_t option_type, uint32_t *addr)
++{
++  u8_t *p = dhcp_get_option_ptr(msg, option_type);
++
++  if (p == NULL || p[1] < sizeof(*addr))
++	return 0;
++  memcpy(addr, p + 2, sizeof(*addr));
++  return 1;
++}
++
+ /* from lwip/core/dhcp.c */
+ static u8_t *dhcp_get_option_ptr(struct dhcp_msg *msg, u8_t option_type)
+ {
+@@ -304,12 +314,21 @@ static u8_t *dhcp_get_option_ptr(struct dhcp_msg *msg, u8_t option_type)
+   /* at least 1 byte to read and no end marker, then at least 3 bytes to read? */
+   while ((offset < DHCP_OPTIONS_LEN) && (options[offset] != DHCP_OPTION_END)) {
+ 	/* LWIP_DEBUGF(DHCP_DEBUG, ("msg_offset=%"U16_F", q->len=%"U16_F, msg_offset, q->len)); */
++	/* pad is a single byte without length */
++	if (options[offset] == DHCP_OPTION_PAD) {
++	  offset++;
++	  continue;
++	}
++	/* type, length and data of the option must be inside the field */
++	if (offset + 1U >= DHCP_OPTIONS_LEN ||
++	    offset + 2U + options[offset + 1] > DHCP_OPTIONS_LEN)
++	  break;
+ 	/* are the sname and/or file field overloaded with options? */
+-	if (options[offset] == DHCP_OPTION_OVERLOAD) {
++	if (options[offset] == DHCP_OPTION_OVERLOAD && options[offset + 1] == 1) {
+ 	  LWIP_DEBUGF(DHCP_DEBUG | LWIP_DBG_TRACE | 2, ("overloaded message detected\n"));
+-	  /* skip option type and length */
+-	  offset += 2;
+-	  overload = options[offset++];
++	  overload = options[offset + 2];
++	  /* skip option type, length and data */
++	  offset += 3;
+ 	}
+ 	/* requested option found */
+ 	else if (options[offset] == option_type) {
+@@ -318,10 +337,8 @@ static u8_t *dhcp_get_option_ptr(struct dhcp_msg *msg, u8_t option_type)
+ 	  /* skip option */
+ 	} else {
+ 	  LWIP_DEBUGF(DHCP_DEBUG, ("skipping option %"U16_F" in options\n", options[offset]));
+-	  /* skip option type */
+-	  offset++;
+-	  /* skip option length, and then length bytes */
+-	  offset += 1 + options[offset];
++	  /* skip option type, length and data */
++	  offset += 2 + options[offset + 1];
+ 	}
+   }
+   /* is this an overloaded message? */
+@@ -345,15 +362,20 @@ static u8_t *dhcp_get_option_ptr(struct dhcp_msg *msg, u8_t option_type)
+ 
+ 	/* at least 1 byte to read and no end marker */
+ 	while ((offset < field_len) && (options[offset] != DHCP_OPTION_END)) {
++	  if (options[offset] == DHCP_OPTION_PAD) {
++		offset++;
++		continue;
++	  }
++	  if (offset + 1 >= field_len || offset + 2 + options[offset + 1] > field_len)
++		break;
+ 	  if (options[offset] == option_type) {
+ 		LWIP_DEBUGF(DHCP_DEBUG | LWIP_DBG_TRACE, ("option found at offset=%"U16_F"\n", offset));
+ 		return &options[offset];
+ 		/* skip option */
+ 	  } else {
+ 		LWIP_DEBUGF(DHCP_DEBUG | LWIP_DBG_TRACE, ("skipping option %"U16_F"\n", options[offset]));
+-		/* skip option type */
+-		offset++;
+-		offset += 1 + options[offset];
++		/* skip option type, length and data */
++		offset += 2 + options[offset + 1];
+ 	  }
+ 	}
+   }
