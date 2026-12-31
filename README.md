@@ -222,6 +222,8 @@ Waves 14 to 17 filed reports (section 1). From wave 18 on, no finding broke a Qu
 |  |  | [storage callback backupv4 qvmpool clone](proofs/qubes-defensive-storage-callback-backupv4-qvmpool-clone-20261231/README.md) | 20 | Dirty volume import, callback pool settings, backup restore checks, `qvm-pool` errors, `qvm-clone` template |
 | [Wave 38](docs/audits/qubes-wave38-xenconsole-stubdom-appmenus-whonix-yubikey-2026-12-31.md) | 6 repositories. 22 defensive commits, no QSB break. | [xenconsole blockhotplug stubdom addfd](proofs/qubes-defensive-xenconsole-blockhotplug-stubdom-addfd-20261231/README.md) | 5 | Console ESC filter, block hotplug state, `add-fd` reply, USB `mdev.conf` rule |
 |  |  | [appmenus menusettings whonixcidr yubikey](proofs/qubes-defensive-appmenus-menusettings-whonixcidr-yubikey-20261231/README.md) | 17 | App menu settings, appmenus parsing, Whonix firewall CIDR, YubiKey file permissions |
+| [Wave 39](docs/audits/qubes-wave39-u2f-i3-qrexec-builderv2-2026-12-31.md) | 4 `QubesOS/*` repositories. 40 defensive commits, no QSB break. | [u2f ctapdisable pinuvauth i3autostart](proofs/qubes-defensive-u2f-ctapdisable-pinuvauth-i3autostart-20261231/README.md) | 14 | CTAP disable files, `GetInfo` PIN protocols, CTAP error answers, i3 autostart directories |
+|  |  | [qrexec policy toml builderv2 signing](proofs/qubes-defensive-qrexec-policy-toml-builderv2-signing-20261231/README.md) | 26 | `@dispvm` policy checks, service config parsing, `sun_path` read, signed SRPM checksum, chroot cleanup |
 
 The [Qubes OS per-file audit](docs/audits/qubes-per-file-2026-12.md) reviewed 5,583 source entries in 308 chunks, and the [coverage ledger](docs/coverage-ledger-2026-12-12.md) lists every component shipped in R4.3.
 
