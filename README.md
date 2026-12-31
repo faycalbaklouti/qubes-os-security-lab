@@ -194,6 +194,8 @@ Waves 14 to 17 filed reports (section 1). From wave 18 on, no finding broke a Qu
 | [Wave 26](docs/audits/qubes-wave26-boot-crossrepo-2026-12-30.md) | 9 repositories: Heads, SecureDrop, Qubes-tunnel, Qubes-VM-hardening and four `QubesOS/*` components. 32 defensive patches, no QSB break. | [heads measured boot initrd](proofs/qubes-defensive-heads-measured-boot-initrd-20261230) | 8 | `eval` in the boot menu and `kexec` call, PCR4 on forced boots, restricted boot, `mount-boot.sh` signature |
 |  |  | [securedrop qtunnel vm hardening](proofs/qubes-defensive-securedrop-qtunnel-vm-hardening-20261230) | 12 | SecureDrop Workstation and Client, Qubes-tunnel DNS and config filter, Qubes-VM-hardening |
 |  |  | [crossrepo policy rpc features](proofs/qubes-defensive-crossrepo-policy-rpc-features-20261230) | 12 | Microphone detach lookup, Whonix update proxy rule, boot mode user, `os` feature, USB port name |
+| [Wave 27](docs/audits/qubes-wave27-stubdom-protocol-2026-12-31.md) | 6 `QubesOS/*` repositories. 14 defensive commits (9 fixes, 5 tests), no QSB break. | [stubdom pci hexslot vchan](proofs/qubes-defensive-stubdom-pci-hexslot-vchan-20261230) | 6 | PCI hex virtual slot detach, bridged PCI lookup, stub domain vchan proxy, GUI agent discard loop |
+|  |  | [firewall dns inputproxy winvchan](proofs/qubes-defensive-firewall-dns-inputproxy-winvchan-20261231) | 8 | CIDR prefix leading zeros, `specialtarget=dns` protocol and port ranges, input proxy `--name`, Windows vchan write |
 
 The [Qubes OS per-file audit](docs/audits/qubes-per-file-2026-12.md) reviewed 5,583 source entries in 308 chunks, and the [coverage ledger](docs/coverage-ledger-2026-12-12.md) lists every component shipped in R4.3.
 
