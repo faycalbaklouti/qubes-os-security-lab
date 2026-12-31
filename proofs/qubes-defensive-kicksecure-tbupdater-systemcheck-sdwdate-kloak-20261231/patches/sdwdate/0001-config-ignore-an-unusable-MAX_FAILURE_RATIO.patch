@@ -1,0 +1,34 @@
+From c4ac86097443353b6fe9e1d3c85b1985f911cdd0 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 22:14:00 +0000
+Subject: [PATCH] config: ignore an unusable MAX_FAILURE_RATIO
+
+float() accepts "nan" and "inf", and any number outside 0 to 1 makes no
+sense as a ratio. A nan reached int() in allowed_failures_calculate and
+raised ValueError, which stopped sdwdate from computing how many pool
+members may fail.
+
+Fall back to the default ratio unless the value is between 0 and 1.
+---
+ usr/lib/python3/dist-packages/sdwdate/config.py | 6 +++++-
+ 1 file changed, 5 insertions(+), 1 deletion(-)
+
+diff --git a/usr/lib/python3/dist-packages/sdwdate/config.py b/usr/lib/python3/dist-packages/sdwdate/config.py
+index 8c8feea..cbfd926 100644
+--- a/usr/lib/python3/dist-packages/sdwdate/config.py
++++ b/usr/lib/python3/dist-packages/sdwdate/config.py
+@@ -76,9 +76,13 @@ def allowed_failures_config():
+                     if search_rslt is not None:
+                         failure_ratio = search_rslt.group(1)
+     try:
+-        return float(failure_ratio)
++        failure_ratio = float(failure_ratio)
+     except (TypeError, ValueError):
+         return 0.34
++    # Also rejects nan and inf, which the comparison never accepts.
++    if not 0 <= failure_ratio <= 1:
++        return 0.34
++    return failure_ratio
+ 
+ 
+ def allowed_failures_calculate(

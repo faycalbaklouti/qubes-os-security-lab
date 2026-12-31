@@ -1,0 +1,31 @@
+From 90e0c4c9f08cf36243bfe5e809f547f30480e57c Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 22:17:00 +0000
+Subject: [PATCH] kloak.service: give ~memfd_create its own SystemCallFilter
+
+systemd only treats "~" as a deny list marker at the start of a
+SystemCallFilter= value. After "@system-service @mount" it takes
+"~memfd_create" for a syscall name and logs "System call ~memfd_create
+is not known, ignoring". memfd_create stays allowed, although the
+comment above the directive says the service must not use it.
+
+Move it to its own directive. kloak and kloakwl create shared memory
+with shm_open() and never call memfd_create.
+---
+ usr/lib/systemd/system/kloak.service | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/usr/lib/systemd/system/kloak.service b/usr/lib/systemd/system/kloak.service
+index 1f29e3e..e4bd18b 100644
+--- a/usr/lib/systemd/system/kloak.service
++++ b/usr/lib/systemd/system/kloak.service
+@@ -57,7 +57,8 @@ PrivateNetwork=true
+ MemoryDenyWriteExecute=true
+ RestrictRealtime=true
+ SystemCallArchitectures=native
+-SystemCallFilter=@system-service @mount ~memfd_create
++SystemCallFilter=@system-service @mount
++SystemCallFilter=~memfd_create
+ 
+ ## The following settings do not work:
+ #ProtectHome=true ## Prevents Wayland socket access

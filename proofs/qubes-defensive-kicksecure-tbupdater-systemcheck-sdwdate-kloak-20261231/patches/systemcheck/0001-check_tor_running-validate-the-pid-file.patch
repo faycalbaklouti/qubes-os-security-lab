@@ -1,0 +1,58 @@
+From 1f8c3b22bf6831d559161f755fdb4c68c86e652b Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 22:12:00 +0000
+Subject: [PATCH] check_tor_running: validate the pid file
+
+The script runs as root through privleap and reads /run/tor/tor.pid,
+which lives in a directory that debian-tor writes to. A symlink in its
+place made the root script read an arbitrary file, and 'kill' printed
+that file's content when it was not a number. A pid of 0 reported Tor
+as running, because 'kill -0 0' signals the caller's own process group.
+
+Refuse a symlink, read at most 32 bytes without following a symlink or
+waiting on a FIFO, and accept only a positive number.
+---
+ usr/libexec/systemcheck/check_tor_running | 18 +++++++++++++++---
+ 1 file changed, 15 insertions(+), 3 deletions(-)
+
+diff --git a/usr/libexec/systemcheck/check_tor_running b/usr/libexec/systemcheck/check_tor_running
+index bbd2864..4908a28 100755
+--- a/usr/libexec/systemcheck/check_tor_running
++++ b/usr/libexec/systemcheck/check_tor_running
+@@ -20,14 +20,18 @@ exit_function() {
+    exit "${exit_code}"
+ }
+ 
+-if [ ! -f "/run/tor/tor.pid" ]; then
+-   printf '%s\n' "$0: Pid file '/run/tor/tor.pid' does not exist."
++## /run/tor is writable by debian-tor but this script runs as root, so do not
++## follow a symlink that was put in place of the pid file.
++if [ -L "/run/tor/tor.pid" ] || [ ! -f "/run/tor/tor.pid" ]; then
++   printf '%s\n' "$0: Pid file '/run/tor/tor.pid' does not exist or is not a regular file."
+    exit_code=1
+    exit_function
+ fi
+ 
+ ## override with || true to avoid race condition.
+-pid="$(cat -- "/run/tor/tor.pid")" || true
++## 'dd' opens the file without following a symlink and without blocking on a
++## FIFO, in case debian-tor replaces it after the check above.
++pid="$(dd if="/run/tor/tor.pid" bs=32 count=1 iflag=nofollow,nonblock status=none)" || true
+ 
+ if [ "${pid}" = "" ]; then
+    printf '%s\n' "$0: Pid file '/run/tor/tor.pid' is empty."
+@@ -35,6 +39,14 @@ if [ "${pid}" = "" ]; then
+    exit_function
+ fi
+ 
++## 'kill -0' also accepts 0 and negative numbers, which address whole process
++## groups, and prints the offending text when it is not a number.
++if ! [[ "${pid}" =~ ^[1-9][0-9]*$ ]]; then
++   printf '%s\n' "$0: Pid file '/run/tor/tor.pid' does not contain a valid pid."
++   exit_code=2
++   exit_function
++fi
++
+ if ! kill -0 -- "${pid}"; then
+    printf '%s\n' "$0: Pid is not running."
+    exit_code=3

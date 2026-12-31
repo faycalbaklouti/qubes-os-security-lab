@@ -1,0 +1,87 @@
+From 00a286a1d9b3fc0ca408b8f51b06f3a2976bbb71 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 22:11:00 +0000
+Subject: [PATCH] version-validator: reject symlinked parser output
+
+version-parser may write to /tmp, so it can replace the output file it
+was given with a symlink, delete it or make it a directory. 'du -b' then
+measures the length of the link text instead of the file, and the 20
+byte limit does not apply to the file that the later checks read. The
+rejection branches then dump that file with hexdump, and the second
+safe-rm of a file that is already gone stops callers that run with
+'set -o errexit'.
+
+Whatever the exit code of version-parser, remove output that is not a
+regular file and report it like any other malicious parser result. Let
+the rejection branches remove a file that is already gone. Also dump the
+output file itself, not the name with two trailing spaces, so that a
+symlink under that name is not followed either.
+---
+ usr/libexec/tb-updater/version-validator | 25 ++++++++++++++++--------
+ 1 file changed, 17 insertions(+), 8 deletions(-)
+
+diff --git a/usr/libexec/tb-updater/version-validator b/usr/libexec/tb-updater/version-validator
+index 540ac4b..cc86506 100755
+--- a/usr/libexec/tb-updater/version-validator
++++ b/usr/libexec/tb-updater/version-validator
+@@ -78,6 +78,15 @@ tbbversion() {
+    ## $RecommendedTBBVersions file should have a maximum size of 2 MB. This is enforced at update-torbrowser level.
+    2>/dev/null >/dev/null "${version_parser}" --quiet "${tbb_version_remote_file}" "${tbb_version_output_file}" || tbb_parser_exit_code="$?"
+ 
++   ## version-parser can write to /tmp, so whatever its exit code, it may have
++   ## replaced its output file with a symlink to a file that the code below
++   ## would read and dump, or deleted it or made it a directory. Remove it and
++   ## report it like any other malicious parser result.
++   if [ -L "${tbb_version_output_file}" ] || [ ! -f "${tbb_version_output_file}" ]; then
++      safe-rm --recursive --force -- "${tbb_version_output_file}"
++      tbb_parser_exit_code='3'
++   fi
++
+    case "${tbb_parser_exit_code}" in
+       0)
+          true "INFO: version-parser exit code ok."
+@@ -194,36 +203,36 @@ tbbversion() {
+          set_stripped_tbb_version 'UNKNOWN'
+          tbb_recommended_versions_error="Rejected invalid RecommendedTBBVersions versions file. \
+ (version-parser failed - missing arguments)"
+-         hexdump_file "${tbb_version_output_file}  "
++         hexdump_file "${tbb_version_output_file}"
+          safe-rm -- "${tbb_version_remote_file}"
+-         safe-rm -- "${tbb_version_output_file}"
++         safe-rm --force -- "${tbb_version_output_file}"
+          return 0
+          ;;
+       2)
+          set_stripped_tbb_version 'UNKNOWN'
+          tbb_recommended_versions_error="Rejected invalid RecommendedTBBVersions versions file. \
+ (version-parser failed - file missing or inaccessible)"
+-         hexdump_file "${tbb_version_output_file}  "
++         hexdump_file "${tbb_version_output_file}"
+          safe-rm -- "${tbb_version_remote_file}"
+-         safe-rm -- "${tbb_version_output_file}"
++         safe-rm --force -- "${tbb_version_output_file}"
+          return 0
+          ;;
+       3)
+          set_stripped_tbb_version 'UNKNOWN'
+          tbb_recommended_versions_error="Rejected invalid RecommendedTBBVersions versions file. \
+ (version-parser failed - file invalid or malicious)"
+-         hexdump_file "${tbb_version_output_file}  "
++         hexdump_file "${tbb_version_output_file}"
+          safe-rm -- "${tbb_version_remote_file}"
+-         safe-rm -- "${tbb_version_output_file}"
++         safe-rm --force -- "${tbb_version_output_file}"
+          return 0
+          ;;
+       *)
+          set_stripped_tbb_version 'UNKNOWN'
+          tbb_recommended_versions_error="Rejected invalid RecommendedTBBVersions versions file. \
+ (version-parser failed - unknown error)"
+-         hexdump_file "${tbb_version_output_file}  "
++         hexdump_file "${tbb_version_output_file}"
+          safe-rm -- "${tbb_version_remote_file}"
+-         safe-rm -- "${tbb_version_output_file}"
++         safe-rm --force -- "${tbb_version_output_file}"
+          return 0
+          ;;
+    esac

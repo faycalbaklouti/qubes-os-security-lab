@@ -1,0 +1,48 @@
+From 49a1bb8365c829f2629a3bc36792741d167e02d1 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 22:15:00 +0000
+Subject: [PATCH] do_setup: clear the tor status before sending it
+
+set_tor_status() skips a status that equals the last one it sent. After
+a reconnect do_setup() sent the Tor status first and cleared the last
+sent value afterwards, so the repeated status was skipped. The restarted
+server kept Tor as UNKNOWN, which the comment on the clearing line says
+it must not.
+
+Clear the value before the status is sent.
+---
+ .../sdwdate_gui/sdwdate_gui_client.py              | 14 +++++++-------
+ 1 file changed, 7 insertions(+), 7 deletions(-)
+
+diff --git a/usr/lib/python3/dist-packages/sdwdate_gui/sdwdate_gui_client.py b/usr/lib/python3/dist-packages/sdwdate_gui/sdwdate_gui_client.py
+index 1ec14f9..23472c6 100755
+--- a/usr/lib/python3/dist-packages/sdwdate_gui/sdwdate_gui_client.py
++++ b/usr/lib/python3/dist-packages/sdwdate_gui/sdwdate_gui_client.py
+@@ -613,6 +613,13 @@ async def do_setup() -> bool:
+     try:
+         await setup_connection()
+ 
++        ## Clear the last set tor status here so that we will send a repeated
++        ## tor status message in the event of a server restart. Not doing this
++        ## will result in the server thinking that the client's tor status is
++        ## UNKNOWN after a restart, resulting in Tor-related buttons being
++        ## improperly displayed.
++        GlobalData.last_tor_status = ""
++
+         found_tor_paths: bool
+         found_sdwdate_path: bool
+         found_tor_paths, found_sdwdate_path = (
+@@ -624,13 +631,6 @@ async def do_setup() -> bool:
+         if GlobalData.watch_manager is None:
+             await setup_inotify_watches(found_tor_paths, found_sdwdate_path)
+ 
+-        ## Clear the last set tor status here so that we will send a repeated
+-        ## tor status message in the event of a server restart. Not doing this
+-        ## will result in the server thinking that the client's tor status is
+-        ## UNKNOWN after a restart, resulting in Tor-related buttons being
+-        ## improperly displayed.
+-        GlobalData.last_tor_status = ""
+-
+     except Exception:
+         logging.error("sdwdate-gui server disconnected very quickly!")
+         return False
