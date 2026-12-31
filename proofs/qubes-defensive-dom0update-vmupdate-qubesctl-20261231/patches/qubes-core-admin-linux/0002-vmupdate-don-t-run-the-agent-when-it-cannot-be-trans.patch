@@ -1,0 +1,28 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 00:57:29 +0000
+Subject: [PATCH] vmupdate: don't run the agent when it cannot be transferred
+
+When copying the agent to a qube failed, _run_agent() logged the error
+and ran the entrypoint in the qube anyway. If the qube had an agent
+from an earlier run, it was executed and its success was reported as
+the final status of the update, although the transfer had failed.
+
+Return the result of the transfer, like the other steps do.
+---
+ vmupdate/update_manager.py | 2 ++
+ 1 file changed, 2 insertions(+)
+
+diff --git a/vmupdate/update_manager.py b/vmupdate/update_manager.py
+index ac632d7..6d84c29 100644
+--- a/vmupdate/update_manager.py
++++ b/vmupdate/update_manager.py
+@@ -508,6 +508,8 @@ class UpdateAgentManager:
+             status_notifier,
+         ) as qconn:
+             result = self._transfer_agent(qconn, src_dir)
++            if result:
++                return result
+ 
+             if termination.value:
+                 qconn.status = FinalStatus.CANCELLED

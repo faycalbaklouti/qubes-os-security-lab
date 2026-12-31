@@ -1,0 +1,50 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 00:57:29 +0000
+Subject: [PATCH] vmupdate: cover a command killed by a signal
+
+---
+ vmupdate/tests/test_qube_connection.py | 24 ++++++++++++++++++++++++
+ 1 file changed, 24 insertions(+)
+
+diff --git a/vmupdate/tests/test_qube_connection.py b/vmupdate/tests/test_qube_connection.py
+index 5513214..d4ae18f 100644
+--- a/vmupdate/tests/test_qube_connection.py
++++ b/vmupdate/tests/test_qube_connection.py
+@@ -19,8 +19,12 @@
+ # Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301,
+ # USA.
+ import io
++import signal
+ from unittest.mock import Mock, patch
+ 
++import pytest
++
++from vmupdate.agent.source.common.process_result import ProcessResult
+ from vmupdate.qube_connection import QubeConnection
+ 
+ 
+@@ -120,3 +124,23 @@ def test_read_limited():
+         == b"abcd\n" + QubeConnection.TRUNCATED_LINE
+     )
+     assert stream.read() == b""
++
++
++@pytest.mark.parametrize("show_progress", [False, True])
++def test_command_killed_by_signal_is_an_error(show_progress):
++    vm = Mock(klass="TemplateVM")
++    proc = vm.run_service.return_value
++    proc.stdout = io.BytesIO()
++    proc.stderr = io.BytesIO()
++    proc.stdin = None
++    proc.returncode = proc.wait.return_value = -signal.SIGKILL
++
++    connection = QubeConnection(
++        vm, "/tmp/qubes-update", False, Mock(), show_progress, Mock()
++    )
++    result = connection._run_shell_command_in_qube(
++        vm, ["true"], show=show_progress
++    )
++
++    assert result.code == 128 + signal.SIGKILL
++    assert ProcessResult() + result

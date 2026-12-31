@@ -1,0 +1,29 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 00:57:29 +0000
+Subject: [PATCH] Make the Debian update check simulate dist-upgrade
+
+qubes-vm-update installs Debian updates with dist-upgrade, but the
+check ran apt-get -s upgrade. That command holds back updates that
+need a new package, such as a Linux kernel with a new ABI, and prints
+no Inst line for them. The check then reported that everything was
+installed, and dom0 cleared the updates-available feature of the qube.
+
+Simulate dist-upgrade, like qubes-vm-update and qubes.InstallUpdatesGUI.
+---
+ package-managers/upgrades-installed-check | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/package-managers/upgrades-installed-check b/package-managers/upgrades-installed-check
+index ceb3be2..397e722 100755
+--- a/package-managers/upgrades-installed-check
++++ b/package-managers/upgrades-installed-check
+@@ -41,7 +41,7 @@ elif [ -e /etc/debian_version ]; then
+     if ! $skip_refresh; then
+         apt-get -q update >&2
+     fi
+-    apt_get_upgrade_output="$(LANG="C" apt-get -s upgrade 2>&1)"
++    apt_get_upgrade_output="$(LANG="C" apt-get -s dist-upgrade 2>&1)"
+     exit_code="$?"
+     # shellcheck disable=SC2266
+     echo "$apt_get_upgrade_output" | awk "/^Inst/{ print $2 }" | [ "$(wc -L)" -eq 0 ] && echo "true" || echo "false"

@@ -1,0 +1,31 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 00:57:29 +0000
+Subject: [PATCH] qubesctl: exit non-zero when salt-ssh is killed by a signal
+
+When qrexec-client for qubes.SaltLinuxVM is killed by signal N, its
+return code is -N. The runner keeps the highest exit code of all the
+qubes, starting at 0, so -N was dropped. qubesctl printed ERROR for the
+qube and exited with 0.
+
+Convert the return code to 128 + N, as exit_on_signal() already does.
+---
+ qubessalt/__init__.py | 5 ++++-
+ 1 file changed, 4 insertions(+), 1 deletion(-)
+
+diff --git a/qubessalt/__init__.py b/qubessalt/__init__.py
+index 927f685..cdd5c14 100644
+--- a/qubessalt/__init__.py
++++ b/qubessalt/__init__.py
+@@ -212,7 +212,10 @@ fi
+             if stdout_lines and stdout_lines[0].count(self.vm.name + ':') == 1:
+                 stdout_lines = stdout_lines[1:]
+             self.log.info('exit code: %d', p.returncode)
+-            exit_code = p.returncode
++            # killed by signal N: p.returncode is -N, which the runner would
++            # take for a success when it keeps the highest exit code
++            exit_code = p.returncode if p.returncode >= 0 else \
++                128 - p.returncode
+             if exit_code == 0 and command.startswith('state.') and not stdout_lines:
+                 # heuristic to detect silent failures - salt-ssh may exit with
+                 # 0 in those cases

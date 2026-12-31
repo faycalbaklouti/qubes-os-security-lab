@@ -1,0 +1,54 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 00:57:29 +0000
+Subject: [PATCH] vmupdate: report a command killed by a signal as an error
+
+A process killed by signal N has the return code -N. ProcessResult
+keeps the highest code of the steps of an update, so -N counted as 0.
+A transfer or an update agent that was killed was reported as a
+success. This showed in the exit status of qubes-vm-update and in the
+Qubes Update tool.
+
+Convert the return code to 128 + N, as a shell does.
+---
+ vmupdate/qube_connection.py | 13 +++++++++++--
+ 1 file changed, 11 insertions(+), 2 deletions(-)
+
+diff --git a/vmupdate/qube_connection.py b/vmupdate/qube_connection.py
+index fa8d580..ac215df 100644
+--- a/vmupdate/qube_connection.py
++++ b/vmupdate/qube_connection.py
+@@ -134,6 +134,15 @@ class QubeConnection:
+ 
+         self.__connected = False
+ 
++    @staticmethod
++    def _exit_code(returncode: int) -> int:
++        """
++        Return the exit code the way a shell does. A process killed by signal N
++        has the return code -N, which would be lost when ProcessResult keeps
++        the highest code.
++        """
++        return returncode if returncode >= 0 else 128 - returncode
++
+     @staticmethod
+     def _has_assigned_pci_devices(vm: QubesVM) -> bool:
+         """Return True when VM has assigned PCI devices."""
+@@ -288,7 +297,7 @@ class QubeConnection:
+                 ret_code = 0
+             else:
+                 self.logger.error(str(err))
+-                ret_code = err.returncode
++                ret_code = self._exit_code(err.returncode)
+             result = ProcessResult.from_untrusted_out_err(
+                 err.output, err.output
+             )
+@@ -329,7 +338,7 @@ class QubeConnection:
+                 future_out.result(), future_err.result()
+             )
+ 
+-        result.code = proc.wait()
++        result.code = self._exit_code(proc.wait())
+         self.logger.debug("Agent process finished.")
+         if result.code == 100:
+             self.status = FinalStatus.NO_UPDATES

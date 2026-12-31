@@ -1,0 +1,29 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 00:57:29 +0000
+Subject: [PATCH] dom0-update: report a failed UpdateVM run in progress mode
+
+The output of qvm-run goes through sed when progress is printed for an
+UpdateVM with a template older than 4.4. RETCODE got the exit status of
+sed, which is 0. A failed download counted as a success. The Qubes
+Update tool showed dom0 as updated. The script also went on to install
+packages that an earlier run left in the cache.
+
+Read the status of qvm-run from PIPESTATUS.
+---
+ dom0-updates/qubes-dom0-update | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/dom0-updates/qubes-dom0-update b/dom0-updates/qubes-dom0-update
+index 54ed7c3..abb0fd7 100755
+--- a/dom0-updates/qubes-dom0-update
++++ b/dom0-updates/qubes-dom0-update
+@@ -407,7 +407,7 @@ else
+         CMD="script --quiet --return --command '${CMD//\'/\'\\\'\'}' /dev/null"
+     fi
+     if [ "$PROGRESS_REPORTING" == "1" ]; then
+-        qvm-run "${QVMRUN_OPTS[@]}" -- "$UPDATEVM" "$CMD" < /dev/null | sed "s/^/$(hostname):out: /" ; RETCODE=$?
++        qvm-run "${QVMRUN_OPTS[@]}" -- "$UPDATEVM" "$CMD" < /dev/null | sed "s/^/$(hostname):out: /" ; RETCODE=${PIPESTATUS[0]}
+         # "consume" the last empty line
+         echo ""
+     else
