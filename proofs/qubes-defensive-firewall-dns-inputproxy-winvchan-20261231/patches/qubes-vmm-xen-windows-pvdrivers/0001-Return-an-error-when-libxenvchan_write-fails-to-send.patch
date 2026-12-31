@@ -1,0 +1,29 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 23:52:50 +0000
+Subject: [PATCH] Return an error when libxenvchan_write fails to send
+
+When do_send() could not notify the peer, libxenvchan_write() added
+its return value of -1 to the position in the buffer. The position
+moved back by one byte, the next pass sent the byte in front of the
+buffer and the call reported success.
+
+Return -1 as soon as do_send() fails, like the nonblocking path does.
+---
+ src/libxenvchan/io.c | 3 +++
+ 1 file changed, 3 insertions(+)
+
+diff --git a/src/libxenvchan/io.c b/src/libxenvchan/io.c
+index eda2ce2..b300d16 100644
+--- a/src/libxenvchan/io.c
++++ b/src/libxenvchan/io.c
+@@ -372,6 +372,9 @@ int libxenvchan_write(struct libxenvchan *ctrl, const void *data, size_t size)
+             if (avail)
+             {
+                 sent = do_send(ctrl, (uint8_t*)data + pos, avail);
++                if (sent < 0)
++                    return -1;
++
+                 pos += sent;
+             }
+ 

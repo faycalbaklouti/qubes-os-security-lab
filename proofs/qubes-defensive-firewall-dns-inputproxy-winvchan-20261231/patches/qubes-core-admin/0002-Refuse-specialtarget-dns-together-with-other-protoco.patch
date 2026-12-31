@@ -1,0 +1,61 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 00:09:03 +0000
+Subject: [PATCH] Refuse specialtarget=dns together with other protocols
+
+qubesd accepted a rule such as proto=icmp specialtarget=dns and sent it
+to the net qube. There it becomes the nft match icmp dport 53, which
+nft rejects, so the net qube blocked all traffic of the qubes behind it.
+
+Check the protocol when the rule is created, like dstports and
+icmptype are already checked. When the protocol of an existing rule
+changes to one other than tcp or udp, drop the specialtarget, as is
+done for dstports.
+---
+ qubes/firewall.py | 19 +++++++++++++++++++
+ 1 file changed, 19 insertions(+)
+
+diff --git a/qubes/firewall.py b/qubes/firewall.py
+index 1926693e..271d95f8 100644
+--- a/qubes/firewall.py
++++ b/qubes/firewall.py
+@@ -286,6 +286,13 @@ class Rule(qubes.PropertyHolder):
+             self.on_set_icmptype(
+                 "property-set:icmptype", "icmptype", self.icmptype, None
+             )
++        if self.specialtarget:
++            self.on_set_specialtarget(
++                "property-set:specialtarget",
++                "specialtarget",
++                self.specialtarget,
++                None,
++            )
+         self.property_require("action", False, True)
+ 
+     action = qubes.property("action", type=Action, order=0, doc="rule action")
+@@ -353,6 +360,16 @@ class Rule(qubes.PropertyHolder):
+         if self.proto not in ("icmp",):
+             raise ValueError("icmptype valid only for 'icmp' protocol")
+ 
++    # noinspection PyUnusedLocal
++    @qubes.events.handler("property-pre-set:specialtarget")
++    def on_set_specialtarget(self, event, name, newvalue, oldvalue=None):
++        # pylint: disable=unused-argument
++        if self.proto not in (None, "tcp", "udp"):
++            raise ValueError(
++                "specialtarget not valid for protocols other than "
++                "'tcp' and 'udp'"
++            )
++
+     # noinspection PyUnusedLocal
+     @qubes.events.handler("property-set:proto")
+     def on_set_proto(self, event, name, newvalue, oldvalue=None):
+@@ -361,6 +378,8 @@ class Rule(qubes.PropertyHolder):
+             self.dstports = qubes.property.DEFAULT
+         if newvalue not in ("icmp",):
+             self.icmptype = qubes.property.DEFAULT
++        if newvalue not in (None, "tcp", "udp"):
++            self.specialtarget = qubes.property.DEFAULT
+ 
+     @qubes.events.handler("property-reset:proto")
+     def on_reset_proto(self, event, name, oldvalue):

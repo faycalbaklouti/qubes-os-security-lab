@@ -1,0 +1,37 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 23:52:49 +0000
+Subject: [PATCH] Apply specialtarget=dns rules for ranges around port 53
+
+A rule such as proto=udp dstports=1-1024 specialtarget=dns action=drop
+was skipped when the nft rules were built, because the range was not
+exactly 53. The qube could then reach the DNS servers, although
+is_blocked() reports that traffic as blocked, and later accept rules
+let it through.
+
+Match the DNS servers on port 53 when the range includes it, and skip
+the rule only when the range leaves out 53.
+---
+ qubesagent/firewall.py | 9 +++++----
+ 1 file changed, 5 insertions(+), 4 deletions(-)
+
+diff --git a/qubesagent/firewall.py b/qubesagent/firewall.py
+index aaf26ca..a5dcf69 100755
+--- a/qubesagent/firewall.py
++++ b/qubesagent/firewall.py
+@@ -591,10 +591,11 @@ class NftablesWorker(FirewallWorker):
+                 dstports = None
+ 
+             if rule.get('specialtarget', None) == 'dns':
+-                if dstports not in ('53', None):
+-                    continue
+-                else:
+-                    dstports = '53'
++                if dstports is not None:
++                    first, _, last = dstports.partition('-')
++                    if not int(first) <= 53 <= int(last or first):
++                        continue
++                dstports = '53'
+                 nft_rule += ' {} daddr @dns-addr'.format(ip_match)
+ 
+             if 'icmptype' in rule:

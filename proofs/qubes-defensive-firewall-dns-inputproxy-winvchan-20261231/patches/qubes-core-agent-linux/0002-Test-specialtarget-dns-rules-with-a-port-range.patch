@@ -1,0 +1,45 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 23:52:49 +0000
+Subject: [PATCH] Test specialtarget=dns rules with a port range
+
+A drop rule with a range around port 53 must become a reject rule for
+the DNS servers. A range that leaves out 53 must produce no rule.
+---
+ qubesagent/test_firewall.py | 23 +++++++++++++++++++++++
+ 1 file changed, 23 insertions(+)
+
+diff --git a/qubesagent/test_firewall.py b/qubesagent/test_firewall.py
+index a1a8dfe..fd89ab4 100644
+--- a/qubesagent/test_firewall.py
++++ b/qubesagent/test_firewall.py
+@@ -261,6 +261,29 @@ class TestNftablesWorker(TestCase, WorkerCommon):
+         with self.assertRaises(qubesagent.firewall.RuleParseError):
+             self.obj.prepare_rules('chain', [{'dst4': '3.3.3.3'}], 6)
+ 
++    def test_002a_prepare_rules4_dns_port_range(self):
++        rules = [
++            {'action': 'drop', 'proto': 'udp', 'dstports': '1-1024',
++                'specialtarget': 'dns'},
++            {'action': 'accept', 'proto': 'udp', 'dstports': '8000-9000',
++                'specialtarget': 'dns'},
++            {'action': 'accept'},
++        ]
++        expected_nft = (
++            'flush set ip qubes-firewall dns-addr\n'
++            'add element ip qubes-firewall dns-addr { 1.1.1.1, 2.2.2.2 }\n'
++            'flush chain ip qubes-firewall chain\n'
++            'table ip qubes-firewall {\n'
++            '  chain chain {\n'
++            '    ip protocol udp ip daddr @dns-addr udp dport '
++            '53 reject with icmp type admin-prohibited\n'
++            '    accept\n'
++            '  }\n'
++            '}\n'
++        )
++        ret = self.obj.prepare_rules('chain', rules, 4)
++        self.assertEqual(ret[0], expected_nft)
++
+     def test_003_prepare_rules6(self):
+         rules = [
+             {'action': 'accept', 'proto': 'tcp',

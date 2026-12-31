@@ -1,0 +1,37 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 23:52:49 +0000
+Subject: [PATCH] Write CIDR prefix lengths without leading zeros
+
+DstHost kept a rule like 1.2.3.4/08 as typed. qubesd accepted it, but
+nft rejects /08, so the net qube could not load its firewall and
+blocked all traffic of the qubes behind it.
+
+Build the stored value from the parsed prefix length instead, so the
+net qube gets 1.2.3.4/8.
+---
+ qubes/firewall.py | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/qubes/firewall.py b/qubes/firewall.py
+index 69954276..1926693e 100644
+--- a/qubes/firewall.py
++++ b/qubes/firewall.py
+@@ -147,7 +147,7 @@ class DstHost(RuleOption):
+             self.prefixlen = prefixlen
+             try:
+                 socket.inet_pton(socket.AF_INET6, untrusted_host)
+-                value = untrusted_value
++                value = "{}/{}".format(untrusted_host, prefixlen)
+                 if prefixlen > 128:
+                     raise ValueError("netmask for IPv6 must be <= 128")
+                 self.type = "dst6"
+@@ -161,7 +161,7 @@ class DstHost(RuleOption):
+                         raise ValueError(
+                             "Invalid number of dots in IPv4 address"
+                         )
+-                    value = untrusted_value
++                    value = "{}/{}".format(untrusted_host, prefixlen)
+                 except socket.error:
+                     raise ValueError("Invalid IP address: " + untrusted_host)
+ 

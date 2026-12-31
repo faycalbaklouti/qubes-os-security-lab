@@ -1,0 +1,31 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 23:52:49 +0000
+Subject: [PATCH] receiver: copy the name option argument
+
+main() calls free() on the device name at exit, but the name option
+stored a pointer into argv. Every run with a name ended in free() on
+memory that malloc() never returned, which aborts glibc and ASAN
+builds.
+
+Copy the argument with strdup(), like the default name, and free a
+name given earlier so that repeating the option does not leak.
+---
+ src/input-proxy-receiver.c | 4 +++-
+ 1 file changed, 3 insertions(+), 1 deletion(-)
+
+diff --git a/src/input-proxy-receiver.c b/src/input-proxy-receiver.c
+index 2f9c14c..a9a1f13 100644
+--- a/src/input-proxy-receiver.c
++++ b/src/input-proxy-receiver.c
+@@ -542,7 +542,9 @@ int parse_options(struct options *opt, int argc, char **argv) {
+ #               endif
+                 break;
+             case 'n':
+-                opt->name = optarg;
++                /* main() frees opt.name */
++                free(opt->name);
++                opt->name = strdup(optarg);
+                 break;
+             case OPT_VENDOR:
+                 opt->vendor = strtoul(optarg, NULL, 16);

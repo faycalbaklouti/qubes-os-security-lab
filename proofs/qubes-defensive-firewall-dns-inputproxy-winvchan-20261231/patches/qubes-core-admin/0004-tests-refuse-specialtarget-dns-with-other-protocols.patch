@@ -1,0 +1,53 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 23:52:49 +0000
+Subject: [PATCH] tests: refuse specialtarget=dns with other protocols
+
+Cover proto=icmp with specialtarget=dns, which must fail. The same
+target without a protocol or with tcp or udp stays valid. Also change
+the protocol of an existing rule: tcp and udp keep the target, icmp
+drops it.
+---
+ qubes/tests/firewall.py | 29 +++++++++++++++++++++++++++++
+ 1 file changed, 29 insertions(+)
+
+diff --git a/qubes/tests/firewall.py b/qubes/tests/firewall.py
+index c0ae7945..74259d17 100644
+--- a/qubes/tests/firewall.py
++++ b/qubes/tests/firewall.py
+@@ -426,6 +426,35 @@ class TC_08_Rule(qubes.tests.QubesTestCase):
+             # not proto=icmp for icmptype
+             qubes.firewall.Rule(None, action="accept", icmptype=8)
+ 
++    def test_003a_reject_specialtarget_with_icmp(self):
++        with self.assertRaises(ValueError):
++            qubes.firewall.Rule(
++                None, action="accept", proto="icmp", specialtarget="dns"
++            )
++        with self.assertNotRaises(ValueError):
++            qubes.firewall.Rule(None, action="accept", specialtarget="dns")
++        for proto in ("tcp", "udp"):
++            with self.assertNotRaises(ValueError):
++                qubes.firewall.Rule(
++                    None, action="accept", proto=proto, specialtarget="dns"
++                )
++
++    def test_003b_specialtarget_proto_change(self):
++        rule = qubes.firewall.Rule(
++            None, action="accept", proto="udp", specialtarget="dns"
++        )
++        with self.assertNotRaises(ValueError):
++            rule.proto = "tcp"
++        self.assertEqual(rule.rule, "action=accept proto=tcp specialtarget=dns")
++        with self.assertNotRaises(ValueError):
++            rule.proto = "icmp"
++        self.assertEqual(rule.rule, "action=accept proto=icmp")
++        self.assertIsNone(rule.specialtarget)
++        rule = qubes.firewall.Rule(None, action="accept", specialtarget="dns")
++        with self.assertNotRaises(ValueError):
++            rule.proto = "icmp"
++        self.assertEqual(rule.rule, "action=accept proto=icmp")
++
+     def test_004_proto_change(self):
+         rule = qubes.firewall.Rule(None, action="accept", proto="tcp")
+         with self.assertNotRaises(ValueError):
