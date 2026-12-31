@@ -1,0 +1,84 @@
+From b1fc8855fc3a37d90bd07ebdadd29b87febdb4f0 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 10:20:42 +0000
+Subject: [PATCH 7/7] Test qubes-open on URLs with regular expression
+ characters
+
+Use a stand-in xdg-open that starts the viewer in the background, as
+exo-open does. Open a plain URL, a URL with a query string, a path with
+an unmatched [ and a path starting with -. The script must return only
+after the viewer exited.
+---
+ qubesagent/test_qubes_open.py | 50 +++++++++++++++++++++++++++++++++++
+ rpm_spec/core-agent.spec.in   |  1 +
+ 2 files changed, 51 insertions(+)
+ create mode 100644 qubesagent/test_qubes_open.py
+
+diff --git a/qubesagent/test_qubes_open.py b/qubesagent/test_qubes_open.py
+new file mode 100644
+index 0000000..6863143
+--- /dev/null
++++ b/qubesagent/test_qubes_open.py
+@@ -0,0 +1,50 @@
++import os
++import shutil
++import subprocess
++import tempfile
++import unittest
++
++SCRIPT_PATH = os.path.join(
++    os.path.dirname(__file__), '../qubes-rpc/qubes-open')
++
++# Stands in for the viewer. Like the viewer of an Xfce or KDE template, it
++# runs in the background after xdg-open returned, with the argument in its
++# command line. It writes the marker file when it exits.
++XDG_OPEN_STUB = '''\
++#!/bin/sh
++python3 -c 'import sys, time; time.sleep(1); open(sys.argv[2], "w").close()' \\
++    "$1" "$MARKER" </dev/null >/dev/null 2>&1 &
++'''
++
++
++@unittest.skipUnless(shutil.which('pidwait'), 'pidwait not installed')
++class TestQubesOpen(unittest.TestCase):
++    def setUp(self):
++        self.tempdir = tempfile.mkdtemp()
++        self.addCleanup(shutil.rmtree, self.tempdir)
++        stub = os.path.join(self.tempdir, 'xdg-open')
++        with open(stub, 'w') as f:
++            f.write(XDG_OPEN_STUB)
++        os.chmod(stub, 0o755)
++        self.marker = os.path.join(self.tempdir, 'viewer-done')
++
++    def assert_waits_for_viewer(self, arg):
++        env = dict(os.environ,
++                   PATH=self.tempdir + os.pathsep + os.environ['PATH'],
++                   MARKER=self.marker)
++        subprocess.run(['sh', SCRIPT_PATH, arg], env=env, check=False,
++                       stdin=subprocess.DEVNULL, timeout=30)
++        self.assertTrue(os.path.exists(self.marker),
++                        'qubes-open returned before the viewer exited')
++
++    def test_00_plain_url(self):
++        self.assert_waits_for_viewer('https://example.com/path')
++
++    def test_01_url_with_query(self):
++        self.assert_waits_for_viewer('https://example.com/path?a=1&b=(2)')
++
++    def test_02_unmatched_bracket(self):
++        self.assert_waits_for_viewer('https://example.com/item[1')
++
++    def test_03_leading_dash(self):
++        self.assert_waits_for_viewer('-report.pdf')
+diff --git a/rpm_spec/core-agent.spec.in b/rpm_spec/core-agent.spec.in
+index 4944a9e..d8c3d3f 100644
+--- a/rpm_spec/core-agent.spec.in
++++ b/rpm_spec/core-agent.spec.in
+@@ -1102,6 +1102,7 @@ rm -f %{name}-%{version}
+ %{python3_sitelib}/qubesagent/xdg.py*
+ %{python3_sitelib}/qubesagent/test_xdg.py*
+ %{python3_sitelib}/qubesagent/test_startapp.py*
++%{python3_sitelib}/qubesagent/test_qubes_open.py*
+ %{python3_sitelib}/qubesagent/test_tools.py*
+ %{python3_sitelib}/qubesagent/test_getimgrgba.py*
+ %{python3_sitelib}/qubesagent/test_qubes_iptables.py*

@@ -1,0 +1,31 @@
+From 88199e159641f54125af854201466d119e6f1b04 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 10:19:32 +0000
+Subject: [PATCH 4/7] Match the URL literally when qubes-open waits for the
+ viewer
+
+pidwait reads its pattern as a regular expression. For
+https://example.com/watch?v=1 nothing matched, so qubes-open returned
+at once while the viewer was still open. A disposable stops when
+qubes-open exits. An unmatched [ or a leading - made pidwait fail the
+same way.
+
+Escape the regular expression characters and end the options before
+the pattern.
+---
+ qubes-rpc/qubes-open | 4 +++-
+ 1 file changed, 3 insertions(+), 1 deletion(-)
+
+diff --git a/qubes-rpc/qubes-open b/qubes-rpc/qubes-open
+index a0a5d5b..f392cf6 100644
+--- a/qubes-rpc/qubes-open
++++ b/qubes-rpc/qubes-open
+@@ -22,5 +22,7 @@ fi
+ export DE=generic
+ xdg-open "$@"
+ XDG_OPEN_EXIT_CODE=$?
+-pidwait -A -f "$1"
++# pidwait takes the pattern as a regular expression, so match $1 literally
++escaped=$(printf '%s' "$1" | sed 's/[][\.*+?(){}|^$]/\\&/g')
++pidwait -A -f -- "$escaped"
+ exit $XDG_OPEN_EXIT_CODE

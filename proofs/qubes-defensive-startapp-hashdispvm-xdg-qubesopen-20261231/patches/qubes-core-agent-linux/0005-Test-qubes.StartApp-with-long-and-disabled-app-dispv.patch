@@ -1,0 +1,126 @@
+From 9b759e8eaae565f55318c630f91e727a4e6fde95 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 10:20:42 +0000
+Subject: [PATCH 5/7] Test qubes.StartApp with long and disabled app-dispvm
+ entries
+
+Run the script against a fake QubesDB that returns bytes, as the real
+one does. Cover a hash entry for a long and a short app name, a legacy
+entry set to 1 and to 0, and an app without any entry.
+---
+ qubesagent/test_startapp.py | 93 +++++++++++++++++++++++++++++++++++++
+ rpm_spec/core-agent.spec.in |  1 +
+ 2 files changed, 94 insertions(+)
+ create mode 100644 qubesagent/test_startapp.py
+
+diff --git a/qubesagent/test_startapp.py b/qubesagent/test_startapp.py
+new file mode 100644
+index 0000000..8b39145
+--- /dev/null
++++ b/qubesagent/test_startapp.py
+@@ -0,0 +1,93 @@
++import base64
++import hashlib
++import os
++import shutil
++import sys
++import tempfile
++import types
++from unittest import TestCase, mock
++
++SCRIPT_PATH = os.path.join(
++    os.path.dirname(__file__), '../qubes-rpc/qubes.StartApp')
++XDG_OVERRIDE = '/usr/share/qubes/xdg-override'
++
++# 38 characters, longer than the 37 that fit in a /qubes-service/ entry
++LONG_APP = 'org.example.VeryLongApplicationName.App'
++
++
++class FakeQubesDB:
++    def __init__(self, entries):
++        self.entries = entries
++
++    def read(self, path):
++        # like qubesdb.QubesDB.read(): bytes, or None for a missing entry
++        return self.entries.get(path)
++
++
++def hash_entry(app):
++    app_hash = (
++        base64.urlsafe_b64encode(hashlib.sha256(app.encode()).digest())
++        .decode()
++        .rstrip('=')
++    )
++    return '/hash-app-dispvm/' + app_hash
++
++
++class TestStartApp(TestCase):
++    def setUp(self):
++        self.tempdir = tempfile.mkdtemp()
++        self.addCleanup(shutil.rmtree, self.tempdir)
++
++    def start_app(self, app, entries):
++        """Run qubes.StartApp, return XDG_DATA_DIRS seen by launch()"""
++        applications = os.path.join(self.tempdir, 'applications')
++        os.makedirs(applications, exist_ok=True)
++        desktop_file = os.path.join(applications, app + '.desktop')
++        with open(desktop_file, 'w') as f:
++            f.write('[Desktop Entry]\nName=Test\nExec=true\n')
++
++        launched = []
++
++        def fake_launch(filename):
++            launched.append((filename, os.environ.get('XDG_DATA_DIRS')))
++
++        fake_qubesdb = types.ModuleType('qubesdb')
++        fake_qubesdb.QubesDB = lambda: FakeQubesDB(entries)
++        with open(SCRIPT_PATH) as f:
++            source = f.read()
++        namespace = {'__name__': 'qubes_startapp'}
++        with mock.patch.dict(sys.modules, {'qubesdb': fake_qubesdb}), \
++                mock.patch.dict(os.environ), \
++                mock.patch('xdg.BaseDirectory.xdg_data_dirs',
++                           [self.tempdir]), \
++                mock.patch('qubesagent.xdg.launch', fake_launch):
++            exec(compile(source, SCRIPT_PATH, 'exec'), namespace)
++            namespace['main'](['qubes.StartApp', app])
++
++        self.assertEqual([entry[0] for entry in launched], [desktop_file])
++        return launched[0][1]
++
++    def test_00_hash_entry_long_name(self):
++        self.assertGreater(len(LONG_APP), 37)
++        xdg_data_dirs = self.start_app(
++            LONG_APP, {hash_entry(LONG_APP): LONG_APP.encode()})
++        self.assertEqual(xdg_data_dirs, XDG_OVERRIDE)
++
++    def test_01_hash_entry_short_name(self):
++        xdg_data_dirs = self.start_app(
++            'firefox', {hash_entry('firefox'): b'firefox'})
++        self.assertEqual(xdg_data_dirs, XDG_OVERRIDE)
++
++    def test_02_legacy_entry_enabled(self):
++        xdg_data_dirs = self.start_app(
++            'firefox', {'/qubes-service/app-dispvm.firefox': b'1'})
++        self.assertEqual(xdg_data_dirs, XDG_OVERRIDE)
++
++    def test_03_legacy_entry_disabled(self):
++        xdg_data_dirs = self.start_app(
++            'firefox', {'/qubes-service/app-dispvm.firefox': b'0'})
++        self.assertNotEqual(xdg_data_dirs, XDG_OVERRIDE)
++
++    def test_04_no_entry(self):
++        xdg_data_dirs = self.start_app(LONG_APP, {})
++        self.assertNotEqual(xdg_data_dirs, XDG_OVERRIDE)
+diff --git a/rpm_spec/core-agent.spec.in b/rpm_spec/core-agent.spec.in
+index 1da12f4..4944a9e 100644
+--- a/rpm_spec/core-agent.spec.in
++++ b/rpm_spec/core-agent.spec.in
+@@ -1101,6 +1101,7 @@ rm -f %{name}-%{version}
+ %{python3_sitelib}/qubesagent/test_vmexec.py*
+ %{python3_sitelib}/qubesagent/xdg.py*
+ %{python3_sitelib}/qubesagent/test_xdg.py*
++%{python3_sitelib}/qubesagent/test_startapp.py*
+ %{python3_sitelib}/qubesagent/test_tools.py*
+ %{python3_sitelib}/qubesagent/test_getimgrgba.py*
+ %{python3_sitelib}/qubesagent/test_qubes_iptables.py*

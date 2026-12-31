@@ -1,0 +1,42 @@
+From 019c20d779b60b5e6f03c6f642ab9002ed6dea90 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 10:19:14 +0000
+Subject: [PATCH 3/7] Fix launching D-Bus activatable apps with a drop-in
+
+Launching an app with DBusActivatable=true failed with a TypeError.
+The app had a drop-in in /etc/qubes/applications/, so the launcher came
+from a key file and get_id() returned None. Use the name of the desktop
+file instead, which is what get_id() returns otherwise.
+---
+ qubesagent/xdg.py | 10 ++++++----
+ 1 file changed, 6 insertions(+), 4 deletions(-)
+
+diff --git a/qubesagent/xdg.py b/qubesagent/xdg.py
+index e5703f4..c3e810b 100755
+--- a/qubesagent/xdg.py
++++ b/qubesagent/xdg.py
+@@ -83,8 +83,10 @@ def dbus_name_change(loop, service_id, name, old_owner, new_owner):
+ def launch(filename_or_entry, *files, **kwargs):
+     wait = kwargs.pop('wait', True)
+     if isinstance(filename_or_entry, str):
+-        launcher = make_launcher(filename_or_entry)
++        filename = filename_or_entry
++        launcher = make_launcher(filename)
+     else:
++        filename = filename_or_entry.filename
+         launcher = make_launcher_from_entry(filename_or_entry)
+     loop = None
+     try:
+@@ -97,9 +99,9 @@ def launch(filename_or_entry, *files, **kwargs):
+             proxy = None
+             if activatable:
+                 bus = dbus.SessionBus()
+-                service_id = launcher.get_id()
+-                # cut the .desktop suffix
+-                service_id = service_id[:-len('.desktop')]
++                # a launcher made from a key file (when there are drop-ins)
++                # has no id, so take it from the file name, without .desktop
++                service_id = os.path.basename(filename)[:-len('.desktop')]
+                 # see D-Bus Activation Desktop entry specification
+                 object_path = '/' + service_id.replace('.', '/').\
+                     replace('-', '_')

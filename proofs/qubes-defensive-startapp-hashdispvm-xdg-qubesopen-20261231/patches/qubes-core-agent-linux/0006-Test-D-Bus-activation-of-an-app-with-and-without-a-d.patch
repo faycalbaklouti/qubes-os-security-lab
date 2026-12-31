@@ -1,0 +1,78 @@
+From cda463027ad90b6ca2f441e83c5e710ee676fa9f Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 10:20:42 +0000
+Subject: [PATCH 6/7] Test D-Bus activation of an app with and without a
+ drop-in
+
+Launching an app with DBusActivatable=true must ask the session bus
+for the service named after the desktop file. It must do so also when a
+drop-in makes the launcher come from a key file.
+---
+ qubesagent/test_xdg.py | 48 ++++++++++++++++++++++++++++++++++++++++--
+ 1 file changed, 46 insertions(+), 2 deletions(-)
+
+diff --git a/qubesagent/test_xdg.py b/qubesagent/test_xdg.py
+index 58a22a8..c761738 100644
+--- a/qubesagent/test_xdg.py
++++ b/qubesagent/test_xdg.py
+@@ -1,10 +1,15 @@
+-from unittest import TestCase
++from unittest import TestCase, mock, skipUnless
+ import tempfile
+ import shutil
+ import os
+ 
+ from qubesagent.xdg import find_dropins, load_desktop_entry_with_dropins, \
+-    ini_to_string
++    ini_to_string, launch
++
++try:
++    import dbus  # pylint: disable=unused-import
++except ImportError:
++    dbus = None
+ 
+ 
+ class TestXdg(TestCase):
+@@ -65,3 +70,42 @@ X-Key=yes
+         desktop_entry = load_desktop_entry_with_dropins(filename, [])
+         output = ini_to_string(desktop_entry)
+         self.assertEqual(output.rstrip(), content.rstrip())
++
++    def launch_dbus_activatable(self, with_dropin):
++        filename = os.path.join(self.tempdir, 'org.example.App.desktop')
++        dropin_filename = os.path.join(
++            self.tempdir, 'dropins', 'org.example.App.desktop.d',
++            '030_qubes.conf')
++        with open(filename, 'w') as f:
++            f.write('''\
++[Desktop Entry]
++Type=Application
++Name=App
++Exec=/bin/true
++DBusActivatable=true
++''')
++        os.makedirs(os.path.dirname(dropin_filename))
++        with open(dropin_filename, 'w') as f:
++            f.write('''\
++[Desktop Entry]
++Comment=Changed by a drop-in
++''')
++
++        bus = mock.Mock()
++        dropins = [dropin_filename] if with_dropin else []
++        with mock.patch('qubesagent.xdg.find_dropins', return_value=dropins), \
++                mock.patch('dbus.SessionBus', return_value=bus):
++            launch(filename, wait=False)
++
++        bus.get_object.assert_called_once_with(
++            'org.example.App', '/org/example/App')
++        bus.get_object.return_value.Activate.assert_called_once_with(
++            {}, dbus_interface='org.freedesktop.Application')
++
++    @skipUnless(dbus, 'dbus-python not installed')
++    def test_02_launch_dbus_activatable(self):
++        self.launch_dbus_activatable(with_dropin=False)
++
++    @skipUnless(dbus, 'dbus-python not installed')
++    def test_03_launch_dbus_activatable_with_dropin(self):
++        self.launch_dbus_activatable(with_dropin=True)
