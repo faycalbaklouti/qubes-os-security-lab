@@ -1,0 +1,53 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 18:31:58 +0000
+Subject: [PATCH 3/7] Filter ICMPv6 by the upper protocol and drop VLAN frames
+
+ip6 nexthdr only sees the first IPv6 header. A router advertisement
+behind an extension header passed the filter. So did any frame with an
+802.1Q or 802.1ad tag, because the rules match untagged frames. Match
+meta l4proto, drop tagged frames and also drop redirects. Limit
+neighbour discovery and DHCPv6 the way ARP and DHCP already are.
+---
+ network/harden-bridge | 21 +++++++++++++++++++--
+ 1 file changed, 19 insertions(+), 2 deletions(-)
+
+diff --git a/network/harden-bridge b/network/harden-bridge
+index ed7ac7e..30e01d0 100755
+--- a/network/harden-bridge
++++ b/network/harden-bridge
+@@ -49,8 +49,19 @@ table bridge qubes-isolation {
+         # LACP, LLDP, ...). Bit-mask: 01:80:C2:00:00:00-0F.
+         ether daddr & ff:ff:ff:ff:ff:f0 == 01:80:c2:00:00:00 drop
+ 
+-        # Drop IPv6 RA (134) and RS (133) -- VMs must not claim to be gateways.
+-        ip6 nexthdr icmpv6 icmpv6 type { 133, 134 } drop
++        # Drop VLAN tagged frames: the rules below match untagged frames only.
++        ether type { 8021q, 8021ad } drop
++
++        # Drop IPv6 RS (133), RA (134) and redirects (137) -- VMs must not
++        # claim to be gateways. "meta l4proto" is the upper-layer protocol
++        # after any extension headers; "ip6 nexthdr" is only the first header.
++        meta l4proto ipv6-icmp icmpv6 type { 133, 134, 137 } drop
++
++        # Rate-limit IPv6 neighbour discovery per ingress port, like ARP.
++        meta l4proto ipv6-icmp icmpv6 type { 135, 136 } \
++            meter nd-ratelimit { iifname limit rate 20/second burst 40 packets } \
++            accept
++        meta l4proto ipv6-icmp icmpv6 type { 135, 136 } drop
+ 
+         # Rate-limit ARP per ingress port to suppress flooding and bound
+         # the rate at which a compromised VM can poison neighbour caches.
+@@ -65,6 +76,12 @@ table bridge qubes-isolation {
+             meter dhcp-ratelimit { iifname limit rate 5/second burst 10 packets } \
+             accept
+         ip protocol udp udp dport 67 drop
++
++        # Same for DHCPv6 (UDP dport 547).
++        meta l4proto udp udp dport 547 \
++            meter dhcp6-ratelimit { iifname limit rate 5/second burst 10 packets } \
++            accept
++        meta l4proto udp udp dport 547 drop
+     }
+ }
+ EOF

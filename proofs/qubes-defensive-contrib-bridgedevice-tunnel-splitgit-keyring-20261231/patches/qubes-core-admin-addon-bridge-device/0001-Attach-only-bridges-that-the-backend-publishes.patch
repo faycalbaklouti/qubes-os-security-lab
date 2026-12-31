@@ -1,0 +1,60 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 18:38:59 +0000
+Subject: [PATCH 1/6] Attach only bridges that the backend publishes
+
+A bridge that the backend does not publish, such as one of dom0 that
+is not in its QubesDB, gave an UnknownDevice, and domain-spawn
+attached it all the same. Anyone who may assign a bridge could attach
+any bridge of the host that way. Refuse an UnknownDevice in
+device-pre-attach, skip it at spawn, and look up only names that
+match name_re.
+---
+ qubesbridgedevice/__init__.py | 16 ++++++++++++++--
+ 1 file changed, 14 insertions(+), 2 deletions(-)
+
+diff --git a/qubesbridgedevice/__init__.py b/qubesbridgedevice/__init__.py
+index 589dee7..5d147e8 100644
+--- a/qubesbridgedevice/__init__.py
++++ b/qubesbridgedevice/__init__.py
+@@ -245,6 +245,12 @@ class BridgeDeviceExtension(qubes.ext.Extension):
+ 
+     @qubes.ext.handler("device-pre-attach:bridge")
+     def on_device_pre_attach_bridge(self, vm, event, device, options):
++        if not isinstance(device, BridgeDevice):
++            raise qubes.exc.UnrecognizedDevice(
++                f"Bridge {device.port_id} is not available in"
++                f" {device.backend_domain.name}"
++            )
++
+         for option, value in options.items():
+             if option == "mac":
+                 if not check_mac(value):
+@@ -346,12 +352,16 @@ class BridgeDeviceExtension(qubes.ext.Extension):
+     @qubes.ext.handler("domain-spawn")
+     def on_domain_spawn(self, vm, event, start_guid, **kwargs):
+         for bridge in vm.devices["bridge"].get_assigned_devices():
++            device = bridge.device
++            if not isinstance(device, BridgeDevice):
++                vm.log.warning(f"Bridge {bridge} is not available, skipping")
++                continue
+             # Take a single mutable copy so that mac generated in
+             # on_device_pre_attach_bridge is visible to on_device_attach_bridge.
+             # bridge.options returns a fresh copy on each access.
+             options = dict(bridge.options)
+-            self.on_device_pre_attach_bridge(vm, event, bridge.device, options)
+-            self.on_device_attach_bridge(vm, event, bridge.device, options)
++            self.on_device_pre_attach_bridge(vm, event, device, options)
++            self.on_device_attach_bridge(vm, event, device, options)
+ 
+     @qubes.ext.handler("domain-qdb-create")
+     def on_qdb_create(self, vm, event, **kwargs):
+@@ -384,6 +394,8 @@ class BridgeDeviceExtension(qubes.ext.Extension):
+         """
+         Read device info from QubesDB; returns None if not present.
+         """
++        if not name_re.match(port_id):
++            return None
+         untrusted_qubes_device_attrs = vm.untrusted_qdb.list(
+             f"/qubes-bridge-devices/{port_id}/"
+         )

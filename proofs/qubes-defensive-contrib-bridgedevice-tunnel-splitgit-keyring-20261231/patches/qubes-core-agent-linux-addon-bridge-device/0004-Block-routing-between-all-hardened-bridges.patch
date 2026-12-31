@@ -1,0 +1,36 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 18:32:15 +0000
+Subject: [PATCH 4/7] Block routing between all hardened bridges
+
+The forward rule matched the interface name prefix br-, but the admin
+addon accepts any name of up to 12 lowercase letters, digits and
+hyphens, and publish-bridge publishes any bridge. A bridge such as
+lan0 was not covered, so the host could route between it and another
+bridge. Keep the hardened bridges in an nftables set and drop traffic
+between members.
+---
+ network/harden-bridge | 6 +++++-
+ 1 file changed, 5 insertions(+), 1 deletion(-)
+
+diff --git a/network/harden-bridge b/network/harden-bridge
+index 30e01d0..511a7d3 100755
+--- a/network/harden-bridge
++++ b/network/harden-bridge
+@@ -93,11 +93,15 @@ fi
+ if ! nft list table inet qubes-bridge-forward >/dev/null 2>&1; then
+     nft -f - << 'EOF'
+ table inet qubes-bridge-forward {
++    # Every bridge this script hardened, whatever its name.
++    set bridges { type ifname; }
++
+     chain forward {
+         type filter hook forward priority filter - 1; policy accept;
+         # Drop any routed traffic where both ingress and egress are bridges.
+-        iifname "br-*" oifname "br-*" drop
++        iifname @bridges oifname @bridges drop
+     }
+ }
+ EOF
+ fi
++nft add element inet qubes-bridge-forward bridges "{ \"$BRIDGE\" }"

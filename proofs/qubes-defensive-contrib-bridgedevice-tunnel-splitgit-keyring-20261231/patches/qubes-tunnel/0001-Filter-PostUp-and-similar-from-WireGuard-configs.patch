@@ -1,0 +1,42 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 18:21:08 +0000
+Subject: [PATCH 1/4] Filter PostUp and similar from WireGuard configs
+
+The WireGuard drop-in set filter_opts to an empty value, so a config
+from the VPN provider reached wg-quick unchanged. wg-quick runs PreUp,
+PostUp, PreDown and PostDown as root and also takes SaveConfig and
+Table. Filter them, as the OpenVPN service does for its options.
+
+wg-quick matches option names without regard to case, so make the
+filter do the same.
+---
+ 10_wg.example | 1 +
+ qtunnel-setup | 2 +-
+ 2 files changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/10_wg.example b/10_wg.example
+index 2ae0030..35ec1a0 100644
+--- a/10_wg.example
++++ b/10_wg.example
+@@ -6,6 +6,7 @@ Restart=no
+ RemainAfterExit=true
+ 
+ Environment="filter_opts="
++Environment="filter_opts=PreUp|PostUp|PreDown|PostDown|SaveConfig|Table"
+ 
+ Environment="client_cmd="
+ Environment="client_cmd=/tmp/wg-quick"
+diff --git a/qtunnel-setup b/qtunnel-setup
+index eec702d..bf7fd39 100755
+--- a/qtunnel-setup
++++ b/qtunnel-setup
+@@ -67,7 +67,7 @@ case "$1" in
+     if [ -n "$filter_opts" ]; then
+         # workaround for option parser bugs and overrides:
+         # process config to remove options.
+-        grep -Ev '^[[:space:]]*('"$filter_opts"')[[:space:]]*' \
++        grep -Eiv '^[[:space:]]*('"$filter_opts"')[[:space:]]*' \
+           $qtunpath/qtunnel.conf  >/tmp/qtunnel.conf
+     else
+         cp -aL $qtunpath/qtunnel.conf /tmp

@@ -1,0 +1,57 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 18:31:24 +0000
+Subject: [PATCH 2/7] Publish only bridges that were hardened
+
+publish-bridge ran harden-bridge only if the script was executable and
+published the bridge whatever it returned, so a failed or missing
+hardening left an open bridge in QubesDB. Harden inside _publish, and
+if that fails remove the entry and report the error. The boot-time call
+for all bridges exits non-zero when any of them failed.
+---
+ network/publish-bridge | 14 ++++++++++----
+ 1 file changed, 10 insertions(+), 4 deletions(-)
+
+diff --git a/network/publish-bridge b/network/publish-bridge
+index a483c35..93004f1 100755
+--- a/network/publish-bridge
++++ b/network/publish-bridge
+@@ -18,6 +18,13 @@ _publish() {
+     # Only act on real bridge interfaces.
+     [[ -d "/sys/class/net/$bridge/bridge" ]] || return 0
+ 
++    # Never advertise a bridge that is not hardened.
++    if ! "$HARDEN" "$bridge"; then
++        echo "publish-bridge: cannot harden $bridge, not publishing it" >&2
++        _unpublish "$bridge"
++        return 1
++    fi
++
+     local ports=()
+     for port in /sys/class/net/"$bridge"/brif/*; do
+         [[ -e "$port" ]] || break
+@@ -36,13 +43,13 @@ _unpublish() {
+ }
+ 
+ if [[ "$1" == "--all" ]]; then
++    status=0
+     for sysfs_bridge in /sys/class/net/*/bridge; do
+         [[ -d "$sysfs_bridge" ]] || continue
+         br="$(basename "$(dirname "$sysfs_bridge")")"
+-        [[ -x "$HARDEN" ]] && "$HARDEN" "$br"
+-        _publish "$br"
++        _publish "$br" || status=1
+     done
+-    exit 0
++    exit "$status"
+ fi
+ 
+ # DEVICE_IFACE is exported by NM and is authoritative; fall back to $1.
+@@ -51,7 +58,6 @@ ACTION="$2"
+ 
+ case "$ACTION" in
+     up)
+-        [[ -x "$HARDEN" ]] && "$HARDEN" "$IFACE"
+         _publish "$IFACE"
+         ;;
+     pre-down)

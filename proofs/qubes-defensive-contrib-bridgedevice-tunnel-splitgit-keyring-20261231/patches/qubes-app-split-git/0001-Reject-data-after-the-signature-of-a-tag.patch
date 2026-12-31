@@ -1,0 +1,41 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 18:21:47 +0000
+Subject: [PATCH 1/3] Reject data after the signature of a tag
+
+gpgv accepts any bytes after -----END PGP SIGNATURE----- and still
+reports a good signature, but they change the object id. A remote
+qube could append data to a signed tag, offer it under the new id and
+git-remote-qrexec would store it as the signed tag. Only white space
+may follow the signature now.
+---
+ git-remote-qrexec | 9 +++++++++
+ 1 file changed, 9 insertions(+)
+
+diff --git a/git-remote-qrexec b/git-remote-qrexec
+index 8bdba70..b49d1b8 100755
+--- a/git-remote-qrexec
++++ b/git-remote-qrexec
+@@ -62,6 +62,7 @@ CAPABILITIES = [
+ ]
+ 
+ BEGIN_PGP_SIGNATURE = b'-----BEGIN PGP SIGNATURE-----'
++END_PGP_SIGNATURE = b'-----END PGP SIGNATURE-----'
+ 
+ parser = argparse.ArgumentParser()
+ parser.add_argument('repository')
+@@ -143,6 +144,14 @@ class AbstractTagVerifier:
+         untrusted_tag = untrusted_data[:index]
+         del untrusted_data
+ 
++        # gpgv ignores what follows the signature, but it is part of the
++        # object id
++        _, end, untrusted_trailer = untrusted_signature.partition(
++            END_PGP_SIGNATURE)
++        if not end or untrusted_trailer.strip():
++            raise VerificationError()
++        del untrusted_trailer
++
+         proc, sigfile, tagfile = await self.gpgv()
+ 
+         # NOTE: open()ing and write()ing has to be done concurrently for both

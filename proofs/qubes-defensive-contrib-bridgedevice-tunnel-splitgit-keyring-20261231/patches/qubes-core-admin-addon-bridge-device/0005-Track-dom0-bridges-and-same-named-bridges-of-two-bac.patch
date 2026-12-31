@@ -1,0 +1,58 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 18:43:09 +0000
+Subject: [PATCH 5/6] Track dom0 bridges and same-named bridges of two backends
+
+generate_bridge_xml leaves out the backenddomain element for dom0,
+but on_device_list_attached skipped interfaces without it. A bridge of
+dom0 never showed up as attached, so it could not be detached and
+its QubesDB entries stayed. on_qdb_create keyed the assignments by
+the port name alone, so two backends that both have a bridge br0
+shared one entry. Treat a missing element as dom0, and key by backend
+and port.
+---
+ qubesbridgedevice/__init__.py | 19 +++++++++++--------
+ 1 file changed, 11 insertions(+), 8 deletions(-)
+
+diff --git a/qubesbridgedevice/__init__.py b/qubesbridgedevice/__init__.py
+index d26ecae..35b861a 100644
+--- a/qubesbridgedevice/__init__.py
++++ b/qubesbridgedevice/__init__.py
+@@ -225,13 +225,15 @@ class BridgeDeviceExtension(qubes.ext.Extension):
+             if iface.get("type") != "bridge":
+                 continue
+ 
++            # generate_bridge_xml leaves the element out for dom0
+             backend_domain_node = iface.find("backenddomain")
+             if backend_domain_node is None:
+-                continue
+-
+-            dom_name = backend_domain_node.get("name")
+-            if dom_name == "Domain-0":
+-                dom_name = "dom0"  # libvirt calls it Domain-0, qubes uses dom0
++                dom_name = "dom0"
++            else:
++                dom_name = backend_domain_node.get("name")
++                if dom_name == "Domain-0":
++                    # libvirt calls it Domain-0, qubes uses dom0
++                    dom_name = "dom0"
+             backend_domain = vm.app.domains[dom_name]
+ 
+             bridge_name_node = iface.find("source")
+@@ -430,12 +432,13 @@ class BridgeDeviceExtension(qubes.ext.Extension):
+         # spawn). Read mac back from libvirt XML via on_device_list_attached
+         # and merge with the stored options (ip/netmask/gateway).
+         assigned = {
+-            b.port_id: b.options
++            (b.backend_domain, b.port_id): b.options
+             for b in vm.devices["bridge"].get_assigned_devices()
+         }
+         for dev, attached_opts in self.on_device_list_attached(vm, event):
+-            if dev.port_id in assigned:
+-                merged = {**assigned[dev.port_id], **attached_opts}
++            key = (dev.backend_domain, dev.port_id)
++            if key in assigned:
++                merged = {**assigned[key], **attached_opts}
+                 self.create_qdb_entries(vm, merged)
+ 
+     @qubes.ext.handler("domain-pre-shutdown")

@@ -1,0 +1,86 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 18:42:47 +0000
+Subject: [PATCH 4/6] Validate bridge IP options before writing to QubesDB
+
+check_ip took IPv6 addresses and was also used for the netmask. An
+IPv6 netmask failed the attach after the address was already written
+to QubesDB. A netmask without an address raised a KeyError, and an
+address without a netmask was dropped silently. A MAC could use
+hyphens or end with a newline. Accept only IPv4 addresses, dotted
+netmasks and MACs with colons. Require ip and netmask together, and
+gateway only with both.
+---
+ qubesbridgedevice/__init__.py | 31 +++++++++++++++++++++++++++----
+ 1 file changed, 27 insertions(+), 4 deletions(-)
+
+diff --git a/qubesbridgedevice/__init__.py b/qubesbridgedevice/__init__.py
+index 62d8a29..d26ecae 100644
+--- a/qubesbridgedevice/__init__.py
++++ b/qubesbridgedevice/__init__.py
+@@ -54,16 +54,16 @@ def check_mac(mac):
+     """
+     Check MAC format.
+     """
+-    mac_regex = re.compile(r"^([0-9A-Fa-f]{2}[:-]){5}([0-9A-Fa-f]{2})$")
++    mac_regex = re.compile(r"\A([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}\Z")
+     return bool(re.match(mac_regex, mac))
+ 
+ 
+ def check_ip(ip):
+     """
+-    Check IP address format.
++    Check IPv4 address format.
+     """
+     try:
+-        ipaddress.ip_address(ip)
++        ipaddress.IPv4Address(ip)
+         return True
+     except ValueError:
+         return False
+@@ -85,6 +85,18 @@ def get_prefix_from_netmask(netmask):
+     return str(network_conf.network.prefixlen)
+ 
+ 
++def check_netmask(netmask):
++    """
++    Check netmask format: four decimal numbers, not a prefix or a host mask.
++    """
++    try:
++        return (
++            get_netmask_from_prefix(get_prefix_from_netmask(netmask)) == netmask
++        )
++    except qubes.exc.QubesValueError:
++        return False
++
++
+ def get_subnet(ip, netmask):
+     try:
+         network_conf = ipaddress.IPv4Interface(f"{ip}/{netmask}")
+@@ -267,14 +279,25 @@ class BridgeDeviceExtension(qubes.ext.Extension):
+                     raise qubes.exc.QubesValueError(
+                         f"Invalid MAC address: {value}"
+                     )
+-            elif option in ("ip", "netmask", "gateway"):
++            elif option in ("ip", "gateway"):
+                 if not check_ip(value):
+                     raise qubes.exc.QubesValueError(
+                         f"Invalid {option} address: {value}"
+                     )
++            elif option == "netmask":
++                if not check_netmask(value):
++                    raise qubes.exc.QubesValueError(f"Invalid netmask: {value}")
+             else:
+                 raise qubes.exc.QubesValueError(f"Unsupported option {option}")
+ 
++        if ("ip" in options) != ("netmask" in options) or (
++            "gateway" in options and "ip" not in options
++        ):
++            raise qubes.exc.QubesValueError(
++                "Options ip and netmask must be set together,"
++                " and gateway needs both"
++            )
++
+         if not device.backend_domain.is_running():
+             raise qubes.exc.QubesVMNotRunningError(
+                 device.backend_domain,

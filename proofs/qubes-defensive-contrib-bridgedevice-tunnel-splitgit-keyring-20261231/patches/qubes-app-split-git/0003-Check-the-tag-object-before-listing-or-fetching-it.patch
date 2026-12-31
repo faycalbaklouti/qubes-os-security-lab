@@ -1,0 +1,58 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 18:22:39 +0000
+Subject: [PATCH 3/3] Check the tag object before listing or fetching it
+
+fetch() accepted any object type that has the content of a tag. A
+commit that wraps a signed tag passed. list() also passed on the commit
+the remote claimed for a tag without looking at the tag. Now both fetch
+and verify a real tag object, so git sees the commit the tag signs.
+---
+ git-remote-qrexec | 20 +++++++++++++++-----
+ 1 file changed, 15 insertions(+), 5 deletions(-)
+
+diff --git a/git-remote-qrexec b/git-remote-qrexec
+index b49d1b8..cf060eb 100755
+--- a/git-remote-qrexec
++++ b/git-remote-qrexec
+@@ -301,17 +301,20 @@ class Remote:
+             tag = untrusted_tag
+             del untrusted_tag
+ 
++            # the commit listed for the tag has to be the one the tag signs
++            signed_tag = await self._fetch_tag(tagid.decode(), tag.decode())
++            if signed_tag['object'] != commitid.decode():
++                raise VerificationError()
++
+             # refuse temptation to yield: first check all lines, then return
+             ret.append([commitid.decode(), tagid.decode(), tag.decode()])
+ 
+         return ret
+ 
+-    async def fetch(self, objid, refname):
+-        if not refname.startswith('refs/tags/'):
++    async def _fetch_tag(self, tagid, tagname):
++        untrusted_tag = await self._qrexec_fetch(tagid)
++        if untrusted_tag.type != 'tag':
+             raise VerificationError()
+-        tagname = refname[10:]
+-
+-        untrusted_tag = await self._qrexec_fetch(objid)
+         await self.verify_tag(untrusted_tag=untrusted_tag)
+ 
+         if untrusted_tag['tag'] != tagname or untrusted_tag['type'] != 'commit':
+@@ -319,7 +322,14 @@ class Remote:
+ 
+         tag = untrusted_tag
+         del untrusted_tag
++        return tag
++
++    async def fetch(self, objid, refname):
++        if not refname.startswith('refs/tags/'):
++            raise VerificationError()
++        tagname = refname[10:]
+ 
++        tag = await self._fetch_tag(objid, tagname)
+         tag.write_to(self)
+         await self._fetch_recursive(tag['object'], type=tag['type'])
+         return tag

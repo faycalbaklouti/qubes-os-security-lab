@@ -1,0 +1,31 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 18:22:17 +0000
+Subject: [PATCH 2/3] Serve only object ids from git.Fetch
+
+git.Fetch passed its input to git cat-file as it was, and git accepts
+any revision there. A qube allowed to call the service could read a
+file of a private branch or of the index with an input like
+refs/heads/dev:file. Accept only a SHA-1 or SHA-256 object id.
+
+git-remote-qrexec sends the id without a newline, and read fails on
+that, which stopped the script under set -e before it did anything.
+Accept an unterminated line.
+---
+ qubes-rpc/git.Fetch | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/qubes-rpc/git.Fetch b/qubes-rpc/git.Fetch
+index cf28343..9be74e1 100755
+--- a/qubes-rpc/git.Fetch
++++ b/qubes-rpc/git.Fetch
+@@ -21,7 +21,8 @@
+ 
+ set -e
+ 
+-read objid
++read -r objid || [ -n "$objid" ]
++printf '%s\n' "$objid" | grep -Eqx '[0-9a-f]{40}([0-9a-f]{24})?' || exit 1
+ cd "$HOME"/QubesGit/"${QREXEC_SERVICE_ARGUMENT}"
+ type="$(git cat-file -t "$objid")"
+ printf '%s %s\0' "$type" "$(git cat-file -s "$objid")"

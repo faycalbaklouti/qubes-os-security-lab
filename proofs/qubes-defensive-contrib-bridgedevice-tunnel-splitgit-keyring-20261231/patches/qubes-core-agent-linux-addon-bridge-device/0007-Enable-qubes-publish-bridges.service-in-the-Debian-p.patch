@@ -1,0 +1,61 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 18:33:50 +0000
+Subject: [PATCH 7/7] Enable qubes-publish-bridges.service in the Debian
+ package
+
+debhelper compat 9 runs the systemd helpers only when debian/rules asks
+for the systemd addon. The package installed the unit but never enabled
+it, so bridges that NetworkManager does not manage were not published
+at boot. Move to compat 13, where dh does it by itself, and call
+dh_missing, because dh_install lost its fail-missing option in
+compat 12.
+---
+ debian/compat  | 1 -
+ debian/control | 4 ++--
+ debian/rules   | 4 ++--
+ 3 files changed, 4 insertions(+), 5 deletions(-)
+ delete mode 100644 debian/compat
+
+diff --git a/debian/compat b/debian/compat
+deleted file mode 100644
+index f11c82a..0000000
+--- a/debian/compat
++++ /dev/null
+@@ -1 +0,0 @@
+-9
+\ No newline at end of file
+diff --git a/debian/control b/debian/control
+index 288283f..aabaa91 100644
+--- a/debian/control
++++ b/debian/control
+@@ -5,7 +5,7 @@ Maintainer: Frédéric Pierret <frederic.pierret@qubes-os.org>
+ Rules-Requires-Root: no
+ Standards-Version: 3.9.8
+ Homepage: https://www.qubes-os.org/
+-Build-Depends: debhelper (>= 9~), make
++Build-Depends: debhelper-compat (= 13), make
+ 
+ Package: qubes-core-agent-bridge-device
+ Architecture: any
+@@ -27,7 +27,7 @@ Description: Bridge device publishing hooks for NetworkManager
+ 
+ Package: qubes-core-agent-bridge-device-systemd
+ Architecture: any
+-Depends: qubes-core-agent-bridge-device (= ${binary:Version}), systemd
++Depends: ${misc:Depends}, qubes-core-agent-bridge-device (= ${binary:Version}), systemd
+ Description: Bridge device publishing service for systemd
+  A systemd one-shot service (qubes-publish-bridges.service) that publishes
+  all bridge interfaces present at boot time to QubesDB.  Useful for bridges
+diff --git a/debian/rules b/debian/rules
+index eafcba1..ec2bf70 100755
+--- a/debian/rules
++++ b/debian/rules
+@@ -11,5 +11,5 @@ export DESTDIR=$(shell readlink -m .)/debian/tmp
+ override_dh_auto_install:
+ 	make install-deb DESTDIR=$(DESTDIR)
+ 
+-override_dh_install:
+-	dh_install --fail-missing
++override_dh_missing:
++	dh_missing --fail-missing

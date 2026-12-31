@@ -1,0 +1,94 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 18:42:25 +0000
+Subject: [PATCH 3/6] Stop the start when a required bridge is missing
+
+A required bridge only logged an error when it did not appear within
+120 seconds or its backend qube did not exist, and the qube started
+without it. Raise QubesVMError for required assignments instead. dom0
+was never checked at all: wait for its bridges too, so a bridge that
+dom0 does not publish counts as missing. The README lists the required
+mode, but the class did not allow it, so add it as the block devices do.
+---
+ qubesbridgedevice/__init__.py | 56 ++++++++++++++++++++++-------------
+ 1 file changed, 35 insertions(+), 21 deletions(-)
+
+diff --git a/qubesbridgedevice/__init__.py b/qubesbridgedevice/__init__.py
+index 6b509c2..62d8a29 100644
+--- a/qubesbridgedevice/__init__.py
++++ b/qubesbridgedevice/__init__.py
+@@ -98,6 +98,15 @@ def get_subnet(ip, netmask):
+ class BridgeDevice(qubes.device_protocol.DeviceInfo):
+     # pylint: disable=too-few-public-methods
+ 
++    SUPPORTED_ASSIGNMENT_MODES = frozenset(
++        {
++            qubes.device_protocol.AssignmentMode.MANUAL,
++            qubes.device_protocol.AssignmentMode.ASK,
++            qubes.device_protocol.AssignmentMode.AUTO,
++            qubes.device_protocol.AssignmentMode.REQUIRED,
++        }
++    )
++
+     def __init__(self, port: Port):
+         if port.devclass != "bridge":
+             raise qubes.exc.QubesValueError(
+@@ -323,32 +332,37 @@ class BridgeDeviceExtension(qubes.ext.Extension):
+             try:
+                 backenddomain = vm.app.domains[bridge.backend_domain.name]
+             except KeyError:
+-                vm.log.error(
++                message = (
+                     f"Cannot find backend domain '{bridge.backend_domain.name}'"
+                 )
++                if bridge.required:
++                    raise qubes.exc.QubesVMError(vm, message) from None
++                vm.log.error(message)
+                 continue
+ 
+-            if backenddomain.qid != 0:
+-                if not backenddomain.is_running():
+-                    await backenddomain.start(
+-                        start_guid=start_guid, notify_function=None
+-                    )
+-
+-                wait_count = 0
+-                vm.log.info(
+-                    f"Waiting for {bridge.backend_domain.name}"
+-                    f":{bridge.port_id} being available"
++            if backenddomain.qid != 0 and not backenddomain.is_running():
++                await backenddomain.start(
++                    start_guid=start_guid, notify_function=None
+                 )
+-                # poll at 1s intervals; >120 iterations = ~120s timeout
+-                while not self.device_get(backenddomain, bridge.port_id):
+-                    wait_count += 1
+-                    if wait_count > 120:
+-                        vm.log.error(
+-                            f"Timeout while waiting for"
+-                            f" {bridge.port_id} to be available"
+-                        )
+-                        break
+-                    await asyncio.sleep(1.0)
++
++            wait_count = 0
++            vm.log.info(
++                f"Waiting for {bridge.backend_domain.name}"
++                f":{bridge.port_id} being available"
++            )
++            # poll at 1s intervals; >120 iterations = ~120s timeout
++            while not self.device_get(backenddomain, bridge.port_id):
++                wait_count += 1
++                if wait_count > 120:
++                    message = (
++                        f"Timeout while waiting for"
++                        f" {bridge.port_id} to be available"
++                    )
++                    if bridge.required:
++                        raise qubes.exc.QubesVMError(vm, message)
++                    vm.log.error(message)
++                    break
++                await asyncio.sleep(1.0)
+ 
+     @qubes.ext.handler("domain-spawn")
+     def on_domain_spawn(self, vm, event, start_guid, **kwargs):

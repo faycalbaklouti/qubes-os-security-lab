@@ -1,0 +1,42 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 18:30:39 +0000
+Subject: [PATCH 1/7] Stop harden-bridge on the first failed step
+
+The script ran every command whatever the earlier ones returned, so a
+failed ip or nft call left the bridge half hardened and still exited
+zero. Use strict mode. Skip the br_netfilter sysctls only when the
+module does not provide them.
+---
+ network/harden-bridge | 11 ++++++++---
+ 1 file changed, 8 insertions(+), 3 deletions(-)
+
+diff --git a/network/harden-bridge b/network/harden-bridge
+index d5084e0..ed7ac7e 100755
+--- a/network/harden-bridge
++++ b/network/harden-bridge
+@@ -3,6 +3,10 @@
+ # Usage: harden-bridge <bridge>
+ #
+ # Safe to call multiple times; nftables table creation is idempotent.
++# Exits non-zero if any step fails, so callers do not publish a bridge that
++# is not hardened.
++
++set -euo pipefail
+ 
+ BRIDGE="${1:?Usage: harden-bridge <bridge>}"
+ [[ -d "/sys/class/net/$BRIDGE/bridge" ]] || exit 0
+@@ -11,9 +15,10 @@ BRIDGE="${1:?Usage: harden-bridge <bridge>}"
+ # host's ip/ip6tables chains (prevents masquerade from rewriting source IPs).
+ # Load the module first so the sysctl path exists before we write to it.
+ modprobe br_netfilter 2>/dev/null || true
+-echo 0 > /proc/sys/net/bridge/bridge-nf-call-iptables
+-echo 0 > /proc/sys/net/bridge/bridge-nf-call-ip6tables
+-echo 0 > /proc/sys/net/bridge/bridge-nf-call-arptables
++for _key in iptables ip6tables arptables; do
++    [[ ! -e "/proc/sys/net/bridge/bridge-nf-call-$_key" ]] ||
++        echo 0 > "/proc/sys/net/bridge/bridge-nf-call-$_key"
++done
+ 
+ # STP off: no physical loops; prevents BPDUs from VMs disrupting topology.
+ ip link set "$BRIDGE" type bridge stp_state 0

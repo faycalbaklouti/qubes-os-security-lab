@@ -1,0 +1,108 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 18:26:20 +0000
+Subject: [PATCH 3/3] Check subkeys and revocation of the signing key
+
+check-signing-key-expiry.py looked only at the primary key, so a revoked
+key or an expired or revoked signing subkey passed. keys.yml did not
+list revoked keys, and gpg hides revoked subkeys unless asked to.
+
+Read every key with the machine-readable output of gpg. A key passes
+when its primary key is neither expired nor revoked and a valid signing
+key or subkey is left. check-signing-key-expiry.py also wants that
+signing key to last for more than 180 days. Subkeys that were rotated
+out stay in a key as expired or revoked, which is fine.
+---
+ .github/workflows/ci.yml            |  2 +-
+ .github/workflows/keys.yml          | 31 ++++++++++++++++++++++++-----
+ scripts/check-signing-key-expiry.py | 24 +++++++++++++++++++++-
+ 3 files changed, 50 insertions(+), 7 deletions(-)
+
+diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml
+index 7c62316..2d3b6e0 100644
+--- a/.github/workflows/ci.yml
++++ b/.github/workflows/ci.yml
+@@ -23,7 +23,7 @@ jobs:
+       - name: Bootstrap Debian system package dependencies
+         run: |
+           apt-get update && apt-get install --yes --no-install-recommends sudo git git-lfs \
+-          ca-certificates python3-dev sq
++          ca-certificates python3-dev sq gpg
+       - uses: actions/checkout@v4
+         with:
+           persist-credentials: false
+diff --git a/.github/workflows/keys.yml b/.github/workflows/keys.yml
+index e9fb1e6..b85f8c3 100644
+--- a/.github/workflows/keys.yml
++++ b/.github/workflows/keys.yml
+@@ -21,9 +21,30 @@ jobs:
+         with:
+           persist-credentials: false
+           lfs: true
+-      - name: Check that all public keys are valid and not expired
+-        # The easiest way to do this is just to import everything into GPG and
+-        # have it list expired keys, returning nonzero if there are any.
++      - name: Check that all public keys are valid, not expired and not revoked
++        # Subkeys that were rotated out stay in a key as expired or revoked,
++        # so check every key on its own: its primary key must be neither
++        # expired nor revoked, and one valid key or subkey must be able to
++        # sign.
+         run: |
+-          gpg --import sd-qubes-builder/*.asc
+-          gpg --list-keys | (grep "expired" && exit 1 || exit 0)
++          status=0
++          for key in sd-qubes-builder/*.asc; do
++            gpg --batch --with-colons --show-keys "$key" | awk -F: -v key="$key" -v now="$(date +%s)" '
++              function end_key() {
++                if (!primary) return
++                if (!primary_ok) { print key ": " primary " is expired or revoked"; bad = 1 }
++                else if (!signing) { print key ": " primary " has no valid signing key"; bad = 1 }
++              }
++              $1 == "pub" { end_key(); primary = $5; primary_ok = 0; signing = 0 }
++              $1 == "pub" || $1 == "sub" {
++                ok = $2 != "r" && $2 != "e" && ($7 == "" || $7 > now)
++                if ($1 == "pub") primary_ok = ok
++                if (ok && $12 ~ /s/) signing = 1
++              }
++              END {
++                end_key()
++                if (!primary) { print key ": no key found"; bad = 1 }
++                exit bad
++              }' || status=1
++          done
++          exit "$status"
+diff --git a/scripts/check-signing-key-expiry.py b/scripts/check-signing-key-expiry.py
+index 437dbf5..53312b2 100755
+--- a/scripts/check-signing-key-expiry.py
++++ b/scripts/check-signing-key-expiry.py
+@@ -38,7 +38,29 @@ exp = datetime.datetime.strptime(expiry.group(1).strip(), "%Y-%m-%d %H:%M:%S UTC
+ if exp.year != EXPECTED_EXPIRY_YEAR:
+     sys.exit(f"Expiry year mismatch: {exp.year} != {EXPECTED_EXPIRY_YEAR}")
+ 
+-if exp <= datetime.datetime.utcnow() + datetime.timedelta(days=180):
++min_expiry = datetime.datetime.utcnow() + datetime.timedelta(days=180)
++if exp <= min_expiry:
+     sys.exit(f"Expiry too soon: {exp.date()}")
+ 
++# The checks above only look at the primary key. Check that it is neither
++# revoked nor expired, and that a signing key or subkey is left that is valid
++# and does not expire soon. Subkeys that were rotated out are not a problem.
++has_signing_key = False
++for record in subprocess.check_output(
++    ["gpg", "--with-colons", "--show-keys", SIGNING_KEY_PATH]
++).decode().splitlines():
++    fields = record.split(":")
++    if fields[0] not in ("pub", "sub"):
++        continue
++    usable = fields[1] not in ("r", "e") and not (
++        fields[6] and datetime.datetime.utcfromtimestamp(int(fields[6])) <= min_expiry
++    )
++    if fields[0] == "pub" and not usable:
++        sys.exit(f"Key {fields[4]} is revoked, expired or expires too soon")
++    if usable and "s" in fields[11]:
++        has_signing_key = True
++
++if not has_signing_key:
++    sys.exit("No valid signing key or subkey that does not expire soon")
++
+ print("All signing key checks passed.")

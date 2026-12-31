@@ -1,0 +1,66 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 18:32:56 +0000
+Subject: [PATCH 6/7] Harden bridges before NetworkManager brings them up
+
+harden-bridge ran from the no-wait.d hook, which NetworkManager starts
+after the connection is up and does not wait for. Frames from a
+frontend qube could cross the bridge before the filters existed. Also
+run it from pre-up.d. NetworkManager waits for those scripts, and a
+failure stops the activation.
+---
+ Makefile                                                  | 3 +++
+ README.md                                                 | 8 ++++++++
+ ...qubes-core-agent-bridge-device-network-manager.install | 1 +
+ rpm_spec/qubes-core-agent-linux-bridge-device.spec.in     | 1 +
+ 4 files changed, 13 insertions(+)
+
+diff --git a/Makefile b/Makefile
+index bb25cee..d2d0c58 100644
+--- a/Makefile
++++ b/Makefile
+@@ -12,6 +12,9 @@ install-networkmanager:
+ 	install -d $(DESTDIR)/etc/NetworkManager/dispatcher.d/no-wait.d/
+ 	ln -sf /usr/lib/qubes/publish-bridge \
+ 		$(DESTDIR)/etc/NetworkManager/dispatcher.d/no-wait.d/qubes-bridge
++	install -d $(DESTDIR)/etc/NetworkManager/dispatcher.d/pre-up.d/
++	ln -sf /usr/lib/qubes/harden-bridge \
++		$(DESTDIR)/etc/NetworkManager/dispatcher.d/pre-up.d/qubes-bridge-harden
+ 
+ install-systemd:
+ 	install -d $(DESTDIR)$(UNITDIR)
+diff --git a/README.md b/README.md
+index 557b3ab..fc664aa 100644
+--- a/README.md
++++ b/README.md
+@@ -37,3 +37,11 @@ The script is installed as a non-blocking NM dispatcher
+ `publish-bridge --all` after `network.target` to catch bridges that exist
+ at boot before NetworkManager activates them (e.g. bridges created by other
+ systemd services or persistent kernel configurations).
++
++### Hardening
++
++`/usr/lib/qubes/harden-bridge` sets the bridge options and nftables rules that
++keep a frontend qube from disturbing the bridge. NetworkManager runs it from
++`pre-up.d/qubes-bridge-harden` before it activates a bridge, and
++`publish-bridge` runs it again before it publishes one. A bridge that cannot
++be hardened is not published.
+diff --git a/debian/qubes-core-agent-bridge-device-network-manager.install b/debian/qubes-core-agent-bridge-device-network-manager.install
+index 67356d0..62bb3ad 100644
+--- a/debian/qubes-core-agent-bridge-device-network-manager.install
++++ b/debian/qubes-core-agent-bridge-device-network-manager.install
+@@ -1 +1,2 @@
+ etc/NetworkManager/dispatcher.d/no-wait.d/qubes-bridge
++etc/NetworkManager/dispatcher.d/pre-up.d/qubes-bridge-harden
+diff --git a/rpm_spec/qubes-core-agent-linux-bridge-device.spec.in b/rpm_spec/qubes-core-agent-linux-bridge-device.spec.in
+index 739bc0f..a630024 100644
+--- a/rpm_spec/qubes-core-agent-linux-bridge-device.spec.in
++++ b/rpm_spec/qubes-core-agent-linux-bridge-device.spec.in
+@@ -79,6 +79,7 @@ make install-vm DESTDIR=$RPM_BUILD_ROOT UNITDIR=%{_unitdir}
+ 
+ %files network-manager
+ /etc/NetworkManager/dispatcher.d/no-wait.d/qubes-bridge
++/etc/NetworkManager/dispatcher.d/pre-up.d/qubes-bridge-harden
+ 
+ %files systemd
+ %{_unitdir}/qubes-publish-bridges.service

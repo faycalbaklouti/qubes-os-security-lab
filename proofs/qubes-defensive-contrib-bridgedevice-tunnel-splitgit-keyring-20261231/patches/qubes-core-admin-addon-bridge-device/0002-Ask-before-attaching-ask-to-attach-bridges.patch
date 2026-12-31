@@ -1,0 +1,91 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 18:40:01 +0000
+Subject: [PATCH 2/6] Ask before attaching ask-to-attach bridges
+
+domain-spawn attached every assigned bridge whatever its mode, so an
+ask-to-attach assignment gave the frontend qube its bridge without a
+question. Attach only the other modes at spawn. For ask-to-attach ones
+ask the user in domain-start and attach on a yes, as the block
+extension does.
+---
+ README.md                     |  3 ++-
+ qubesbridgedevice/__init__.py | 42 +++++++++++++++++++++++++++--------
+ 2 files changed, 35 insertions(+), 10 deletions(-)
+
+diff --git a/README.md b/README.md
+index 2fe890a..59806f0 100644
+--- a/README.md
++++ b/README.md
+@@ -55,7 +55,8 @@ qvm-device bridge assign --ro <frontend-vm> <backend-vm>:<bridge-name>
+ ```
+ 
+ Assignment modes (`auto-attach`, `ask-to-attach`, `required`) are supported
+-via `admin.vm.device.bridge.Set.assignment`.
++via `admin.vm.device.bridge.Set.assignment`. A bridge in `ask-to-attach` mode
++is attached after the qube has started, once the user confirms it.
+ 
+ When a bridge is assigned as `required` (or any non-manual mode), the addon
+ ensures the backend domain is running and the bridge is present in QubesDB
+diff --git a/qubesbridgedevice/__init__.py b/qubesbridgedevice/__init__.py
+index 5d147e8..6b509c2 100644
+--- a/qubesbridgedevice/__init__.py
++++ b/qubesbridgedevice/__init__.py
+@@ -35,6 +35,7 @@ import qubes.devices
+ import qubes.exc
+ import qubes.ext
+ from qubes.devices import Port
++from qubes.ext import utils
+ 
+ # bridge name: lowercase alnum + hyphen, max 12 chars
+ name_re = re.compile(r"\A[a-z0-9-]{1,12}\Z")
+@@ -351,17 +352,40 @@ class BridgeDeviceExtension(qubes.ext.Extension):
+ 
+     @qubes.ext.handler("domain-spawn")
+     def on_domain_spawn(self, vm, event, start_guid, **kwargs):
++        for bridge in self.assigned_bridges(vm, ask=False):
++            self.attach_assigned(vm, event, bridge)
++
++    @qubes.ext.handler("domain-start")
++    async def on_domain_start(self, vm, event, **kwargs):
++        for bridge in self.assigned_bridges(vm, ask=True):
++            allowed = await utils.confirm_device_attachment(
++                bridge.device, {vm: bridge}
++            )
++            if allowed.strip() == vm.name:
++                self.attach_assigned(vm, event, bridge)
++
++    @staticmethod
++    def assigned_bridges(vm, ask):
++        """
++        Assigned bridges that the backend publishes: the ask-to-attach ones
++        if ask is set, the others if not.
++        """
+         for bridge in vm.devices["bridge"].get_assigned_devices():
+-            device = bridge.device
+-            if not isinstance(device, BridgeDevice):
+-                vm.log.warning(f"Bridge {bridge} is not available, skipping")
++            is_ask = bridge.mode == qubes.device_protocol.AssignmentMode.ASK
++            if is_ask != ask:
+                 continue
+-            # Take a single mutable copy so that mac generated in
+-            # on_device_pre_attach_bridge is visible to on_device_attach_bridge.
+-            # bridge.options returns a fresh copy on each access.
+-            options = dict(bridge.options)
+-            self.on_device_pre_attach_bridge(vm, event, device, options)
+-            self.on_device_attach_bridge(vm, event, device, options)
++            if isinstance(bridge.device, BridgeDevice):
++                yield bridge
++            else:
++                vm.log.warning(f"Bridge {bridge} is not available, skipping")
++
++    def attach_assigned(self, vm, event, bridge):
++        # Take a single mutable copy so that mac generated in
++        # on_device_pre_attach_bridge is visible to on_device_attach_bridge.
++        # bridge.options returns a fresh copy on each access.
++        options = dict(bridge.options)
++        self.on_device_pre_attach_bridge(vm, event, bridge.device, options)
++        self.on_device_attach_bridge(vm, event, bridge.device, options)
+ 
+     @qubes.ext.handler("domain-qdb-create")
+     def on_qdb_create(self, vm, event, **kwargs):
