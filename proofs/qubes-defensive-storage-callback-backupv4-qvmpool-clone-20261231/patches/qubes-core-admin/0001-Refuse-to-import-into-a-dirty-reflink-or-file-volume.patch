@@ -1,0 +1,72 @@
+From 27d210c809644ad7ec97c9d1c271ce56fbb336c5 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 10:39:59 +0000
+Subject: [PATCH] Refuse to import into a dirty reflink or file volume
+
+ReflinkVolume and FileVolume accepted import_data() and
+import_volume() while the volume was dirty, unlike ThinVolume and
+ZFSVolume.
+
+A dirty reflink volume keeps its dirty image after the import, so the
+next start uses it, and stop writes it over the imported data. A dirty
+file volume keeps its old copy-on-write file, which then covers the
+newly imported image.
+
+Raise StoragePoolException, as the other drivers do.
+---
+ qubes/storage/file.py    | 8 ++++++++
+ qubes/storage/reflink.py | 8 ++++++++
+ 2 files changed, 16 insertions(+)
+
+diff --git a/qubes/storage/file.py b/qubes/storage/file.py
+index 5f8a931c..39407ab6 100644
+--- a/qubes/storage/file.py
++++ b/qubes/storage/file.py
+@@ -413,6 +413,10 @@ class FileVolume(qubes.storage.Volume):
+                 )
+             )
+         if self.save_on_stop:
++            if self.is_dirty():
++                raise qubes.exc.StoragePoolException(
++                    "file pool cannot import into dirty volumes"
++                )
+             # copy to a temporary file, so the old image stays if this fails
+             _remove_if_exists(self.path_import)
+             path = await qubes.utils.coro_maybe(src_volume.export())
+@@ -433,6 +437,10 @@ class FileVolume(qubes.storage.Volume):
+                     self
+                 )
+             )
++        if self.is_dirty():
++            raise qubes.exc.StoragePoolException(
++                "file pool cannot import into dirty volumes"
++            )
+         create_sparse_file(self.path_import, size)
+         return self.path_import
+ 
+diff --git a/qubes/storage/reflink.py b/qubes/storage/reflink.py
+index 627e266f..1776526e 100644
+--- a/qubes/storage/reflink.py
++++ b/qubes/storage/reflink.py
+@@ -375,6 +375,10 @@ class ReflinkVolume(qubes.storage.Volume):
+             raise NotImplementedError(
+                 f"Cannot import_data: {self.vid} is not save_on_stop"
+             )
++        if self.is_dirty():
++            raise qubes.exc.StoragePoolException(
++                f"Cannot import_data: {self.vid} is not cleanly stopped"
++            )
+         _create_sparse_file(self._path_import, size)
+         return self._path_import
+ 
+@@ -388,6 +392,10 @@ class ReflinkVolume(qubes.storage.Volume):
+     @qubes.storage.Volume.locked
+     async def import_volume(self, src_volume):
+         if self.save_on_stop:
++            if self.is_dirty():
++                raise qubes.exc.StoragePoolException(
++                    f"Cannot import_volume: {self.vid} is not cleanly stopped"
++                )
+             success = False
+             try:
+                 src_path = await qubes.utils.coro_maybe(src_volume.export())

@@ -1,0 +1,40 @@
+From 8076c770694d803d0c2f4b1ff4920bcb94ca56e3 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 10:53:39 +0000
+Subject: [PATCH] tests: clone a template into an AppVM
+
+The new AppVM must be based on the cloned template.
+---
+ qubesadmin/tests/app.py | 19 +++++++++++++++++++
+ 1 file changed, 19 insertions(+)
+
+diff --git a/qubesadmin/tests/app.py b/qubesadmin/tests/app.py
+index ba1c917..a52fd57 100644
+--- a/qubesadmin/tests/app.py
++++ b/qubesadmin/tests/app.py
+@@ -966,6 +966,25 @@ class TC_10_QubesBase(qubesadmin.tests.QubesTestCase):
+         self.assertEqual(new_vm.name, 'new-name')
+         self.assertAllCalled()
+ 
++    def test_047_clone_template_to_appvm(self):
++        self.clone_setup_common_calls('test-template', 'new-name')
++        self.app.expected_calls[('dom0', 'admin.vm.List', None, None)] = \
++            b'0\x00new-name class=AppVM state=Halted\n' \
++            b'test-template class=TemplateVM state=Halted\n' \
++            b'test-net class=AppVM state=Halted\n'
++        # a template has no template to read
++        del self.app.expected_calls[
++            ('test-template', 'admin.vm.property.Get', 'template', None)]
++        # the new AppVM is based on the cloned template, not the default one
++        self.app.expected_calls[('dom0', 'admin.vm.Create.AppVM',
++            'test-template', b'name=new-name label=red')] = b'0\x00'
++        self.app.expected_calls[
++            ('dom0', 'admin.deviceclass.List', None, None)] = b'0\0'
++        new_vm = self.app.clone_vm('test-template', 'new-name',
++            new_cls='AppVM')
++        self.assertEqual(new_vm.klass, 'AppVM')
++        self.assertAllCalled()
++
+     def test_050_automatic_reset_cache(self):
+         self.app.cache_enabled = True
+         dispatcher = qubesadmin.events.EventsDispatcher(self.app)

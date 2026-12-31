@@ -1,0 +1,73 @@
+From 7146f1bf693931b031b0bc46fbc97d239daa602b Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 10:44:07 +0000
+Subject: [PATCH] tests: cover the settings of a callback pool
+
+The string "False" must stay false, and revisions_to_keep and
+ephemeral_volatile must reach qubes.xml and be read back from it.
+---
+ qubes/tests/storage_callback.py | 54 +++++++++++++++++++++++++++++++++
+ 1 file changed, 54 insertions(+)
+
+diff --git a/qubes/tests/storage_callback.py b/qubes/tests/storage_callback.py
+index 963d55d1..2b2ee822 100644
+--- a/qubes/tests/storage_callback.py
++++ b/qubes/tests/storage_callback.py
+@@ -531,3 +531,57 @@ class TC_94_CallbackPoolReflink(qubes.tests.QubesTestCase):
+         )
+         self.assertIsInstance(ret, CallbackVolume)
+         self.assertIs(ret, dst_volume)
++
++
++class TC_95_CallbackPoolSettings(qubes.tests.QubesTestCase):
++    """Pool settings of a callback pool over a file-reflink backend"""
++
++    def _pool(self, bdriver_args, **kwargs):
++        conf = {
++            "utest-callback-settings": {
++                "bdriver": "file-reflink",
++                "bdriver_args": {
++                    "dir_path": "/tmp/qubes-test-dir/cbsettings",
++                    "setup_check": False,
++                    **bdriver_args,
++                },
++            }
++        }
++        with unittest.mock.patch(
++            "qubes.storage.callback.open",
++            unittest.mock.mock_open(read_data=json.dumps(conf)),
++            create=True,
++        ):
++            return CallbackPool(
++                name="test-settings",
++                conf_id="utest-callback-settings",
++                **kwargs
++            )
++
++    def test_000_ephemeral_volatile_false_string(self):
++        pool = self._pool({"ephemeral_volatile": "False"})
++        self.assertIs(pool.ephemeral_volatile, False)
++        self.assertIs(pool.config["ephemeral_volatile"], False)
++
++    def test_001_settings_from_backend(self):
++        pool = self._pool({"revisions_to_keep": "2", "ephemeral_volatile": "1"})
++        self.assertEqual(pool.revisions_to_keep, 2)
++        self.assertIs(pool.ephemeral_volatile, True)
++        self.assertEqual(pool.config["revisions_to_keep"], 2)
++        self.assertIs(pool.config["ephemeral_volatile"], True)
++
++    def test_002_config_follows_pool_set(self):
++        pool = self._pool({})
++        pool.revisions_to_keep = 3
++        pool.ephemeral_volatile = True
++        self.assertEqual(pool.config["revisions_to_keep"], 3)
++        self.assertIs(pool.config["ephemeral_volatile"], True)
++
++    def test_003_settings_from_qubes_xml(self):
++        pool = self._pool(
++            {"revisions_to_keep": "2", "ephemeral_volatile": "False"},
++            revisions_to_keep="5",
++            ephemeral_volatile="True",
++        )
++        self.assertEqual(pool.revisions_to_keep, 5)
++        self.assertIs(pool.ephemeral_volatile, True)

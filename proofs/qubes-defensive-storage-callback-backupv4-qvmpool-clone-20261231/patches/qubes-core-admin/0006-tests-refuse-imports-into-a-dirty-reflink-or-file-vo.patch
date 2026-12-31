@@ -1,0 +1,114 @@
+From 6610a4bee10d5206d41ccfbd76b2eb627949b710 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 10:44:07 +0000
+Subject: [PATCH] tests: refuse imports into a dirty reflink or file volume
+
+Cover import_data() and import_volume() on a dirty volume.
+---
+ qubes/tests/storage_file.py    | 16 ++++++++++
+ qubes/tests/storage_reflink.py | 55 ++++++++++++++++++++++++++++++++++
+ 2 files changed, 71 insertions(+)
+
+diff --git a/qubes/tests/storage_file.py b/qubes/tests/storage_file.py
+index ae35bba7..0dd0dcb6 100644
+--- a/qubes/tests/storage_file.py
++++ b/qubes/tests/storage_file.py
+@@ -643,6 +643,22 @@ class TC_01_FileVolumes(qubes.tests.QubesTestCase):
+         self.loop.run_until_complete(volume.import_volume(volume))
+         self.assertVolumeData(volume, b"private")
+ 
++    def test_030_import_data_dirty(self):
++        volume, _ = self._import_volume_setup()
++        with open(volume.path_cow, "wb") as cow_file:
++            cow_file.write(b"dirty")
++        with self.assertRaises(qubes.exc.StoragePoolException):
++            volume.import_data(volume.size)
++        self.assertVolumeData(volume, b"private")
++
++    def test_031_import_volume_dirty(self):
++        src, dst = self._import_volume_setup()
++        with open(dst.path_cow, "wb") as cow_file:
++            cow_file.write(b"dirty")
++        with self.assertRaises(qubes.exc.StoragePoolException):
++            self.loop.run_until_complete(dst.import_volume(src))
++        self.assertVolumeData(dst, b"root")
++
+     def _get_loop_size(self, path):
+         try:
+             loop_name = (
+diff --git a/qubes/tests/storage_reflink.py b/qubes/tests/storage_reflink.py
+index 2b9049bf..87345571 100644
+--- a/qubes/tests/storage_reflink.py
++++ b/qubes/tests/storage_reflink.py
+@@ -26,9 +26,12 @@ import os
+ import shutil
+ import subprocess
+ import sys
++import tempfile
++import types
+ import unittest.mock
+ from contextlib import nullcontext
+ 
++import qubes.exc
+ import qubes.tests
+ import qubes.tests.storage
+ from qubes.storage import reflink
+@@ -381,6 +384,58 @@ class TC_10_ReflinkPool(qubes.tests.QubesTestCase):
+         volume._copy_file.assert_not_called()
+ 
+ 
++class TC_11_ReflinkVolumeDirty(qubes.tests.QubesTestCase):
++    """Imports into a dirty volume, on any file system"""
++
++    def setUp(self):
++        super().setUp()
++        self.test_dir = tempfile.mkdtemp(prefix="test-reflink-dirty-")
++        self.addCleanup(shutil.rmtree, self.test_dir)
++        self.pool = reflink.ReflinkPool(
++            name="test-dirty", dir_path=self.test_dir, setup_check=False
++        )
++        self.loop.run_until_complete(self.pool.setup())
++        self.vm = types.SimpleNamespace(
++            name="test-vm", dir_path_prefix="appvms"
++        )
++
++    def _volume(self, name):
++        config = {
++            "name": name,
++            "save_on_stop": True,
++            "rw": True,
++            "size": 65536,
++            "revisions_to_keep": 1,
++        }
++        volume = self.pool.init_volume(self.vm, config)
++        self.loop.run_until_complete(volume.create())
++        return volume
++
++    def _make_dirty(self, volume):
++        self.loop.run_until_complete(volume.start())
++        self.assertTrue(volume.is_dirty())
++
++    def test_000_import_data_dirty(self):
++        volume = self._volume("private")
++        self._make_dirty(volume)
++        with self.assertRaises(qubes.exc.StoragePoolException):
++            self.loop.run_until_complete(volume.import_data(volume.size))
++        self.assertFalse(os.path.exists(volume._path_import))
++
++    def test_001_import_volume_dirty(self):
++        src = self._volume("root")
++        dst = self._volume("private")
++        with open(src._path_clean, "r+b") as src_file:
++            src_file.write(b"source data")
++        self._make_dirty(dst)
++        with self.assertRaises(qubes.exc.StoragePoolException):
++            self.loop.run_until_complete(dst.import_volume(src))
++        self.assertFalse(os.path.exists(dst._path_import))
++        self.loop.run_until_complete(dst.stop())
++        with open(dst._path_clean, "rb") as dst_file:
++            self.assertNotIn(b"source data", dst_file.read())
++
++
+ def setup_loopdev(img, cleanup_via=None):
+     dev = str.strip(cmd("sudo", "losetup", "-f", "--show", img).decode())
+     if cleanup_via is not None:

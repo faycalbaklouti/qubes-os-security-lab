@@ -1,0 +1,47 @@
+From 60784486fc74cd7f385d3026e37a45ce81c5214b Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 10:44:44 +0000
+Subject: [PATCH] tests: cover importing an unsaved volume into a saved LVM one
+
+The import must raise for a saved destination and stay a no-op for an
+unsaved one.
+---
+ qubes/tests/storage_lvm.py | 28 ++++++++++++++++++++++++++++
+ 1 file changed, 28 insertions(+)
+
+diff --git a/qubes/tests/storage_lvm.py b/qubes/tests/storage_lvm.py
+index 2fa30f7e..2cdb559a 100644
+--- a/qubes/tests/storage_lvm.py
++++ b/qubes/tests/storage_lvm.py
+@@ -1876,3 +1876,31 @@ class TC_04_FakeLvm(qubes.tests.QubesTestCase):
+         self._import_volume(volume, source, "export failed")
+         self.assertImportGone(volume)
+         self.assertEqual(self.lvs, {"vg/pool", self.VID})
++
++    def test_023_import_volume_from_unsaved_volume(self):
++        """A source that saves nothing is an error for a saved volume."""
++        volume, source = self._failed_import_setup()
++        source.save_on_stop = False
++        self._import_volume(volume, source, "not saved on stop")
++        self.assertEqual(self.lvs, {"vg/pool", self.VID})
++        source.export.assert_not_called()
++
++    def test_024_import_volume_between_unsaved_volumes(self):
++        """Nothing is imported into a volume that is not saved either."""
++        pool = ThinPool(name="test", volume_group="vg", thin_pool="pool")
++        volume = pool.init_volume(
++            None,
++            {
++                "name": "volatile",
++                "vid": "vg/vm-test-volatile",
++                "save_on_stop": False,
++                "rw": True,
++                "size": 1024,
++            },
++        )
++        source = unittest.mock.Mock(save_on_stop=False)
++        self.assertIs(
++            self.loop.run_until_complete(volume.import_volume(source)), volume
++        )
++        self.assertEqual(self.lvs, {"vg/pool"})
++        source.export.assert_not_called()

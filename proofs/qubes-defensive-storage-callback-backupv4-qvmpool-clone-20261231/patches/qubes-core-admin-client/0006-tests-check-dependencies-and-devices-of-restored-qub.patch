@@ -1,0 +1,206 @@
+From ae4b6b361a34832b77742b242cbe5c778d392b49 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 10:53:39 +0000
+Subject: [PATCH] tests: check dependencies and devices of restored qubes
+
+Cover the boolean flags of qubes.xml, excluded qubes that come later
+in the backup, and a renamed or excluded device backend.
+---
+ qubesadmin/tests/backup/restore.py | 180 +++++++++++++++++++++++++++++
+ 1 file changed, 180 insertions(+)
+
+diff --git a/qubesadmin/tests/backup/restore.py b/qubesadmin/tests/backup/restore.py
+index 22f7072..52a76fb 100644
+--- a/qubesadmin/tests/backup/restore.py
++++ b/qubesadmin/tests/backup/restore.py
+@@ -28,6 +28,7 @@ from unittest import mock
+ import qubesadmin.exc
+ import qubesadmin.tests
+ from qubesadmin.backup import BackupVM
++from qubesadmin.backup.core3 import Core3Qubes
+ from qubesadmin.backup.restore import BackupRestore, BackupCanceledError, \
+     ExtractWorker3, QUEUE_FINISHED
+ 
+@@ -168,3 +169,182 @@ class TC_00_BackupRestore(qubesadmin.tests.QubesTestCase):
+             [('dom0-home/user.000', tar_archive('user/file', b'data'))],
+             {'dom0-home/user': import_and_fail})
+         self.assertEqual(exitcode, 1)
++
++
++def backup_domain(name, klass='AppVM', props='', devices='', backup=True):
++    features = ''
++    if backup:
++        features = (
++            '<feature name="backup-content">1</feature>'
++            '<feature name="backup-path">{0}/</feature>'
++            '<feature name="backup-size">1024</feature>'.format(name))
++    return (
++        '<domain class="{klass}"><properties>'
++        '<property name="name">{name}</property>'
++        '<property name="label">label-1</property>{props}</properties>'
++        '<features>{features}</features>{devices}</domain>'.format(
++            klass=klass, name=name, props=props, features=features,
++            devices=devices))
++
++
++class FakeDevices(dict):
++    def __init__(self):
++        super().__init__()
++        self.assigned = []
++
++    def assign(self, assignment):
++        self.assigned.append(assignment)
++
++
++class FakeVM:
++    def __init__(self, name, klass='AppVM', provides_network=False):
++        self.name = name
++        self.klass = klass
++        self.provides_network = provides_network
++        self.features = {}
++        self.tags = set()
++        self.devices = {'usb': FakeDevices()}
++
++    def __str__(self):
++        return self.name
++
++
++class TC_01_RestoreDependencies(qubesadmin.tests.QubesTestCase):
++    """Check the dependencies and the devices of qubes in a v4 backup"""
++
++    def setUp(self):
++        super().setUp()
++        tmpdir = tempfile.TemporaryDirectory()  # pylint: disable=R1732
++        self.addCleanup(tmpdir.cleanup)
++        self.tmpdir = tmpdir.name
++        self.host = {
++            'fedora': FakeVM('fedora', 'TemplateVM'),
++            'sys-net': FakeVM('sys-net', provides_network=True),
++        }
++        self.app = mock.Mock(
++            domains=self.host, default_template=None, default_dispvm=None,
++            log=self.app.log,
++            add_new_vm=lambda klass, name, **kwargs:
++                self.host.setdefault(name, FakeVM(name, klass)))
++        patches = [
++            mock.patch.object(BackupRestore, '_retrieve_backup_header'),
++            mock.patch.object(BackupRestore, '_process_qubes_xml'),
++        ]
++        for patch in patches:
++            patch.start()
++            self.addCleanup(patch.stop)
++        self.restore = BackupRestore(self.app, '/backup/location', None,
++            'qubes', tmpdir=self.tmpdir)
++        self.restore.header_data.version = 4
++        self.restore.options.dom0_home = False
++        self.restore.options.use_default_template = False
++        self.restore.options.use_default_netvm = False
++
++    def load(self, *domains):
++        path = os.path.join(self.tmpdir, 'qubes.xml')
++        with open(path, 'w', encoding='utf-8') as xml:
++            xml.write(
++                '<qubes version="3"><labels><label id="label-1">red</label>'
++                '</labels><properties/><domains>{}</domains></qubes>'.format(
++                    ''.join(domains)))
++        self.restore.backup_app = Core3Qubes(path)
++        return self.restore.get_restore_info()
++
++    def test_000_netvm_not_providing_network(self):
++        info = self.load(
++            backup_domain('client', props=(
++                '<property name="template">fedora</property>'
++                '<property name="netvm">plain</property>')),
++            backup_domain('plain', props=(
++                '<property name="template">fedora</property>'
++                '<property name="provides_network">False</property>')))
++        self.assertIn(BackupRestore.VMToRestore.MISSING_NETVM,
++            info['client'].problems)
++
++    def test_001_netvm_providing_network(self):
++        info = self.load(
++            backup_domain('client', props=(
++                '<property name="template">fedora</property>'
++                '<property name="netvm">net</property>')),
++            backup_domain('net', props=(
++                '<property name="template">fedora</property>'
++                '<property name="provides_network">True</property>')))
++        self.assertEqual(info['client'].problems, set())
++
++    def test_002_template_not_for_dispvms(self):
++        info = self.load(
++            backup_domain('disp', 'DispVM', props=(
++                '<property name="template">app</property>')),
++            backup_domain('app', props=(
++                '<property name="template">fedora</property>'
++                '<property name="template_for_dispvms">False</property>')))
++        self.assertIn(BackupRestore.VMToRestore.MISSING_TEMPLATE,
++            info['disp'].problems)
++
++    def test_003_templates_first_not_for_dispvms(self):
++        info = self.load(
++            backup_domain('app', props=(
++                '<property name="template">fedora</property>'
++                '<property name="template_for_dispvms">False</property>')),
++            backup_domain('plain', props=(
++                '<property name="template">fedora</property>')))
++        order = [vm.name for vm in self.restore._templates_first(
++            [info['plain'], info['app']])]
++        # neither is a template: the stable sort keeps the given order
++        self.assertEqual(order, ['plain', 'app'])
++
++    def test_004_excluded_netvm_later_in_backup(self):
++        self.restore.options.exclude = ['net']
++        info = self.load(
++            backup_domain('client', props=(
++                '<property name="template">fedora</property>'
++                '<property name="netvm">net</property>')),
++            backup_domain('net', props=(
++                '<property name="template">fedora</property>'
++                '<property name="provides_network">True</property>')))
++        self.assertIn(BackupRestore.VMToRestore.EXCLUDED,
++            info['net'].problems)
++        self.assertIn(BackupRestore.VMToRestore.MISSING_NETVM,
++            info['client'].problems)
++
++    def test_005_excluded_template_later_in_backup(self):
++        self.restore.options.exclude = ['tpl']
++        info = self.load(
++            backup_domain('client', props=(
++                '<property name="template">tpl</property>')),
++            backup_domain('tpl', 'TemplateVM'))
++        self.assertIn(BackupRestore.VMToRestore.MISSING_TEMPLATE,
++            info['client'].problems)
++
++    def usb_device(self, backend):
++        return '<devices class="usb"><device backend-domain="{}" id="2-1"/>' \
++            '</devices>'.format(backend)
++
++    def test_010_device_backend_renamed(self):
++        self.host['sys-usb'] = FakeVM('sys-usb')
++        self.restore.options.rename_conflicting = True
++        info = self.load(
++            backup_domain('client', props=(
++                '<property name="template">fedora</property>'),
++                devices=self.usb_device('sys-usb')),
++            backup_domain('sys-usb', props=(
++                '<property name="template">fedora</property>')))
++        self.assertEqual(info['sys-usb'].name, 'sys-usb-1')
++        self.restore._restore_vms_metadata(info)
++        assigned = self.host['client'].devices['usb'].assigned
++        self.assertEqual(len(assigned), 1)
++        self.assertIs(assigned[0].backend_domain, self.host['sys-usb-1'])
++
++    def test_011_device_backend_excluded(self):
++        self.restore.options.exclude = ['sys-usb']
++        info = self.load(
++            backup_domain('client', props=(
++                '<property name="template">fedora</property>'),
++                devices=self.usb_device('sys-usb')),
++            backup_domain('sys-usb', props=(
++                '<property name="template">fedora</property>')))
++        with self.assertLogs(self.restore.log, level='ERROR'):
++            self.restore._restore_vms_metadata(info)
++        self.assertIn('client', self.host)
++        self.assertEqual(self.host['client'].devices['usb'].assigned, [])
++        self.assertIs(info['client'].restored_vm, self.host['client'])

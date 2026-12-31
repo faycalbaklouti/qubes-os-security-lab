@@ -1,0 +1,32 @@
+From 4626193c74e8691728cdd1738723c7880560f0ab Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 10:40:36 +0000
+Subject: [PATCH] Refuse to import an unsaved LVM volume into a saved one
+
+ThinVolume.import_volume() returned without copying when the source
+had save_on_stop=False, even if the destination keeps its data.
+Cloning the root volume of an AppVM into a StandaloneVM then left an
+empty volume and reported success. The other drivers raise an error.
+
+Raise StoragePoolException when only the destination is saved on stop.
+Importing into a volume that is not saved stays a no-op.
+---
+ qubes/storage/lvm.py | 5 +++++
+ 1 file changed, 5 insertions(+)
+
+diff --git a/qubes/storage/lvm.py b/qubes/storage/lvm.py
+index 0418c616..ba7ab99b 100644
+--- a/qubes/storage/lvm.py
++++ b/qubes/storage/lvm.py
+@@ -577,6 +577,11 @@ class ThinVolume(qubes.storage.Volume):
+     @qubes.storage.Volume.locked
+     async def import_volume(self, src_volume):
+         if not src_volume.save_on_stop:
++            if self.save_on_stop:
++                raise qubes.exc.StoragePoolException(
++                    "Cannot import volume {} to {}, its data is not saved"
++                    " on stop".format(src_volume.vid, self.vid)
++                )
+             return self
+ 
+         if self.is_dirty():

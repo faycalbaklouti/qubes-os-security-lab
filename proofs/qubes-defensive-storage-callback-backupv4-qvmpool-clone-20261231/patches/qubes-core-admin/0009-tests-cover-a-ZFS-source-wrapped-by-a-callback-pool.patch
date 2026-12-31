@@ -1,0 +1,105 @@
+From 5f33bc96f796e889022cdf7913b2395537a63d9f Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 10:44:44 +0000
+Subject: [PATCH] tests: cover a ZFS source wrapped by a callback pool
+
+is_outdated() must accept a template root volume that the callback
+pool wraps.
+---
+ qubes/tests/storage_zfs.py | 63 +++++++++++++++++++++++++++++++++++++-
+ 1 file changed, 62 insertions(+), 1 deletion(-)
+
+diff --git a/qubes/tests/storage_zfs.py b/qubes/tests/storage_zfs.py
+index a9e9fb72..983d4531 100644
+--- a/qubes/tests/storage_zfs.py
++++ b/qubes/tests/storage_zfs.py
+@@ -6,6 +6,7 @@
+ 
+ import asyncio
+ import dataclasses
++import json
+ import logging
+ import os
+ import shlex
+@@ -17,13 +18,14 @@ import unittest
+ 
+ import qubes.exc
+ import qubes.storage as storage
++import qubes.storage.callback
+ import qubes.storage.zfs as zfs
+ import qubes.tests
+ import qubes.tests.storage as ts
+ import qubes.vm.appvm
+ 
+ from typing import Tuple, Dict, Any, List, Coroutine, Optional
+-from unittest.mock import patch
++from unittest.mock import Mock, mock_open, patch
+ 
+ DUMP_POOL_AFTER_EACH_TEST = os.getenv("ZFS_DUMP_POOL_AFTER_EACH_TEST", "")
+ # DUMP_POOL_AFTER_EACH_TEST = True
+@@ -355,6 +357,65 @@ class TC_01_ZFSPool_solidstate(AsyncLoopHolderMixin):
+                 self.rc(zfs.duplicate_disk(falsesrc, dst, log))
+ 
+ 
++class TC_02_ZFSCallbackSource(AsyncLoopHolderMixin):
++    """A source volume in a callback pool is still a ZFS volume"""
++
++    POOL_CONF = {
++        "utest-callback-zfs": {
++            "bdriver": "zfs",
++            "bdriver_args": {"container": "testpool/vms"},
++            "cmd": "-",
++        }
++    }
++
++    def setUp(self) -> None:
++        super().setUp()
++        patches = [
++            patch(
++                "qubes.storage.callback.open",
++                mock_open(read_data=json.dumps(self.POOL_CONF)),
++                create=True,
++            ),
++            patch("qubes.utils.get_entry_point_one", return_value=zfs.ZFSPool),
++        ]
++        for patcher in patches:
++            patcher.start()
++            self.addCleanup(patcher.stop)
++        self.pool = qubes.storage.callback.CallbackPool(
++            name="test-callback-zfs", conf_id="utest-callback-zfs"
++        )
++
++    def _volumes(self) -> Tuple[Any, Any]:
++        template = self.pool.init_volume(
++            Mock(),
++            ONEMEG_SAVE_ON_STOP(self.pool.name, vid="template-root"),
++        )
++        appvm = self.pool.init_volume(
++            Mock(),
++            ONEMEG_SNAP_ON_START(
++                self.pool.name, vid="appvm-root", source=template
++            ),
++        )
++        return template, appvm
++
++    def test_000_is_outdated(self) -> None:
++        template, appvm = self._volumes()
++        accessor = self.pool._cb_impl.accessor
++        clean = zfs.VolumeSnapshotInfo(
++            name=zfs.VolumeSnapshot.make(template.volume, zfs.CLEAN_SNAPSHOT),
++            creation=2000,
++            defer_destroy=False,
++        )
++        with patch.object(
++            accessor, "volume_exists", return_value=True
++        ), patch.object(
++            accessor, "get_volume_snapshots", return_value=[clean]
++        ), patch.object(
++            accessor, "get_volume_creation", return_value=1000
++        ):
++            self.assertTrue(appvm.is_outdated())
++
++
+ @skip_unless_zfs_available
+ class TC_10_ZFSPool(ZFSBase):
+ 

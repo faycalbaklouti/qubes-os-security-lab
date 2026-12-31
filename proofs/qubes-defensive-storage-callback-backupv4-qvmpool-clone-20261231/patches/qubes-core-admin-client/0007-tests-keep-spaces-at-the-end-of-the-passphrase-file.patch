@@ -1,0 +1,85 @@
+From 2db2cc2d78a014b89ebe9898be4eea5050efb1a8 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 10:53:39 +0000
+Subject: [PATCH] tests: keep spaces at the end of the passphrase file
+
+Read the passphrase from standard input in both tools.
+---
+ qubesadmin/tests/tools/qvm_backup.py         | 25 ++++++++++++++++++++
+ qubesadmin/tests/tools/qvm_backup_restore.py | 20 ++++++++++++++++
+ 2 files changed, 45 insertions(+)
+
+diff --git a/qubesadmin/tests/tools/qvm_backup.py b/qubesadmin/tests/tools/qvm_backup.py
+index 8d989ec..5564efb 100644
+--- a/qubesadmin/tests/tools/qvm_backup.py
++++ b/qubesadmin/tests/tools/qvm_backup.py
+@@ -257,6 +257,31 @@ class TC_00_qvm_backup(qubesadmin.tests.QubesTestCase):
+         finally:
+             os.unlink(profile_path)
+ 
++    @mock.patch('qubesadmin.tools.qvm_backup.backup_profile_dir', '/tmp')
++    @mock.patch('qubesadmin.tools.qvm_backup.input', create=True)
++    def test_016_passphrase_file_trailing_space(self, mock_input):
++        asyncio.set_event_loop(asyncio.new_event_loop())
++        mock_input.return_value = 'y'
++        self.app.qubesd_connection_type = 'socket'
++        self.app.expected_calls[('dom0', 'admin.backup.Info', 'test-profile',
++                None)] = \
++            b'0\0backup summary'
++        self.app.expected_calls[('dom0', 'admin.backup.Execute', 'test-profile',
++                None)] = \
++            b'0\0'
++        profile_path = '/tmp/test-profile.conf'
++        try:
++            stdin = io.StringIO('other passphrase \r\n')
++            with mock.patch('sys.stdin', stdin):
++                qvm_backup.main(['--passphrase-file', '-', '--save-profile',
++                    'test-profile', '/var/tmp'],
++                    app=self.app)
++            with open(profile_path, encoding="utf-8") as f_profile:
++                self.assertIn("passphrase_text: 'other passphrase '\n",
++                    f_profile.read())
++        finally:
++            os.unlink(profile_path)
++
+     def test_015_conflicting_args(self):
+         with self.assertRaises(SystemExit):
+             qvm_backup.main(['--profile', 'test-profile', '--compress'],
+diff --git a/qubesadmin/tests/tools/qvm_backup_restore.py b/qubesadmin/tests/tools/qvm_backup_restore.py
+index 587e898..e562694 100644
+--- a/qubesadmin/tests/tools/qvm_backup_restore.py
++++ b/qubesadmin/tests/tools/qvm_backup_restore.py
+@@ -20,6 +20,7 @@
+ 
+ # pylint: disable=missing-docstring,protected-access
+ 
++import io
+ import itertools
+ from unittest import mock
+ 
+@@ -156,6 +157,25 @@ class TC_00_qvm_backup_restore(qubesadmin.tests.QubesTestCase):
+             'pool2')
+         self.assertAllCalled()
+ 
++    @mock.patch('qubesadmin.tools.qvm_backup_restore.input', create=True)
++    @mock.patch('qubesadmin.tools.qvm_backup_restore.BackupRestore')
++    def test_005_passphrase_file_trailing_space(self, mock_backup,
++            mock_input):
++        mock_input.return_value = 'Y'
++        mock_backup.configure_mock(**{
++            'return_value.get_restore_summary.return_value': '',
++            'return_value.get_restore_info.return_value': {},
++        })
++        stdin = io.StringIO('testpass \r\n')
++        with mock.patch('sys.stdin', stdin), mock.patch(
++                'qubesadmin.tools.qvm_backup_restore.handle_broken'):
++            qubesadmin.tools.qvm_backup_restore.main(
++                ['--passphrase-file', '-', '/some/path'], app=self.app)
++        mock_backup.assert_called_once_with(
++            self.app, '/some/path', None, 'testpass ',
++            force_compression_filter=None, location_is_service=False)
++        self.assertAllCalled()
++
+     def test_010_handle_broken_no_problems(self):
+         vm1 = BackupVM()
+         vm1.name = 'test-vm'

@@ -1,0 +1,65 @@
+From 3f50f6582df643fdcecafac82958d5e833528bd3 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 10:40:31 +0000
+Subject: [PATCH] Keep the pool settings of a callback pool
+
+CallbackPool passed bool(bdriver_args["ephemeral_volatile"]) to the
+Pool constructor. The string "False" is true, and setting the
+attribute on the callback pool writes it to the backend pool. A
+backend configured with "False" got ephemeral volatile volumes.
+
+Take both settings from the backend pool instead. Also write
+revisions_to_keep and ephemeral_volatile to qubes.xml, and accept
+them back as optional arguments. Before, admin.pool.Set for them
+did not survive a restart, and admin.pool.Info lacked the keys that
+qvm-pool reads.
+---
+ qubes/storage/callback.py | 18 +++++++++++++-----
+ 1 file changed, 13 insertions(+), 5 deletions(-)
+
+diff --git a/qubes/storage/callback.py b/qubes/storage/callback.py
+index 04c545a0..86564869 100644
+--- a/qubes/storage/callback.py
++++ b/qubes/storage/callback.py
+@@ -182,8 +182,12 @@ class CallbackPool(qubes.storage.Pool):
+     ```
+     """
+ 
+-    def __init__(self, *, name, conf_id):
++    def __init__(
++        self, *, name, conf_id, revisions_to_keep=None, ephemeral_volatile=None
++    ):
+         """Constructor.
++        :param revisions_to_keep: Overrides the value of the backend pool.
++        :param ephemeral_volatile: Overrides the value of the backend pool.
+         :param conf_id: Identifier as found inside the user-controlled configuration at `/etc/qubes_callback.json`.
+                        Non-ASCII, non-alphanumeric characters may be disallowed.
+                        **Security Note**: Depending on your RPC policy (admin.pool.Add) this constructor and its parameters
+@@ -261,12 +265,14 @@ class CallbackPool(qubes.storage.Pool):
+             name=name, **bdriver_args
+         )  #: Instance of the backend pool driver.
+ 
++        if revisions_to_keep is None:
++            revisions_to_keep = self._cb_impl.revisions_to_keep
++        if ephemeral_volatile is None:
++            ephemeral_volatile = self._cb_impl.ephemeral_volatile
+         super().__init__(
+             name=name,
+-            revisions_to_keep=int(bdriver_args.get("revisions_to_keep", 1)),
+-            ephemeral_volatile=bool(
+-                bdriver_args.get("ephemeral_volatile", False)
+-            ),
++            revisions_to_keep=int(revisions_to_keep),
++            ephemeral_volatile=ephemeral_volatile,
+         )
+         self._cb_ctor_done = True
+ 
+@@ -382,6 +388,8 @@ class CallbackPool(qubes.storage.Pool):
+             "name": self.name,
+             "driver": "callback",
+             "conf_id": self._cb_conf_id,
++            "revisions_to_keep": self.revisions_to_keep,
++            "ephemeral_volatile": self.ephemeral_volatile,
+         }
+ 
+     async def destroy(self):

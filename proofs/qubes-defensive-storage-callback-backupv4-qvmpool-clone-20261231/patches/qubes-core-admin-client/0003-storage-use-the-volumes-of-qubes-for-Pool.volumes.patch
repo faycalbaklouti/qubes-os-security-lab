@@ -1,0 +1,59 @@
+From f280aba4e271a82e7558ac4399cdef784c685745 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 10:53:23 +0000
+Subject: [PATCH] storage: use the volumes of qubes for Pool.volumes
+
+qubesd answers only admin.pool.volume.List. Pool.volumes returned
+volumes without a qube, and their properties and actions call other
+admin.pool.volume methods. Resize() also raised TypeError while it
+built its error message.
+
+Return the volume of the qube that owns each volume. Name a volume
+without a qube by its pool and id.
+---
+ qubesadmin/storage.py       | 13 +++++++++++--
+ qubesadmin/tests/storage.py |  2 ++
+ 2 files changed, 13 insertions(+), 2 deletions(-)
+
+diff --git a/qubesadmin/storage.py b/qubesadmin/storage.py
+index 11f2d4f..6fe9d1c 100644
+--- a/qubesadmin/storage.py
++++ b/qubesadmin/storage.py
+@@ -273,7 +273,8 @@ class Volume:
+         if not allow_shrink:
+             current_size = self.size
+             if size < current_size:
+-                vol_str = self.vm + ":" + self.name
++                vol_str = f"{self.pool}:{self.vid}" if self.vm is None \
++                    else self.vm + ":" + self.name
+                 raise qubesadmin.exc.StoragePoolException(
+                     f"Refusing to shrink volume {vol_str}"
+                     f" from {current_size} to {size} bytes.\n"
+@@ -472,5 +473,13 @@ class Pool:
+             return
+         assert volumes_data.endswith(b'\n')
+         volumes_data = volumes_data[:-1].decode('ascii')
++        # qubesd answers only admin.pool.volume.List, so use the volumes of
++        # the qubes for everything else
++        vm_volumes = {
++            volume.vid: volume
++            for vm in self.app.domains
++            for volume in vm.volumes.values()
++            if volume.pool == self.name
++        }
+         for vid in volumes_data.splitlines():
+-            yield Volume(self.app, self.name, vid)
++            yield vm_volumes.get(vid, Volume(self.app, self.name, vid))
+diff --git a/qubesadmin/tests/storage.py b/qubesadmin/tests/storage.py
+index 96e73cd..a78f9f0 100644
+--- a/qubesadmin/tests/storage.py
++++ b/qubesadmin/tests/storage.py
+@@ -270,6 +270,8 @@ class TestPool(qubesadmin.tests.QubesTestCase):
+             ('dom0', 'admin.pool.volume.List', 'file', None)] = \
+             b'0\x00vol1\n' \
+             b'vol2\n'
++        self.app.expected_calls[('dom0', 'admin.vm.List', None, None)] = \
++            b'0\x00'
+         pool = self.app.pools['file']
+         seen = set()
+         for volume in pool.volumes:

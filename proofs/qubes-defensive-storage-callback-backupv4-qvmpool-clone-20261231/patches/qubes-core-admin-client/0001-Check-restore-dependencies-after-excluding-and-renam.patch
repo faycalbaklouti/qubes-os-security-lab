@@ -1,0 +1,111 @@
+From f916948acd3bbf3af61ccf9e080f879c02329321 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 10:53:23 +0000
+Subject: [PATCH] Check restore dependencies after excluding and renaming qubes
+
+The values of qubes.xml are strings, so "False" for provides_network
+and template_for_dispvms counted as true. A qube that provides no
+network was accepted as a netvm, and a qube that is no DispVM template
+as the template of a DispVM. Convert both with qbool().
+
+restore_info_verify() also checked the netvm and the template of a
+qube in the same pass that excluded qubes. An excluded netvm or
+template that comes later in qubes.xml was still accepted. Check them
+in a second pass.
+
+When the backup renamed a device backend, _restore_vms_metadata()
+still assigned the device to the host qube with the old name. When the
+backend was excluded, it raised KeyError and stopped before it
+extracted any data. Use the new name, and log a failed assignment like
+the other ones.
+---
+ qubesadmin/backup/restore.py | 40 ++++++++++++++++++++++++------------
+ 1 file changed, 27 insertions(+), 13 deletions(-)
+
+diff --git a/qubesadmin/backup/restore.py b/qubesadmin/backup/restore.py
+index 41c4c3d..7de1eab 100644
+--- a/qubesadmin/backup/restore.py
++++ b/qubesadmin/backup/restore.py
+@@ -61,7 +61,7 @@ from qubesadmin.backup.core3 import Core3Qubes
+ from qubesadmin.device_protocol import DeviceAssignment
+ from qubesadmin.exc import QubesException
+ from qubesadmin.storage import Volume
+-from qubesadmin.utils import size_to_human
++from qubesadmin.utils import qbool, size_to_human
+ from qubesadmin.vm import QubesVM
+ 
+ T = TypeVar('T')
+@@ -1671,6 +1671,14 @@ class BackupRestore:
+                 else:
+                     vm_info.problems.add(self.VMToRestore.ALREADY_EXISTS)
+ 
++        # check dependencies only now, so that every VM that is excluded or
++        # exists already is known, whatever the order in qubes.xml
++        for vm in restore_info.keys():
++            if vm in ['dom0']:
++                continue
++
++            vm_info = restore_info[vm]
++
+             # check template
+             if vm_info.template:
+                 present_on_host = False
+@@ -1687,7 +1695,7 @@ class BackupRestore:
+                     bak_tpl = restore_info[vm_info.template]
+                     if bak_tpl.good_to_go:
+                         if vm_info.vm.klass == 'DispVM':
+-                            present_in_backup = (
++                            present_in_backup = qbool(
+                                 bak_tpl.vm.properties.get(
+                                     'template_for_dispvms', False))
+                         else:
+@@ -1731,8 +1739,8 @@ class BackupRestore:
+                         and netvm_on_host.provides_network)
+                 present_in_backup = (netvm_name in restore_info.keys() and
+                     restore_info[netvm_name].good_to_go and
+-                    restore_info[netvm_name].vm.properties.get(
+-                        'provides_network', False))
++                    qbool(restore_info[netvm_name].vm.properties.get(
++                        'provides_network', False)))
+                 if not present_on_host and not present_in_backup:
+                     if self.options.use_default_netvm:
+                         del vm_info.vm.properties['netvm']
+@@ -1893,7 +1901,8 @@ class BackupRestore:
+             if isinstance(instance, BackupVM):
+                 if instance.klass == 'TemplateVM':
+                     return 0
+-                if instance.properties.get('template_for_dispvms', False):
++                if qbool(
++                        instance.properties.get('template_for_dispvms', False)):
+                     return 1
+                 return 2
+             if hasattr(instance, 'vm'):
+@@ -2185,15 +2194,20 @@ class BackupRestore:
+                         del options['required']
+                     else:
+                         required = False
+-                    assignment = DeviceAssignment.new(
+-                        backend_domain=self.app.domains[backend_domain],
+-                        port_id=port_id,
+-                        devclass=bus,
+-                        device_id=None,
+-                        options=options,
+-                        mode='required' if required else 'auto-attach',
+-                    )
++                    # handle potentially renamed backend
++                    backend_name = backend_domain
++                    if backend_domain in restore_info \
++                            and restore_info[backend_domain].good_to_go:
++                        backend_name = restore_info[backend_domain].name
+                     try:
++                        assignment = DeviceAssignment.new(
++                            backend_domain=self.app.domains[backend_name],
++                            port_id=port_id,
++                            devclass=bus,
++                            device_id=None,
++                            options=options,
++                            mode='required' if required else 'auto-attach',
++                        )
+                         if not self.options.verify_only:
+                             new_vm.devices[bus].assign(assignment)
+                     except Exception as err:  # pylint: disable=broad-except

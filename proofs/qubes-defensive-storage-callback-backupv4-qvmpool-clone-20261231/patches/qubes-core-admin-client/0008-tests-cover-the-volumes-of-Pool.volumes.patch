@@ -1,0 +1,43 @@
+From bf79c8f1a86ffef93115c97715772cfb379b70e5 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 10:53:39 +0000
+Subject: [PATCH] tests: cover the volumes of Pool.volumes
+
+A volume that belongs to a qube must come from that qube.
+---
+ qubesadmin/tests/storage.py | 22 ++++++++++++++++++++++
+ 1 file changed, 22 insertions(+)
+
+diff --git a/qubesadmin/tests/storage.py b/qubesadmin/tests/storage.py
+index a78f9f0..643aaf2 100644
+--- a/qubesadmin/tests/storage.py
++++ b/qubesadmin/tests/storage.py
+@@ -284,6 +284,28 @@ class TestPool(qubesadmin.tests.QubesTestCase):
+         self.assertEqual(seen, set(['vol1', 'vol2']))
+         self.assertAllCalled()
+ 
++    def test_021_volumes_of_qubes(self):
++        self.app.expected_calls[('dom0', 'admin.pool.List', None, None)] = \
++            b'0\x00file\nlvm\n'
++        self.app.expected_calls[
++            ('dom0', 'admin.pool.volume.List', 'file', None)] = \
++            b'0\x00vol1\nvol2\n'
++        self.app.expected_calls[('dom0', 'admin.vm.List', None, None)] = \
++            b'0\x00test-vm class=AppVM state=Halted\n'
++        self.app.expected_calls[
++            ('test-vm', 'admin.vm.volume.List', None, None)] = \
++            b'0\x00private\n'
++        self.app.expected_calls[
++            ('test-vm', 'admin.vm.volume.Info', 'private', None)] = \
++            b'0\x00pool=file\nvid=vol1\nsize=1024\n'
++        volumes = {v.vid: v for v in self.app.pools['file'].volumes}
++        # the volume of a qube is used, because qubesd has no
++        # admin.pool.volume.Info
++        self.assertEqual(volumes['vol1'].vm, 'test-vm')
++        self.assertEqual(volumes['vol1'].size, 1024)
++        self.assertIsNone(volumes['vol2'].vm)
++        self.assertAllCalled()
++
+     def test_030_pool_drivers(self):
+         self.app.expected_calls[
+             ('dom0', 'admin.pool.ListDrivers', None, None)] = \

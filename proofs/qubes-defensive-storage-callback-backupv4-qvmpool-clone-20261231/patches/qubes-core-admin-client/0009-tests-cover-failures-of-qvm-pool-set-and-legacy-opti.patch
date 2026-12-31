@@ -1,0 +1,64 @@
+From 0da6673fa483065245723dbb3bd8735d0a658274 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 10:53:39 +0000
+Subject: [PATCH] tests: cover failures of qvm-pool set and legacy options
+
+Set must fail for an unknown pool and for a read-only option, and
+the legacy tool must return its exit code.
+---
+ qubesadmin/tests/tools/qvm_pool.py        | 20 ++++++++++++++++++++
+ qubesadmin/tests/tools/qvm_pool_legacy.py |  9 +++++++++
+ 2 files changed, 29 insertions(+)
+
+diff --git a/qubesadmin/tests/tools/qvm_pool.py b/qubesadmin/tests/tools/qvm_pool.py
+index cb92d01..0cb5e1e 100644
+--- a/qubesadmin/tests/tools/qvm_pool.py
++++ b/qubesadmin/tests/tools/qvm_pool.py
+@@ -178,3 +178,23 @@ class TC_00_qvm_pool(qubesadmin.tests.QubesTestCase):
+                 app=self.app)
+         self.assertEqual(e.exception.code, 1)
+         self.assertAllCalled()
++
++    def test_052_set_unknown_pool(self):
++        self.app.expected_calls[('dom0', 'admin.pool.List', None, None)] = \
++            b'0\x00pool-file\npool-lvm\n'
++        with self.assertRaises(SystemExit) as e:
++            qubesadmin.tools.qvm_pool.main(
++                ['set', 'no-such-pool', '-o', 'revisions_to_keep=2'],
++                app=self.app)
++        self.assertEqual(e.exception.code, 1)
++        self.assertAllCalled()
++
++    def test_053_set_read_only_option(self):
++        self.app.expected_calls[('dom0', 'admin.pool.List', None, None)] = \
++            b'0\x00pool-file\npool-lvm\n'
++        with self.assertRaises(SystemExit) as e:
++            qubesadmin.tools.qvm_pool.main(
++                ['set', 'pool-lvm', '-o', 'driver=file'],
++                app=self.app)
++        self.assertEqual(e.exception.code, 1)
++        self.assertAllCalled()
+diff --git a/qubesadmin/tests/tools/qvm_pool_legacy.py b/qubesadmin/tests/tools/qvm_pool_legacy.py
+index ef6ed57..94701d8 100644
+--- a/qubesadmin/tests/tools/qvm_pool_legacy.py
++++ b/qubesadmin/tests/tools/qvm_pool_legacy.py
+@@ -20,6 +20,8 @@
+ 
+ # pylint: disable=missing-docstring
+ 
++from unittest import mock
++
+ import qubesadmin.tests
+ import qubesadmin.tests.tools
+ import qubesadmin.tools.qvm_pool
+@@ -117,3 +119,10 @@ class TC_00_qvm_pool_legacy(qubesadmin.tests.QubesTestCase):
+                 app=self.app)
+         self.assertEqual(e.exception.code, 2)
+         self.assertAllCalled()
++
++    def test_060_remove_unknown_pool(self):
++        with mock.patch.object(self.app, 'remove_pool',
++                side_effect=KeyError('no-such-pool')):
++            self.assertEqual(1,
++                qubesadmin.tools.qvm_pool.main(['-r', 'no-such-pool'],
++                    app=self.app))

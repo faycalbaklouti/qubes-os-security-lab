@@ -1,0 +1,99 @@
+From c72dde4532ad0658922690a18da749dc8e664cfd Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 10:53:23 +0000
+Subject: [PATCH] Report failures of qvm-pool set and of the legacy options
+
+qvm-pool returned 0 when the legacy tool failed. "qvm-pool set" raised
+KeyError for an unknown pool. After it rejected an option, it still
+tried to set it, and raised AttributeError for read-only ones like
+driver. The legacy "set" named the pool instead of the option in its
+error.
+
+Return the exit code of the legacy tool. Allow set only for options
+that can be written.
+---
+ qubesadmin/tools/qvm_pool.py        | 26 ++++++++++++++++++--------
+ qubesadmin/tools/qvm_pool_legacy.py |  3 ++-
+ 2 files changed, 20 insertions(+), 9 deletions(-)
+
+diff --git a/qubesadmin/tools/qvm_pool.py b/qubesadmin/tools/qvm_pool.py
+index f761516..5e4a339 100644
+--- a/qubesadmin/tools/qvm_pool.py
++++ b/qubesadmin/tools/qvm_pool.py
+@@ -92,13 +92,19 @@ def remove_pools(args):
+ def set_pool(args):
+     ''' Modifies driver options for a pool '''
+     options = (opt.split('=', 1) for opt in args.option or [])
+-    pool = args.app.pools[args.pool_name]
++    try:
++        pool = args.app.pools[args.pool_name]
++    except KeyError:
++        raise qubesadmin.exc.QubesException(
++            'No such pool %s' % args.pool_name) from None
+     errors = []
+     for opt, value in options:
+-        if not hasattr(type(pool), opt):
++        if not isinstance(getattr(type(pool), opt, None), property) or \
++                getattr(type(pool), opt).fset is None:
+             errors.append(
+                 'Setting option %s is not supported for pool %s\n' % (
+                     opt, pool.name))
++            continue
+         try:
+             setattr(pool, opt, value)
+         except qubesadmin.exc.QubesException as e:
+@@ -186,7 +192,11 @@ def get_parser():
+ 
+ 
+ def uses_legacy_options(args, app):
+-    ''' Checks if legacy options and used, and invokes the legacy tool '''
++    ''' Checks if legacy options and used, and invokes the legacy tool
++
++        Returns the exit code of the legacy tool, or :py:obj:`None` if no
++        legacy options are used.
++    '''
+     parser = argparse.ArgumentParser(description=__doc__,
+                                      usage=argparse.SUPPRESS,
+                                      add_help=False)
+@@ -212,15 +222,15 @@ def uses_legacy_options(args, app):
+ 
+     parsed_args, _ = parser.parse_known_args(args)
+     if parsed_args.has_legacy_options:
+-        qubesadmin.tools.qvm_pool_legacy.main(args, app)
+-        return True
+-    return False
++        return qubesadmin.tools.qvm_pool_legacy.main(args, app)
++    return None
+ 
+ 
+ def main(args=None, app=None):
+     '''Main routine of :program:`qvm-pool`.'''
+-    if uses_legacy_options(args, app):
+-        return 0
++    legacy_result = uses_legacy_options(args, app)
++    if legacy_result is not None:
++        return legacy_result
+ 
+     parser = get_parser()
+     args = parser.parse_args(args, app=app)
+diff --git a/qubesadmin/tools/qvm_pool_legacy.py b/qubesadmin/tools/qvm_pool_legacy.py
+index 26950c2..1022c82 100644
+--- a/qubesadmin/tools/qvm_pool_legacy.py
++++ b/qubesadmin/tools/qvm_pool_legacy.py
+@@ -183,6 +183,7 @@ def main(args=None, app=None):
+             args.app.remove_pool(args.name)
+         except KeyError:
+             parser.print_error('no such pool %s\n' % args.name)
++            return 1
+         except qubesadmin.exc.QubesException as e:
+             parser.error('failed to remove pool %s: %s\n' % (args.name, str(e)))
+     elif args.command == 'info':
+@@ -193,7 +194,7 @@ def main(args=None, app=None):
+         for opt, value in args.options.items():
+             if not hasattr(type(pool), opt):
+                 parser.error('setting pool option %s is not supported' % (
+-                    pool.name))
++                    opt))
+             try:
+                 setattr(pool, opt, value)
+             except qubesadmin.exc.QubesException as e:

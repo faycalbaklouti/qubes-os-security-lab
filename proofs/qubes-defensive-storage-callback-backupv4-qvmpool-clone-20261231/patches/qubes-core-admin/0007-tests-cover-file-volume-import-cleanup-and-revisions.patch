@@ -1,0 +1,36 @@
+From 2036f13031561ccf28eb414e6ed6586381fe6133 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 10:44:07 +0000
+Subject: [PATCH] tests: cover file volume import cleanup and revisions
+
+An import cut short before it starts must not fail on cleanup, and
+the old copy-on-write file must not be listed as a revision.
+---
+ qubes/tests/storage_file.py | 14 ++++++++++++++
+ 1 file changed, 14 insertions(+)
+
+diff --git a/qubes/tests/storage_file.py b/qubes/tests/storage_file.py
+index 0dd0dcb6..c1b5525a 100644
+--- a/qubes/tests/storage_file.py
++++ b/qubes/tests/storage_file.py
+@@ -659,6 +659,20 @@ class TC_01_FileVolumes(qubes.tests.QubesTestCase):
+             self.loop.run_until_complete(dst.import_volume(src))
+         self.assertVolumeData(dst, b"root")
+ 
++    def test_032_import_data_end_fail_without_file(self):
++        volume, _ = self._import_volume_setup()
++        volume.import_data_end(False)
++        self.assertFalse(os.path.exists(volume.path_import))
++
++    def test_033_old_cow_file_is_not_a_revision(self):
++        volume, _ = self._import_volume_setup()
++        volume.revisions_to_keep = 1
++        with open(volume.path_cow, "wb") as cow_file:
++            cow_file.write(b"data")
++        volume.commit()
++        self.assertTrue(os.path.exists(volume.path_cow + ".old"))
++        self.assertEqual(volume.revisions, {})
++
+     def _get_loop_size(self, path):
+         try:
+             loop_name = (

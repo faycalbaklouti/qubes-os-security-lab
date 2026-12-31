@@ -1,0 +1,80 @@
+From f9b5ba1bbcf52419e363afc616806b12a1ca5024 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 10:53:23 +0000
+Subject: [PATCH] Choose the template of a clone by the class of the new qube
+
+clone_vm() always passed the template of the source to
+admin.vm.Create. qubesd refuses a template for StandaloneVM and
+TemplateVM, so qvm-clone with the class option failed for every
+AppVM. A TemplateVM cloned into an AppVM has no template, so the
+new AppVM got the default one instead of the clone source.
+
+Pass no template for StandaloneVM and TemplateVM, and the cloned
+template for an AppVM. The root volume of an AppVM has no data of its
+own, so copy it from the template of the source.
+---
+ qubesadmin/app.py       | 16 +++++++++++++---
+ qubesadmin/tests/app.py |  8 ++++++--
+ 2 files changed, 19 insertions(+), 5 deletions(-)
+
+diff --git a/qubesadmin/app.py b/qubesadmin/app.py
+index b26d1fd..2b1430d 100644
+--- a/qubesadmin/app.py
++++ b/qubesadmin/app.py
+@@ -506,9 +506,15 @@ class QubesBase(qubesadmin.base.PropertyHolder):
+         if new_cls is None:
+             new_cls = src_vm.klass
+ 
+-        template = getattr(src_vm, "template", None)
+-        if template is not None:
+-            template = str(template)
++        if new_cls in ("StandaloneVM", "TemplateVM"):
++            # these classes cannot be based on a template
++            template = None
++        elif src_vm.klass == "TemplateVM":
++            template = src_vm.name
++        else:
++            template = getattr(src_vm, "template", None)
++            if template is not None:
++                template = str(template)
+ 
+         label = src_vm.label
+ 
+@@ -680,6 +686,10 @@ class QubesBase(qubesadmin.base.PropertyHolder):
+                 if ignore_volumes and dst_volume.name in ignore_volumes:
+                     continue
+                 src_volume = src_vm.volumes[dst_volume.name]
++                if new_cls != src_vm.klass and not src_volume.save_on_stop:
++                    # the data of the snapshot volume of an AppVM are in its
++                    # template
++                    src_volume = src_vm.template.volumes[dst_volume.name]
+                 dst_vm.log.info("Cloning {} volume".format(dst_volume.name))
+                 dst_volume.clone(src_volume)
+ 
+diff --git a/qubesadmin/tests/app.py b/qubesadmin/tests/app.py
+index 5a777bc..ba1c917 100644
+--- a/qubesadmin/tests/app.py
++++ b/qubesadmin/tests/app.py
+@@ -593,7 +593,7 @@ class TC_10_QubesBase(qubesadmin.tests.QubesTestCase):
+             b'test-template class=TemplateVM state=Halted\n' \
+             b'test-net class=AppVM state=Halted\n'
+         self.app.expected_calls[('dom0', 'admin.vm.Create.StandaloneVM',
+-            'test-template', b'name=new-name label=red')] = b'0\x00'
++            None, b'name=new-name label=red')] = b'0\x00'
+         self.app.expected_calls[
+             ('new-name', 'admin.vm.volume.Info', 'root', None)] = \
+             b'0\x00pool=lvm\n' \
+@@ -605,8 +605,12 @@ class TC_10_QubesBase(qubesadmin.tests.QubesTestCase):
+             b'source=None\n' \
+             b'save_on_stop=True\n' \
+             b'snap_on_start=False\n'
++        # the root volume of an AppVM keeps no data, they are in the template
++        self.app.expected_calls[
++            ('test-template', 'admin.vm.volume.List', None, None)] = \
++            b'0\x00root\nprivate\n'
+         self.app.expected_calls[
+-            ('test-vm', 'admin.vm.volume.CloneFrom', 'root', None)] = \
++            ('test-template', 'admin.vm.volume.CloneFrom', 'root', None)] = \
+             b'0\x00token-root'
+         self.app.expected_calls[
+             ('new-name', 'admin.vm.volume.CloneTo', 'root', b'token-root')] = \

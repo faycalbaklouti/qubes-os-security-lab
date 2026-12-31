@@ -1,0 +1,79 @@
+From 43c9a84dc650b15d73267c0b15d295a2447370bd Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 10:40:31 +0000
+Subject: [PATCH] Accept a callback pool wrapper around a ZFS source volume
+
+Volumes of a callback pool are CallbackVolume proxies, so the
+isinstance(source, ZFSVolume) checks failed for every qube based on a
+template in such a pool. is_outdated() raised StoragePoolException,
+and a clone copied the data instead of cloning the ZFS snapshot.
+
+Look through the proxy before the check.
+---
+ qubes/storage/zfs.py | 23 ++++++++++++++++++-----
+ 1 file changed, 18 insertions(+), 5 deletions(-)
+
+diff --git a/qubes/storage/zfs.py b/qubes/storage/zfs.py
+index d1786f2b..36fff72c 100644
+--- a/qubes/storage/zfs.py
++++ b/qubes/storage/zfs.py
+@@ -17,6 +17,7 @@ import time
+ import qubes
+ import qubes.exc
+ import qubes.storage
++import qubes.storage.callback
+ import qubes.storage.file
+ import qubes.utils
+ 
+@@ -218,6 +219,14 @@ def check_zfs_available() -> None:
+         )
+ 
+ 
++def _unwrap_callback_volume(volume: qubes.storage.Volume) -> Any:
++    """Return the volume that a CallbackPool wraps, or the volume itself."""
++    while isinstance(volume, qubes.storage.callback.CallbackVolume):
++        # pylint: disable=protected-access
++        volume = volume._cb_impl
++    return volume
++
++
+ class DatasetBusy(qubes.exc.StoragePoolException):
+     """
+     Dataset is busy.  Causes:
+@@ -2015,11 +2024,14 @@ class ZFSVolume(qubes.storage.Volume):
+         the clone) will be erased too.  If the source volume is a `ZFSVolume`,
+         then the copy was performed efficiently using copy-on-write.
+         """
+-        if isinstance(source, ZFSVolume) and source.pool == self.pool:
++        samepoolsource = _unwrap_callback_volume(source)
++        if (
++            isinstance(samepoolsource, ZFSVolume)
++            and samepoolsource.pool == self.pool
++        ):
+             # The source device can be efficiently cloned;
+             # simply find out what its latest qubes snapshot is,
+             # then clone it from there.
+-            samepoolsource = cast(ZFSVolume, source)
+             self.log.debug("Source shares pool with me")
+             if samepoolsource.snapshots_disabled:
+                 if samepoolsource.is_running():
+@@ -2741,15 +2753,16 @@ class ZFSVolume(qubes.storage.Volume):
+             # Volumes that don't exist can't be outdated,
+             # since they will be created on demand.
+             return False
+-        if not isinstance(self.source, ZFSVolume):
++        source = _unwrap_callback_volume(self.source)
++        if not isinstance(source, ZFSVolume):
+             raise qubes.exc.StoragePoolException(
+                 "%s cannot be cloned by ZFSVolume" % self.source
+             )
+ 
+         try:
+-            _, last_source_rev_isodate = self.source.latest_clean_snapshot
++            _, last_source_rev_isodate = source.latest_clean_snapshot
+         except DatasetDoesNotExist:
+-            _, last_source_rev_isodate = self.source.latest_revision
++            _, last_source_rev_isodate = source.latest_revision
+ 
+         this_volume_timestamp = self.pool.accessor.get_volume_creation(
+             self.volume,
