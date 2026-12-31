@@ -1,0 +1,122 @@
+From cc28008f0db6454075d5fd519e2840f0c8cd4dd2 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 08:03:14 +0000
+Subject: [PATCH 1/3] timesync-fail-closed: allow sdwdate before port rejects
+
+In timesync-fail-closed mode the firewall first rejected the Tor
+internal ports on loopback and only then accepted sdwdate,
+systemcheck and the control port filter proxy. The rejects came first,
+so systemcheck could not reach its own SocksPort, and the later accept
+rules for loopback were never reached because of the earlier
+accept of oifname lo.
+
+Add the loopback accept rules before the port rejects.
+---
+ usr/bin/whonix-gateway-firewall     | 39 ++++++++++++++---------------
+ usr/bin/whonix-workstation-firewall | 20 ++++++++++-----
+ 2 files changed, 33 insertions(+), 26 deletions(-)
+
+diff --git a/usr/bin/whonix-gateway-firewall b/usr/bin/whonix-gateway-firewall
+index c316f18..c6bcba4 100755
+--- a/usr/bin/whonix-gateway-firewall
++++ b/usr/bin/whonix-gateway-firewall
+@@ -374,6 +374,25 @@ nft_output() {
+   ## Prevent connections to Tor SocksPorts.
+   ## https://forums.whonix.org/t/iptables-block-network-access-until-sdwdate-succeeded/18872
+   if [ "${firewall_mode_detected}" = "timesync-fail-closed" ]; then
++    ## Allow sdwdate talking to localhost and Tor in Whonix firewall timesync-fail-closed mode.
++    ## Otherwise in Whonix firewall full mode this rule is redundant.
++    ## These rules must come before the port rejects below.
++    if [ -n "${SDWDATE_USER}" ]; then
++      ${nftables_cmd} add rule inet filter output skuid "${SDWDATE_USER}" ip daddr 127.0.0.1 counter accept
++      ## TODO: IPV6 test
++      ${nftables_cmd} add rule inet filter output skuid "${SDWDATE_USER}" ip6 daddr ::1 counter accept
++    fi
++
++    if [ -n "${SYSTEMCHECK_USER}" ]; then
++      ${nftables_cmd} add rule inet filter output skuid "${SYSTEMCHECK_USER}" ip daddr 127.0.0.1 counter accept
++      ## TODO: IPV6 test
++      ${nftables_cmd} add rule inet filter output skuid "${SYSTEMCHECK_USER}" ip6 daddr ::1 counter accept
++    fi
++
++    ${nftables_cmd} add rule inet filter output ip daddr 127.0.0.1 tcp dport "${CONTROL_PORT_FILTER_PROXY_PORT}" counter accept
++    ## TODO: IPV6 test
++    ${nftables_cmd} add rule inet filter output ip6 daddr ::1 tcp dport "${CONTROL_PORT_FILTER_PROXY_PORT}" counter accept
++
+     output_cmd "INFO: not opening Internal TCP port(s): $(output_trim "${INTERNAL_OPEN_PORTS}"), except 9108 for sdwdate, because firewall_mode_detected=${firewall_mode_detected}"
+     local socks_port_item
+     for socks_port_item in ${INTERNAL_OPEN_PORTS}; do
+@@ -400,26 +419,6 @@ nft_output() {
+     ${nftables_cmd} add rule inet filter output skuid "${no_nat_user_item}" counter accept
+   done
+ 
+-  if [ "${firewall_mode_detected}" = "timesync-fail-closed" ]; then
+-    ## Allow sdwdate talking to localhost and Tor in Whonix firewall timesync-fail-closed mode.
+-    ## Otherwise in Whonix firewall full mode this rule is redundant.
+-    if [ -n "${SDWDATE_USER}" ]; then
+-      ${nftables_cmd} add rule inet filter output skuid "${SDWDATE_USER}" ip daddr 127.0.0.1 counter accept
+-      ## TODO: IPV6 test
+-      ${nftables_cmd} add rule inet filter output skuid "${SDWDATE_USER}" ip6 daddr ::1 counter accept
+-    fi
+-
+-    if [ -n "${SYSTEMCHECK_USER}" ]; then
+-      ${nftables_cmd} add rule inet filter output skuid "${SYSTEMCHECK_USER}" ip daddr 127.0.0.1 counter accept
+-      ## TODO: IPV6 test
+-      ${nftables_cmd} add rule inet filter output skuid "${SYSTEMCHECK_USER}" ip6 daddr ::1 counter accept
+-    fi
+-
+-    ${nftables_cmd} add rule inet filter output ip daddr 127.0.0.1 tcp dport "${CONTROL_PORT_FILTER_PROXY_PORT}" counter accept
+-    ## TODO: IPV6 test
+-    ${nftables_cmd} add rule inet filter output ip6 daddr ::1 tcp dport "${CONTROL_PORT_FILTER_PROXY_PORT}" counter accept
+-  fi
+-
+   ## Log.
+   #$nftables_cmd add rule inet filter output counter log prefix \"Whonix_blocked_output4:\"
+ 
+diff --git a/usr/bin/whonix-workstation-firewall b/usr/bin/whonix-workstation-firewall
+index f140ac3..52e78f3 100755
+--- a/usr/bin/whonix-workstation-firewall
++++ b/usr/bin/whonix-workstation-firewall
+@@ -247,6 +247,19 @@ nft_output() {
+   ## https://forums.whonix.org/t/iptables-block-network-access-until-sdwdate-succeeded/18872
+   if [ "${firewall_mode_detected}" = "timesync-fail-closed" ]; then
+     local socks_port_item
++    local allowed_user_list_item
++
++    ## Allow sdwdate talking to localhost and Tor in Whonix firewall timesync-fail-closed mode.
++    ## Otherwise in Whonix firewall full mode this rule is redundant.
++    ## These rules must come before the port rejects below.
++    for allowed_user_list_item in ${SDWDATE_USER} ${SYSTEMCHECK_USER}; do
++      ${nftables_cmd} add rule inet filter output skuid "${allowed_user_list_item}" ip daddr 127.0.0.1 counter accept
++      ${nftables_cmd} add rule inet filter output skuid "${allowed_user_list_item}" ip6 daddr ::1 counter accept
++    done
++
++    ${nftables_cmd} add rule inet filter output ip daddr 127.0.0.1 tcp dport "${CONTROL_PORT_FILTER_PROXY_PORT}" counter accept
++    ${nftables_cmd} add rule inet filter output ip6 daddr ::1 tcp dport "${CONTROL_PORT_FILTER_PROXY_PORT}" counter accept
++
+     output_cmd "INFO: not opening Internal TCP ports $(output_trim "${INTERNAL_OPEN_PORTS}"), except 9108 for sdwdate, because firewall_mode_detected=${firewall_mode_detected}"
+     for socks_port_item in ${INTERNAL_OPEN_PORTS}; do
+       true "socks_port_item: ${socks_port_item}"
+@@ -399,21 +412,16 @@ nft_output() {
+     if [ "${firewall_mode_detected}" = "timesync-fail-closed" ]; then
+       true "firewall_mode_detected is ${firewall_mode_detected}, therefore prohibiting all outgoing traffic."
+ 
+-      ## Allow sdwdate talking to localhost and Tor in Whonix firewall timesync-fail-closed mode.
++      ## Allow sdwdate talking to Tor on Whonix-Gateway in Whonix firewall timesync-fail-closed mode.
+       ## Otherwise in Whonix firewall full mode this rule is redundant.
+ 
+-      local allowed_user_list_item
+       for allowed_user_list_item in ${SDWDATE_USER} ${SYSTEMCHECK_USER}; do
+-        ${nftables_cmd} add rule inet filter output skuid "${allowed_user_list_item}" ip daddr 127.0.0.1 counter accept
+-        ${nftables_cmd} add rule inet filter output skuid "${allowed_user_list_item}" ip6 daddr ::1 counter accept
+         ${nftables_cmd} add rule inet filter output skuid "${allowed_user_list_item}" ip daddr "${GATEWAY_IP}" counter accept
+         ${nftables_cmd} add rule inet filter output skuid "${allowed_user_list_item}" ip6 daddr "${GATEWAY_IP6}" counter accept
+         ${nftables_cmd} add rule inet filter output skuid "${allowed_user_list_item}" ip daddr "${GATEWAY_IP_HARDCODED}" counter accept
+         ${nftables_cmd} add rule inet filter output skuid "${allowed_user_list_item}" ip6 daddr "${GATEWAY_IP6_HARDCODED}" counter accept
+       done
+ 
+-      ${nftables_cmd} add rule inet filter output ip daddr 127.0.0.1 tcp dport "${CONTROL_PORT_FILTER_PROXY_PORT}" counter accept
+-      ${nftables_cmd} add rule inet filter output ip6 daddr ::1 tcp dport "${CONTROL_PORT_FILTER_PROXY_PORT}" counter accept
+       ${nftables_cmd} add rule inet filter output ip daddr "${GATEWAY_IP}" tcp dport "${CONTROL_PORT_FILTER_PROXY_PORT}" counter accept
+       ${nftables_cmd} add rule inet filter output ip6 daddr "${GATEWAY_IP6}" tcp dport "${CONTROL_PORT_FILTER_PROXY_PORT}" counter accept
+       ${nftables_cmd} add rule inet filter output ip daddr "${GATEWAY_IP_HARDCODED}" tcp dport "${CONTROL_PORT_FILTER_PROXY_PORT}" counter accept

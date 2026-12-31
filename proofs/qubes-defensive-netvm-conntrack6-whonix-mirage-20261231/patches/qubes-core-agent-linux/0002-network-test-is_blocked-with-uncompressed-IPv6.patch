@@ -1,0 +1,38 @@
+From 8f6d60e2974bfb1d8bac85765a1d711f036bdf0b Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 07:54:31 +0000
+Subject: [PATCH 2/2] network: test is_blocked with uncompressed IPv6
+
+Cover dsthost and specialtarget=dns rules against IPv6 addresses in
+the form conntrack prints them.
+---
+ qubesagent/test_firewall.py | 16 ++++++++++++++++
+ 1 file changed, 16 insertions(+)
+
+diff --git a/qubesagent/test_firewall.py b/qubesagent/test_firewall.py
+index a1a8dfe..1a640ca 100644
+--- a/qubesagent/test_firewall.py
++++ b/qubesagent/test_firewall.py
+@@ -725,6 +725,22 @@ class TestFirewallWorker(TestCase):
+         for server in dns_servers_ipv6:
+             self.assertTrue(self.obj.is_blocked(rules, ("udp", server, "53", None), dns))
+ 
++    def test_is_blocked_conntrack_ipv6(self):
++        """conntrack prints IPv6 addresses uncompressed."""
++        dns = {"example.com": set(["2001:db8::1/128"])}
++        host = ("tcp", "2001:0db8:0000:0000:0000:0000:0000:0001", "443", None)
++        server = ("udp", "2001:0000:0000:0000:0000:0000:0000:0002", "53", None)
++
++        rules = [{'dsthost': 'example.com', 'action': 'drop'},
++                 {'action': 'accept'}]
++        self.assertTrue(self.obj.is_blocked(rules, host, dns))
++        rules = [{'dsthost': 'example.com', 'action': 'accept'},
++                 {'action': 'drop'}]
++        self.assertFalse(self.obj.is_blocked(rules, host, dns))
++        rules = [{'proto': 'udp', 'specialtarget': 'dns', 'action': 'drop'},
++                 {'action': 'accept'}]
++        self.assertTrue(self.obj.is_blocked(rules, server, dns))
++
+     def test_main_blocks_signals_during_qdb_operations(self):
+         #Test that signals are blocked during qdb operations and only unblocked during read_watch().
+ 

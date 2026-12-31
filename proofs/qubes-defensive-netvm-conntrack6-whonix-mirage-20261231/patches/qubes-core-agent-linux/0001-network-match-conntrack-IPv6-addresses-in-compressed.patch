@@ -1,0 +1,31 @@
+From e4947e201c02a2c286cd4ad1ed4cebf0363f9607 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 07:54:03 +0000
+Subject: [PATCH 1/2] network: match conntrack IPv6 addresses in compressed
+ form
+
+conntrack prints IPv6 addresses with all eight groups, but the
+addresses of a dsthost rule and of the DNS servers are stored in
+compressed form. is_blocked() compared them as plain strings, so a
+new drop rule never matched an established IPv6 connection to such a
+destination, and an accept rule for it dropped the connection.
+
+Compress the connection address before comparing.
+---
+ qubesagent/firewall.py | 3 +++
+ 1 file changed, 3 insertions(+)
+
+diff --git a/qubesagent/firewall.py b/qubesagent/firewall.py
+index aaf26ca..b388dd0 100755
+--- a/qubesagent/firewall.py
++++ b/qubesagent/firewall.py
+@@ -246,6 +246,9 @@ class FirewallWorker(object):
+ 
+     def is_blocked(self, rules, con, dns):
+         con_proto, con_dst, con_dport, con_icmptype = con
++        # conntrack prints IPv6 addresses uncompressed, rules hold them
++        # compressed
++        con_dst = str(ipaddress.ip_address(con_dst))
+         # rules call ICMPv6 'icmp' too, see prepare_rules()
+         if con_proto == 'icmpv6':
+             con_proto = 'icmp'

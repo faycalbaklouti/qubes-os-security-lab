@@ -1,0 +1,50 @@
+From 5f7e822308a2869e5bc7cf1c60d7d875873741cf Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 08:03:22 +0000
+Subject: [PATCH 2/3] timesync-fail-closed: reject Tor ports on all of lo
+
+The rules that block the Tor internal ports in timesync-fail-closed
+mode matched only 127.0.0.1 and ::1. Connections to 127.0.0.2 or to the
+local IP address of the machine also leave through the lo interface,
+so they matched the later oifname lo accept and reached the ports.
+
+Match oifname lo instead. One rule now covers IPv4 and IPv6.
+---
+ usr/bin/whonix-gateway-firewall     | 6 +++---
+ usr/bin/whonix-workstation-firewall | 6 +++---
+ 2 files changed, 6 insertions(+), 6 deletions(-)
+
+diff --git a/usr/bin/whonix-gateway-firewall b/usr/bin/whonix-gateway-firewall
+index c6bcba4..e5fc7dc 100755
+--- a/usr/bin/whonix-gateway-firewall
++++ b/usr/bin/whonix-gateway-firewall
+@@ -404,9 +404,9 @@ nft_output() {
+         ## succeed and firewall_mode_detected could never change to 'full'.
+         continue
+       fi
+-      ${nftables_cmd} add rule inet filter output ip daddr 127.0.0.1 tcp dport "${socks_port_item}" counter reject
+-      ## TODO: IPv6 test
+-      ${nftables_cmd} add rule inet filter output ip6 daddr ::1 tcp dport "${socks_port_item}" counter reject
++      ## Match the loopback interface instead of 127.0.0.1 and ::1, which
++      ## would not cover 127.0.0.2 or the local IP address of this machine.
++      ${nftables_cmd} add rule inet filter output oifname "lo" tcp dport "${socks_port_item}" counter reject
+     done
+   fi
+ 
+diff --git a/usr/bin/whonix-workstation-firewall b/usr/bin/whonix-workstation-firewall
+index 52e78f3..1a9ef1c 100755
+--- a/usr/bin/whonix-workstation-firewall
++++ b/usr/bin/whonix-workstation-firewall
+@@ -270,9 +270,9 @@ nft_output() {
+         ## succeed and firewall_mode_detected could never change to 'full'.
+         continue
+       fi
+-      ${nftables_cmd} add rule inet filter output ip daddr 127.0.0.1 tcp dport "${socks_port_item}" counter reject
+-      ## TODO: IPv6 test
+-      ${nftables_cmd} add rule inet filter output ip6 daddr ::1 tcp dport "${socks_port_item}" counter reject
++      ## Match the loopback interface instead of 127.0.0.1 and ::1, which
++      ## would not cover 127.0.0.2 or the local IP address of this machine.
++      ${nftables_cmd} add rule inet filter output oifname "lo" tcp dport "${socks_port_item}" counter reject
+     done
+   fi
+ 

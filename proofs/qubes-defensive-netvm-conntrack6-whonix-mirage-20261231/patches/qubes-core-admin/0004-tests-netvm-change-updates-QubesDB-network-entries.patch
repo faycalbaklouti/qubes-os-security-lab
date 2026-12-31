@@ -1,0 +1,55 @@
+From 14aa1170262b26b6c1f9e4bba809cd356589301a Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 07:59:12 +0000
+Subject: [PATCH 4/4] tests: netvm change updates QubesDB network entries
+
+Check that a running qube loses the IPv6 entries when it moves to a
+netvm without IPv6 and all network entries when netvm becomes None,
+and that resetting ip6 resets visible_ip6.
+---
+ qubes/tests/vm/mix/net.py | 36 ++++++++++++++++++++++++++++++++++++
+ 1 file changed, 36 insertions(+)
+
+diff --git a/qubes/tests/vm/mix/net.py b/qubes/tests/vm/mix/net.py
+index 9b1f8916..a049ce3c 100644
+--- a/qubes/tests/vm/mix/net.py
++++ b/qubes/tests/vm/mix/net.py
+@@ -331,2 +331,38 @@ class TC_00_NetVMMixin(
+ 
++    def test_147_netvm_qdb_entries(self):
++        vm = self.get_vm()
++        self.setup_netvms(vm)
++        self.netvm1.features["ipv6"] = True
++        qdb = qubes.tests.vm.qubesvm.TestQubesDB()
++        with (
++            patch("qubes.vm.qubesvm.QubesVM.is_running", lambda x: True),
++            patch("qubes.vm.mix.net.NetVMMixin.attach_network"),
++            patch("qubes.vm.mix.net.NetVMMixin.detach_network"),
++            patch("qubes.vm.qubesvm.QubesVM.untrusted_qdb", qdb),
++        ):
++            vm.update_qdb_netvm_entries()
++            self.assertIn("/qubes-ip6", qdb.data)
++            self.assertIn("/qubes-gateway6", qdb.data)
++
++            with self.subTest("netvm without IPv6"):
++                vm.netvm = self.netvm2
++                self.assertIn("/qubes-ip", qdb.data)
++                self.assertNotIn("/qubes-ip6", qdb.data)
++                self.assertNotIn("/qubes-gateway6", qdb.data)
++
++            with self.subTest("setting netvm to none"):
++                vm.netvm = None
++                for key in ("/qubes-mac", "/qubes-ip", "/qubes-gateway"):
++                    self.assertNotIn(key, qdb.data)
++
++    def test_148_ip6_reset(self):
++        vm = self.get_vm()
++        self.setup_netvms(vm)
++        vm.netvm.features["ipv6"] = True
++        vm.ip6 = "abcd:efff::1"
++        handler = mock.Mock(return_value=None)
++        vm.add_handler("property-reset:visible_ip6", handler)
++        del vm.ip6
++        handler.assert_called_once()
++
+     def test_150_ip(self):

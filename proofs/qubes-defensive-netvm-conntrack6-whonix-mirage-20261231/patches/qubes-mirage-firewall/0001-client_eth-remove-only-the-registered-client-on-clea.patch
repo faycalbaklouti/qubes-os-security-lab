@@ -1,0 +1,91 @@
+From a4aa448a99521e113e15b14f252d36871a87d027 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 08:08:02 +0000
+Subject: [PATCH] client_eth: remove only the registered client on cleanup
+
+A restarted client can get the IP address of the old client before the
+old one is gone. Its add_client then waits in Client_eth. If it goes
+away during the wait, remove_client removed the old client's entry
+instead, and the waiting add_client was never stopped, so it later
+registered the dead client. A later remove_client for the old client
+could also fail the assertion.
+
+Make remove_client ignore a client that is not the registered one, and
+cancel the waiting add_client when its client goes away.
+---
+ client_eth.ml  | 10 +++++++---
+ client_eth.mli |  3 +++
+ dispatcher.ml  | 25 ++++++++++++++++---------
+ 3 files changed, 26 insertions(+), 12 deletions(-)
+
+diff --git a/client_eth.ml b/client_eth.ml
+index 5fa4064..7ea96a5 100644
+--- a/client_eth.ml
++++ b/client_eth.ml
+@@ -46,9 +46,13 @@ let add_client t iface =
+ 
+ let remove_client t iface =
+   let ip = iface#other_ip in
+-  assert (Ipaddr.V4.Map.mem ip t.iface_of_ip);
+-  t.iface_of_ip <- t.iface_of_ip |> Ipaddr.V4.Map.remove ip;
+-  Lwt_condition.broadcast t.changed ()
++  (* Another client with the same IP address may have been added since [iface]
++     was; only remove [iface] itself. *)
++  match Ipaddr.V4.Map.find_opt ip t.iface_of_ip with
++  | Some current when current == iface ->
++      t.iface_of_ip <- t.iface_of_ip |> Ipaddr.V4.Map.remove ip;
++      Lwt_condition.broadcast t.changed ()
++  | Some _ | None -> ()
+ 
+ let lookup t ip = Ipaddr.V4.Map.find_opt ip t.iface_of_ip
+ 
+diff --git a/client_eth.mli b/client_eth.mli
+index d7ecb55..6d85588 100644
+--- a/client_eth.mli
++++ b/client_eth.mli
+@@ -26,6 +26,9 @@ val add_client : t -> client_link -> unit Lwt.t
+     that before adding the new client and returning. *)
+ 
+ val remove_client : t -> client_link -> unit
++(** [remove_client t client] unregisters [client]. It does nothing if [client]
++    is not the registered client for its IP address. *)
++
+ val client_gw : t -> Ipaddr.V4.t
+ val classify : t -> Ipaddr.t -> host
+ val resolve : t -> host -> Ipaddr.t
+diff --git a/dispatcher.ml b/dispatcher.ml
+index 472bad5..27efc9f 100644
+--- a/dispatcher.ml
++++ b/dispatcher.ml
+@@ -462,15 +462,22 @@ let add_client get_ts dns_client dns_servers ~router vif client_ip qubesDB
+     new client_iface eth backend ~domid ~gateway_ip ~client_ip client_mac
+   in
+ 
+-  Cleanup.on_cleanup cleanup_tasks (fun () -> remove_client router iface);
+-  Lwt.async (fun () ->
+-      Lwt.catch
+-        (fun () -> add_client router iface)
+-        (fun ex ->
+-          Log.warn (fun f ->
+-              f "Error with client %a: %s" Dao.ClientVif.pp vif
+-                (Printexc.to_string ex));
+-          Lwt.return_unit));
++  (* [add_client] waits while an old client has the same IP address. Stop
++     waiting if this client goes away first. *)
++  let add_task =
++    Lwt.catch
++      (fun () -> add_client router iface)
++      (function
++        | Lwt.Canceled -> Lwt.return_unit
++        | ex ->
++            Log.warn (fun f ->
++                f "Error with client %a: %s" Dao.ClientVif.pp vif
++                  (Printexc.to_string ex));
++            Lwt.return_unit)
++  in
++  Cleanup.on_cleanup cleanup_tasks (fun () ->
++      Lwt.cancel add_task;
++      remove_client router iface);
+ 
+   let* () =
+     Lwt.catch
