@@ -1,0 +1,128 @@
+From 82e6398d233d29cd81af04dec3cc6f022706bcef Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 06:15:38 +0000
+Subject: [PATCH 4/7] tests: check usb-export and usb-import
+
+Run cleanup() of usb-export and wait_for_attached() of usb-import with
+stand-ins for `qubesdb-rm`, `qubesdb-write` and sysfs.
+---
+ qubesusbproxy/test_shell_scripts.py | 110 ++++++++++++++++++++++++++++
+ 1 file changed, 110 insertions(+)
+ create mode 100644 qubesusbproxy/test_shell_scripts.py
+
+diff --git a/qubesusbproxy/test_shell_scripts.py b/qubesusbproxy/test_shell_scripts.py
+new file mode 100644
+index 0000000..70b5971
+--- /dev/null
++++ b/qubesusbproxy/test_shell_scripts.py
+@@ -0,0 +1,110 @@
++#!/usr/bin/python3
++#
++# Tests for the shell scripts that run in the USB and in the receiving qube,
++# with stand-ins for qubesdb and sysfs:
++#
++#     python3 -m unittest qubesusbproxy.test_shell_scripts
++
++import os
++import shutil
++import subprocess
++import tempfile
++import unittest
++
++SRC = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src")
++
++
++def read_function(script, name, next_name=None):
++    """Return the text of the shell function NAME of SCRIPT."""
++    with open(os.path.join(SRC, script)) as f:
++        text = f.read()
++    start = text.index(name + "() {")
++    end = (
++        text.index(next_name + "() {")
++        if next_name
++        else text.index("\n}\n", start) + 3
++    )
++    return text[start:end]
++
++
++class TC_00_UsbExport(unittest.TestCase):
++    def setUp(self):
++        self.tmp = tempfile.mkdtemp()
++        self.addCleanup(shutil.rmtree, self.tmp)
++        self.log = os.path.join(self.tmp, "calls")
++        for tool in ("qubesdb-rm", "qubesdb-write"):
++            path = os.path.join(self.tmp, tool)
++            with open(path, "w") as f:
++                f.write("#!/bin/sh\n" f'echo "{tool} $*" >> {self.log}\n')
++            os.chmod(path, 0o755)
++
++    def test_000_cleanup_notifies_dom0(self):
++        script = (
++            "set -euo pipefail\nsafe_busid=1_1\n"
++            + read_function("usb-export", "cleanup")
++            + "cleanup\n"
++        )
++        env = dict(os.environ, PATH=self.tmp + ":" + os.environ["PATH"])
++        subprocess.run(["bash", "-c", script], env=env, check=True)
++        with open(self.log) as f:
++            calls = f.read().splitlines()
++        self.assertEqual(
++            calls,
++            [
++                "qubesdb-rm /qubes-usb-devices/1_1/connected-to"
++                " /qubes-usb-devices/1_1/x-pid",
++                "qubesdb-write /qubes-usb-devices ",
++            ],
++        )
++
++
++@unittest.skipUnless(shutil.which("dash"), "requires dash")
++class TC_01_UsbImport(unittest.TestCase):
++    def setUp(self):
++        self.tmp = tempfile.mkdtemp()
++        self.addCleanup(shutil.rmtree, self.tmp)
++        self.devpath = os.path.join(self.tmp, "vhci_hcd")
++        self.usb_devices = os.path.join(self.tmp, "usb-devices")
++        os.mkdir(self.devpath)
++        os.mkdir(self.usb_devices)
++
++    def wait_for_attached(self, status):
++        with open(os.path.join(self.devpath, "status"), "w") as f:
++            f.write(status)
++        function = read_function(
++            "usb-import", "wait_for_attached", "wait_for_detached"
++        ).replace("/sys/bus/usb/devices", self.usb_devices)
++        script = (
++            "set -eu\n"
++            f"DEVPATH={self.devpath}\n"
++            'ERROR() { echo "$*" >&2; exit 1; }\n'
++            + function
++            + "wait_for_attached 0000\necho ATTACHED\n"
++        )
++        return subprocess.run(
++            ["dash", "-c", script], capture_output=True, text=True
++        )
++
++    def test_000_attached(self):
++        os.mkdir(os.path.join(self.usb_devices, "1-1"))
++        result = self.wait_for_attached(
++            "hub port sta spd dev sockfd local_busid\n"
++            "hs  0000 006 003 00010002 000003 1-1\n"
++        )
++        self.assertEqual(result.returncode, 0, result.stderr)
++        self.assertEqual(result.stdout, "ATTACHED\n")
++        self.assertEqual(result.stderr, "")
++
++    def test_001_port_missing(self):
++        result = self.wait_for_attached(
++            "hub port sta spd dev sockfd local_busid\n"
++            "hs  0001 004 000 00000000 000000 0-0\n"
++        )
++        self.assertNotEqual(result.returncode, 0)
++        self.assertNotIn("ATTACHED", result.stdout)
++        self.assertIn("not found", result.stderr)
++        self.assertNotIn("[[", result.stderr)
++
++
++if __name__ == "__main__":
++    unittest.main()

@@ -1,0 +1,32 @@
+From 54ab93706d375b9643b80af7250764d8a12b15a6 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 06:17:52 +0000
+Subject: [PATCH 2/6] qubes-input-trigger: stop the service of a removed device
+
+qubes-input-trigger read the capabilities from /sys on remove to choose
+the service, but the device is already gone. A mouse that reports
+absolute events was taken for a plain mouse, and its tablet service kept
+running. Stop the active sender service of any type for the event file.
+---
+ qubes-rpc/qubes-input-trigger | 8 +++++---
+ 1 file changed, 5 insertions(+), 3 deletions(-)
+
+diff --git a/qubes-rpc/qubes-input-trigger b/qubes-rpc/qubes-input-trigger
+index 810d7ad..2719bb6 100755
+--- a/qubes-rpc/qubes-input-trigger
++++ b/qubes-rpc/qubes-input-trigger
+@@ -210,9 +210,11 @@ def handle_event(input_dev, action, dom0):
+                     if udevreturn.get('ID_PATH', '').startswith('platform-'):
+                         return
+         elif action == "remove":
+-            # on remove action we use information passed through
+-            # env by udev
+-            udevreturn = os.environ
++            # The device is already gone, so its capabilities cannot be read
++            # to choose the service. Stop whichever sender service runs for it.
++            handle_service(
++                "qubes-input-sender-*@{}.service".format(input_dev), action)
++            return
+         else:
+             print("Unknown action: %s" % action)
+             sys.exit(1)

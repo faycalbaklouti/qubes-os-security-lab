@@ -1,0 +1,50 @@
+From 211c6cafdfcda0dfe7049eda0c82c0f367119f6a Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 06:24:00 +0000
+Subject: [PATCH 5/8] sender: exit cleanly without a camera format or a monitor
+
+A camera that lists only fractional frame rates left an empty format
+list, and webcam.py failed with IndexError. Cancelling the monitor
+dialog of screenshare.py raised ValueError. Print a message and exit
+with status 1 in both cases.
+---
+ sender/screenshare.py | 4 +++-
+ sender/webcam.py      | 3 +++
+ 2 files changed, 6 insertions(+), 1 deletion(-)
+
+diff --git a/sender/screenshare.py b/sender/screenshare.py
+index 520cd05..083e749 100644
+--- a/sender/screenshare.py
++++ b/sender/screenshare.py
+@@ -17,6 +17,7 @@ from gi.repository import Gtk, Gdk, GdkPixbuf
+ from service import Service
+ from typing import List, Tuple
+ from os import environ
++import sys
+ 
+ 
+ class ScreenShare(Service):
+@@ -119,7 +120,8 @@ class ScreenShare(Service):
+         self.monitor_dialog()
+         monitor_index = self.selected_monitor_index
+         if monitor_index is None:
+-            raise ValueError("Monitor index was not set")
++            print("No monitor selected, exiting", file=sys.stderr)
++            sys.exit(1)
+         geometry = display.get_monitor(monitor_index).get_geometry()
+         screen = Gdk.Screen().get_default()
+         kwargs = {
+diff --git a/sender/webcam.py b/sender/webcam.py
+index 828512a..871a695 100644
+--- a/sender/webcam.py
++++ b/sender/webcam.py
+@@ -130,6 +130,9 @@ class Webcam(Service):
+                          (x[0] - self.untrusted_requested_width) ** 2 +
+                          (x[1] - self.untrusted_requested_height) ** 2 +
+                          (x[2] - self.untrusted_requested_fps) ** 2)
++        if not formats:
++            print("No supported video format found", file=sys.stderr)
++            sys.exit(1)
+         return formats[0]
+ 
+     def pipeline(self, width: int, height: int, fps: int, **kwargs):

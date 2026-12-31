@@ -1,0 +1,27 @@
+From 7de4f4b0196fe121a4b652dc273dd8b99f97ad87 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 06:15:38 +0000
+Subject: [PATCH 3/7] usb-import: fail when the vhci port is missing
+
+When the port had no line in the vhci status file, wait_for_attached()
+read an empty bus id. The path /sys/bus/usb/devices/ exists, so the
+loop ended and usb-import reported a successful attach. Fail with an
+error instead.
+---
+ src/usb-import | 3 +++
+ 1 file changed, 3 insertions(+)
+
+diff --git a/src/usb-import b/src/usb-import
+index 9de314f..e7e5f99 100755
+--- a/src/usb-import
++++ b/src/usb-import
+@@ -89,6 +89,9 @@ wait_for_attached() {
+             if [ "$status" -gt 1 ]; then exit "$status"; fi
+         fi
+         local_busid=${port_status##* }
++        if [ -z "$local_busid" ]; then
++            ERROR "Port $port not found, check kernel log for details."
++        fi
+         timeout=$(( timeout - 1 ))
+         if [ "$timeout" -le 0 ]; then
+             echo "$port" > $DEVPATH/detach

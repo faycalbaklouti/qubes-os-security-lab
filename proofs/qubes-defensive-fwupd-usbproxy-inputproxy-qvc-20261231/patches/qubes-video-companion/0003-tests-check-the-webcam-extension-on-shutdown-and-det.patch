@@ -1,0 +1,134 @@
+From 6560c1ee2dfef637bafecc2c8ec55b032c95ba9e Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 06:24:00 +0000
+Subject: [PATCH 3/8] tests: check the webcam extension on shutdown and detach
+
+Run on_domain_shutdown() and on_device_detach_webcam() with fake qubes
+and a fake QubesDB.
+---
+ tests/test_webcam_extension.py | 116 +++++++++++++++++++++++++++++++++
+ 1 file changed, 116 insertions(+)
+ create mode 100644 tests/test_webcam_extension.py
+
+diff --git a/tests/test_webcam_extension.py b/tests/test_webcam_extension.py
+new file mode 100644
+index 0000000..866b4ec
+--- /dev/null
++++ b/tests/test_webcam_extension.py
+@@ -0,0 +1,116 @@
++"""Tests for the dom0 webcam extension, with fake qubes and QubesDB objects.
++
++Run with: python3 -m unittest discover -s tests
++
++They need the qubes-core-admin and qubes-core-qrexec modules on PYTHONPATH.
++"""
++
++import asyncio
++import pathlib
++import subprocess
++import sys
++import types
++import unittest
++from unittest import mock
++
++from qubes.device_protocol import Port
++
++ROOT = pathlib.Path(__file__).resolve().parent.parent
++
++with mock.patch.object(sys, "path", [str(ROOT / "core3ext")] + sys.path):
++    import qvc
++
++
++class FakeQDB:
++    def __init__(self, data):
++        self.data = data
++
++    def read(self, key):
++        return self.data.get(key)
++
++
++class FakeDeviceCollection(list):
++    def get_assigned_devices(self):
++        return []
++
++
++class FakeDomains(dict):
++    def __iter__(self):
++        return iter(self.values())
++
++
++class FakeVM:
++    def __init__(self, name, qid, qdb_data=None):
++        self.name = name
++        self.qid = qid
++        self.uuid = f"00000000-0000-0000-0000-00000000000{qid}"
++        self.untrusted_qdb = FakeQDB(qdb_data or {})
++        self.events = []
++        self.klass = "AppVM"
++        self.devices = {"webcam": FakeDeviceCollection()}
++        self.log = mock.Mock()
++        self.run_service_for_stdio = mock.AsyncMock()
++
++    def is_running(self):
++        return True
++
++    def fire_event(self, event, **kwargs):
++        self.events.append((event, kwargs))
++
++    async def fire_event_async(self, event, **kwargs):
++        self.events.append((event, kwargs))
++
++
++class TC_00_WebcamDeviceExtension(unittest.IsolatedAsyncioTestCase):
++    def setUp(self):
++        self.backend = FakeVM(
++            "sys-usb",
++            1,
++            {"/webcam-devices/dev-video0/connected-to": b"work"},
++        )
++        self.frontend = FakeVM("work", 2)
++        app = types.SimpleNamespace(
++            domains=FakeDomains(
++                {"sys-usb": self.backend, "work": self.frontend}
++            ),
++            vmm=types.SimpleNamespace(offline_mode=False),
++        )
++        self.backend.app = self.frontend.app = app
++        self.device = qvc.WebcamDevice(Port(self.backend, "dev-video0", "webcam"))
++        self.backend.devices["webcam"].append(self.device)
++        self.ext = qvc.WebcamDeviceExtension()
++        self.ext.devices_cache = {
++            "sys-usb": {"dev-video0": self.frontend},
++            "work": {},
++        }
++
++    async def test_000_failed_detach_keeps_the_attachment_in_the_cache(self):
++        self.backend.run_service_for_stdio.side_effect = (
++            subprocess.CalledProcessError(1, "qvc.WebcamDetach", b"", b"busy")
++        )
++        with self.assertRaises(qvc.QubesException):
++            await self.ext.on_device_detach_webcam(
++                self.frontend, "device-pre-detach:webcam", self.device.port
++            )
++        self.assertIs(self.ext.devices_cache["sys-usb"]["dev-video0"], self.frontend)
++
++    async def test_001_detach_clears_the_cache(self):
++        await self.ext.on_device_detach_webcam(
++            self.frontend, "device-pre-detach:webcam", self.device.port
++        )
++        self.assertIsNone(self.ext.devices_cache["sys-usb"]["dev-video0"])
++
++    async def test_002_frontend_shutdown_detaches_its_webcam(self):
++        await self.ext.on_domain_shutdown(self.frontend, "domain-shutdown")
++        await asyncio.gather(
++            *asyncio.all_tasks() - {asyncio.current_task()}
++        )
++        self.assertIsNone(self.ext.devices_cache["sys-usb"]["dev-video0"])
++        self.assertIn(
++            ("device-detach:webcam", {"port": self.device.port}),
++            self.frontend.events,
++        )
++
++
++if __name__ == "__main__":
++    unittest.main()

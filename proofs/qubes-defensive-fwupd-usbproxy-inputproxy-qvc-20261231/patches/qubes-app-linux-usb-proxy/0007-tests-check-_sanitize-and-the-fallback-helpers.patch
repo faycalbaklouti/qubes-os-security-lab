@@ -1,0 +1,92 @@
+From 95d9cb09ab1cd35da4b89ec34ec30ed51df35b4e Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 06:15:38 +0000
+Subject: [PATCH 7/7] tests: check _sanitize() and the fallback helpers
+
+Test USBDevice._sanitize() with valid, invalid and truncated hex
+escapes. Test the device list change and the frontend shutdown of
+utils.py.
+---
+ qubesusbproxy/test_dom0_helpers.py | 73 ++++++++++++++++++++++++++++++
+ 1 file changed, 73 insertions(+)
+ create mode 100644 qubesusbproxy/test_dom0_helpers.py
+
+diff --git a/qubesusbproxy/test_dom0_helpers.py b/qubesusbproxy/test_dom0_helpers.py
+new file mode 100644
+index 0000000..76565e1
+--- /dev/null
++++ b/qubesusbproxy/test_dom0_helpers.py
+@@ -0,0 +1,73 @@
++#!/usr/bin/python3
++#
++# Unit tests of the USB device name handling in dom0, they need qubes-core-admin
++# and qubes-core-qrexec on PYTHONPATH:
++#
++#     python3 -m unittest qubesusbproxy.test_dom0_helpers
++
++import unittest
++from unittest import mock
++
++from qubes.device_protocol import Port
++
++from qubesusbproxy import core3ext, utils
++
++
++class TC_00_Sanitize(unittest.TestCase):
++    def setUp(self):
++        vm = mock.Mock()
++        vm.name = "sys-usb"
++        self.dev = core3ext.USBDevice(Port(vm, "1-1", "usb"))
++
++    def test_000_hex_escape(self):
++        self.assertEqual(
++            self.dev._sanitize(rb"USB\x202.0\x20Camera"), "USB 2.0 Camera"
++        )
++
++    def test_001_invalid_hex_escape_keeps_following_characters(self):
++        self.assertEqual(self.dev._sanitize(rb"Model\xPro"), "Model_Pro")
++        self.assertEqual(self.dev._sanitize(rb"A\xZZB"), "A_ZZB")
++
++    def test_002_truncated_hex_escape(self):
++        self.assertEqual(self.dev._sanitize(rb"A\x4"), "A_4")
++        self.assertEqual(self.dev._sanitize(rb"A\x"), "A_")
++
++
++class TC_01_Utils(unittest.IsolatedAsyncioTestCase):
++    def setUp(self):
++        self.backend = mock.Mock()
++        self.backend.name = "sys-usb"
++        self.backend.app.domains = []
++        self.frontend = mock.Mock()
++        self.frontend.name = "work"
++        self.frontend.fire_event_async = mock.AsyncMock()
++        self.ext = mock.Mock()
++
++    async def test_000_device_list_change_removed_device(self):
++        self.ext.devices_cache = {"sys-usb": {"1-1": self.frontend}}
++        utils.device_list_change(
++            self.ext, {}, self.backend, "/qubes-usb-devices", core3ext.USBDevice
++        )
++        self.backend.fire_event.assert_any_call(
++            "device-removed:usb", port=Port(self.backend, "1-1", "usb")
++        )
++        self.ext.ensure_detach.assert_called_once_with(
++            self.frontend, Port(self.backend, "1-1", "usb")
++        )
++
++    async def test_001_detach_on_frontend_shutdown(self):
++        self.frontend.app.domains = {"sys-usb": self.backend}
++        self.ext.devices_cache = {
++            "sys-usb": {"1-1": self.frontend, "1-2": None}
++        }
++        utils.detach_attached_devices_on_shutdown(
++            self.ext, self.frontend, core3ext.USBDevice
++        )
++        self.assertEqual(self.ext.devices_cache["sys-usb"]["1-1"], None)
++        self.frontend.fire_event_async.assert_called_once_with(
++            "device-detach:usb", port=Port(self.backend, "1-1", "usb")
++        )
++
++
++if __name__ == "__main__":
++    unittest.main()

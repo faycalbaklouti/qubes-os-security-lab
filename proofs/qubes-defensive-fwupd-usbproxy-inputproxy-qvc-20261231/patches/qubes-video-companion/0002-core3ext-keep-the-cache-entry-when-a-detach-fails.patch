@@ -1,0 +1,26 @@
+From 0d0077be7ab17315e8ce19b214bcc4f6992216e5 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 06:24:00 +0000
+Subject: [PATCH 2/8] core3ext: keep the cache entry when a detach fails
+
+on_device_detach_webcam() cleared the cache entry before it called
+qvc.WebcamDetach and did not restore it when the call failed. The
+webcam stayed attached, but qubesd saw it as free. Restore the entry
+on failure.
+---
+ core3ext/qvc/__init__.py | 2 ++
+ 1 file changed, 2 insertions(+)
+
+diff --git a/core3ext/qvc/__init__.py b/core3ext/qvc/__init__.py
+index 5bf0c4a..f0eebd6 100644
+--- a/core3ext/qvc/__init__.py
++++ b/core3ext/qvc/__init__.py
+@@ -404,6 +404,8 @@ class WebcamDeviceExtension(qubes.ext.Extension):
+                 user="root",
+             )
+         except subprocess.CalledProcessError as e:
++            # the device is still attached
++            self.devices_cache[backend.name][attached.port_id] = vm
+             # pylint: disable=raise-missing-from
+             raise QubesException(
+                 f"Device detach failed: {sanitize_stderr_for_log(e.output)}"

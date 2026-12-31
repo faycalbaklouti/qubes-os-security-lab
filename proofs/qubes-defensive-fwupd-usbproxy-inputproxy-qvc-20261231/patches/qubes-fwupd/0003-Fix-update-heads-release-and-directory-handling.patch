@@ -1,0 +1,101 @@
+From 14a61321b6fb9e124d5cd2884bcd1183384bbd2a Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 06:14:09 +0000
+Subject: [PATCH 3/4] Fix update-heads release and directory handling
+
+Add patch 0015 for the Heads checksum selection, an unknown device model
+and an existing /boot/updates/<version> directory.
+---
+ ...-heads-release-and-directory-handlin.patch | 70 +++++++++++++++++++
+ fwupd.spec.in                                 |  1 +
+ 2 files changed, 71 insertions(+)
+ create mode 100644 0015-qubes-fix-update-heads-release-and-directory-handlin.patch
+
+diff --git a/0015-qubes-fix-update-heads-release-and-directory-handlin.patch b/0015-qubes-fix-update-heads-release-and-directory-handlin.patch
+new file mode 100644
+index 0000000..91ad822
+--- /dev/null
++++ b/0015-qubes-fix-update-heads-release-and-directory-handlin.patch
+@@ -0,0 +1,70 @@
++From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
++From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
++Date: Thu, 31 Dec 2026 06:08:59 +0000
++Subject: [PATCH] qubes: fix update-heads release and directory handling
++
++_parse_heads_updates() kept the checksum of an older release when a
++newer release had none, so the newer archive was checked against the
++wrong hash. It also raised KeyError on a checksum without a filename.
++Look for the checksum in each release and skip a release that has none.
++
++On a machine that is not a ThinkPad the device model is None. The
++metadata was downloaded only to look for "heads.None". Stop early and
++ask for `--device=`.
++
++An empty /boot/updates/<version> from an interrupted run made the next
++run fail with FileExistsError. Accept the existing directory.
++---
++ contrib/qubes/src/qubes_fwupd_heads.py | 14 +++++++++-----
++ contrib/qubes/src/qubes_fwupdmgr.py    |  3 +++
++ 2 files changed, 12 insertions(+), 5 deletions(-)
++
++diff --git a/contrib/qubes/src/qubes_fwupd_heads.py b/contrib/qubes/src/qubes_fwupd_heads.py
++index d9d1325..2f89ef8 100644
++--- a/contrib/qubes/src/qubes_fwupd_heads.py
+++++ b/contrib/qubes/src/qubes_fwupd_heads.py
++@@ -96,13 +96,17 @@ class FwupdHeads:
++                 if not self.heads_update_version or LooseVersion(
++                     release_ver
++                 ) > LooseVersion(self.heads_update_version):
++-                    self.heads_update_url = release.find("location").text
+++                    release_sha = None
++                     for sha in release.findall("checksum"):
++                         if (
++-                            ".cab" in sha.attrib["filename"]
++-                            and sha.attrib["type"] == "sha256"
+++                            ".cab" in sha.get("filename", "")
+++                            and sha.get("type") == "sha256"
++                         ):
++-                            self.heads_update_sha = sha.text
+++                            release_sha = sha.text
+++                    if not release_sha:
+++                        continue
+++                    self.heads_update_url = release.find("location").text
+++                    self.heads_update_sha = release_sha
++                     self.heads_update_version = release_ver
++         if self.heads_update_url:
++             return EXIT_CODES["SUCCESS"]
++@@ -122,7 +126,7 @@ class FwupdHeads:
++             print(f"Heads Update == {self.heads_update_version} " "already downloaded.")
++             return EXIT_CODES["NOTHING_TO_DO"]
++         else:
++-            os.mkdir(heads_boot_path)
+++            os.makedirs(heads_boot_path, exist_ok=True)
++             with tempfile.TemporaryDirectory() as tmpdir:
++                 cmd_extract = ["gcab", "-x", f"--directory={tmpdir}", "--", arch_path]
++                 p = subprocess.Popen(cmd_extract, stdout=subprocess.PIPE)
++diff --git a/contrib/qubes/src/qubes_fwupdmgr.py b/contrib/qubes/src/qubes_fwupdmgr.py
++index 76ca5a2..4ede28f 100755
++--- a/contrib/qubes/src/qubes_fwupdmgr.py
+++++ b/contrib/qubes/src/qubes_fwupdmgr.py
++@@ -570,6 +570,9 @@ class QubesFwupdmgr(FwupdHeads, FwupdUpdate, FwupdReceiveUpdates):
++         self._get_hwids()
++         if device is None:
++             device = self._get_hwid_device()
+++        if device is None:
+++            print("Unknown device model, use --device= to specify it.")
+++            return EXIT_CODES["NOTHING_TO_DO"]
++         self._download_metadata(whonix=whonix, metadata_url=metadata_url)
++         self._parse_metadata(self.metadata_file)
++         if self._gather_firmware_version() == EXIT_CODES["NOTHING_TO_DO"]:
+diff --git a/fwupd.spec.in b/fwupd.spec.in
+index 640a44a..b32a64a 100644
+--- a/fwupd.spec.in
++++ b/fwupd.spec.in
+@@ -19,6 +19,7 @@ Patch11: 0011-qubes-replace-PGP-with-PKCS-7-verification.patch
+ Patch12: 0012-qubes-download-the-Heads-update-over-Tor-with-whonix.patch
+ Patch13: 0013-qubes-fix-update-VM-and-menu-handling-in-qubes-fwupd.patch
+ Patch14: 0014-qubes-tests-cover-the-update-VM-and-menu-fixes.patch
++Patch15: 0015-qubes-fix-update-heads-release-and-directory-handlin.patch
+ BuildArch: noarch
+ 
+ BuildRequires: meson

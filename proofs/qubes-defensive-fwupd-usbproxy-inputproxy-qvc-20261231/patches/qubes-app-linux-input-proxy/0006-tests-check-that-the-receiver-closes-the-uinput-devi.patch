@@ -1,0 +1,136 @@
+From 261e23615414766521dd6ec87548303594af0ef1 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 06:17:52 +0000
+Subject: [PATCH 6/6] tests: check that the receiver closes the uinput device
+ once
+
+Build input-proxy-receiver with stand-ins for open(), close(), ioctl()
+and read(), AddressSanitizer and UBSan. Make register_device() fail and
+count the closes of the descriptor.
+---
+ qubesinputproxy/test_register_device.py | 116 ++++++++++++++++++++++++
+ 1 file changed, 116 insertions(+)
+ create mode 100644 qubesinputproxy/test_register_device.py
+
+diff --git a/qubesinputproxy/test_register_device.py b/qubesinputproxy/test_register_device.py
+new file mode 100644
+index 0000000..8db19ef
+--- /dev/null
++++ b/qubesinputproxy/test_register_device.py
+@@ -0,0 +1,116 @@
++#!/usr/bin/python3
++#
++# Test that input-proxy-receiver closes the uinput device once when it cannot
++# register it. The receiver is built with stand-ins for open(), close(),
++# ioctl() and read(), and AddressSanitizer and UBSan:
++#
++#     python3 -m unittest qubesinputproxy.test_register_device
++
++import os
++import shutil
++import subprocess
++import tempfile
++import unittest
++
++SRC = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src")
++
++CC = [
++    "gcc", "-g", "-O1", "-std=gnu99", "-Wall", "-Wextra", "-Werror",
++    "-Wno-missing-braces", "-Wno-missing-field-initializers",
++    "-fsanitize=address,undefined", "-fno-sanitize-recover=all",
++    "-I" + SRC,
++]
++
++HARNESS = r"""
++#include <errno.h>
++#include <stdio.h>
++#include <string.h>
++#include <sys/types.h>
++#include "protocol.h"
++
++#define UINPUT_FD 42
++
++static int close_count;
++static int read_step;
++
++int __wrap_open(const char *path, int flags, ...) {
++    (void)path; (void)flags;
++    return UINPUT_FD;
++}
++
++int __wrap_close(int fd) {
++    if (fd == UINPUT_FD)
++        close_count++;
++    return 0;
++}
++
++/* every ioctl fails, so that register_device() fails */
++int __wrap_ioctl(int fd, unsigned long request, ...) {
++    (void)fd; (void)request;
++    errno = EIO;
++    return -1;
++}
++
++ssize_t __wrap_read(int fd, void *buf, size_t count) {
++    (void)fd;
++    if (read_step == 0) {
++        struct input_proxy_hello hello = {
++            .version = INPUT_PROXY_PROTOCOL_VERSION,
++            .caps_size = sizeof(struct input_proxy_device_caps),
++        };
++        memcpy(buf, &hello, sizeof(hello));
++        read_step = 1;
++        return sizeof(hello);
++    }
++    if (read_step == 1) {
++        /* a device that has the EV_SYN event type only */
++        memset(buf, 0, count);
++        ((unsigned long *)buf)[BITS_TO_LONGS(INPUT_PROP_CNT)] = 1;
++        read_step = 2;
++        return count;
++    }
++    return 0;
++}
++
++int receiver_main(int argc, char **argv);
++
++int main(void) {
++    char *argv[] = { "input-proxy-receiver", "-m", NULL };
++    int rc = receiver_main(2, argv);
++    printf("rc=%d closed=%d\n", rc, close_count);
++    return !(rc == 1 && close_count == 1);
++}
++"""
++
++
++class TC_00_Receiver(unittest.TestCase):
++    def test_000_uinput_fd_is_closed_once(self):
++        tmp = tempfile.mkdtemp()
++        self.addCleanup(shutil.rmtree, tmp)
++        harness = os.path.join(tmp, "harness.c")
++        binary = os.path.join(tmp, "receiver-test")
++        with open(harness, "w") as f:
++            f.write(HARNESS)
++        # the receiver main() is renamed, the harness has its own
++        subprocess.run(
++            CC + ["-Dmain=receiver_main", "-c",
++                  os.path.join(SRC, "input-proxy-receiver.c"),
++                  "-o", os.path.join(tmp, "receiver.o")],
++            check=True,
++        )
++        subprocess.run(
++            CC + ["-Wl,--wrap=open,--wrap=close,--wrap=ioctl,--wrap=read",
++                  os.path.join(tmp, "receiver.o"),
++                  os.path.join(SRC, "common.c"),
++                  harness, "-o", binary],
++            check=True,
++        )
++        result = subprocess.run(
++            [binary], capture_output=True, text=True, timeout=30
++        )
++        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
++        self.assertEqual(result.stdout, "rc=1 closed=1\n")
++
++
++if __name__ == "__main__":
++    unittest.main()

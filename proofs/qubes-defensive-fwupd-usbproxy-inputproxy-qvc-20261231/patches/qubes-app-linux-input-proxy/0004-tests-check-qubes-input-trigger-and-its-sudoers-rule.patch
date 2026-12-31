@@ -1,0 +1,153 @@
+From 6f9346cf973b009e44f8fc54c1a4faabbf7fde9d Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 06:17:52 +0000
+Subject: [PATCH 4/6] tests: check qubes-input-trigger and its sudoers rules
+
+Run qubes-input-trigger with stand-ins for udev and systemd. Match the
+unit names against the sudoers rules.
+---
+ qubesinputproxy/test_input_trigger.py | 135 ++++++++++++++++++++++++++
+ 1 file changed, 135 insertions(+)
+ create mode 100644 qubesinputproxy/test_input_trigger.py
+
+diff --git a/qubesinputproxy/test_input_trigger.py b/qubesinputproxy/test_input_trigger.py
+new file mode 100644
+index 0000000..2bca801
+--- /dev/null
++++ b/qubesinputproxy/test_input_trigger.py
+@@ -0,0 +1,135 @@
++#!/usr/bin/python3
++#
++# Unit tests of qubes-input-trigger and its sudoers rules, with stand-ins for
++# udev and systemd:
++#
++#     python3 -m unittest qubesinputproxy.test_input_trigger
++
++import fnmatch
++import importlib.machinery
++import importlib.util
++import os
++import stat
++import unittest
++from unittest import mock
++
++RPC = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "qubes-rpc")
++
++
++def load_trigger():
++    loader = importlib.machinery.SourceFileLoader(
++        "qubes_input_trigger", os.path.join(RPC, "qubes-input-trigger")
++    )
++    spec = importlib.util.spec_from_loader("qubes_input_trigger", loader)
++    module = importlib.util.module_from_spec(spec)
++    loader.exec_module(module)
++    return module
++
++
++class TC_00_InputTrigger(unittest.TestCase):
++    def setUp(self):
++        self.trigger = load_trigger()
++
++    def test_000_skip_virtual_input_device_with_seat_tag(self):
++        udev_properties = (
++            "DEVPATH=/devices/pci0000:00/input/input3/event3\n"
++            "ID_INPUT_KEY=1\n"
++            "ID_INPUT_MOUSE=1\n"
++            "TAGS=:seat:qubes-virtual-input-device:\n"
++        ).encode()
++        char_device = os.stat_result(
++            (stat.S_IFCHR | 0o660, 0, 0, 1, 0, 0, 0, 0, 0, 0)
++        )
++        with mock.patch.object(
++            self.trigger.os.path, "exists", return_value=True
++        ), mock.patch.object(
++            self.trigger.os, "stat", return_value=char_device
++        ), mock.patch.object(
++            self.trigger.subprocess, "check_output", return_value=udev_properties
++        ), mock.patch.object(
++            self.trigger, "handle_service"
++        ) as handle_service:
++            self.trigger.handle_event("event3", "add", dom0=False)
++        handle_service.assert_not_called()
++
++    def test_001_remove_stops_the_service_of_any_type(self):
++        calls = []
++
++        def call(cmd):
++            calls.append(cmd)
++            return 0
++
++        with mock.patch.object(
++            self.trigger.subprocess, "call", side_effect=call
++        ), mock.patch.object(self.trigger.os, "getuid", return_value=0):
++            self.trigger.handle_event("event10", "remove", dom0=False)
++        self.assertEqual(
++            calls[-1],
++            [
++                "/bin/systemctl",
++                "--no-block",
++                "stop",
++                "qubes-input-sender-*@event10.service",
++            ],
++        )
++
++    def test_002_start_does_not_ask_for_a_password(self):
++        calls = []
++
++        def call(cmd):
++            calls.append(cmd)
++            return 1
++
++        with mock.patch.object(
++            self.trigger.subprocess, "call", side_effect=call
++        ), mock.patch.object(self.trigger.os, "getuid", return_value=1000):
++            self.trigger.handle_service(
++                "qubes-input-sender-tablet@event10.service", "add"
++            )
++        self.assertEqual(
++            calls[-1],
++            [
++                "sudo",
++                "-n",
++                "/bin/systemctl",
++                "--no-block",
++                "start",
++                "qubes-input-sender-tablet@event10.service",
++            ],
++        )
++
++
++class TC_01_Sudoers(unittest.TestCase):
++    def setUp(self):
++        self.patterns = []
++        with open(os.path.join(RPC, "qubes-input-trigger.sudoers")) as f:
++            for line in f:
++                if line.startswith("%qubes"):
++                    self.patterns.append(line.split("start ", 1)[1].strip())
++
++    def allowed(self, unit):
++        return any(fnmatch.fnmatchcase(unit, p) for p in self.patterns)
++
++    def test_000_event_numbers(self):
++        for service in (
++            "keyboard",
++            "mouse",
++            "tablet",
++            "keyboard-mouse",
++        ):
++            for number in ("0", "9", "10", "99", "123"):
++                unit = f"qubes-input-sender-{service}@event{number}.service"
++                self.assertTrue(self.allowed(unit), unit)
++
++    def test_001_other_units(self):
++        for unit in (
++            "qubes-input-sender-mouse@event1 other.service",
++            "qubes-input-sender-mouse@eventx.service",
++            "qubes-input-sender-mouse@event.service",
++            "other@event1.service",
++        ):
++            self.assertFalse(self.allowed(unit), unit)
++
++
++if __name__ == "__main__":
++    unittest.main()

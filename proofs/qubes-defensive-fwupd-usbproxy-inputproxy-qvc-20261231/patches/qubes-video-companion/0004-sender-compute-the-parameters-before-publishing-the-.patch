@@ -1,0 +1,42 @@
+From f2864d4d96ddd95e8c3a816f13039aff0b3519b7 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 06:24:00 +0000
+Subject: [PATCH 4/8] sender: compute the parameters before publishing the
+ stream
+
+The notification, the tray icon and the connected-to state were
+published before the parameters were known. When the parameters failed,
+they stayed behind with no stream. Compute the parameters first.
+---
+ sender/service.py | 9 ++++++---
+ 1 file changed, 6 insertions(+), 3 deletions(-)
+
+diff --git a/sender/service.py b/sender/service.py
+index 6c1463b..e9d7c1d 100644
+--- a/sender/service.py
++++ b/sender/service.py
+@@ -128,10 +128,11 @@ class Service:
+             )
+             sys.exit(1)
+ 
+-    def start_transmission(self) -> None:
++    def start_transmission(
++        self, width: int, height: int, fps: int, extra_params: dict
++    ) -> None:
+         """Start video transmission"""
+ 
+-        width, height, fps, extra_params = self.parameters()
+         sys.stdout.buffer.write(struct.pack("=HHH", width, height, fps))
+         sys.stdout.buffer.flush()
+         # pylint is confused about gi-imported objects, Gst.init() is a class
+@@ -164,7 +165,9 @@ class Service:
+ 
+         self.validate_qube_names(target_domain, remote_domain)
+ 
++        # fail before the notification, the tray icon and the connected state
++        parameters = self.parameters()
+         self.start_service(target_domain, remote_domain)
+-        self.start_transmission()
++        self.start_transmission(*parameters)
+ 
+         Gtk.main()

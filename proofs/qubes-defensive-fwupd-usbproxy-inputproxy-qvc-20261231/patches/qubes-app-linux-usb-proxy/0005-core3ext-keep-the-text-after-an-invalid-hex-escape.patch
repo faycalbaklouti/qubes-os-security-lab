@@ -1,0 +1,41 @@
+From f202d121ffef5b0d5fa0fc668315b8dbde7e2829 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 06:15:38 +0000
+Subject: [PATCH 5/7] core3ext: keep the text after an invalid hex escape
+
+_sanitize() skipped two characters after `\x` before it checked that
+they were hex digits, so `\xPro` lost "Pr". Skip them only for a valid
+escape and replace an invalid `\x` with "_".
+---
+ qubesusbproxy/core3ext.py | 18 +++++++-----------
+ 1 file changed, 7 insertions(+), 11 deletions(-)
+
+diff --git a/qubesusbproxy/core3ext.py b/qubesusbproxy/core3ext.py
+index 331d520..3bae5c9 100644
+--- a/qubesusbproxy/core3ext.py
++++ b/qubesusbproxy/core3ext.py
+@@ -340,17 +340,13 @@ class USBDevice(DeviceInfo):
+                     break
+                 c = chr(untrusted_device_desc[i])
+                 if c == "x":
+-                    i += 2
+-                    if i >= len(untrusted_device_desc):
+-                        break
+-                    hex_code = untrusted_device_desc[i - 1 : i + 1]
+-                    try:
+-                        for j in range(2):
+-                            if hex_code[j] not in b"0123456789abcdefABCDEF":
+-                                raise ValueError()
+-                        hex_value = int(hex_code, 16)
+-                        c = chr(hex_value)
+-                    except ValueError:
++                    hex_code = untrusted_device_desc[i + 1 : i + 3]
++                    if len(hex_code) == 2 and all(
++                        h in b"0123456789abcdefABCDEF" for h in hex_code
++                    ):
++                        c = chr(int(hex_code, 16))
++                        i += 2
++                    else:
+                         c = "_"
+ 
+             if c in safe_chars_set:

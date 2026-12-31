@@ -1,0 +1,130 @@
+From 666246d844881e8bbb4811ec9ab595ade150a31f Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 06:24:00 +0000
+Subject: [PATCH 6/8] tests: check the start of the webcam and screenshare
+ senders
+
+Run the parameters of both senders and Service.main() with gi, the tray
+icon and QubesDB stubbed.
+---
+ tests/test_sender_start.py | 111 +++++++++++++++++++++++++++++++++++++
+ 1 file changed, 111 insertions(+)
+ create mode 100644 tests/test_sender_start.py
+
+diff --git a/tests/test_sender_start.py b/tests/test_sender_start.py
+new file mode 100644
+index 0000000..c313e2a
+--- /dev/null
++++ b/tests/test_sender_start.py
+@@ -0,0 +1,111 @@
++"""Tests for the start of the webcam and screen sharing senders, with gi, the
++tray icon and QubesDB stubbed.
++
++Run with: python3 -m unittest discover -s tests
++"""
++
++import io
++import os
++import pathlib
++import subprocess
++import sys
++import unittest
++from unittest import mock
++
++ROOT = pathlib.Path(__file__).resolve().parent.parent
++
++V4L2_DISCRETE = (
++    b"ioctl: VIDIOC_ENUM_FMT\n"
++    b"\tType: Video Capture\n"
++    b"\n"
++    b"\t[0]: 'MJPG' (Motion-JPEG, compressed)\n"
++    b"\t\tSize: Discrete 1280x720\n"
++    b"\t\t\tInterval: Discrete 0.033s (30.000 fps)\n"
++)
++V4L2_FRACTIONAL_ONLY = V4L2_DISCRETE.replace(b"30.000", b"29.970")
++
++
++class TC_00_Sender(unittest.TestCase):
++    def setUp(self):
++        stubs = {
++            name: mock.MagicMock()
++            for name in ("gi", "gi.repository", "tray_icon", "qubesdb")
++        }
++        stubs["qubesdb"].QubesDB.return_value.read.return_value = b"sys-usb"
++        self.enterContext(mock.patch.dict(sys.modules, stubs))
++        self.enterContext(
++            mock.patch.object(sys, "path", [str(ROOT / "sender")] + sys.path)
++        )
++        self.enterContext(
++            mock.patch.dict(os.environ, {"QREXEC_REMOTE_DOMAIN": "work"})
++        )
++        self.stderr = self.enterContext(
++            mock.patch("sys.stderr", new_callable=io.StringIO)
++        )
++        import screenshare
++        import webcam
++
++        self.screenshare = screenshare
++        self.webcam = webcam
++
++    def webcam_parameters(self, v4l2_output):
++        sender = object.__new__(self.webcam.Webcam)
++        sender.untrusted_requested_width = 0
++        sender.untrusted_requested_height = 0
++        sender.untrusted_requested_fps = 0
++        completed = subprocess.CompletedProcess([], 0, stdout=v4l2_output)
++        with mock.patch.object(self.webcam.subprocess, "run", return_value=completed):
++            return sender.parameters()
++
++    def test_000_webcam_discrete_format(self):
++        self.assertEqual(
++            self.webcam_parameters(V4L2_DISCRETE),
++            (1280, 720, 30, {"fmt": "image/jpeg"}),
++        )
++
++    def test_001_webcam_without_usable_format(self):
++        with self.assertRaises(SystemExit) as raised:
++            self.webcam_parameters(V4L2_FRACTIONAL_ONLY)
++        self.assertEqual(raised.exception.code, 1)
++        self.assertIn("No supported video format", self.stderr.getvalue())
++
++    def test_002_screenshare_cancelled(self):
++        sender = object.__new__(self.screenshare.ScreenShare)
++        sender.selected_monitor_index = None
++        with mock.patch.object(sender, "monitor_dialog"):
++            with self.assertRaises(SystemExit) as raised:
++                sender.parameters()
++        self.assertEqual(raised.exception.code, 1)
++        self.assertIn("No monitor selected", self.stderr.getvalue())
++
++    def test_003_no_state_published_without_parameters(self):
++        sender = object.__new__(self.webcam.Webcam)
++        with mock.patch.object(
++            sender, "parameters", side_effect=SystemExit(1)
++        ), mock.patch.object(sender, "start_service") as start_service:
++            with self.assertRaises(SystemExit):
++                self.webcam.Service.main(sender)
++        start_service.assert_not_called()
++
++    def test_004_start_with_parameters(self):
++        sender = object.__new__(self.webcam.Webcam)
++        calls = mock.Mock()
++        with mock.patch.object(
++            sender, "parameters", return_value=(1280, 720, 30, {})
++        ), mock.patch.object(
++            sender, "start_service", calls.start_service
++        ), mock.patch.object(
++            sender, "start_transmission", calls.start_transmission
++        ):
++            self.webcam.Service.main(sender)
++        self.assertEqual(
++            calls.mock_calls,
++            [
++                mock.call.start_service("sys-usb", "work"),
++                mock.call.start_transmission(1280, 720, 30, {}),
++            ],
++        )
++
++
++if __name__ == "__main__":
++    unittest.main()

@@ -1,0 +1,111 @@
+From b7bb658476eb8784a81b55a8f74ce4c3c7e0fc6d Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 06:14:09 +0000
+Subject: [PATCH 4/4] tests: cover the update-heads fixes
+
+Add patch 0016 with unit tests for patch 0015.
+---
+ ...s-tests-cover-the-update-heads-fixes.patch | 81 +++++++++++++++++++
+ fwupd.spec.in                                 |  1 +
+ 2 files changed, 82 insertions(+)
+ create mode 100644 0016-qubes-tests-cover-the-update-heads-fixes.patch
+
+diff --git a/0016-qubes-tests-cover-the-update-heads-fixes.patch b/0016-qubes-tests-cover-the-update-heads-fixes.patch
+new file mode 100644
+index 0000000..f6eabdc
+--- /dev/null
++++ b/0016-qubes-tests-cover-the-update-heads-fixes.patch
+@@ -0,0 +1,81 @@
++From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
++From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
++Date: Thu, 31 Dec 2026 06:08:59 +0000
++Subject: [PATCH] qubes: tests: cover the update-heads fixes
++
++Test the release and checksum selection of _parse_heads_updates(), the
++stop on an unknown device model and the copy into an existing
++/boot/updates/<version> directory.
++---
++ contrib/qubes/test/test_qubes_fwupdmgr.py | 51 ++++++++++++++++++++++-
++ 1 file changed, 50 insertions(+), 1 deletion(-)
++
++diff --git a/contrib/qubes/test/test_qubes_fwupdmgr.py b/contrib/qubes/test/test_qubes_fwupdmgr.py
++index 5da616e..ea474d1 100755
++--- a/contrib/qubes/test/test_qubes_fwupdmgr.py
+++++ b/contrib/qubes/test/test_qubes_fwupdmgr.py
++@@ -19,7 +19,7 @@ import tempfile
++ from packaging.version import Version
++ from unittest import mock
++ from .fwupd_logs import UPDATE_INFO, GET_DEVICES, DMI_DECODE
++-from .fwupd_logs import GET_DEVICES_NO_VERSION
+++from .fwupd_logs import GET_DEVICES_NO_VERSION, HEADS_XML
++ from unittest.mock import patch
++ 
++ 
++@@ -543,6 +543,55 @@ class TestQubesFwupdmgr(unittest.TestCase):
++         self.assertEqual(code, 1)
++         validate_dom0_dirs.assert_not_called()
++ 
+++    def test_heads_update_unknown_device(self):
+++        with mock.patch.object(self.q, "_get_hwids"), mock.patch.object(
+++            self.q, "_get_hwid_device", return_value=None
+++        ), mock.patch.object(self.q, "_download_metadata") as download:
+++            ret_code = self.q.heads_update(metadata_url=qfwupd.METADATA_URL)
+++        self.assertEqual(ret_code, qfwupd.EXIT_CODES["NOTHING_TO_DO"])
+++        download.assert_not_called()
+++
+++    def test_check_heads_updates_release_without_cab_checksum(self):
+++        self.q.metadata_info = HEADS_XML.replace(
+++            "-heads_coreboot_x230-v0_2_3.cab", "-heads_coreboot_x230-v0_2_3.zip"
+++        )
+++        self.q.heads_version = "0.2.0"
+++        ret_code = self.q._parse_heads_updates("x230")
+++        self.assertEqual(ret_code, qfwupd.EXIT_CODES["SUCCESS"])
+++        self.assertEqual(self.q.heads_update_version, "0.2.2")
+++        self.assertEqual(
+++            self.q.heads_update_sha,
+++            "94430160d35cf74adf29c7fc1490b44497e1a3f0fff72733efe2982c61c9a772",
+++        )
+++
+++    def test_check_heads_updates_checksum_without_filename(self):
+++        self.q.metadata_info = HEADS_XML.replace(' filename="', ' name="')
+++        self.q.heads_version = "0.2.2"
+++        ret_code = self.q._parse_heads_updates("x230")
+++        self.assertEqual(ret_code, qfwupd.EXIT_CODES["NOTHING_TO_DO"])
+++
+++    def test_copy_heads_firmware_existing_directory(self):
+++        def fake_gcab(cmd, **kwargs):
+++            directory = [a for a in cmd if a.startswith("--directory=")][0]
+++            with open(os.path.join(directory.split("=", 1)[1], "firmware.rom"), "w"):
+++                pass
+++            return mock.Mock(returncode=0)
+++
+++        heads_module = sys.modules["qubes_fwupd_heads"]
+++        with tempfile.TemporaryDirectory() as updates_dir:
+++            os.mkdir(os.path.join(updates_dir, "0.2.3"))
+++            self.q.heads_update_version = "0.2.3"
+++            with mock.patch.object(
+++                heads_module, "HEADS_UPDATES_DIR", updates_dir
+++            ), mock.patch.object(heads_module, "create_dirs"), mock.patch.object(
+++                heads_module.subprocess, "Popen", side_effect=fake_gcab
+++            ):
+++                ret_code = self.q._copy_heads_firmware("/nonexistent.cab")
+++            self.assertEqual(ret_code, qfwupd.EXIT_CODES["SUCCESS"])
+++            self.assertTrue(
+++                os.path.exists(os.path.join(updates_dir, "0.2.3", "firmware.rom"))
+++            )
+++
++ 
++ if __name__ == "__main__":
++     unittest.main()
+diff --git a/fwupd.spec.in b/fwupd.spec.in
+index b32a64a..d02b09d 100644
+--- a/fwupd.spec.in
++++ b/fwupd.spec.in
+@@ -20,6 +20,7 @@ Patch12: 0012-qubes-download-the-Heads-update-over-Tor-with-whonix.patch
+ Patch13: 0013-qubes-fix-update-VM-and-menu-handling-in-qubes-fwupd.patch
+ Patch14: 0014-qubes-tests-cover-the-update-VM-and-menu-fixes.patch
+ Patch15: 0015-qubes-fix-update-heads-release-and-directory-handlin.patch
++Patch16: 0016-qubes-tests-cover-the-update-heads-fixes.patch
+ BuildArch: noarch
+ 
+ BuildRequires: meson

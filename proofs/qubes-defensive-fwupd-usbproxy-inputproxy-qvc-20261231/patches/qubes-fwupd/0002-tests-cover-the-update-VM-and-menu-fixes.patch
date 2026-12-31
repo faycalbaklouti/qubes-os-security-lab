@@ -1,0 +1,174 @@
+From d91bd8d756ad47453fb5461190e120ed6759234d Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 06:14:09 +0000
+Subject: [PATCH 2/4] tests: cover the update VM and menu fixes
+
+Add patch 0014 with unit tests for patch 0013.
+---
+ ...s-cover-the-update-VM-and-menu-fixes.patch | 144 ++++++++++++++++++
+ fwupd.spec.in                                 |   1 +
+ 2 files changed, 145 insertions(+)
+ create mode 100644 0014-qubes-tests-cover-the-update-VM-and-menu-fixes.patch
+
+diff --git a/0014-qubes-tests-cover-the-update-VM-and-menu-fixes.patch b/0014-qubes-tests-cover-the-update-VM-and-menu-fixes.patch
+new file mode 100644
+index 0000000..debbe3b
+--- /dev/null
++++ b/0014-qubes-tests-cover-the-update-VM-and-menu-fixes.patch
+@@ -0,0 +1,144 @@
++From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
++From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
++Date: Thu, 31 Dec 2026 06:08:51 +0000
++Subject: [PATCH] qubes: tests: cover the update VM and menu fixes
++
++Test the update VM detection and that a download starts a halted update
++VM. Test that devices without releases are left out of the menus. Test
++that `--help` and a bad `--url=` leave the cached metadata alone.
++---
++ contrib/qubes/test/test_qubes_fwupdmgr.py | 114 ++++++++++++++++++++++
++ 1 file changed, 114 insertions(+)
++
++diff --git a/contrib/qubes/test/test_qubes_fwupdmgr.py b/contrib/qubes/test/test_qubes_fwupdmgr.py
++index 908097b..5da616e 100755
++--- a/contrib/qubes/test/test_qubes_fwupdmgr.py
+++++ b/contrib/qubes/test/test_qubes_fwupdmgr.py
++@@ -17,6 +17,7 @@ import io
++ import platform
++ import tempfile
++ from packaging.version import Version
+++from unittest import mock
++ from .fwupd_logs import UPDATE_INFO, GET_DEVICES, DMI_DECODE
++ from .fwupd_logs import GET_DEVICES_NO_VERSION
++ from unittest.mock import patch
++@@ -429,6 +430,119 @@ class TestQubesFwupdmgr(unittest.TestCase):
++             self.fail("Test device not found")
++         self.assertLess(Version(old_version), Version(new_version))
++ 
+++    def test_specify_updatevm_unset(self):
+++        proc = mock.Mock(returncode=0)
+++        proc.communicate.return_value = (b"\n", None)
+++        with mock.patch.object(subprocess, "Popen", return_value=proc):
+++            with self.assertRaises(Exception):
+++                self.q._specify_updatevm()
+++        self.assertIsNone(self.q.updatevm)
+++
+++    def test_specify_updatevm_not_sys_prefix(self):
+++        proc = mock.Mock(returncode=0)
+++        proc.communicate.return_value = (b"cacher\n", None)
+++        with mock.patch.object(subprocess, "Popen", return_value=proc):
+++            self.q._specify_updatevm()
+++        self.assertEqual(self.q.updatevm, "cacher")
+++
+++    def test_download_metadata_halted_updatevm(self):
+++        update_module = sys.modules["qubes_fwupd_update"]
+++        with mock.patch.object(
+++            update_module, "run_in_tty"
+++        ) as run_in_tty, mock.patch.object(
+++            update_module, "create_dirs"
+++        ), mock.patch.object(
+++            subprocess, "Popen"
+++        ) as popen:
+++            self.q.download_metadata(whonix=True, metadata_url=qfwupd.METADATA_URL)
+++        popen.assert_not_called()
+++        run_in_tty.assert_called_once()
+++        self.assertEqual(run_in_tty.call_args[0][0], "sys-whonix")
+++
+++    def test_parse_downgrades_skips_device_without_older_release(self):
+++        devices = json.dumps(
+++            {
+++                "Devices": [
+++                    {
+++                        "Name": "Oldest",
+++                        "Version": "1.0.0",
+++                        "Releases": [
+++                            {
+++                                "Version": "1.0.0",
+++                                "Description": "",
+++                                "Locations": ["https://fwupd.org/downloads/a.cab"],
+++                                "Checksum": ["a" * 64],
+++                            }
+++                        ],
+++                    },
+++                    {
+++                        "Name": "Newer",
+++                        "Version": "2.0.0",
+++                        "Releases": [
+++                            {
+++                                "Version": "1.5.0",
+++                                "Description": "",
+++                                "Locations": ["https://fwupd.org/downloads/b.cab"],
+++                                "Checksum": ["b" * 64],
+++                            }
+++                        ],
+++                    },
+++                ]
+++            }
+++        )
+++        downgrades = self.q._parse_downgrades(devices)
+++        self.assertEqual([d["Name"] for d in downgrades], ["Newer"])
+++        with patch("builtins.input", side_effect=["1", "1"]):
+++            self.assertEqual(
+++                self.q._user_input(downgrades, downgrade=True), (0, 0)
+++            )
+++
+++    def test_parse_updates_info_skips_device_without_releases(self):
+++        updates = json.dumps(
+++            {
+++                "Devices": [
+++                    {"Name": "Empty", "Version": "1.0.0", "Releases": []},
+++                    {
+++                        "Name": "Updatable",
+++                        "Version": "1.0.0",
+++                        "Releases": [
+++                            {
+++                                "Version": "2.0.0",
+++                                "Description": "",
+++                                "Locations": ["https://fwupd.org/downloads/c.cab"],
+++                                "Checksum": ["c" * 64],
+++                            }
+++                        ],
+++                    },
+++                ]
+++            }
+++        )
+++        self.q._parse_dom0_updates_info(updates)
+++        self.assertEqual([d["Name"] for d in self.q.dom0_updates_list], ["Updatable"])
+++        self.q._parse_parameters(self.q.dom0_updates_list, 0)
+++        self.assertEqual(self.q.version, "2.0.0")
+++
+++    def run_main(self, *args):
+++        with mock.patch.object(qfwupd.sys, "argv", ["qubes-fwupdmgr", *args]), \
+++            mock.patch.object(qfwupd.os, "geteuid", return_value=0), \
+++            mock.patch.object(
+++                qfwupd.QubesFwupdmgr, "validate_dom0_dirs"
+++            ) as validate_dom0_dirs:
+++            with self.assertRaises(SystemExit) as cm:
+++                qfwupd.main()
+++        return cm.exception.code, validate_dom0_dirs
+++
+++    def test_main_help_keeps_cached_metadata(self):
+++        code, validate_dom0_dirs = self.run_main("--help")
+++        self.assertEqual(code, 1)
+++        validate_dom0_dirs.assert_not_called()
+++
+++    def test_main_url_must_start_with_download_prefix(self):
+++        url = "https://example.invalid/?next=" + qfwupd.FWUPD_DOWNLOAD_PREFIX
+++        code, validate_dom0_dirs = self.run_main("refresh", "--url=" + url)
+++        self.assertEqual(code, 1)
+++        validate_dom0_dirs.assert_not_called()
+++
++ 
++ if __name__ == "__main__":
++     unittest.main()
+diff --git a/fwupd.spec.in b/fwupd.spec.in
+index 4084b75..640a44a 100644
+--- a/fwupd.spec.in
++++ b/fwupd.spec.in
+@@ -18,6 +18,7 @@ Patch10: 0010-qubes-tests-fix-metadata-signature-timestamp-skew.patch
+ Patch11: 0011-qubes-replace-PGP-with-PKCS-7-verification.patch
+ Patch12: 0012-qubes-download-the-Heads-update-over-Tor-with-whonix.patch
+ Patch13: 0013-qubes-fix-update-VM-and-menu-handling-in-qubes-fwupd.patch
++Patch14: 0014-qubes-tests-cover-the-update-VM-and-menu-fixes.patch
+ BuildArch: noarch
+ 
+ BuildRequires: meson
