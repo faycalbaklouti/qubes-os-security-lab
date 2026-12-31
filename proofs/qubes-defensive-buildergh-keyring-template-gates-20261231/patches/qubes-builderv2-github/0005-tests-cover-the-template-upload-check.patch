@@ -1,0 +1,139 @@
+From 61abc2bc07bd4e15be090ff6dcf3ba8808d2a9d8 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 03:39:50 +0000
+Subject: [PATCH] tests: cover the template upload check
+
+A template missing from the repository must be reported as failed and
+must not be uploaded. A published template is still uploaded and
+reported. A publish artifact of an earlier build or an empty one does
+not count as published.
+---
+ tests/test_unit.py | 112 +++++++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 112 insertions(+)
+
+diff --git a/tests/test_unit.py b/tests/test_unit.py
+index 6e64f9c..e23db67 100644
+--- a/tests/test_unit.py
++++ b/tests/test_unit.py
+@@ -149,6 +149,118 @@ def test_action_template_build_timestamp_skip(workdir, monkeypatch):
+         ts_file.unlink(missing_ok=True)
+ 
+ 
++def _make_template_upload(tmpdir, mod, monkeypatch, repository_publish):
++    config = make_config(tmpdir / "builder.yml")
++    timestamp = datetime.datetime.now(datetime.timezone.utc).strftime(
++        "%Y%m%d%H%M"
++    )
++    publish_dir = Path(str(tmpdir)) / "artifacts" / "templates"
++    publish_dir.mkdir(parents=True, exist_ok=True)
++    publish_file = publish_dir / "debian-13-minimal.publish.yml"
++    publish_file.write_text(
++        yaml.dump(
++            {
++                "timestamp": timestamp,
++                "repository-publish": [
++                    {"name": "templates-itl-testing", "timestamp": timestamp}
++                ],
++            }
++        )
++    )
++
++    cli = mod.AutoActionTemplate(
++        builder_dir=tmpdir / "qubes-builderv2",
++        config=config,
++        template_name="debian-13-minimal",
++        template_timestamp=timestamp,
++        state_dir=tmpdir / "github-notify-state-template-upload",
++        commit_sha=f"{config.qubes_release.lstrip('r')}.0-{timestamp}",
++        repository_publish=repository_publish,
++        local_log_file=Path(str(tmpdir)) / "template-upload.log",
++        dry_run=False,
++    )
++    notify_calls = []
++    monkeypatch.setattr(
++        cli, "notify_build_status", lambda **kw: notify_calls.append(kw)
++    )
++    calls = []
++    monkeypatch.setattr(mod, "_publish", lambda **kw: calls.append("publish"))
++    monkeypatch.setattr(mod, "_upload", lambda **kw: calls.append("upload"))
++    return cli, publish_file, calls, notify_calls
++
++
++def test_action_template_upload_fails_when_not_published(workdir, monkeypatch):
++    # The stable repository refused the template, so publishing produced
++    # nothing: nothing may be synced and nothing may be reported as uploaded.
++    tmpdir, env = workdir
++    mod = load_action_module(env, tmpdir / "qubes-builder-github", monkeypatch)
++    cli, publish_file, calls, notify_calls = _make_template_upload(
++        tmpdir, mod, monkeypatch, "templates-itl"
++    )
++
++    cli.upload()
++
++    result = cli.get_result(cli.template.name)
++    assert result.status == "failed"
++    assert "not published to 'templates-itl'" in (result.reason or "")
++    assert calls == ["publish"]
++    assert [c["status"] for c in notify_calls] == ["failed"]
++
++
++def test_action_template_upload_reports_published_template(
++    workdir, monkeypatch
++):
++    tmpdir, env = workdir
++    mod = load_action_module(env, tmpdir / "qubes-builder-github", monkeypatch)
++    cli, publish_file, calls, notify_calls = _make_template_upload(
++        tmpdir, mod, monkeypatch, "templates-itl-testing"
++    )
++
++    cli.upload()
++
++    result = cli.get_result(cli.template.name)
++    assert result.status == "uploaded"
++    assert calls == ["publish", "upload"]
++    assert [c["status"] for c in notify_calls] == ["uploaded"]
++
++
++def test_action_template_is_published_to_ignores_stale_artifact(
++    workdir, monkeypatch
++):
++    # The artifact is left over from an earlier template build that was
++    # published to this repository. This build was not.
++    tmpdir, env = workdir
++    mod = load_action_module(env, tmpdir / "qubes-builder-github", monkeypatch)
++    cli, publish_file, calls, notify_calls = _make_template_upload(
++        tmpdir, mod, monkeypatch, "templates-itl"
++    )
++    publish_file.write_text(
++        yaml.dump(
++            {
++                "timestamp": "202001010000",
++                "repository-publish": [
++                    {"name": "templates-itl", "timestamp": "202001010000"}
++                ],
++            }
++        )
++    )
++
++    assert not cli.is_published_to("templates-itl")
++
++
++def test_action_template_is_published_to_ignores_empty_artifact(
++    workdir, monkeypatch
++):
++    tmpdir, env = workdir
++    mod = load_action_module(env, tmpdir / "qubes-builder-github", monkeypatch)
++    cli, publish_file, calls, notify_calls = _make_template_upload(
++        tmpdir, mod, monkeypatch, "templates-itl-testing"
++    )
++    publish_file.write_text("")
++
++    assert not cli.is_published_to("templates-itl-testing")
++
++
+ def test_action_component_build_skipped_no_packages(workdir, monkeypatch):
+     tmpdir, env = workdir
+     mod = load_action_module(env, tmpdir / "qubes-builder-github", monkeypatch)
+-- 
+2.43.0
+

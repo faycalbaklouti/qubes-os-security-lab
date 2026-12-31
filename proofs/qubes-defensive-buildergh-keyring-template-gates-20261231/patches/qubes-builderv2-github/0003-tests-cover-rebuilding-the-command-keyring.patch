@@ -1,0 +1,148 @@
+From 3a85ee91a581201ed50750670bdfbbbf229b3272 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 03:36:06 +0000
+Subject: [PATCH] tests: cover rebuilding the command keyring
+
+Check the first run, the loss of trust for a removed key file, a key
+replaced without a change of the directory time, and that a failed
+rebuild keeps the previous keyring. A small script that merges the lines
+of its input files stands in for sq.
+---
+ .gitlab-ci.yml        |   5 ++
+ tests/test_keyring.py | 108 ++++++++++++++++++++++++++++++++++++++++++
+ 2 files changed, 113 insertions(+)
+ create mode 100644 tests/test_keyring.py
+
+diff --git a/.gitlab-ci.yml b/.gitlab-ci.yml
+index 85d1b1b..f588c42 100644
+--- a/.gitlab-ci.yml
++++ b/.gitlab-ci.yml
+@@ -98,6 +98,11 @@ test-action-logging:
+   variables:
+     PYTEST_TARGETS: "tests/test_action_bis.py -k test_action_"
+ 
++test-keyring:
++  extends: .pytest
++  variables:
++    PYTEST_TARGETS: "tests/test_keyring.py"
++
+ test-rpc-parse:
+   extends: .pytest
+   variables:
+diff --git a/tests/test_keyring.py b/tests/test_keyring.py
+new file mode 100644
+index 0000000..e39eb2b
+--- /dev/null
++++ b/tests/test_keyring.py
+@@ -0,0 +1,108 @@
++import os
++import subprocess
++from pathlib import Path
++
++import pytest
++
++from conftest import PROJECT_PATH
++
++# Minimal stand-in for "sq keyring merge": the keyring is the sorted union of
++# the lines of its input files, and a missing input is an error.
++FAKE_SQ = """#!/bin/bash
++[ "$1 $2 $3" = "keyring merge --overwrite" ] || exit 2
++[ "$4" = "--output" ] || exit 2
++out="$5"
++shift 5
++[ "$#" -gt 0 ] || exit 1
++for f in "$@"; do
++    [ -f "$f" ] || exit 1
++done
++cat "$@" | sort -u > "$out"
++"""
++
++
++@pytest.fixture
++def keyring_env(tmp_path):
++    bin_dir = tmp_path / "bin"
++    bin_dir.mkdir()
++    sq = bin_dir / "sq"
++    sq.write_text(FAKE_SQ)
++    sq.chmod(0o755)
++
++    keys_dir = tmp_path / "keys"
++    keys_dir.mkdir()
++    (keys_dir / "maint1.asc").write_text("key maint1\n")
++    (keys_dir / "maint2.asc").write_text("key maint2\n")
++
++    env = os.environ.copy()
++    env["PATH"] = f"{bin_dir}:{env['PATH']}"
++    env["HOME"] = str(tmp_path)
++    keyring = tmp_path / "config" / "trusted-keys-for-commands.gpg"
++    return keys_dir, keyring, env
++
++
++def refresh(keys_dir, keyring, env):
++    return subprocess.run(
++        [
++            "bash",
++            "-c",
++            '. "$1/lib/functions.sh" && refresh_trusted_keyring "$2" "$3"',
++            "bash",
++            str(PROJECT_PATH),
++            str(keyring),
++            str(keys_dir),
++        ],
++        env=env,
++        capture_output=True,
++        text=True,
++    )
++
++
++def test_keyring_01_first_run_creates_keyring(keyring_env):
++    keys_dir, keyring, env = keyring_env
++    assert not keyring.parent.exists()
++
++    result = refresh(keys_dir, keyring, env)
++
++    assert result.returncode == 0, result.stderr
++    assert keyring.read_text() == "key maint1\nkey maint2\n"
++    assert [p.name for p in keyring.parent.iterdir()] == [keyring.name]
++
++
++def test_keyring_02_removed_key_loses_trust(keyring_env):
++    keys_dir, keyring, env = keyring_env
++    assert refresh(keys_dir, keyring, env).returncode == 0
++
++    (keys_dir / "maint2.asc").unlink()
++    result = refresh(keys_dir, keyring, env)
++
++    assert result.returncode == 0, result.stderr
++    assert keyring.read_text() == "key maint1\n"
++
++
++def test_keyring_03_key_replaced_in_place_is_applied(keyring_env):
++    keys_dir, keyring, env = keyring_env
++    assert refresh(keys_dir, keyring, env).returncode == 0
++
++    # a revoked version of the key, written without changing the directory time
++    dir_stat = keys_dir.stat()
++    (keys_dir / "maint1.asc").write_text("key maint1 revoked\n")
++    os.utime(keys_dir, ns=(dir_stat.st_atime_ns, dir_stat.st_mtime_ns))
++    result = refresh(keys_dir, keyring, env)
++
++    assert result.returncode == 0, result.stderr
++    assert keyring.read_text() == "key maint1 revoked\nkey maint2\n"
++
++
++def test_keyring_04_failure_keeps_old_keyring(keyring_env):
++    keys_dir, keyring, env = keyring_env
++    assert refresh(keys_dir, keyring, env).returncode == 0
++    old_content = keyring.read_text()
++
++    (keys_dir / "maint1.asc").unlink()
++    (keys_dir / "maint2.asc").unlink()
++    result = refresh(keys_dir, keyring, env)
++
++    assert result.returncode != 0
++    assert keyring.read_text() == old_content
++    assert [p.name for p in keyring.parent.iterdir()] == [keyring.name]
+-- 
+2.43.0
+

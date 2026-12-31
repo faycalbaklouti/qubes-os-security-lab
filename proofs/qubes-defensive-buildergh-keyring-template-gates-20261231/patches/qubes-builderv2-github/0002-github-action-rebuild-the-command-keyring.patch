@@ -1,0 +1,80 @@
+From 0d0677d56feb2164c1ae9c748ab700c7f3d66a16 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 03:35:45 +0000
+Subject: [PATCH] github-action: rebuild the command keyring
+
+The ProcessGithubCommand service refreshed trusted-keys-for-commands.gpg
+by merging the old keyring with the key files, and only when the keys
+directory looked newer. Deleting a maintainer key file never removed
+that key from the keyring. A revoked key replaced in place got no
+update. A missing keyring made the merge fail without notice.
+
+Build the keyring from the key files only, in a temporary file that
+replaces the old keyring in one step. Do it for every command, and fail
+the command when it cannot build the keyring.
+---
+ lib/functions.sh                              | 26 +++++++++++++++++++
+ .../qubesbuilder.ProcessGithubCommand         |  7 ++---
+ 2 files changed, 28 insertions(+), 5 deletions(-)
+
+diff --git a/lib/functions.sh b/lib/functions.sh
+index 71f0ba6..9e735f2 100644
+--- a/lib/functions.sh
++++ b/lib/functions.sh
+@@ -28,6 +28,32 @@ fi
+ ### Common functions for qubes-builder-github scripts
+ ###
+ 
++# rebuild keyring $1 from the public key files in directory $2
++#
++# The keyring is built only from the key files, never from its previous content,
++# so a key removed from $2 or replaced by a revoked version loses trust at once.
++# It is written aside and moved into place, so a failure keeps the old keyring.
++refresh_trusted_keyring() {
++    local keyring_path keys_dir new_keyring
++
++    if [ "$#" -ne 2 ]; then
++        echo "Wrong number of arguments (expected 2, got $#)" >&2
++        return 1
++    fi
++
++    keyring_path="$1"
++    keys_dir="$2"
++
++    mkdir -p "$(dirname "$keyring_path")"
++    new_keyring=$(mktemp "$keyring_path.XXXXXX")
++    if ! sq keyring merge --overwrite --output "$new_keyring" "$keys_dir"/*; then
++        rm -f "$new_keyring"
++        echo "Failed to build keyring $keyring_path from $keys_dir" >&2
++        return 1
++    fi
++    mv "$new_keyring" "$keyring_path"
++}
++
+ # read clearsign-ed command from stdin, verify against keys in $1, then write
+ # it to the file pointed by $2.
+ #
+diff --git a/rpc-services/qubesbuilder.ProcessGithubCommand b/rpc-services/qubesbuilder.ProcessGithubCommand
+index f9a39d0..d86e9a0 100755
+--- a/rpc-services/qubesbuilder.ProcessGithubCommand
++++ b/rpc-services/qubesbuilder.ProcessGithubCommand
+@@ -26,14 +26,11 @@ keyring_path="$HOME/.config/qubes-builder-github/trusted-keys-for-commands.gpg"
+ 
+ scripts_dir="/usr/local/lib/qubes-builder-github"
+ 
+-# import new keys
+-if [ "$scripts_dir/keys" -nt "$keyring_path" ]; then
+-    sq keyring merge --overwrite --output "$keyring_path" "$keyring_path" "$scripts_dir/keys"/* ||:
+-fi
+-
+ # shellcheck source=lib/functions.sh
+ . "$scripts_dir/lib/functions.sh"
+ 
++refresh_trusted_keyring "$keyring_path" "$scripts_dir/keys"
++
+ # upload the command log so a failure is not lost in a local file
+ upload_command_log() {
+     if [ -s "${log_basename}.log" ]; then
+-- 
+2.43.0
+

@@ -1,0 +1,113 @@
+From 53b5ce1f30634cbcc9bd6d7e8cf5febd6ce3d822 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 03:38:10 +0000
+Subject: [PATCH 3/3] tests: cover the template stable publish gate
+
+Check that publishing to a stable repository before min-age raises, and
+that publishing looks only for the RPM DB of the signing key.
+---
+ tests/test_cli.py      | 10 ++++----
+ tests/test_pipeline.py | 55 ++++++++++++++++++++++++++++++++++++++++++
+ 2 files changed, 60 insertions(+), 5 deletions(-)
+
+diff --git a/tests/test_cli.py b/tests/test_cli.py
+index 76f0ccf..76cd83f 100644
+--- a/tests/test_cli.py
++++ b/tests/test_cli.py
+@@ -2869,11 +2869,11 @@ def test_component_vm_bookworm_files_only_build(artifacts_dir, cfg):
+ 
+ 
+ def _get_template_rpmdb(artifacts_dir):
+-    # RPM DB with the template signing key: shared in templates/rpmdb, or
+-    # one per signing key in templates/rpmdb/<fingerprint>
+-    rpmdb = artifacts_dir / "templates/rpmdb"
+-    per_key = rpmdb / "632F8C69E01B25C9E0C3ADF2F360C0D259FB650C"
+-    return per_key if per_key.exists() else rpmdb
++    # one RPM DB per signing key
++    return (
++        artifacts_dir
++        / "templates/rpmdb/632F8C69E01B25C9E0C3ADF2F360C0D259FB650C"
++    )
+ 
+ 
+ def _get_template_timestamp(artifacts_dir, template_name, stage):
+diff --git a/tests/test_pipeline.py b/tests/test_pipeline.py
+index 3cb540d..cf8ec26 100644
+--- a/tests/test_pipeline.py
++++ b/tests/test_pipeline.py
+@@ -17,6 +17,11 @@
+ #
+ # SPDX-License-Identifier: GPL-3.0-or-later
+ 
++import datetime
++
++import pytest
++import yaml
++
+ from qubesbuilder.cli.cli_package import (
+     _all_package_stage,
+     _component_stage,
+@@ -31,6 +36,7 @@ from types import SimpleNamespace
+ import click
+ 
+ from qubesbuilder.config import Config
++from qubesbuilder.plugins.template import TemplateBuilderPlugin, TemplateError
+ 
+ DEFAULT_BUILDER_CONF = PROJECT_PATH / "tests/builder-ci.yml"
+ 
+@@ -232,3 +238,52 @@ def test_component_stage_does_not_mutate_stages(tmp_path):
+     stages = ["fetch", "prep"]
+     _component_stage(config=cfg, components=[], distributions=[], stages=stages)
+     assert stages == ["fetch", "prep"]
++
++
++def _make_template_publish(tmp_path, testing_age_days):
++    cfg = _make_config(tmp_path)
++    cfg.set("executor", {"type": "local"})
++    template = cfg.get_templates(["fedora-43-minimal"])[0]
++    cfg.templates_dir.mkdir(parents=True)
++    now = datetime.datetime.now(datetime.UTC)
++    published = now - datetime.timedelta(days=testing_age_days)
++    info = {
++        "timestamp": now.strftime("%Y%m%d%H%M"),
++        "rpms": ["qubes-template-fedora-43-minimal.noarch.rpm"],
++        "repository-publish": [
++            {
++                "name": "templates-itl-testing",
++                "timestamp": published.strftime("%Y%m%d%H%M"),
++            }
++        ],
++    }
++    for stage in ("build", "publish"):
++        (cfg.templates_dir / f"fedora-43-minimal.{stage}.yml").write_text(
++            yaml.dump(info)
++        )
++    return cfg, TemplateBuilderPlugin(
++        template=template, config=cfg, stage="publish"
++    )
++
++
++def test_template_publish_to_stable_fails_before_min_age(tmp_path):
++    # The publish plugins for packages raise when a package is too young for
++    # the stable repository. The template one used to log and return, so
++    # callers believed the template was published.
++    cfg, plugin = _make_template_publish(tmp_path, testing_age_days=1)
++
++    with pytest.raises(TemplateError, match="Refusing to publish"):
++        plugin.run(repository_publish="templates-itl")
++
++    assert not (cfg.repository_publish_dir / "rpm").exists()
++
++
++def test_template_publish_uses_rpmdb_of_the_signing_key(tmp_path):
++    # The RPM DB with the signing key lives in rpmdb/<fingerprint>. A DB of
++    # another key, or the old shared rpmdb layout, must not be taken for it.
++    cfg, plugin = _make_template_publish(tmp_path, testing_age_days=10)
++    rpmdb = cfg.templates_dir / "rpmdb"
++    (rpmdb / "0123456789ABCDEF0123456789ABCDEF01234567").mkdir(parents=True)
++
++    with pytest.raises(TemplateError, match="Failed to find RPM DB path"):
++        plugin.run(repository_publish="templates-itl")
+-- 
+2.43.0
+

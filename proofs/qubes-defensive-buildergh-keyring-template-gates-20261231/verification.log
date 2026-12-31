@@ -1,0 +1,152 @@
+
+=== Template stable gate and RPM DB per key (qubes-builderv2)
+--- before (original code)
+publish to templates-itl after 1 day in testing: returned None, no error, the caller sees success
+publish with an RPM DB of another key: DB ACCEPTED, went on and stopped later
+--- after (patched code)
+publish to templates-itl after 1 day in testing: TemplateError: fedora-43-minimal: Refusing to publish to 'templates-itl' as template is not uploaded to 'templates-itl-te
+publish with an RPM DB of another key: refused: fedora-43-minimal: Failed to find RPM DB path.
+PASS before: the refused publish returns without an error
+PASS before: a DB of another key is accepted
+PASS after: the refused publish raises TemplateError
+PASS after: a DB of another key is refused
+
+=== Upload of a template that was not published (qubes-builderv2-github)
+--- before (original code)
+E         - failed
+FAILED tests/test_unit.py::test_action_template_upload_fails_when_not_published
+FAILED tests/test_unit.py::test_action_template_is_published_to_ignores_stale_artifact
+FAILED tests/test_unit.py::test_action_template_is_published_to_ignores_empty_artifact
+3 failed, 1 passed, 15 deselected in 0.44s
+--- after (patched code)
+4 passed, 15 deselected in 0.39s
+PASS before: the upload of an unpublished template is reported as uploaded
+PASS after: all upload tests pass
+
+=== Command keyring (qubes-builderv2-github)
+--- before (original code)
+first run: NO KEYRING, commands cannot be verified
+removed key: STILL TRUSTED
+replaced key: UPDATE SKIPPED, old key stays trusted
+--- after (patched code)
+first run: keyring created
+removed key: no longer trusted
+replaced key: update applied
+PASS before: no keyring on first run
+PASS before: a removed key stays trusted
+PASS before: a replaced key is skipped
+PASS after: keyring created on first run
+PASS after: a removed key loses trust
+PASS after: a replaced key is applied
+
+=== Pinned signing key in derivative.asc (Whonix and Kicksecure)
+## qubes-template-whonix
+--- before (original code)
+key file with only the pinned key: accepted
+key file with the pinned key and an extra key: accepted
+key file with only an unpinned key: REJECTED
+--- after (patched code)
+key file with only the pinned key: accepted
+key file with the pinned key and an extra key: REJECTED
+key file with only an unpinned key: REJECTED
+PASS qubes-template-whonix before: an extra key is accepted
+PASS qubes-template-whonix after: an extra key is rejected
+PASS qubes-template-whonix after: the pinned key alone is accepted
+PASS qubes-template-whonix after: an unpinned key alone is rejected
+## qubes-template-kicksecure
+--- before (original code)
+key file with only the pinned key: accepted
+key file with the pinned key and an extra key: accepted
+key file with only an unpinned key: REJECTED
+--- after (patched code)
+key file with only the pinned key: accepted
+key file with the pinned key and an extra key: REJECTED
+key file with only an unpinned key: REJECTED
+PASS qubes-template-kicksecure before: an extra key is accepted
+PASS qubes-template-kicksecure after: an extra key is rejected
+PASS qubes-template-kicksecure after: the pinned key alone is accepted
+PASS qubes-template-kicksecure after: an unpinned key alone is rejected
+
+=== debootstrap and mirrors (qubes-builder-debian)
+## template_debian
+--- before (original code)
+default mirrors:
+  https://deb.debian.org/debian
+  http://deb.debian.org/debian
+  http://ftp.us.debian.org/debian
+  http://ftp.ca.debian.org/debian
+debootstrap runs: 2
+  WITHOUT --force-check-gpg
+  WITHOUT --force-check-gpg
+--- after (patched code)
+default mirrors:
+  https://deb.debian.org/debian
+  https://ftp.us.debian.org/debian
+  https://ftp.ca.debian.org/debian
+debootstrap runs: 2
+  with --force-check-gpg
+  with --force-check-gpg
+PASS debian before: debootstrap without --force-check-gpg
+PASS debian after: debootstrap with --force-check-gpg
+PASS debian after: every debootstrap run has --force-check-gpg
+PASS debian before: a plain http URL is used
+PASS debian after: no plain http URL left
+## template_ubuntu
+--- before (original code)
+default mirrors:
+  https://fr.archive.ubuntu.com/ubuntu
+debootstrap runs: 2
+  WITHOUT --force-check-gpg
+  WITHOUT --force-check-gpg
+ubuntu security and updates sources:
+  deb http://archive.ubuntu.com/ubuntu noble-security
+  deb http://archive.ubuntu.com/ubuntu noble-updates
+--- after (patched code)
+default mirrors:
+  https://fr.archive.ubuntu.com/ubuntu
+debootstrap runs: 2
+  with --force-check-gpg
+  with --force-check-gpg
+ubuntu security and updates sources:
+  deb https://archive.ubuntu.com/ubuntu noble-security
+  deb https://archive.ubuntu.com/ubuntu noble-updates
+PASS ubuntu before: debootstrap without --force-check-gpg
+PASS ubuntu after: debootstrap with --force-check-gpg
+PASS ubuntu after: every debootstrap run has --force-check-gpg
+PASS ubuntu before: a plain http URL is used
+PASS ubuntu after: no plain http URL left
+
+=== Syntax and lint of the touched files
+PASS bash -n qubes-builderv2-github/lib/functions.sh
+PASS bash -n qubes-builderv2-github/rpc-services/qubesbuilder.ProcessGithubCommand
+PASS bash -n qubes-builder-debian/template_debian/01_install_core.sh
+PASS bash -n qubes-builder-debian/template_debian/distribution.sh
+PASS bash -n qubes-builder-debian/template_debian/vars.sh
+PASS bash -n qubes-builder-debian/template_ubuntu/01_install_core.sh
+PASS bash -n qubes-template-whonix/whonix-gateway/04_install_qubes_post.sh
+PASS bash -n qubes-template-kicksecure/kicksecure/04_install_qubes_post.sh
+PASS shellcheck lib/functions.sh: 0 findings before, 0 after
+PASS shellcheck rpc-services/qubesbuilder.ProcessGithubCommand: 0 findings before, 0 after
+PASS black -l80 qubes-builderv2/tests/test_cli.py: 3 hunks before, 3 after
+PASS black -l80 qubes-builderv2/tests/test_pipeline.py: 0 hunks before, 0 after
+PASS black -l80 qubes-builderv2/qubesbuilder/plugins/template/__init__.py: 0 hunks before, 0 after
+PASS black -l80 qubes-builderv2-github/githubbuilder/action.py: 0 hunks before, 0 after
+PASS black -l80 qubes-builderv2-github/tests/test_unit.py: 0 hunks before, 0 after
+PASS black -l80 qubes-builderv2-github/tests/test_keyring.py: 0 hunks before, 0 after
+PASS black -l80 qubes-builderv2-github/tests/test_rpc.py: 0 hunks before, 0 after
+PASS mypy qubes-builderv2: 1 errors before, 1 after
+PASS mypy qubes-builderv2-github: 0 errors before, 0 after
+
+=== Unit tests
+--- qubes-builderv2 tests/test_pipeline.py before
+FAILED tests/test_pipeline.py::test_fetch_runs_independently_per_component - ...
+1 failed, 9 passed, 1 warning in 2.70s
+--- qubes-builderv2 tests/test_pipeline.py after
+FAILED tests/test_pipeline.py::test_fetch_runs_independently_per_component - ...
+1 failed, 11 passed, 1 warning in 2.74s
+PASS after: only the fetch test that needs the network fails
+--- qubes-builderv2-github tests/test_keyring.py and tests/test_unit.py after
+23 passed in 0.63s
+PASS after: keyring and unit tests pass
+
+ALL CHECKS AS EXPECTED

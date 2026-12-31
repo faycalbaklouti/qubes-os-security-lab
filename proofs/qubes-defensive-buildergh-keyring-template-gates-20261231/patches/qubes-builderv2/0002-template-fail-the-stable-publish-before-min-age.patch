@@ -1,0 +1,65 @@
+From d76702d1a00af6c05bd46a7a0dba4d86c2ccbad0 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 03:37:34 +0000
+Subject: [PATCH 2/3] template: fail the stable publish before min-age
+
+A template that had not spent min-age-days in the testing repository
+made the publish stage log a critical message and return. The package
+publish plugins raise instead. So callers such as qubes-builderv2-github
+went on to upload and report a template that was never published.
+Raise TemplateError.
+
+The template signature was checked against one templates/rpmdb shared by
+all signing keys. Keep one DB per signing key, like the component sign
+stage does.
+---
+ qubesbuilder/plugins/template/__init__.py | 19 ++++++++++---------
+ 1 file changed, 10 insertions(+), 9 deletions(-)
+
+diff --git a/qubesbuilder/plugins/template/__init__.py b/qubesbuilder/plugins/template/__init__.py
+index bd93a8d..f61f08c 100644
+--- a/qubesbuilder/plugins/template/__init__.py
++++ b/qubesbuilder/plugins/template/__init__.py
+@@ -935,16 +935,17 @@ class TemplateBuilderPlugin(TemplatePlugin):
+ 
+         # Sign stage for templates
+         if self.stage == "sign":
+-            db_path = template_artifacts_dir / "rpmdb"
+-            # We ensure to create a clean keyring for RPM
+-            if db_path.exists():
+-                shutil.rmtree(db_path)
+-
+             sign_key = self.get_sign_key()
+             if not sign_key:
+                 self.log.info(f"{self.template}: No signing key found.")
+                 return
+ 
++            # One RPM DB per signing key, as for components
++            db_path = template_artifacts_dir / f"rpmdb/{sign_key}"
++            # We ensure to create a clean keyring for RPM
++            if db_path.exists():
++                shutil.rmtree(db_path)
++
+             temp_dir = Path(tempfile.mkdtemp())
+             sign_key_asc = temp_dir / f"{sign_key}.asc"
+             cmd = [
+@@ -1017,12 +1018,12 @@ class TemplateBuilderPlugin(TemplatePlugin):
+                     f"Refusing to publish to '{repository_publish}' as template is not uploaded "
+                     f"to '{repository_publish}-testing' for at least {self.config.min_age_days} days."
+                 )
+-                self.log.critical(failure_msg)
+-                return
++                raise TemplateError(failure_msg)
+ 
+             # Ensure dbpath from sign stage (still) exists
+-            db_path = template_artifacts_dir / "rpmdb"
+-            if not db_path.exists():
++            sign_key = self.get_sign_key()
++            db_path = template_artifacts_dir / f"rpmdb/{sign_key}"
++            if not sign_key or not db_path.exists():
+                 msg = f"{self.template}: Failed to find RPM DB path."
+                 raise TemplateError(msg)
+ 
+-- 
+2.43.0
+

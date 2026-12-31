@@ -1,0 +1,40 @@
+From d2313a544ee938625c224720d11f77f9b24bf391 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 03:40:50 +0000
+Subject: [PATCH] Accept only the pinned signing key in derivative.asc
+
+The build checked that the pinned fingerprint is in derivative.asc. But
+apt trusts every key in that file to sign the repository, so an extra
+key went unnoticed. Fail the build unless the file holds the pinned
+primary key and no other.
+---
+ kicksecure/04_install_qubes_post.sh | 12 +++++++-----
+ 1 file changed, 7 insertions(+), 5 deletions(-)
+
+diff --git a/kicksecure/04_install_qubes_post.sh b/kicksecure/04_install_qubes_post.sh
+index 2dab80a..05fb8a4 100755
+--- a/kicksecure/04_install_qubes_post.sh
++++ b/kicksecure/04_install_qubes_post.sh
+@@ -120,12 +120,14 @@ else
+    ## https://forums.whonix.org/t/apt-key-deprecation-apt-2-2-changes/11240
+    chroot_cmd cp --verbose "${TMPDIR}/${kicksecure_signing_key_file_name}" "$apt_target_key"
+ 
+-   ## Sanity test. Ensure that the key fingerprint in the key file exactly matches the expected value.
++   ## Sanity test. Ensure that the key file contains the expected key and no other key.
++   ## apt would trust any key in the file to sign the repository.
+    ## apt-key no longer exists in Debian 13 and higher.
+-   temp_key_file="$(chroot_cmd mktemp)"
+-   chroot_cmd gpg --keyring "$temp_key_file" --no-default-keyring --import "$apt_target_key"
+-   chroot_cmd gpg --keyring "$temp_key_file" --no-default-keyring --list-keys "$kicksecure_signing_key_fingerprint"
+-   chroot_cmd rm "$temp_key_file"
++   key_file_fingerprints="$(chroot_cmd gpg --batch --with-colons --show-keys "$apt_target_key" | awk -F: '$1 == "pub" { primary = 1 } $1 == "sub" { primary = 0 } $1 == "fpr" && primary { print $10; primary = 0 }')"
++   if [ "$key_file_fingerprints" != "$kicksecure_signing_key_fingerprint" ]; then
++      error "$apt_target_key must contain only the key $kicksecure_signing_key_fingerprint, it contains: $key_file_fingerprints"
++      exit 1
++   fi
+ fi
+ 
+ echo "$kicksecure_repository_sources" > "${INSTALL_DIR}/$kicksecure_repository_temporary_apt_sources_list"
+-- 
+2.43.0
+

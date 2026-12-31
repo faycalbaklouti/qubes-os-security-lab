@@ -1,0 +1,64 @@
+From 089d4ebf8eea67d79688fde5fad98a95ebdd8e4b Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 03:38:22 +0000
+Subject: [PATCH] github-action: upload only a published template
+
+When the publish step produced nothing, publish_and_upload() still
+synced the repository and upload() reported the template as uploaded.
+This happens when the stable repository refuses a template that is too
+young in testing.
+
+Check that the publish artifact is for this template timestamp and lists
+the repository before the upload, and fail the upload when it does not.
+An artifact left by an earlier build, or an empty one, does not count.
+---
+ githubbuilder/action.py | 26 ++++++++++++++++++++++++++
+ 1 file changed, 26 insertions(+)
+
+diff --git a/githubbuilder/action.py b/githubbuilder/action.py
+index c8079f9..9b88782 100644
+--- a/githubbuilder/action.py
++++ b/githubbuilder/action.py
+@@ -977,6 +977,26 @@ class AutoActionTemplate(BaseAutoAction):
+             template_timestamp=self.template_timestamp,
+         )
+ 
++    def is_published_to(self, repository_publish: str) -> bool:
++        publish_artifact_file = (
++            self.config.artifacts_dir
++            / "templates"
++            / f"{self.template.name}.publish.yml"
++        )
++        try:
++            publish_info = yaml.safe_load(publish_artifact_file.read_text())
++        except (OSError, yaml.YAMLError):
++            return False
++        # An artifact of an earlier template build does not count
++        if (
++            not isinstance(publish_info, dict)
++            or publish_info.get("timestamp") != self.template_timestamp
++        ):
++            return False
++        return repository_publish in [
++            r["name"] for r in publish_info.get("repository-publish", [])
++        ]
++
+     def publish_and_upload(self, repository_publish: str):
+         _publish(
+             config=self.config,
+@@ -985,6 +1005,12 @@ class AutoActionTemplate(BaseAutoAction):
+             components=[],
+             distributions=[],
+         )
++        # Do not sync, and report as uploaded, a repository without the template
++        if not self.is_published_to(repository_publish):
++            raise AutoActionError(
++                f"Template '{self.template.name}' is not published to "
++                f"'{repository_publish}', nothing to upload."
++            )
+         _upload(
+             config=self.config,
+             repository_publish=repository_publish,
+-- 
+2.43.0
+
