@@ -1,0 +1,53 @@
+From e3f53b87d5885676aba9d43df57e88a74259ce2d Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 02:19:06 +0000
+Subject: [PATCH 4/8] tests: identify the disks in the multiple assignment
+ tests
+
+The two tests for several assignments of the same device expose a disk
+without a parent, whose device identity is only ":None". That identity
+is the same for every such disk, so the test only worked because it
+matched them all. Give the disks distinct identities, as a real
+device would have.
+---
+ qubes/tests/devices_block.py | 13 +++++++++++++
+ 1 file changed, 13 insertions(+)
+
+diff --git a/qubes/tests/devices_block.py b/qubes/tests/devices_block.py
+index eb5fcc7b..a6d60208 100644
+--- a/qubes/tests/devices_block.py
++++ b/qubes/tests/devices_block.py
+@@ -220,6 +220,13 @@ def get_qdb(mode):
+     return result
+ 
+ 
++def identified_device_id(device):
++    # a whole disk without a parent has no identity of its own
++    if device.port_id == "sda":
++        return "03eb:2403::b000000:1"
++    return "03eb:2404::b000000:1"
++
++
+ class TC_00_Block(qubes.tests.QubesTestCase):
+ 
+     def setUp(self):
+@@ -964,6 +971,9 @@ class TC_00_Block(qubes.tests.QubesTestCase):
+                 resolver.call_args[0][1]["sda"][front].options, {"pid": "any"}
+             )
+ 
++    @mock.patch.object(
++        qubes.ext.block.BlockDevice, "device_id", property(identified_device_id)
++    )
+     def test_066_on_qdb_change_multiple_assignments_dev(self):
+         back, front = self.added_assign_setup()
+ 
+@@ -1381,6 +1391,9 @@ class TC_00_Block(qubes.tests.QubesTestCase):
+             self.ext.attach_and_notify.call_args[0][1].options, {"pid": "any"}
+         )
+ 
++    @mock.patch.object(
++        qubes.ext.block.BlockDevice, "device_id", property(identified_device_id)
++    )
+     def test_082_on_startup_multiple_assignments_dev(self):
+         back, front = self.added_assign_setup()
+ 

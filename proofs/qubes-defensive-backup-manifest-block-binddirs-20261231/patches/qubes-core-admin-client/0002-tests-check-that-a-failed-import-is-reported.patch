@@ -1,0 +1,46 @@
+From b953e1e424f9f64b65d5fe25630fc90f26b1832d Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 01:52:51 +0000
+Subject: [PATCH 2/4] tests: check that a failed import is reported
+
+---
+ qubesadmin/tests/backup/restore.py | 19 +++++++++++++++++++
+ 1 file changed, 19 insertions(+)
+
+diff --git a/qubesadmin/tests/backup/restore.py b/qubesadmin/tests/backup/restore.py
+index 22f7072..856e075 100644
+--- a/qubesadmin/tests/backup/restore.py
++++ b/qubesadmin/tests/backup/restore.py
+@@ -28,6 +28,7 @@ from unittest import mock
+ import qubesadmin.exc
+ import qubesadmin.tests
+ from qubesadmin.backup import BackupVM
++from qubesadmin.backup.core3 import Core3VM
+ from qubesadmin.backup.restore import BackupRestore, BackupCanceledError, \
+     ExtractWorker3, QUEUE_FINISHED
+ 
+@@ -162,6 +163,24 @@ class TC_00_BackupRestore(qubesadmin.tests.QubesTestCase):
+         with open(imported, 'rb') as imported_file:
+             self.assertEqual(imported_file.read(), b'data')
+ 
++    def test_035_volume_import_error_raised(self):
++        volume = mock.Mock()
++        volume.import_data.side_effect = qubesadmin.exc.QubesException(
++            'import failed')
++        with self.assertRaisesRegex(qubesadmin.exc.QubesException,
++                'import failed'):
++            self.restore._handle_volume_data(mock.Mock(), volume,
++                io.BytesIO(b'data'))
++
++    def test_037_firewall_import_error_raised(self):
++        vm = mock.Mock()
++        type(vm.firewall).rules = mock.PropertyMock(
++            side_effect=qubesadmin.exc.QubesException('firewall failed'))
++        xml = b'<QubesFirewallRules><rules/></QubesFirewallRules>'
++        with self.assertRaisesRegex(qubesadmin.exc.QubesException,
++                'firewall failed'):
++            Core3VM().handle_firewall_xml(vm, io.BytesIO(xml))
++
+     def test_031_extract_import_failed(self):
+         # dom0 home of an uncompressed backup is extracted with "cat"
+         exitcode = self.run_extract_worker(

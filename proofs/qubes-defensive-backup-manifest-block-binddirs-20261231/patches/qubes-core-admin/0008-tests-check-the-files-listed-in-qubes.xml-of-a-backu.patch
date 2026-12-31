@@ -1,0 +1,39 @@
+From 7728132bcd5a21d956a08cb30cc2cb12907696f3 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 01:32:48 +0000
+Subject: [PATCH 8/8] tests: check the files listed in qubes.xml of a backup
+
+---
+ qubes/tests/backup.py | 22 ++++++++++++++++++++++
+ 1 file changed, 22 insertions(+)
+
+diff --git a/qubes/tests/backup.py b/qubes/tests/backup.py
+index f4d90e86..2b50f80e 100644
+--- a/qubes/tests/backup.py
++++ b/qubes/tests/backup.py
+@@ -246,3 +246,25 @@ class TC_20_BackupTarget(qubes.tests.QubesTestCase):
+         with self.assertRaises(qubes.exc.QubesException):
+             self.run_backup(send_files)
+         self.assertEqual(os.listdir(self.target_dir), ["existing"])
++
++    def test_030_qubes_xml_lists_files_of_qube(self):
++        """qubes.xml tells which files a qube has in the backup."""
++        files = [
++            qubes.backup.Backup.FileToBackup(
++                unittest.mock.Mock(), "vm1/", name, 1
++            )
++            for name in ("private.img", "firewall.xml")
++        ]
++        vm = unittest.mock.Mock(**{"is_running.return_value": False})
++        self.backup._files_to_backup = {
++            1: qubes.backup.Backup.VMToBackup(vm, files, "vm1/")
++        }
++
++        async def send_files(_files, queue):
++            await queue.put(qubes.backup.QUEUE_FINISHED)
++
++        self.run_backup(send_files)
++        backup_vm = qubes.Qubes.return_value.domains.__getitem__.return_value
++        backup_vm.features.__setitem__.assert_any_call(
++            "backup-files", "private.img firewall.xml"
++        )

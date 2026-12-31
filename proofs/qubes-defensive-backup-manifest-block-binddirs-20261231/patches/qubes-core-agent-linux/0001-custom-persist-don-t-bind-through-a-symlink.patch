@@ -1,0 +1,86 @@
+From 8364d7f42399754332ae58345ec77224a19bc1d2 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 01:40:24 +0000
+Subject: [PATCH] custom-persist: don't bind through a symlink
+
+The qube controls the content of the directories it persists. With
+custom-persist, a path below one of them can be a symlink that the
+qube planted, or can sit below a symlinked directory. bind-dirs.sh
+followed it and bind mounted the matching directory of /rw/bind-dirs
+over the target. A file the qube wrote then came back after a reboot
+at a place dom0 never approved.
+
+Skip a custom-persist entry when the path or one of its parents is a
+symlink. bind_dirs() checks this when it mounts the entry, after the
+binds of its parent directories are in place. An entry with options
+gets the same check before its files are pre-created under /rw. The
+binds of the template configuration files work as before.
+---
+ vm-systemd/bind-dirs.sh | 26 ++++++++++++++++++++++++++
+ 1 file changed, 26 insertions(+)
+
+diff --git a/vm-systemd/bind-dirs.sh b/vm-systemd/bind-dirs.sh
+index 3270eba..d3da01d 100755
+--- a/vm-systemd/bind-dirs.sh
++++ b/vm-systemd/bind-dirs.sh
+@@ -66,6 +66,16 @@ rw_from_ro() {
+   echo "$rw"
+ }
+ 
++# Succeeds when the path or one of its parent directories is a symlink.
++has_symlink_component() {
++   local path="$1"
++   while [ "$path" != "/" ] && [ "$path" != "." ]; do
++      [ -h "$path" ] && return 0
++      path="$(dirname "$path")"
++   done
++   return 1
++}
++
+ bind_dirs() {
+    ## legend
+    ## fso: file system object
+@@ -76,6 +86,15 @@ bind_dirs() {
+       local symlink_level_counter
+       symlink_level_counter="0"
+ 
++      ## The qube controls the content of the directories it persists, so
++      ## check at mount time, when the parent binds are in place, that a
++      ## custom-persist entry is not or is not below a planted symlink.
++      if [ -n "${custom_persist_binds[$fso_ro]:-}" ] &&
++            has_symlink_component "$fso_ro"; then
++         echo "Skipping custom-persist entry '$fso_ro': it is or is below a symlink" >&2
++         continue
++      fi
++
+       while true; do
+          if [ -h "$fso_ro" ]; then
+             ## Resolving where there symlink points to, and using the result
+@@ -156,6 +175,7 @@ main() {
+ }
+ 
+ binds=()
++declare -A custom_persist_binds
+ sources=( "/usr/lib/qubes-bind-dirs.d" "/etc/qubes-bind-dirs.d" )
+ if [ ! -f "/var/run/qubes-service/custom-persist" ]; then
+     sources+=( "/rw/config/qubes-bind-dirs.d" )
+@@ -193,6 +213,11 @@ if is_custom_persist_enabled; then
+         continue
+       fi
+ 
++      if has_symlink_component "$path"; then
++        echo "Skipping custom-persist entry '${path}': it is or is below a symlink" >&2
++        continue
++      fi
++
+       rw_path="$(rw_from_ro "${path}")"
+       # create resource if it does not exist
+       if ! [ -e "${path}" ] && ! [ -e "$rw_path" ]; then
+@@ -224,6 +249,7 @@ if is_custom_persist_enabled; then
+     fi
+     [[ "$target" =~ ^(\/home|\/usr\/local)$ ]] && continue
+     binds+=( "$target" )
++    custom_persist_binds["$target"]=1
+   done <<< "$(qubesdb-multiread /persist/)"
+ fi
+ 

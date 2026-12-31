@@ -1,0 +1,51 @@
+From d50516f5e1074501adae764ecb0af21517aa3515 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 01:32:48 +0000
+Subject: [PATCH 6/8] tests: check assignments with an unknown parent identity
+
+---
+ qubes/tests/devices.py | 31 +++++++++++++++++++++++++++++++
+ 1 file changed, 31 insertions(+)
+
+diff --git a/qubes/tests/devices.py b/qubes/tests/devices.py
+index 15467a3f..3965d89a 100644
+--- a/qubes/tests/devices.py
++++ b/qubes/tests/devices.py
+@@ -857,6 +857,37 @@ class TC_03_DeviceAssignment(qubes.tests.QubesTestCase):
+         with self.assertRaises(qubes.exc.UnexpectedDeviceProperty):
+             _ = DeviceAssignment(device).repr_for_qarg
+ 
++    def test_043_unidentified_device_not_matched(self):
++        for device_id in (
++            "0000:0000::?******",
++            "0000:0000::?******:2",
++            ":1",
++            ":0",
++            ":None",
++        ):
++            with self.subTest(device_id=device_id):
++                self.vm.device = TestDevice(
++                    Port(self.vm, "testport", devclass="testclass"),
++                    device_id=device_id,
++                )
++                assignment = DeviceAssignment(
++                    VirtualDevice(Port(self.vm, "*", "testclass"), device_id),
++                    mode="auto-attach",
++                )
++                self.assertEqual(assignment.devices, [])
++
++    def test_044_identified_device_matched(self):
++        device_id = "03eb:2403::u030000"
++        self.vm.device = TestDevice(
++            Port(self.vm, "testport", devclass="testclass"),
++            device_id=device_id,
++        )
++        assignment = DeviceAssignment(
++            VirtualDevice(Port(self.vm, "*", "testclass"), device_id),
++            mode="auto-attach",
++        )
++        self.assertEqual(assignment.devices, [self.vm.device])
++
+     def test_042_qarg_unsafe_device_id(self):
+         for device_id in (
+             "03eb:2403:a*b:u030000",

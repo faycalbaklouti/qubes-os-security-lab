@@ -1,0 +1,60 @@
+From ac8ea6a781d411b735febde14176bfba914b6b5c Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 01:32:48 +0000
+Subject: [PATCH 2/8] Refuse a disk and its partition in different qubes
+
+The block extension compared the port of a device only with the ports
+of the devices already attached. A whole disk and one of its
+partitions have different ports. Both could be attached read-write to
+two qubes at once, and the qubes would write the same sectors.
+
+Look at the disk of a partition and at the partitions of a disk too.
+Attaching them to the same qube is still allowed.
+---
+ qubes/ext/block.py | 26 ++++++++++++++++++++++++++
+ 1 file changed, 26 insertions(+)
+
+diff --git a/qubes/ext/block.py b/qubes/ext/block.py
+index e807b18d..53e5a022 100644
+--- a/qubes/ext/block.py
++++ b/qubes/ext/block.py
+@@ -267,6 +267,23 @@ class BlockDevice(qubes.device_protocol.DeviceInfo):
+                 return True
+         return False
+ 
++    def overlapping_devices(self):
++        """
++        Devices that give access to the same data: the disk this device is
++        a partition of and the partitions of this device.
++        """
++        parent = self.parent_device
++        if parent is not None and parent.devclass == "block":
++            yield parent
++        for device in self.backend_domain.devices["block"]:
++            parent = device.parent_device
++            if (
++                parent is not None
++                and parent.devclass == "block"
++                and parent.port_id == self.port_id
++            ):
++                yield device
++
+     @property  # type: ignore[misc]
+     def device_id(self) -> str:
+         """
+@@ -573,6 +590,15 @@ class BlockDeviceExtension(qubes.ext.Extension):
+                 )
+             )
+ 
++        for overlapping in device.overlapping_devices():
++            if overlapping.attachment not in (None, vm):
++                raise qubes.exc.DeviceAlreadyAttached(
++                    "Device {!s} overlaps with {!s}, which is already "
++                    "attached to {!s}".format(
++                        device, overlapping, overlapping.attachment
++                    )
++                )
++
+         if not device.backend_domain.is_running():
+             raise qubes.exc.QubesVMNotRunningError(
+                 device.backend_domain,

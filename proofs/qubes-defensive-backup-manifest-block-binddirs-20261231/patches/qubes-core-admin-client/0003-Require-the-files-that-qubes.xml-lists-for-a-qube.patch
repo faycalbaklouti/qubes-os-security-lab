@@ -1,0 +1,174 @@
+From c55229c6937266555373527f23c8a67a70318028 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 01:53:04 +0000
+Subject: [PATCH 3/4] Require the files that qubes.xml lists for a qube
+
+Each file of a v4 backup is authenticated alone, so removing the
+archive of a firewall.xml or of a volume goes unnoticed. The qube is
+restored with the default firewall rules, which allow all traffic.
+
+Newer backups name the files of each qube in qubes.xml, which is
+authenticated too. Fail the restore when an archive that the restore
+uses is not in the backup. Backups without the list are restored as
+before.
+---
+ qubesadmin/backup/__init__.py |  2 ++
+ qubesadmin/backup/core3.py    |  1 +
+ qubesadmin/backup/restore.py  | 33 +++++++++++++++++++++++++++------
+ 3 files changed, 30 insertions(+), 6 deletions(-)
+
+diff --git a/qubesadmin/backup/__init__.py b/qubesadmin/backup/__init__.py
+index 3d2688d..daf6b37 100644
+--- a/qubesadmin/backup/__init__.py
++++ b/qubesadmin/backup/__init__.py
+@@ -61,6 +61,8 @@ class BackupVM:
+         self.devices = collections.defaultdict(dict)
+         #: VM path in the backup
+         self.backup_path = None
++        #: names of the VM files in the backup, if the backup lists them
++        self.backup_files: list[str] = []
+         #: size of the VM
+         self.size = 0
+         #: upper bound of the VM data size in the backup, 0 if unknown
+diff --git a/qubesadmin/backup/core3.py b/qubesadmin/backup/core3.py
+index 3dc40bd..7129af7 100644
+--- a/qubesadmin/backup/core3.py
++++ b/qubesadmin/backup/core3.py
+@@ -154,6 +154,7 @@ class Core3Qubes(qubesadmin.backup.BackupApp):
+ 
+         if vm.features.pop('backup-content', False):
+             vm.backup_path = vm.features.pop('backup-path', None)
++            vm.backup_files = vm.features.pop('backup-files', '').split()
+             vm.size = vm.features.pop('backup-size', 0)
+             # backup-size can be too low; the data can't exceed the volume sizes
+             vm.max_size = sum(
+diff --git a/qubesadmin/backup/restore.py b/qubesadmin/backup/restore.py
+index 9873e50..61a213b 100644
+--- a/qubesadmin/backup/restore.py
++++ b/qubesadmin/backup/restore.py
+@@ -348,7 +348,8 @@ class ExtractWorker3(Process):
+                  compressed: bool=False,
+                  crypto_algorithm: str | None=DEFAULT_CRYPTO_ALGORITHM,
+                  compression_filter: str | None=None, verify_only: bool=False,
+-                 handlers: dict[str, Callable] | None=None):
++                 handlers: dict[str, Callable] | None=None,
++                 required: Iterable[str]=()):
+         '''Start inner tar extraction worker
+ 
+         The purpose of this class is to process files extracted from outer
+@@ -373,6 +374,8 @@ class ExtractWorker3(Process):
+         :param str compression_filter: compression program, `gzip` by default
+         :param bool verify_only: only verify data integrity, do not extract
+         :param dict handlers: handlers for actual data
++        :param required: names of files that must be in the backup, the worker
++        fails when any of them is not
+         '''
+         if encrypted:
+             assert crypto_algorithm is not None
+@@ -391,6 +394,8 @@ class ExtractWorker3(Process):
+         # argument named file_size, it will also get the size in bytes when
+         # known.
+         self.handlers = handlers
++        #: names of files not seen yet, but required in the backup
++        self.required = set(required)
+         #: is the backup encrypted?
+         self.encrypted = encrypted
+         #: is the backup compressed?
+@@ -457,6 +462,10 @@ class ExtractWorker3(Process):
+         try:
+             _fix_threading_after_fork()
+             self.__run__()
++            if self.required:
++                self.log.error('Files missing from the backup: %s',
++                    ', '.join(sorted(self.required)))
++                self.extract_failed = True
+             if self.extract_failed:
+                 # errors already logged, remaining archives processed
+                 sys.exit(1)
+@@ -662,6 +671,7 @@ class ExtractWorker3(Process):
+ 
+                 inner_name = filename[:-len('.000')].replace(
+                     self.base_dir + '/', '')
++                self.required.discard(inner_name)
+                 redirect_stdout = None
+                 if os.path.basename(inner_name) == '.':
+                     if (inner_name in self.handlers or
+@@ -1359,13 +1369,15 @@ class BackupRestore:
+         return header_data
+ 
+     def _start_inner_extraction_worker(self, queue: Queue,
+-                                       handlers: dict[str, Callable])\
++                                       handlers: dict[str, Callable],
++                                       required: Iterable[str]=())\
+             -> ExtractWorker3:
+         """Start a worker process, extracting inner layer of bacup archive,
+         extract them to :py:attr:`tmpdir`.
+         End the data by pushing QUEUE_FINISHED or QUEUE_ERROR to the queue.
+ 
+         :param queue :py:class:`Queue` object to handle files from
++        :param required: names of files that must be in the backup
+         """
+ 
+         # Setup worker to extract encrypted data chunks to the restore dirs
+@@ -1392,7 +1404,8 @@ class BackupRestore:
+                   compressed=self.header_data.compressed,
+                   crypto_algorithm=self.header_data.crypto_algorithm,
+                   compression_filter=self.header_data.compression_filter,
+-                  verify_only=self.options.verify_only, handlers=handlers)
++                  verify_only=self.options.verify_only, handlers=handlers,
++                  required=required)
+         else:
+             raise NotImplementedError(
+                 "Backup format version %d not supported" % format_version)
+@@ -1449,7 +1462,8 @@ class BackupRestore:
+ 
+     def _restore_vm_data(self, vms_dirs: list[str], vms_size: int,
+                          vms_max_size: int,
+-                         handlers: dict[str, Callable]) -> None:
++                         handlers: dict[str, Callable],
++                         required: Iterable[str]=()) -> None:
+         '''Restore data of VMs
+ 
+         :param vms_dirs: list of directories to extract (skip others)
+@@ -1458,6 +1472,7 @@ class BackupRestore:
+         value, plus a margin)
+         :param handlers: handlers for restored files - see
+         :py:class:`ExtractWorker3` for details
++        :param required: names of files that must be in the backup
+         '''
+         self.log.debug("Working in temporary dir: %s", self.tmpdir)
+         self.log.info("Extracting data: %s to restore", size_to_human(vms_size))
+@@ -1486,7 +1501,7 @@ class BackupRestore:
+ 
+         # extract data retrieved by retrieve_proc
+         extract_proc = self._start_inner_extraction_worker(
+-            to_extract, handlers)
++            to_extract, handlers, required)
+ 
+         try:
+             filename: str | None = None
+@@ -1991,6 +2006,7 @@ class BackupRestore:
+         # Perform VM restoration in backup order
+         vms_dirs = []
+         handlers = {}
++        required = set()
+         vms_size = 0
+         vms_max_size = 0
+         for vm_info in self._templates_first(restore_info.values()):
+@@ -2027,10 +2043,15 @@ class BackupRestore:
+                     handlers[os.path.join(vm_info.subdir,
+                         'whitelisted-appmenus.list')] = \
+                         functools.partial(self._handle_appmenus_list, vm)
++                    for name in vm_info.vm.backup_files:
++                        path = os.path.join(vm_info.subdir, name)
++                        if path in handlers:
++                            required.add(path)
+         extract_error = None
+         try:
+             self._restore_vm_data(vms_dirs=vms_dirs, vms_size=vms_size,
+-                vms_max_size=vms_max_size, handlers=handlers)
++                vms_max_size=vms_max_size, handlers=handlers,
++                required=required)
+         except QubesException as err:
+             if self.options.verify_only:
+                 raise

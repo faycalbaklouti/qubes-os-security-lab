@@ -1,0 +1,70 @@
+From 3928fc63c9bbcdc6388bb58514eee21f96b539f3 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 01:32:48 +0000
+Subject: [PATCH 3/8] tests: check attaching a disk and its partition
+
+---
+ qubes/tests/devices_block.py | 50 ++++++++++++++++++++++++++++++++++++
+ 1 file changed, 50 insertions(+)
+
+diff --git a/qubes/tests/devices_block.py b/qubes/tests/devices_block.py
+index ad6c04d8..eb5fcc7b 100644
+--- a/qubes/tests/devices_block.py
++++ b/qubes/tests/devices_block.py
+@@ -736,6 +736,56 @@ class TC_00_Block(qubes.tests.QubesTestCase):
+         self.ext.on_device_pre_detached_block(vm, "", dev.port)
+         self.assertFalse(vm.libvirt_domain.detachDevice.called)
+ 
++    def overlapping_setup(self, attached_port_id):
++        disk = """
++        <disk type="block" device="disk">
++            <driver name="phy" />
++            <source dev="/dev/{}" />
++            <target dev="xvdi" />
++            <backenddomain name="sys-usb" />
++        </disk>
++        """.format(attached_port_id)
++        qdb = get_qdb(mode="w")
++        qdb.update(
++            {
++                "/qubes-block-devices/sda1": b"",
++                "/qubes-block-devices/sda1/desc": b"Test partition",
++                "/qubes-block-devices/sda1/size": b"1024",
++                "/qubes-block-devices/sda1/mode": b"w",
++                "/qubes-block-devices/sda1/parent": b"sda",
++            }
++        )
++        back_vm = TestVM(name="sys-usb", qdb=qdb)
++        holder = TestVM(
++            {}, domain_xml=domain_xml_template.format(disk), name="holder"
++        )
++        vm = TestVM({}, domain_xml=domain_xml_template.format(""), name="vm")
++        for frontend in (holder, vm):
++            back_vm.app.domains[frontend.name] = frontend
++            frontend.app.domains["sys-usb"] = back_vm
++            frontend.app.domains[0] = TestVM({}, name="dom0")
++        disk_dev = qubes.ext.block.BlockDevice(Port(back_vm, "sda", "block"))
++        part_dev = qubes.ext.block.BlockDevice(Port(back_vm, "sda1", "block"))
++        back_vm.devices["block"]._exposed = [disk_dev, part_dev]
++        return holder, vm, disk_dev, part_dev
++
++    def test_052_attach_partition_of_attached_disk(self):
++        _, vm, _, part_dev = self.overlapping_setup("sda")
++        with self.assertRaises(qubes.exc.DeviceAlreadyAttached):
++            self.ext.on_device_pre_attached_block(vm, "", part_dev, {})
++        self.assertFalse(vm.libvirt_domain.attachDevice.called)
++
++    def test_053_attach_disk_with_attached_partition(self):
++        _, vm, disk_dev, _ = self.overlapping_setup("sda1")
++        with self.assertRaises(qubes.exc.DeviceAlreadyAttached):
++            self.ext.on_device_pre_attached_block(vm, "", disk_dev, {})
++        self.assertFalse(vm.libvirt_domain.attachDevice.called)
++
++    def test_054_attach_partition_of_disk_attached_to_same_qube(self):
++        holder, _, _, part_dev = self.overlapping_setup("sda")
++        self.ext.on_device_pre_attached_block(holder, "", part_dev, {})
++        self.assertTrue(holder.libvirt_domain.attachDevice.called)
++
+     def test_060_on_qdb_change_added(self):
+         back_vm = TestVM(
+             name="sys-usb",

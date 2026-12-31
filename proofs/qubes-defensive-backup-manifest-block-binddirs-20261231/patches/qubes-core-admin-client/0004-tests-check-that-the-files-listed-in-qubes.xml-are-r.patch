@@ -1,0 +1,115 @@
+From 7665b067946ba02729f6d18acd1f4e02af8dc780 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 01:53:04 +0000
+Subject: [PATCH 4/4] tests: check that the files listed in qubes.xml are
+ required
+
+---
+ .../tests/backup/backupcompatibility.py       | 15 ++++++
+ qubesadmin/tests/backup/restore.py            | 46 ++++++++++++++++++-
+ 2 files changed, 59 insertions(+), 2 deletions(-)
+
+diff --git a/qubesadmin/tests/backup/backupcompatibility.py b/qubesadmin/tests/backup/backupcompatibility.py
+index e5438cb..4f54fcd 100644
+--- a/qubesadmin/tests/backup/backupcompatibility.py
++++ b/qubesadmin/tests/backup/backupcompatibility.py
+@@ -786,6 +786,21 @@ class TC_00_QubesXML(qubesadmin.tests.QubesTestCase):
+         self.assertEqual(backup_app.domains['test-fedora-25-clone'].max_size,
+             12 * 1024 ** 3)
+         self.assertEqual(backup_app.domains['dom0'].max_size, 0)
++        self.assertEqual(backup_app.domains['test-d8test'].backup_files, [])
++
++    def test_011_qubes_xml_r4_backup_files(self):
++        xml_path = importlib.resources.files("qubesadmin") / \
++            "tests/backup/v4-qubes.xml"
++        features = b'<feature name="backup-size">20971520</feature>'
++        with tempfile.NamedTemporaryFile() as qubes_xml:
++            qubes_xml.file.write(xml_path.read_bytes().replace(features,
++                features + b'<feature name="backup-files">private.img '
++                b'firewall.xml</feature>'))
++            qubes_xml.file.flush()
++            backup_app = qubesadmin.backup.core3.Core3Qubes(qubes_xml.name)
++        vm = backup_app.domains['test-d8test']
++        self.assertEqual(vm.backup_files, ['private.img', 'firewall.xml'])
++        self.assertNotIn('backup-files', vm.features)
+ 
+ # backup code use multiprocessing, synchronize with main process
+ class AppProxy:
+diff --git a/qubesadmin/tests/backup/restore.py b/qubesadmin/tests/backup/restore.py
+index 856e075..4464663 100644
+--- a/qubesadmin/tests/backup/restore.py
++++ b/qubesadmin/tests/backup/restore.py
+@@ -131,7 +131,7 @@ class TC_00_BackupRestore(qubesadmin.tests.QubesTestCase):
+     def test_023_restore_do_success(self):
+         self.restore_do_with_error(None)
+ 
+-    def run_extract_worker(self, files, handlers):
++    def run_extract_worker(self, files, handlers, required=()):
+         queue = multiprocessing.Queue()
+         for name, data in files:
+             path = os.path.join(self.restore.tmpdir, name)
+@@ -141,7 +141,7 @@ class TC_00_BackupRestore(qubesadmin.tests.QubesTestCase):
+             queue.put(path)
+         queue.put(QUEUE_FINISHED)
+         worker = ExtractWorker3(queue, self.restore.tmpdir, '', False,
+-            progress_callback=None, handlers=handlers)
++            progress_callback=None, handlers=handlers, required=required)
+         worker.start()
+         worker.join(60)
+         if worker.is_alive():
+@@ -163,6 +163,29 @@ class TC_00_BackupRestore(qubesadmin.tests.QubesTestCase):
+         with open(imported, 'rb') as imported_file:
+             self.assertEqual(imported_file.read(), b'data')
+ 
++    def test_033_extract_required_file_missing(self):
++        imported = os.path.join(self.restore.tmpdir, 'imported')
++        save = BackupRestore._save_qubes_xml
++        exitcode = self.run_extract_worker(
++            [('vm1/private.img.000', tar_archive('vm1/private.img', b'data'))],
++            {'vm1/private.img': functools.partial(save, imported),
++             'vm1/firewall.xml': functools.partial(save, os.devnull)},
++            required={'vm1/private.img', 'vm1/firewall.xml'})
++        self.assertEqual(exitcode, 1)
++        # the archive that is there is still imported
++        with open(imported, 'rb') as imported_file:
++            self.assertEqual(imported_file.read(), b'data')
++
++    def test_034_extract_required_files_present(self):
++        save = BackupRestore._save_qubes_xml
++        exitcode = self.run_extract_worker([
++            ('vm1/private.img.000', tar_archive('vm1/private.img', b'data')),
++            ('vm1/firewall.xml.000', tar_archive('vm1/firewall.xml', b'<x/>')),
++        ], {'vm1/private.img': functools.partial(save, os.devnull),
++            'vm1/firewall.xml': functools.partial(save, os.devnull)},
++            required={'vm1/private.img', 'vm1/firewall.xml'})
++        self.assertEqual(exitcode, 0)
++
+     def test_035_volume_import_error_raised(self):
+         volume = mock.Mock()
+         volume.import_data.side_effect = qubesadmin.exc.QubesException(
+@@ -181,6 +204,25 @@ class TC_00_BackupRestore(qubesadmin.tests.QubesTestCase):
+                 'firewall failed'):
+             Core3VM().handle_firewall_xml(vm, io.BytesIO(xml))
+ 
++    def test_036_restore_do_requires_listed_files(self):
++        vm = BackupVM()
++        vm.name = 'vm1'
++        vm.backup_path = 'vm1/'
++        # root has no data to restore, notes.txt is not listed
++        vm.backup_files = ['private.img', 'root.img', 'firewall.xml']
++        vm_info = BackupRestore.VMToRestore(vm)
++        vm_info.restored_vm = mock.Mock(volumes={
++            'private': mock.Mock(save_on_stop=True),
++            'root': mock.Mock(save_on_stop=False)})
++        with mock.patch.object(self.restore, 'check_disk_space'), \
++                mock.patch.object(self.restore, 'restore_info_verify',
++                    side_effect=lambda info: info), \
++                mock.patch.object(self.restore, '_restore_vms_metadata'), \
++                mock.patch.object(self.restore, '_restore_vm_data') as data:
++            self.restore.restore_do({'vm1': vm_info})
++        self.assertEqual(data.call_args.kwargs['required'],
++            {'vm1/private.img', 'vm1/firewall.xml'})
++
+     def test_031_extract_import_failed(self):
+         # dom0 home of an uncompressed backup is extracted with "cat"
+         exitcode = self.run_extract_worker(
