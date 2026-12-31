@@ -1,0 +1,26 @@
+From d45af53877ce25e315c38bb3ed0cccd915175521 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 15:42:37 +0000
+Subject: [PATCH] Return the LocalAlloc error for a pipe security descriptor
+
+CreatePublicPipeSecurityDescriptor() logged a failing LocalAlloc() but
+kept the ERROR_SUCCESS of the SetEntriesInAcl() call before it. It then
+returned success with a NULL security descriptor and did not free the
+ACL. Return the error, which also frees the ACL.
+---
+ src/exec.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/src/exec.c b/src/exec.c
+index be2c2ff..58f29b5 100644
+--- a/src/exec.c
++++ b/src/exec.c
+@@ -422,7 +422,7 @@ DWORD CreatePublicPipeSecurityDescriptor(
+     *securityDescriptor = (SECURITY_DESCRIPTOR *)LocalAlloc(LPTR, SECURITY_DESCRIPTOR_MIN_LENGTH);
+     if (*securityDescriptor == NULL)
+     {
+-        win_perror("LocalAlloc");
++        status = win_perror("LocalAlloc");
+         goto cleanup;
+     }
+ 

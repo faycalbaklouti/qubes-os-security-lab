@@ -1,0 +1,43 @@
+From e14b0d64890bdcc03acf0513081cda599ba6afa2 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 15:43:51 +0000
+Subject: [PATCH] Take the host reference in QpsConnectClient early
+
+QpsConnectClient() increased the refcount for the connect callback only
+after it had left the server lock. By then the reader and writer threads
+can run, find that the client is gone and free it, and the increment and
+the callback use freed memory. Take the reference before the threads
+start.
+---
+ src/pipe-server.c | 8 ++++++--
+ 1 file changed, 6 insertions(+), 2 deletions(-)
+
+diff --git a/src/pipe-server.c b/src/pipe-server.c
+index e077e01..17dc635 100644
+--- a/src/pipe-server.c
++++ b/src/pipe-server.c
+@@ -469,6 +469,11 @@ static DWORD QpsConnectClient(
+     client->ReadPipe = ReadPipe;
+     client->Disconnecting = FALSE;
+ 
++    // Take the reference of the host (see below) before the worker threads start. Otherwise they can
++    // disconnect the client and drop the refcount to 0 before we get to it, and the client is freed.
++    if (Server->ConnectCallback)
++        InterlockedIncrement(&client->RefCount);
++
+     // start the reader thread
+     param = malloc(sizeof(struct THREAD_PARAM));
+     if (!param)
+@@ -510,11 +515,10 @@ static DWORD QpsConnectClient(
+ 
+     if (Server->ConnectCallback)
+     {
+-        // Increase the refcount if the connect callback is registered (pretty much always).
++        // The refcount was increased above if the connect callback is registered (pretty much always).
+         // Our host (application that registered the callback) will need to call
+         // QpsDisconnectClient after it's done interacting with the client
+         // (this will decrease the refcount and allow for client data cleanup).
+-        InterlockedIncrement(&client->RefCount);
+         Server->ConnectCallback(Server, client->Id, Server->UserContext);
+     }
+ 

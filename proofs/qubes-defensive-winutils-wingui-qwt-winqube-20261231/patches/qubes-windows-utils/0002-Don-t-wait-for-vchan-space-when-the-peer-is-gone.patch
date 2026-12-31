@@ -1,0 +1,88 @@
+From 3990de3bec269946aba80296d3ee963284a87c87 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 15:42:23 +0000
+Subject: [PATCH] Don't wait for vchan space when the peer is gone
+
+VchanSendBuffer() waited with Sleep(1) until the whole buffer fitted
+into the ring, and never looked at the state of the vchan. If the peer
+disconnected while the ring was full, the caller stayed in that loop
+forever. A buffer larger than the ring never fits, so it hung the same
+way.
+
+Send as much as fits, wait for the peer to read before sending the rest,
+and return FALSE as soon as the vchan is closed.
+---
+ src/vchan-common.c | 52 ++++++++++++++++++++++++++++++++--------------
+ 1 file changed, 36 insertions(+), 16 deletions(-)
+
+diff --git a/src/vchan-common.c b/src/vchan-common.c
+index 271b3c5..00c50cc 100644
+--- a/src/vchan-common.c
++++ b/src/vchan-common.c
+@@ -89,30 +89,50 @@ int VchanGetWriteBufferSize(IN libvchan_t *vchan)
+ BOOL VchanSendBuffer(IN libvchan_t *vchan, IN const void *data, IN size_t size, IN const WCHAR *what)
+ {
+     int writeSize;
++    int space;
++    int chunkSize;
+ 
+     LogVerbose("(%p, %s): %d bytes (free: %d)", vchan, what, size, VchanGetWriteBufferSize(vchan));
+     //hex_dump(what, data, size);
+ 
+     if (VchanGetWriteBufferSize(vchan) < size)
+-    {
+-        // wait for space
+         LogWarning("(%p, %s): vchan buffer full, blocking write", vchan, what);
+-        while (VchanGetWriteBufferSize(vchan) < size)
+-            Sleep(1);
+-    }
+ 
+-    if ((writeSize = libvchan_send(vchan, data, size)) < 0)
++    // libvchan_send() blocks until all of its data fits and fails if that is more than the ring can hold,
++    // so send what fits now and wait for the peer to read before sending the rest.
++    do
+     {
+-        LogError("(%p, %s): failed to send (buffer %p, size %d)", vchan, what, data, size);
+-        return FALSE;
+-    }
+-
+-    if (writeSize != size)
+-    {
+-        // shouldn't happen
+-        LogError("(%p, %s): size mismatch or error: requested %d, sent %d", vchan, what, size, writeSize);
+-        return FALSE;
+-    }
++        if (!libvchan_is_open(vchan))
++        {
++            LogError("(%p, %s): vchan closed, %d bytes not sent", vchan, what, size);
++            return FALSE;
++        }
++
++        space = VchanGetWriteBufferSize(vchan);
++        if (space <= 0)
++        {
++            // wait for space
++            Sleep(1);
++            continue;
++        }
++
++        chunkSize = (size < (size_t)space) ? (int)size : space;
++        if ((writeSize = libvchan_send(vchan, data, chunkSize)) < 0)
++        {
++            LogError("(%p, %s): failed to send (buffer %p, size %d)", vchan, what, data, chunkSize);
++            return FALSE;
++        }
++
++        if (writeSize != chunkSize)
++        {
++            // shouldn't happen
++            LogError("(%p, %s): size mismatch or error: requested %d, sent %d", vchan, what, chunkSize, writeSize);
++            return FALSE;
++        }
++
++        data = (const BYTE *)data + chunkSize;
++        size -= chunkSize;
++    } while (size > 0);
+ 
+     return TRUE;
+ }

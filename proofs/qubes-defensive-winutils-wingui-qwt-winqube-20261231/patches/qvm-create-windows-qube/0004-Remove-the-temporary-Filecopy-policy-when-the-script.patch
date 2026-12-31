@@ -1,0 +1,57 @@
+From f44e7d320e5ae36d0565f39612ffd4affe2b834f Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 15:47:52 +0000
+Subject: [PATCH] Remove the temporary Filecopy policy when the script fails
+
+The qubes.Filecopy policy that lets the resources qube copy the post
+QWT scripts to the new qube was removed only at the end of the post QWT
+steps. If a step failed or the script was interrupted before that, the
+policy stayed in dom0. It kept allowing the resources qube to copy files
+to the Windows qube without asking. Remove it from an EXIT trap too.
+---
+ qvm-create-windows-qube | 25 ++++++++++++++++++-------
+ 1 file changed, 18 insertions(+), 7 deletions(-)
+
+diff --git a/qvm-create-windows-qube b/qvm-create-windows-qube
+index d44da82..656a8c5 100755
+--- a/qvm-create-windows-qube
++++ b/qvm-create-windows-qube
+@@ -24,6 +24,23 @@ error() {
+ 
+ trap error ERR
+ 
++# Remove the temporary qubes.Filecopy policy that is added for copying the post QWT scripts.
++# It is also removed when the script fails or is interrupted, so that it can't stay behind.
++remove_policy() {
++    [ "$policy_file" ] || return 0
++
++    if [ "$qubes_version" == "R4.0" ]; then
++        # For R4.0: Remove modification from policy file
++        sed -i "/^$policy$/d" "$policy_file"
++    else
++        # For R4.1 and later: Remove temporary policy file from policy.d directory
++        sudo rm -f "$policy_file"
++    fi
++    policy_file=""
++}
++
++trap remove_policy EXIT
++
+ # Allow externally setting custom resources qube for advanced users
+ resources_qube="${RESOURCES_QUBE:-windows-mgmt}"
+ resources_dir="/home/user/qvm-create-windows-qube"
+@@ -487,13 +504,7 @@ for (( counter = 1; counter <= count; counter++ )); do
+     # Clean up post scripts and remove policy
+     qvm-run -q "$qube" "rmdir /s /q $post_incoming_dir\\..\\.." || true
+ 
+-    if [ "$qubes_version" == "R4.0" ]; then
+-        # For R4.0: Remove modification from policy file
+-        sed -i "/^$policy$/d" "$policy_file"
+-    else
+-        # For R4.1 and later: Remove temporary policy file from policy.d directory
+-        sudo rm -f "$policy_file"
+-    fi
++    remove_policy
+ 
+     echo_info "Shutting down Windows..."
+     # Shutdown and wait until complete before finishing or starting next installation

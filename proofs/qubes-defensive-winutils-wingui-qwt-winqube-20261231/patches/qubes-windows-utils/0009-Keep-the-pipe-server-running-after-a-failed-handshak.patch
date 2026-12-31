@@ -1,0 +1,68 @@
+From 39ac78b6e4feb86634a5ba4dea0b945a188639b0 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 15:44:05 +0000
+Subject: [PATCH] Keep the pipe server running after a failed handshake
+
+QpsMainLoop() returned when GetNamedPipeClientProcessId() or one of the
+two WriteFile() calls failed for a client, for example when that client
+had already closed its pipe. The accept loop of qrexec-agent ended
+there, and it stopped accepting connections from qrexec-client-vm until
+the agent was restarted. Close the pipes of that client and wait for the
+next one.
+---
+ src/pipe-server.c | 17 ++++++++++++++---
+ 1 file changed, 14 insertions(+), 3 deletions(-)
+
+diff --git a/src/pipe-server.c b/src/pipe-server.c
+index 17dc635..bfb494a 100644
+--- a/src/pipe-server.c
++++ b/src/pipe-server.c
+@@ -634,6 +634,7 @@ DWORD QpsMainLoop(
+ 
+     while (TRUE)
+     {
++        readPipe = INVALID_HANDLE_VALUE;
+         writePipe = CreateNamedPipe(Server->PipeName,
+                                     PIPE_ACCESS_OUTBOUND,
+                                     PIPE_TYPE_BYTE | PIPE_WAIT,
+@@ -656,7 +657,8 @@ DWORD QpsMainLoop(
+         // prepare the read pipe
+         if (!GetNamedPipeClientProcessId(writePipe, &pid))
+         {
+-            return win_perror("GetNamedPipeClientProcessId");
++            win_perror("GetNamedPipeClientProcessId");
++            goto clientFailed;
+         }
+ 
+         clientId = QpsAllocateClientId(Server);
+@@ -675,12 +677,14 @@ DWORD QpsMainLoop(
+         cbPipeName = (DWORD) (wcslen(pipeName) + 1) * sizeof(WCHAR);
+         if (!WriteFile(writePipe, &cbPipeName, sizeof(cbPipeName), &written, NULL))
+         {
+-            return win_perror("writing size of inbound pipe name");
++            win_perror("writing size of inbound pipe name");
++            goto clientFailed;
+         }
+ 
+         if (!WriteFile(writePipe, pipeName, cbPipeName, &written, NULL))
+         {
+-            return win_perror("writing name of inbound pipe");
++            win_perror("writing name of inbound pipe");
++            goto clientFailed;
+         }
+ 
+         // FIXME: this blocks forever if the client never connects here
+@@ -698,6 +702,13 @@ DWORD QpsMainLoop(
+         status = QpsConnectClient(Server, clientId, writePipe, readPipe);
+         if (status != ERROR_SUCCESS)
+             return status;
++        continue;
++
++clientFailed:
++        // The client went away during the handshake, that doesn't concern the others. Drop it and wait for the next one.
++        if (readPipe != INVALID_HANDLE_VALUE)
++            CloseHandle(readPipe);
++        CloseHandle(writePipe);
+     }
+ }
+ 

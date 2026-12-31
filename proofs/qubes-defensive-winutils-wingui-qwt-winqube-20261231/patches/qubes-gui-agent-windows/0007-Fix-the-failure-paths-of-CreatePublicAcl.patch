@@ -1,0 +1,45 @@
+From e2c49cb8c2a10a971bd18a38cd4c10e123501998 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 15:45:50 +0000
+Subject: [PATCH] Fix the failure paths of CreatePublicAcl
+
+CreatePublicAcl() did not set *sa before its cleanup code, which frees
+*sa after any error, so an early failure called LocalFree() on an
+uninitialized pointer. It also returned success when
+SetSecurityDescriptorDacl() failed, and used the result of the last
+LocalAlloc() without a check. Set *sa to NULL first, return the error
+of SetSecurityDescriptorDacl() and check the allocation.
+---
+ gui-agent/util.c | 8 +++++++-
+ 1 file changed, 7 insertions(+), 1 deletion(-)
+
+diff --git a/gui-agent/util.c b/gui-agent/util.c
+index 76eac67..1bbb4ca 100644
+--- a/gui-agent/util.c
++++ b/gui-agent/util.c
+@@ -57,6 +57,7 @@ static ULONG CreatePublicAcl(IN DWORD accessMask, OUT SECURITY_ATTRIBUTES **sa)
+     EXPLICIT_ACCESS ea = { 0 }; // this one can be a local variable.
+     ULONG status = ERROR_UNIDENTIFIED_ERROR;
+ 
++    *sa = NULL;
+     ea.grfAccessMode = SET_ACCESS;
+     ea.grfAccessPermissions = accessMask;
+     ea.grfInheritance = NO_INHERITANCE;
+@@ -86,11 +87,16 @@ static ULONG CreatePublicAcl(IN DWORD accessMask, OUT SECURITY_ATTRIBUTES **sa)
+ 
+     if (!SetSecurityDescriptorDacl(sd, TRUE, acl, FALSE))
+     {
+-        win_perror("SetSecurityDescriptorDacl");
++        status = win_perror("SetSecurityDescriptorDacl");
+         goto cleanup;
+     }
+ 
+     *sa = (SECURITY_ATTRIBUTES *) LocalAlloc(LMEM_ZEROINIT, sizeof(SECURITY_ATTRIBUTES));
++    if (!*sa)
++    {
++        status = win_perror("LocalAlloc");
++        goto cleanup;
++    }
+ 
+     (*sa)->nLength = sizeof(SECURITY_ATTRIBUTES);
+     (*sa)->lpSecurityDescriptor = sd;

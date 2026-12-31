@@ -1,0 +1,28 @@
+From b36821644adb3bae5722cddc3aeab45e2af87010 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 15:44:39 +0000
+Subject: [PATCH] Look up modifier keys by X11 keycode in KeymapNotify
+
+HandleKeymapNotify() tested bit i of the key map from the GUI daemon,
+where i is the position in its list of modifiers, not the X11 keycode
+of the modifier. Bits 0 to 8 belong to keycodes that no key uses, so
+they are always clear. Every MSG_KEYMAP_NOTIFY therefore released all
+modifier keys that were down, also the ones that the GUI daemon
+reported as down. Test the keycode.
+---
+ gui-agent/vchan-handlers.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/gui-agent/vchan-handlers.c b/gui-agent/vchan-handlers.c
+index 726df64..f572a86 100644
+--- a/gui-agent/vchan-handlers.c
++++ b/gui-agent/vchan-handlers.c
+@@ -138,7 +138,7 @@ static DWORD HandleKeymapNotify(void)
+     while (modifierKeys[i])
+     {
+         virtualKey = g_X11ToVk[modifierKeys[i]];
+-        if (!BitSet(remoteKeys, i) && IsKeyDown(g_X11ToVk[modifierKeys[i]]))
++        if (!BitSet(remoteKeys, modifierKeys[i]) && IsKeyDown(g_X11ToVk[modifierKeys[i]]))
+         {
+             inputEvent.type = INPUT_KEYBOARD;
+             inputEvent.ki.time = 0;

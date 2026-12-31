@@ -1,0 +1,27 @@
+From 7b33c38c03c96bb0181f8e526f9cf234a2094974 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 15:42:38 +0000
+Subject: [PATCH] Close the logon token when the user is not logged on
+
+CreatePipedProcessAsUser() returned ERROR_NOT_SUPPORTED directly when
+the user from LogonUser() is not the logged on one. That skipped the
+cleanup at the end of the function and leaked the token. Jump to the
+cleanup instead.
+---
+ src/exec.c | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/src/exec.c b/src/exec.c
+index 58f29b5..542cebd 100644
+--- a/src/exec.c
++++ b/src/exec.c
+@@ -210,7 +210,8 @@ DWORD CreatePipedProcessAsUser(
+         // If the process is started using a newly created logon session,
+         // this user must be granted access to the interactive desktop and window station.
+         LogWarning("need to grant access to console session %d", consoleSessionId);
+-        return ERROR_NOT_SUPPORTED;
++        status = ERROR_NOT_SUPPORTED;
++        goto cleanup;
+         /*
+         status = GrantRemoteSessionDesktopAccess(consoleSessionId, userName, NULL);
+         if (ERROR_SUCCESS != status)

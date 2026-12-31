@@ -1,0 +1,36 @@
+From b7cc0e8bf80399f5d2063dd63198c2160f735537 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 15:43:40 +0000
+Subject: [PATCH] Close the read pipe when QpsConnect fails
+
+QpsConnect() opens the read pipe first. It left that pipe open when the
+server sent an invalid size for the name of the second pipe, and when
+that second pipe couldn't be opened. The other error paths already close
+it.
+---
+ src/pipe-server.c | 4 ++++
+ 1 file changed, 4 insertions(+)
+
+diff --git a/src/pipe-server.c b/src/pipe-server.c
+index ce4f999..e077e01 100644
+--- a/src/pipe-server.c
++++ b/src/pipe-server.c
+@@ -889,6 +889,7 @@ DWORD QpsConnect(
+     if (cbWritePipeName > sizeof(writePipeName) - 2 || cbWritePipeName % 2 != 0)
+     {
+         LogError("invalid pipe name size from server (%u)", cbWritePipeName);
++        CloseHandle(*ReadPipe);
+         return ERROR_INTERNAL_ERROR;
+     }
+ 
+@@ -914,7 +915,10 @@ DWORD QpsConnect(
+         // This pipe may be not created yet
+         status = GetLastError();
+         if ((*WritePipe == INVALID_HANDLE_VALUE) && (ERROR_FILE_NOT_FOUND != status))
++        {
++            CloseHandle(*ReadPipe);
+             return win_perror2(status, "open write pipe");
++        }
+ 
+         Sleep(10);
+     } while (*WritePipe == INVALID_HANDLE_VALUE);

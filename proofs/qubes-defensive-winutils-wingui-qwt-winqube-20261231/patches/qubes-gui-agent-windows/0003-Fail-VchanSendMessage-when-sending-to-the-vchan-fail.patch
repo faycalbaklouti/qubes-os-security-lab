@@ -1,0 +1,35 @@
+From b9b357e43f56f62be92908adc755571724e912cf Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 15:45:26 +0000
+Subject: [PATCH] Fail VchanSendMessage when sending to the vchan fails
+
+VchanSendBuffer() returns a BOOL, but VchanSendMessage() stored it in an
+int and compared it with 0 using "<". FALSE is 0, so the function
+always returned TRUE. Callers never saw a failed send, and a message
+whose header failed was still followed by its body.
+---
+ gui-agent/vchan.c | 8 ++------
+ 1 file changed, 2 insertions(+), 6 deletions(-)
+
+diff --git a/gui-agent/vchan.c b/gui-agent/vchan.c
+index 2c1ee96..382ac48 100644
+--- a/gui-agent/vchan.c
++++ b/gui-agent/vchan.c
+@@ -33,15 +33,11 @@ struct libvchan *g_Vchan = NULL;
+ 
+ BOOL VchanSendMessage(IN const struct msg_hdr *header, IN int headerSize, IN const void *data, IN int dataSize, IN const WCHAR *what)
+ {
+-    int status;
+-
+     LogVerbose("msg 0x%x (%s) for window 0x%x, size %d", header->type, what, header->window, header->untrusted_len);
+-    status = VchanSendBuffer(g_Vchan, header, headerSize, what);
+-    if (status < 0)
++    if (!VchanSendBuffer(g_Vchan, header, headerSize, what))
+         return FALSE;
+ 
+-    status = VchanSendBuffer(g_Vchan, data, dataSize, what);
+-    if (status < 0)
++    if (!VchanSendBuffer(g_Vchan, data, dataSize, what))
+         return FALSE;
+ 
+     return TRUE;
