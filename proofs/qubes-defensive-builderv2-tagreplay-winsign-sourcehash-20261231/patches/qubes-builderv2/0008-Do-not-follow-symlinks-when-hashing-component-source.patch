@@ -1,0 +1,39 @@
+From f428bbe772363232535d814bde21b256fdac0426 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 03:40:31 +0000
+Subject: [PATCH] Do not follow symlinks when hashing component sources
+
+The source hash follows symlinks in the fetched tree. A link to a file
+or directory outside the component pulls files of the build host into
+the hash. Directory links that point at each other are walked once per
+path, which takes exponential time.
+
+Hash the target of each link instead of following it.
+---
+ qubesbuilder/component.py | 6 +++++-
+ 1 file changed, 5 insertions(+), 1 deletion(-)
+
+diff --git a/qubesbuilder/component.py b/qubesbuilder/component.py
+index 82cc47c..8cc952a 100644
+--- a/qubesbuilder/component.py
++++ b/qubesbuilder/component.py
+@@ -18,6 +18,7 @@
+ # SPDX-License-Identifier: GPL-3.0-or-later
+ 
+ import hashlib
++import os
+ import re
+ import subprocess
+ from pathlib import Path
+@@ -285,7 +286,10 @@ class QubesComponent:
+         sorted_paths = sorted(sorted_paths, key=lambda p: str(p).lower())
+         for path in sorted_paths:
+             hash.update(path.name.encode())
+-            if path.is_file():
++            if path.is_symlink():
++                # Hash the link itself, never what it points to
++                hash.update(b"symlink:" + os.fsencode(os.readlink(path)))
++            elif path.is_file():
+                 hash = self._update_hash_from_file(path, hash)
+             elif path.is_dir():
+                 hash = self._update_hash_from_dir(path, hash)

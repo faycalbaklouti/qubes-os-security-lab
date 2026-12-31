@@ -1,0 +1,71 @@
+From 0a32e829a2bac88d295518bcac8c96804ec966e9 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 03:40:46 +0000
+Subject: [PATCH] installer: verify locally built templates before copy-in
+
+The installer plugin copies locally built template RPMs into the
+builder-local repository of the cage without checking their signature.
+iso-templates-verify only covers the templates downloaded to
+repository/templates.
+
+Check each RPM on the controller against a clean RPM database that
+holds only the configured signing key, and fail when it does not
+verify. Without a configured signing key, warn that nothing is
+verified.
+---
+ qubesbuilder/plugins/installer/__init__.py | 35 ++++++++++++++++++++++
+ 1 file changed, 35 insertions(+)
+
+diff --git a/qubesbuilder/plugins/installer/__init__.py b/qubesbuilder/plugins/installer/__init__.py
+index 8c8695e..e8abb18 100644
+--- a/qubesbuilder/plugins/installer/__init__.py
++++ b/qubesbuilder/plugins/installer/__init__.py
+@@ -239,6 +239,40 @@ class InstallerPlugin(Plugin):
+             env.append(f'{key}="{val}"')
+         return " ".join(env)
+ 
++    def verify_template_rpm(self, template, rpm_path):
++        sign_key = self.config.sign_key.get(
++            template.distribution.distribution, None
++        ) or self.config.sign_key.get("rpm", None)
++        if not sign_key:
++            self.log.warning(
++                f"{self.dist}:{template.name}: No signing key found. "
++                f"Not verifying {rpm_path.name}."
++            )
++            return
++
++        # Check against a clean RPM database holding only the signing key
++        temp_dir = Path(tempfile.mkdtemp(dir=self.config.temp_dir))
++        db_path = shlex.quote(str(temp_dir / "rpmdb"))
++        sign_key_asc = shlex.quote(str(temp_dir / f"{sign_key}.asc"))
++        rpm = shlex.quote(str(rpm_path))
++        expected = shlex.quote(f"{rpm_path}: digests signatures OK")
++        local_executor = LocalExecutor()
++        local_executor.log = self.log.getChild(self.stage)
++        cmd = [
++            f"mkdir -p {db_path}",
++            f"{self.config.gpg_client} --armor --export {sign_key} > {sign_key_asc}",
++            f"rpmkeys --dbpath={db_path} --import {sign_key_asc}",
++            f'test "$(rpmkeys --dbpath={db_path} --checksig -- {rpm})" = {expected}',
++        ]
++        try:
++            local_executor.run(cmd)
++        except ExecutorError as e:
++            raise InstallerError(
++                f"{self.dist}:{template.name}: Failed to verify signature of {rpm_path.name}."
++            ) from e
++        finally:
++            shutil.rmtree(temp_dir)
++
+     def templates_copy_in(self, executor):
+         for template in self.templates:
+             template_info = self.get_artifacts_info(
+@@ -257,6 +291,7 @@ class InstallerPlugin(Plugin):
+                     f"{self.dist}:{template.name}: Cannot find {rpm_path}."
+                 )
+                 continue
++            self.verify_template_rpm(template, rpm_path)
+             yield rpm_path, self.executor.get_repository_dir()
+ 
+     @staticmethod

@@ -1,0 +1,42 @@
+From bb9e57d9f3cc6fb95ed83872d3738adaded59f82 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 03:40:18 +0000
+Subject: [PATCH] windows: reject signing input of 100MiB or more
+
+qubesbuilder.WinSign.Sign and qubesbuilder.WinSign.Timestamp stop
+reading at 100MB, which is 100,000,000 bytes, but only reject input of
+104,857,600 bytes (100MiB) or more. The check never triggers. A larger
+file is cut at 100,000,000 bytes and the cut file gets signed.
+
+Read up to 100MiB so the existing check rejects larger input.
+---
+ rpc/qubesbuilder.WinSign.Sign      | 2 +-
+ rpc/qubesbuilder.WinSign.Timestamp | 2 +-
+ 2 files changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/rpc/qubesbuilder.WinSign.Sign b/rpc/qubesbuilder.WinSign.Sign
+index bc35fde..97a4a8d 100755
+--- a/rpc/qubesbuilder.WinSign.Sign
++++ b/rpc/qubesbuilder.WinSign.Sign
+@@ -44,7 +44,7 @@ trap "cleanup ${PAYLOAD_DIR}" EXIT
+ payload="${PAYLOAD_DIR}/payload"
+ 
+ # Limit stdin size
+-head --bytes=100MB > "$payload"
++head --bytes=100MiB > "$payload"
+ 
+ if [ "$(stat --format=%s "$payload")" -ge $((100 * 1024 * 1024)) ]; then
+    >&2  echo "Input size must be less than 100MiB."
+diff --git a/rpc/qubesbuilder.WinSign.Timestamp b/rpc/qubesbuilder.WinSign.Timestamp
+index 50aa194..994dc17 100755
+--- a/rpc/qubesbuilder.WinSign.Timestamp
++++ b/rpc/qubesbuilder.WinSign.Timestamp
+@@ -19,7 +19,7 @@ trap "cleanup ${PAYLOAD_DIR}" EXIT
+ payload="${PAYLOAD_DIR}/payload"
+ 
+ # Limit stdin size
+-head --bytes=100MB > "$payload"
++head --bytes=100MiB > "$payload"
+ 
+ if [ "$(stat --format=%s "$payload")" -ge $((100 * 1024 * 1024)) ]; then
+    >&2  echo "Input size must be less than 100MiB."

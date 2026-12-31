@@ -1,0 +1,90 @@
+base:  2dfa6e104f91eceb8e46bd37ed4d2a80be593f03
+head:  238b03b0591e74b2ab48fd0db4550df0e0813fbc
+tree:  a4a451e271fa993473c32341f38990e3442e98c1
+tools: Python 3.12.3, pytest 7.4.4, black, 26.12.0 (compiled: yes), git version 2.43.0, gpg (GnuPG) 2.4.4, RPM version 4.18.2
+
+=== BEFORE: new tests on the base source (failures expected) ===
+FAILED tests/test_scripts.py::test_repository_git_tag_lightweight_replay - as...
+FAILED tests/test_scripts.py::test_repository_git_tag_retargeted - assert "No...
+FAILED tests/test_scripts.py::test_repository_kills_only_temporary_gpg_agent
+FAILED tests/test_scripts.py::test_winsign_accepts_input_below_limit[Sign] - ...
+FAILED tests/test_scripts.py::test_winsign_accepts_input_below_limit[Timestamp]
+FAILED tests/test_scripts.py::test_winsign_rejects_input_at_or_above_limit[104857600-Sign]
+FAILED tests/test_scripts.py::test_winsign_rejects_input_at_or_above_limit[104857600-Timestamp]
+FAILED tests/test_scripts.py::test_winsign_rejects_input_at_or_above_limit[110100480-Sign]
+FAILED tests/test_scripts.py::test_winsign_rejects_input_at_or_above_limit[110100480-Timestamp]
+FAILED tests/test_objects.py::test_component_source_hash_does_not_follow_symlinks
+FAILED tests/test_objects.py::test_component_source_hash_gitignore_relative_to_component
+FAILED tests/test_installer.py::test_installer_verify_local_template_signed
+FAILED tests/test_installer.py::test_installer_verify_local_template_not_signed[unsigned]
+FAILED tests/test_installer.py::test_installer_verify_local_template_not_signed[toto]
+FAILED tests/test_installer.py::test_installer_copy_in_local_template_not_signed[unsigned]
+FAILED tests/test_installer.py::test_installer_copy_in_local_template_not_signed[toto]
+16 failed, 2 passed, 90 deselected in 8.40s
+
+=== AFTER: new tests on the patched source (all must pass) ===
+18 passed, 90 deselected in 7.75s
+
+=== AFTER: complete modified test files ===
+(failures also present on the base are docker image tests of test_installer.py)
+FAILED tests/test_installer.py::test_installer_init_cache_template_signed - q...
+FAILED tests/test_installer.py::test_installer_init_cache_template_not_signed[unsigned]
+FAILED tests/test_installer.py::test_installer_init_cache_template_not_signed[toto]
+FAILED tests/test_installer.py::test_installer_prep_repo_template_not_signed[unsigned]
+FAILED tests/test_installer.py::test_installer_prep_repo_template_not_signed[toto]
+FAILED tests/test_installer.py::test_installer_prep_cached_template_signed - ...
+FAILED tests/test_installer.py::test_installer_prep_cached_template_not_signed[unsigned]
+FAILED tests/test_installer.py::test_installer_prep_cached_template_not_signed[toto]
+FAILED tests/test_installer.py::test_installer_prep_cached_template_shadows_signed
+FAILED tests/test_installer.py::test_installer_prep_cached_not_template - ass...
+10 failed, 98 passed in 62.83s (0:01:02)
+
+=== BASE: complete modified test files, for comparison ===
+FAILED tests/test_installer.py::test_installer_init_cache_template_signed - q...
+FAILED tests/test_installer.py::test_installer_init_cache_template_not_signed[unsigned]
+FAILED tests/test_installer.py::test_installer_init_cache_template_not_signed[toto]
+FAILED tests/test_installer.py::test_installer_prep_repo_template_not_signed[unsigned]
+FAILED tests/test_installer.py::test_installer_prep_repo_template_not_signed[toto]
+FAILED tests/test_installer.py::test_installer_prep_cached_template_signed - ...
+FAILED tests/test_installer.py::test_installer_prep_cached_template_not_signed[unsigned]
+FAILED tests/test_installer.py::test_installer_prep_cached_template_not_signed[toto]
+FAILED tests/test_installer.py::test_installer_prep_cached_template_shadows_signed
+FAILED tests/test_installer.py::test_installer_prep_cached_not_template - ass...
+10 failed, 80 passed in 58.91s
+
+=== black -l80 --check on changed qubesbuilder files, as CI does (after) ===
+All done! ✨ 🍰 ✨
+4 files would be left unchanged.
+
+=== mypy qubesbuilder: base then after ===
+qubesbuilder/component.py:64: error: Argument "pre" to "_replace" of "_Version" has incompatible type "tuple[Literal['-rc'], int]"; expected "tuple[Literal['a', 'b', 'rc'], int] | None"  [arg-type]
+Found 1 error in 1 file (checked 64 source files)
+qubesbuilder/component.py:65: error: Argument "pre" to "_replace" of "_Version" has incompatible type "tuple[Literal['-rc'], int]"; expected "tuple[Literal['a', 'b', 'rc'], int] | None"  [arg-type]
+Found 1 error in 1 file (checked 64 source files)
+
+=== bash -n and shellcheck on changed scripts (after) ===
+bash -n ok: rpc/qubesbuilder.WinSign.Sign
+bash -n ok: rpc/qubesbuilder.WinSign.Timestamp
+shellcheck ok
+
+=== systemd-analyze verify qubes-pesign@.service: base then after ===
+-- before
+before-pesign.service:13: Unknown key name 'binds+' in section 'Service', ignoring.
+before-pesign.service:14: Unknown key name 'binds+' in section 'Service', ignoring.
+-- after
+no unknown key warnings
+
+=== diffstat BASE..HEAD ===
+ 10 files changed, 398 insertions(+), 14 deletions(-)
+69b5683 tests: add git_tag to get-and-verify-source test args
+c2cdece fetch: kill only the temporary gpg-agent
+6e07b8d fetch: require the signed tag to carry the requested name
+91cd44f tests: check signed tag name and gpg-agent handling
+bb9e57d windows: reject signing input of 100MiB or more
+776c2c2 Drop stray lines from qubes-pesign@.service
+747a868 tests: check WinSign services reject oversized input
+f428bbe Do not follow symlinks when hashing component sources
+1488654 Match .gitignore patterns relative to the component
+0a52206 tests: check source hash with symlinks and .gitignore
+0a32e82 installer: verify locally built templates before copy-in
+238b03b tests: check installer rejects badly signed local templates

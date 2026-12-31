@@ -1,0 +1,148 @@
+From 91cd44fcf7908114d155460462544e9fe6426d11 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 03:40:18 +0000
+Subject: [PATCH] tests: check signed tag name and gpg-agent handling
+
+Check that get-and-verify-source.py rejects a lightweight tag and a
+retargeted tag when they point at a commit with another signed tag,
+and that it asks gpgconf to stop only the temporary gpg-agent.
+---
+ tests/test_scripts.py | 123 ++++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 123 insertions(+)
+
+diff --git a/tests/test_scripts.py b/tests/test_scripts.py
+index 45da435..d05961b 100644
+--- a/tests/test_scripts.py
++++ b/tests/test_scripts.py
+@@ -1,4 +1,5 @@
+ import importlib
++import os
+ import random
+ import shutil
+ import string
+@@ -720,3 +721,125 @@ def test_repository_shallow_clone(temp_directory):
+         == "true"
+     )
+     assert (temp_directory / "version").exists()
++
++
++def tag_signed_commit(env, repo_dir, name, rev="HEAD"):
++    key_id = "8B080B3E649B153AA44FE43E722F2B7B164FDEF7"
++    subprocess.run(
++        ["git", "config", "user.signingkey", key_id],
++        check=True,
++        env=env,
++        cwd=repo_dir,
++    )
++    subprocess.run(
++        ["git", "tag", "-s", name, "-m", f"Tag {name}", rev],
++        check=True,
++        capture_output=True,
++        env=env,
++        cwd=repo_dir,
++    )
++
++
++def create_tagged_repository(temp_directory, home_directory):
++    gnupg_dir = home_directory / "gnupg"
++    remote_repo_dir = temp_directory / "remote_repo"
++    env = {"GNUPGHOME": gnupg_dir, "HOME": home_directory}
++    create_git_repository(remote_repo_dir, env)
++    create_keys_dir(
++        home_directory / "keys",
++        ["8B080B3E649B153AA44FE43E722F2B7B164FDEF7"],
++        gnupg_dir,
++    )
++    return remote_repo_dir, env
++
++
++def tag_args(remote_repo_dir, temp_directory, home_directory, tag):
++    return create_dummy_args(
++        component_directory=temp_directory / "repo",
++        component_repository=f"file://{remote_repo_dir}/",
++        keys_dir=home_directory / "keys",
++        git_tag=tag,
++        shallow_clone=True,
++        maintainers=["8B080B3E649B153AA44FE43E722F2B7B164FDEF7"],
++    )
++
++
++def test_repository_git_tag(temp_directory, home_directory):
++    remote_repo_dir, env = create_tagged_repository(
++        temp_directory, home_directory
++    )
++    tag_signed_commit(env, remote_repo_dir, "v2.0.0")
++    get_and_verify_source(
++        tag_args(remote_repo_dir, temp_directory, home_directory, "v2.0.0")
++    )
++    assert (temp_directory / "repo/file4.txt").exists()
++
++
++def test_repository_git_tag_lightweight_replay(
++    temp_directory, home_directory
++):
++    remote_repo_dir, env = create_tagged_repository(
++        temp_directory, home_directory
++    )
++    # Signed v1.0.0 and unsigned v2.0.0 share an older commit
++    tag_signed_commit(env, remote_repo_dir, "v1.0.0", "HEAD~1")
++    subprocess.run(
++        ["git", "tag", "v2.0.0", "HEAD~1"],
++        check=True,
++        env=env,
++        cwd=remote_repo_dir,
++    )
++    with pytest.raises(ValueError) as e:
++        get_and_verify_source(
++            tag_args(remote_repo_dir, temp_directory, home_directory, "v2.0.0")
++        )
++    (msg,) = e.value.args
++    assert "No good tag signed as 'v2.0.0'" in msg
++
++
++def test_repository_git_tag_retargeted(temp_directory, home_directory):
++    remote_repo_dir, env = create_tagged_repository(
++        temp_directory, home_directory
++    )
++    tag_signed_commit(env, remote_repo_dir, "v1.0.0", "HEAD~1")
++    tag_signed_commit(env, remote_repo_dir, "v2.0.0")
++    # v2.0.0 now points at the signed tag object of v1.0.0
++    subprocess.run(
++        ["git", "update-ref", "refs/tags/v2.0.0", "refs/tags/v1.0.0"],
++        check=True,
++        env=env,
++        cwd=remote_repo_dir,
++    )
++    with pytest.raises(ValueError) as e:
++        get_and_verify_source(
++            tag_args(remote_repo_dir, temp_directory, home_directory, "v2.0.0")
++        )
++    (msg,) = e.value.args
++    assert "No good tag signed as 'v2.0.0'" in msg
++
++
++def test_repository_kills_only_temporary_gpg_agent(
++    monkeypatch, temp_directory, home_directory
++):
++    remote_repo_dir, env = create_tagged_repository(
++        temp_directory, home_directory
++    )
++    tag_signed_commit(env, remote_repo_dir, "v2.0.0")
++    # Record the keyring gpgconf is asked to act on, then run the real one
++    bin_dir = temp_directory / "bin"
++    bin_dir.mkdir()
++    gpgconf = bin_dir / "gpgconf"
++    gpgconf.write_text(
++        '#!/bin/sh\necho "$GNUPGHOME" >> "$GPGCONF_LOG"\n'
++        f'exec {shutil.which("gpgconf")} "$@"\n'
++    )
++    gpgconf.chmod(0o755)
++    log = temp_directory / "gpgconf.log"
++    monkeypatch.setenv("GPGCONF_LOG", str(log))
++    monkeypatch.setenv("PATH", f"{bin_dir}:{os.environ['PATH']}")
++    monkeypatch.delenv("GNUPGHOME", raising=False)
++
++    args = tag_args(remote_repo_dir, temp_directory, home_directory, "v2.0.0")
++    get_and_verify_source(args)
++    assert log.read_text().splitlines() == [args.git_keyring_dir]
++

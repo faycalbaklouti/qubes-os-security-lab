@@ -1,0 +1,74 @@
+From 0a522065ac87b17f3c8a3cd71b0ce5d9d70807e3 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 03:40:31 +0000
+Subject: [PATCH] tests: check source hash with symlinks and .gitignore
+
+Check that the source hash neither follows symlinks nor depends on
+files that an anchored or directory pattern of .gitignore excludes.
+---
+ tests/test_objects.py | 52 +++++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 52 insertions(+)
+
+diff --git a/tests/test_objects.py b/tests/test_objects.py
+index 83dff68..f9ced4d 100644
+--- a/tests/test_objects.py
++++ b/tests/test_objects.py
+@@ -239,6 +239,58 @@ vm:
+         assert not plugin.has_component_packages(stage="prep")
+ 
+ 
++def test_component_source_hash_does_not_follow_symlinks(tmp_path):
++    outside = tmp_path / "outside"
++    outside.mkdir()
++    (outside / "file").write_text("one")
++    source_dir = tmp_path / "component"
++    source_dir.mkdir()
++    (source_dir / "file").write_text("source")
++    (source_dir / "dir-link").symlink_to(outside)
++    (source_dir / "file-link").symlink_to(outside / "file")
++    component = QubesComponent(source_dir)
++
++    source_hash = component.get_source_hash()
++    (outside / "file").write_text("two")
++    assert component.get_source_hash() == source_hash
++
++    # The link target is part of the hash
++    (source_dir / "file-link").unlink()
++    (source_dir / "file-link").symlink_to(outside / "other")
++    assert component.get_source_hash() != source_hash
++
++
++def test_component_source_hash_gitignore_relative_to_component(tmp_path):
++    (tmp_path / ".gitignore").write_text("/ignored.txt\nbuild/\n")
++    (tmp_path / "ignored.txt").write_text("one")
++    (tmp_path / "build").mkdir()
++    (tmp_path / "build/out").write_text("one")
++    (tmp_path / "sub").mkdir()
++    (tmp_path / "sub/ignored.txt").write_text("one")
++    component = QubesComponent(tmp_path)
++
++    source_hash = component.get_source_hash()
++    (tmp_path / "ignored.txt").write_text("two")
++    (tmp_path / "build/out").write_text("two")
++    assert component.get_source_hash() == source_hash
++
++    # A leading slash anchors the pattern to the component root
++    (tmp_path / "sub/ignored.txt").write_text("two")
++    assert component.get_source_hash() != source_hash
++
++
++def test_component_source_hash_gitignore_with_symlink_loop(tmp_path):
++    (tmp_path / ".gitignore").write_text("build/\n")
++    (tmp_path / "file").write_text("source")
++    (tmp_path / "a").symlink_to(tmp_path / "b")
++    (tmp_path / "b").symlink_to(tmp_path / "a")
++    component = QubesComponent(tmp_path)
++
++    # Neither the symlink loop nor the pattern matching may raise ELOOP
++    source_hash = component.get_source_hash()
++    assert component.get_source_hash() == source_hash
++
++
+ #
+ # QubesDistribution
+ #

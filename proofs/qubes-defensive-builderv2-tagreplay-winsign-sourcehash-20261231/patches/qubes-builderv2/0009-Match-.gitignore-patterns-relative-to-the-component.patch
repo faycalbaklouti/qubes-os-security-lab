@@ -1,0 +1,38 @@
+From 1488654a6f23530affddba2c8d26746272422663 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 03:40:31 +0000
+Subject: [PATCH] Match .gitignore patterns relative to the component
+
+The source hash code passes absolute paths to pathspec. A pattern
+anchored with a leading slash, like /build, never matches. A directory
+pattern, like build/, never matches either because the name has no
+trailing slash.
+
+Match the name relative to the directory of the .gitignore and add a
+trailing slash to directories, as git does.
+---
+ qubesbuilder/component.py | 10 +++++++++-
+ 1 file changed, 9 insertions(+), 1 deletion(-)
+
+diff --git a/qubesbuilder/component.py b/qubesbuilder/component.py
+index 8cc952a..d11d006 100644
+--- a/qubesbuilder/component.py
++++ b/qubesbuilder/component.py
+@@ -278,8 +278,16 @@ class QubesComponent:
+         if (directory / ".gitignore").exists():
+             lines = (directory / ".gitignore").read_text().splitlines()
+             spec = pathspec.PathSpec.from_lines("gitwildmatch", lines)
++            # Match names relative to the .gitignore, directories with a
++            # trailing slash, as git does.
+             excluded_paths += [
+-                name for name in paths if spec.match_file(str(name))
++                name
++                for name in paths
++                if spec.match_file(
++                    f"{name.name}/"
++                    if not name.is_symlink() and name.is_dir()
++                    else name.name
++                )
+             ]
+         sorted_paths = [path for path in paths if path not in excluded_paths]
+         # We ensure to compute hash always in a sorted order

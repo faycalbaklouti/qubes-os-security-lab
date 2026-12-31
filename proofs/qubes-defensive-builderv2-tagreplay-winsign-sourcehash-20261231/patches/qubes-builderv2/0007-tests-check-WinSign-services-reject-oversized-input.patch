@@ -1,0 +1,93 @@
+From 747a8682ae3d869fa060d04a6b8525acc2879c16 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 03:40:18 +0000
+Subject: [PATCH] tests: check WinSign services reject oversized input
+
+Run qubesbuilder.WinSign.Sign and qubesbuilder.WinSign.Timestamp with
+a stand-in osslsigncode. Input below 100MiB is passed on whole, input
+of 100MiB or more is rejected.
+---
+ tests/test_scripts.py | 73 +++++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 73 insertions(+)
+
+diff --git a/tests/test_scripts.py b/tests/test_scripts.py
+index d05961b..b541b5a 100644
+--- a/tests/test_scripts.py
++++ b/tests/test_scripts.py
+@@ -843,3 +843,76 @@ def test_repository_kills_only_temporary_gpg_agent(
+     get_and_verify_source(args)
+     assert log.read_text().splitlines() == [args.git_keyring_dir]
+ 
++
++#
++# qubesbuilder.WinSign.* qrexec services
++#
++
++MIB = 1024 * 1024
++
++
++@pytest.fixture
++def winsign_rpc(tmp_path):
++    rpc_dir = tmp_path / "rpc"
++    keys_dir = tmp_path / "keys"
++    bin_dir = tmp_path / "bin"
++    for path in (rpc_dir, keys_dir, bin_dir):
++        path.mkdir()
++    for name in ("Sign", "Timestamp"):
++        shutil.copy(
++            PROJECT_PATH / f"rpc/qubesbuilder.WinSign.{name}",
++            rpc_dir,
++        )
++    common = (PROJECT_PATH / "rpc/qubesbuilder.WinSign.common").read_text()
++    (rpc_dir / "qubesbuilder.WinSign.common").write_text(
++        common.replace("/home/user/win-sign/keys", str(keys_dir))
++    )
++    (keys_dir / "test.key").write_text("")
++    (keys_dir / "test.crt").write_text("")
++    # osslsigncode stand-in that "signs" by copying the payload
++    osslsigncode = bin_dir / "osslsigncode"
++    osslsigncode.write_text(
++        "#!/bin/bash\n"
++        'while [ $# -gt 0 ]; do\n'
++        '  case "$1" in -in) in="$2";; -out) out="$2";; esac\n'
++        "  shift\n"
++        "done\n"
++        'cp "$in" "$out"\n'
++    )
++    osslsigncode.chmod(0o755)
++    env = {"PATH": f"{bin_dir}:/usr/bin:/bin"}
++
++    def run(service, size):
++        # Only Sign takes the key name
++        key_arg = ["test"] if service == "Sign" else []
++        payload = tmp_path / "input"
++        output = tmp_path / "output"
++        with open(payload, "wb") as f:
++            f.truncate(size)
++        with open(payload, "rb") as fin, open(output, "wb") as fout:
++            result = subprocess.run(
++                [str(rpc_dir / f"qubesbuilder.WinSign.{service}"), *key_arg],
++                stdin=fin,
++                stdout=fout,
++                stderr=subprocess.PIPE,
++                env=env,
++            )
++        return result, output.stat().st_size
++
++    return run
++
++
++@pytest.mark.parametrize("service", ["Sign", "Timestamp"])
++def test_winsign_accepts_input_below_limit(winsign_rpc, service):
++    result, output_size = winsign_rpc(service, 100 * MIB - 1)
++    assert result.returncode == 0
++    assert output_size == 100 * MIB - 1
++
++
++@pytest.mark.parametrize("service", ["Sign", "Timestamp"])
++@pytest.mark.parametrize("size", [100 * MIB, 105 * MIB])
++def test_winsign_rejects_input_at_or_above_limit(winsign_rpc, service, size):
++    result, output_size = winsign_rpc(service, size)
++    assert result.returncode == 1
++    assert output_size == 0
++    assert b"less than 100MiB" in result.stderr

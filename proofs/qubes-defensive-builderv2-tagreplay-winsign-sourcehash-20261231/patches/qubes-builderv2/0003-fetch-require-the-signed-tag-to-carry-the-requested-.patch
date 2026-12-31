@@ -1,0 +1,121 @@
+From 6e07b8deed069773983638a95eb0b7711533794d Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 03:40:05 +0000
+Subject: [PATCH] fetch: require the signed tag to carry the requested name
+
+A mirror can pass off an older release as the requested tag.
+get-and-verify-source.py accepts any signed tag that points at the
+commit it checked out. A lightweight tag v2.0.0 on the commit of the
+signed tag v1.0.0 passes, and so does refs/tags/v2.0.0 pointing at the
+signed tag object of v1.0.0. The build then uses the older release.
+
+Add a git-tag option that requires a verified tag object with the
+requested name in its signed header. Use it for the tag of a git
+archive.
+---
+ qubesbuilder/plugins/fetch/__init__.py        |  2 +-
+ .../fetch/scripts/get-and-verify-source.py    | 41 +++++++++++++++++--
+ 2 files changed, 39 insertions(+), 4 deletions(-)
+
+diff --git a/qubesbuilder/plugins/fetch/__init__.py b/qubesbuilder/plugins/fetch/__init__.py
+index a9c8ae2..8e05462 100644
+--- a/qubesbuilder/plugins/fetch/__init__.py
++++ b/qubesbuilder/plugins/fetch/__init__.py
+@@ -455,7 +455,7 @@ class FetchPlugin(Plugin):
+             str(executor.get_builder_dir() / "keys"),  # keys to import
+         ]
+         if "tag" in file:
+-            get_sources_cmd += ["--git-branch", file["tag"]]
++            get_sources_cmd += ["--git-tag", file["tag"]]
+         elif "commit-id" in file:
+             get_sources_cmd += ["--git-commit", file["commit-id"]]
+ 
+diff --git a/qubesbuilder/plugins/fetch/scripts/get-and-verify-source.py b/qubesbuilder/plugins/fetch/scripts/get-and-verify-source.py
+index abec73f..ae2df01 100755
+--- a/qubesbuilder/plugins/fetch/scripts/get-and-verify-source.py
++++ b/qubesbuilder/plugins/fetch/scripts/get-and-verify-source.py
+@@ -107,13 +107,37 @@ def verify_git_obj(gpg_client, keyring_dir, repository_dir, obj_type, obj_path):
+         print(f"ERROR: {e!r}; stderr: {e.stderr}")
+ 
+ 
++def get_signed_tag_name(repository_dir, tag_object):
++    """
++    Return the name written in the header of a tag object. The header is part
++    of the signed content, unlike the ref that points to the tag object.
++    """
++    tag_content = subprocess.run(
++        ["git", "cat-file", "tag", "--", tag_object],
++        capture_output=True,
++        text=True,
++        cwd=repository_dir,
++        check=True,
++    ).stdout
++    header = tag_content.split("\n\n", 1)[0]
++    for line in header.splitlines():
++        if line.startswith("tag "):
++            return line[len("tag ") :]
++    return None
++
++
+ def main(args):
+     git_env = os.environ.copy()
+     git_env["GIT_TERMINAL_PROMPT"] = "0"
+     git_env["SSH_ASKPASS"] = "/bin/false"
++    if args.git_tag and args.git_commit:
++        raise ValueError("--git-tag cannot be used together with --git-commit")
++    git_tag = args.git_tag
+     # Sanity check on branch and repo
+-    if not re.match(r"^[A-Za-z0-9][A-Za-z0-9/._-]+$", args.git_branch):
+-        raise ValueError(f"Invalid branch {args.git_branch}")
++    if not re.match(
++        r"^[A-Za-z0-9][A-Za-z0-9/._-]+$", git_tag or args.git_branch
++    ):
++        raise ValueError(f"Invalid branch {git_tag or args.git_branch}")
+     elif not re.match(r"^/[A-Za-z][A-Za-z0-9/_-]*$", args.component_directory):
+         raise ValueError(
+             f"Invalid repository directory {args.component_directory}"
+@@ -124,7 +148,7 @@ def main(args):
+     keys_dir = Path(args.keys_dir).expanduser().resolve()
+     git_keyring_dir = Path(args.git_keyring_dir).expanduser().resolve()
+ 
+-    git_branch = args.git_commit or args.git_branch
++    git_branch = args.git_commit or git_tag or args.git_branch
+     clean = args.clean
+     fetch_only = args.fetch_only
+     ignore_missing = args.ignore_missing
+@@ -383,6 +407,7 @@ def main(args):
+         ).stdout.strip()[:500]
+ 
+         verified_tags = set()
++        signed_tag_names = set()
+         for tag in tags.split():  # type: ignore
+             if len(tag) != hash_len * 2 + 2:
+                 raise ValueError(
+@@ -402,10 +427,16 @@ def main(args):
+             )
+             if valid_sig_key:
+                 verified_tags.add(valid_sig_key)
++                signed_tag_names.add(get_signed_tag_name(repo, tag))
+                 print(f"---> Good tag {tag}.")
+             else:
+                 print(f"---> Invalid tag {tag}.")
+ 
++        if git_tag and git_tag not in signed_tag_names:
++            raise ValueError(
++                f"---> No good tag signed as '{git_tag}' points at {expected_hash}."
++            )
++
+         if tags:
+             if len(verified_tags) < minimum_distinct_maintainers:
+                 raise ValueError(
+@@ -556,6 +587,10 @@ def get_args():
+ 
+     # optional args
+     parser.add_argument("--git-branch", help="Git branch.", default="main")
++    parser.add_argument(
++        "--git-tag",
++        help="Git tag. Takes precedence over branch and requires the verified tag to be signed with exactly this name.",
++    )
+     parser.add_argument(
+         "--git-commit",
+         help="Specific git commit id - full sha. Takes precedence over branch and does not require signed tag.",

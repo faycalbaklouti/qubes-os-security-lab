@@ -1,0 +1,91 @@
+From 238b03b0591e74b2ab48fd0db4550df0e0813fbc Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 03:40:46 +0000
+Subject: [PATCH] tests: check installer rejects badly signed local templates
+
+Check that a locally built template RPM verifies when signed with the
+configured key, and that an unsigned one or one signed by another key
+in the keyring is rejected before copy-in.
+---
+ tests/test_installer.py | 55 ++++++++++++++++++++++++++++++++++++++++-
+ 1 file changed, 54 insertions(+), 1 deletion(-)
+
+diff --git a/tests/test_installer.py b/tests/test_installer.py
+index e2a9031..22aeaaa 100644
+--- a/tests/test_installer.py
++++ b/tests/test_installer.py
+@@ -8,8 +8,12 @@ import subprocess
+ import pytest
+ 
+ from qubesbuilder.common import PROJECT_PATH
++from qubesbuilder.config import Config
++from qubesbuilder.distribution import QubesDistribution
+ from qubesbuilder.executors import ExecutorError
+ from qubesbuilder.executors.container import ContainerExecutor
++from qubesbuilder.plugins.installer import InstallerError, InstallerPlugin
++from qubesbuilder.template import QubesTemplate
+ 
+ TEMPLATE = "qubes-template-titi"
+ TEMPLATE_RPM = f"{TEMPLATE}-4.3.0-1.noarch.rpm"
+@@ -94,7 +98,7 @@ def rpms(tmp_path_factory):
+             capture_output=True,
+             env=env,
+         )
+-    result = {"key": tmp / "RPM-GPG-KEY-qubes-templates-titi"}
++    result = {"key": tmp / "RPM-GPG-KEY-qubes-templates-titi", "gnupg": gnupg}
+     variants = {
+         "unsigned": (TEMPLATE_RPM, None),
+         "titi": (TEMPLATE_RPM, "titi"),
+@@ -250,3 +254,52 @@ def test_verify_templates_get_keys(tmp_path, capsys):
+         "/tmp/toto",
+     ]
+     assert "ignoring key 'https://toto/key'" in capsys.readouterr().err
++
++
++@pytest.fixture
++def installer(tmp_path, rpms, monkeypatch):
++    monkeypatch.setenv("GNUPGHOME", str(rpms["gnupg"]))
++    conf = tmp_path / "builder.yml"
++    conf.write_text(
++        "executor:\n"
++        "  type: local\n"
++        f"artifacts-dir: {tmp_path}/artifacts\n"
++        "sign-key:\n"
++        "  rpm: titi\n"
++        "components:\n"
++        "- qubes-release:\n"
++        "    url: https://example.invalid/qubes-release\n"
++    )
++    config = Config(conf)
++    config.temp_dir.mkdir(parents=True)
++    template = QubesTemplate({"titi": {"dist": "fc41", "flavor": "minimal"}})
++    return InstallerPlugin(
++        dist=QubesDistribution("host-fc41"),
++        config=config,
++        stage="prep",
++        templates=[template],
++    )
++
++
++def test_installer_verify_local_template_signed(installer, rpms):
++    installer.verify_template_rpm(installer.templates[0], rpms["titi"])
++
++
++@pytest.mark.parametrize("signer", ["unsigned", "toto"])
++def test_installer_verify_local_template_not_signed(installer, rpms, signer):
++    with pytest.raises(InstallerError, match="Failed to verify signature"):
++        installer.verify_template_rpm(installer.templates[0], rpms[signer])
++
++
++@pytest.mark.parametrize("signer", ["unsigned", "toto"])
++def test_installer_copy_in_local_template_not_signed(
++    installer, rpms, signer
++):
++    config = installer.config
++    (config.templates_dir / "rpm").mkdir(parents=True)
++    shutil.copy(rpms[signer], config.templates_dir / "rpm")
++    (config.templates_dir / "titi.build.yml").write_text(
++        f"rpms:\n- {TEMPLATE_RPM}\n"
++    )
++    with pytest.raises(InstallerError, match="Failed to verify signature"):
++        list(installer.templates_copy_in(installer.executor))
