@@ -1,0 +1,70 @@
+From 18af338e937633905b4a0fc585cee675230decfc Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 22:16:00 +0000
+Subject: [PATCH] Reload usr.bin.thunderbird on install and removal
+
+The package ships only the local include of usr.bin.thunderbird. The
+profile that includes it is loaded at boot and when AppArmor reloads
+it. Installing, upgrading or removing the package left the old rules
+active until then, so new rules did not apply and removed rules did not
+stop applying on a running system.
+
+Reload the profile in postinst and postrm if it exists and AppArmor is
+enabled. dh_apparmor is not used. It would recreate a local include
+that the administrator deleted, and on purge it would remove files of
+the thunderbird package.
+---
+ debian/apparmor-profile-thunderbird.postinst | 18 ++++++++++++++++++
+ debian/apparmor-profile-thunderbird.postrm   | 18 ++++++++++++++++++
+ 2 files changed, 36 insertions(+)
+ create mode 100755 debian/apparmor-profile-thunderbird.postinst
+ create mode 100755 debian/apparmor-profile-thunderbird.postrm
+
+diff --git a/debian/apparmor-profile-thunderbird.postinst b/debian/apparmor-profile-thunderbird.postinst
+new file mode 100755
+index 0000000..f16170b
+--- /dev/null
++++ b/debian/apparmor-profile-thunderbird.postinst
+@@ -0,0 +1,18 @@
++#!/bin/bash
++
++## Copyright (C) 2026 ENCRYPTED SUPPORT LLC <adrelanos@whonix.org>
++## See the file COPYING for copying conditions.
++
++set -e
++
++## usr.bin.thunderbird belongs to the thunderbird package. Reload it so that a
++## new /etc/apparmor.d/local/usr.bin.thunderbird applies without a reboot.
++case "$1" in
++   configure)
++      if [ -f /etc/apparmor.d/usr.bin.thunderbird ] && aa-status --enabled 2>/dev/null; then
++         apparmor_parser -r -T -W /etc/apparmor.d/usr.bin.thunderbird || true
++      fi
++      ;;
++esac
++
++#DEBHELPER#
+diff --git a/debian/apparmor-profile-thunderbird.postrm b/debian/apparmor-profile-thunderbird.postrm
+new file mode 100755
+index 0000000..620a8c1
+--- /dev/null
++++ b/debian/apparmor-profile-thunderbird.postrm
+@@ -0,0 +1,18 @@
++#!/bin/bash
++
++## Copyright (C) 2026 ENCRYPTED SUPPORT LLC <adrelanos@whonix.org>
++## See the file COPYING for copying conditions.
++
++set -e
++
++## usr.bin.thunderbird belongs to the thunderbird package. Reload it so that
++## the removed local include stops applying without a reboot.
++case "$1" in
++   remove|purge)
++      if [ -f /etc/apparmor.d/usr.bin.thunderbird ] && aa-status --enabled 2>/dev/null; then
++         apparmor_parser -r -T -W /etc/apparmor.d/usr.bin.thunderbird || true
++      fi
++      ;;
++esac
++
++#DEBHELPER#

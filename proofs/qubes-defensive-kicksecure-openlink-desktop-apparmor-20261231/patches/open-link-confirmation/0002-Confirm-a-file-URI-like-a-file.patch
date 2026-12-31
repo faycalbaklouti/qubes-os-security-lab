@@ -1,0 +1,119 @@
+From 4320e84f3d12070294d68f1ffa23c3433475c614 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 22:08:00 +0000
+Subject: [PATCH] Confirm a file: URI like a file
+
+The script treated an argument as a file only if it was an existing
+path. A file: URI was taken for a link. With
+link_confirmation_for_links=0 and link_confirmation_for_files=1 it
+opened the file in the browser without a dialog.
+
+Treat every file: URI as a file, in any letter case and with any host
+or target. Take the path for xdg-mime, for xdg-open and for the editor
+on a gateway from the URI, without query and fragment and with the %XX
+escapes decoded. xdg-open knows only a lower case file:/// URI.
+---
+ .../open-link-confirmation                    | 55 +++++++++++++++++--
+ 1 file changed, 51 insertions(+), 4 deletions(-)
+
+diff --git a/usr/libexec/open-link-confirmation/open-link-confirmation b/usr/libexec/open-link-confirmation/open-link-confirmation
+index 2d93db7..ca55c4c 100755
+--- a/usr/libexec/open-link-confirmation/open-link-confirmation
++++ b/usr/libexec/open-link-confirmation/open-link-confirmation
+@@ -113,6 +113,40 @@ source_config() {
+    fi
+ }
+ 
++## Sets input_file_path to the local path of a file: URI, without query and
++## fragment and with the %XX escapes decoded. A URI of another host, or with an
++## escaped NUL byte, keeps its text, which is no existing file.
++file_uri_to_path() {
++   local rest path decoded hex char
++
++   rest="${input_object_original:5}"
++   rest="${rest%%[?#]*}"
++   if [[ "${rest,,}" == //localhost/* ]]; then
++      path="${rest:11}"
++   elif [[ "${rest}" == ///* ]]; then
++      path="${rest:2}"
++   elif [[ "${rest}" == /[!/]* ]]; then
++      path="${rest}"
++   else
++      return 0
++   fi
++
++   decoded=""
++   while [ -n "${path}" ]; do
++      if [[ "${path}" =~ ^%([0-9A-Fa-f]{2}) ]]; then
++         hex="${BASH_REMATCH[1]}"
++         [ "${hex}" != "00" ] || return 0
++         printf -v char '%b' "\\x${hex}"
++         decoded+="${char}"
++         path="${path:3}"
++      else
++         decoded+="${path:0:1}"
++         path="${path:1}"
++      fi
++   done
++   input_file_path="${decoded}"
++}
++
+ preparation() {
+    local trim input_object_string_length
+ 
+@@ -155,7 +189,14 @@ preparation() {
+       extra_long_link="<p><b>Note</b>: The address is too long, so only the first <u>${trim}</u> characters are shown.</p>"
+    fi
+ 
+-   if [ -f "${input_object_original}" ]; then
++   ## Every file: URI is confirmed like a file, whatever its letter case, host
++   ## or target. Otherwise link_confirmation_for_files could be bypassed.
++   input_file_path="${input_object_original}"
++   if [[ "${input_object_original,,}" == file:* ]]; then
++      is_file="1"
++      input_type="file"
++      file_uri_to_path
++   elif [ -f "${input_file_path}" ]; then
+       is_file="1"
+       input_type="file"
+    else
+@@ -205,7 +246,7 @@ gateway() {
+ 
+    open_in_tool_extra_opts=""
+ 
+-   if [ "${is_file}" = "1" ]; then
++   if [ "${is_file}" = "1" ] && [ -f "${input_file_path}" ]; then
+       ## Open files on gateway without confirmation.
+ 
+       ## We could easily change our mind and ask for confirmation.
+@@ -214,7 +255,7 @@ gateway() {
+ 
+       open_in_tool_exit_code="0"
+       # shellcheck disable=SC2086
+-      "${open_in_tool_bin}" ${open_in_tool_extra_opts} "${input_object_original}" >/dev/null 2>/dev/null \
++      "${open_in_tool_bin}" ${open_in_tool_extra_opts} "${input_file_path}" >/dev/null 2>/dev/null \
+          || open_in_tool_exit_code="$?"
+       exit "${open_in_tool_exit_code}"
+    fi
+@@ -310,7 +351,7 @@ workstation() {
+          ## detects gnome and sets 'DE=gnome3' which leads to
+          ## `xdg-mime query filetype` output being empty "". Therefore,
+          ## setting 'DE=generic'.
+-         xdg_file_type="$(DE=generic xdg-mime query filetype "${input_object_original}")" || true
++         xdg_file_type="$(DE=generic xdg-mime query filetype "${input_file_path}")" || true
+          xdg_desktop_file="$(DE=generic xdg-mime query default "${xdg_file_type}")" || true
+          open_in_tool_bin_name="${xdg_desktop_file}"
+          ## xdg-open would start this script again if x-www-browser.desktop
+@@ -465,6 +506,12 @@ final() {
+       exit 1
+    fi
+ 
++   ## xdg-open takes a file: URI only in lower case and with three slashes. Give
++   ## it the path that was taken from the URI. A browser takes the URI as it is.
++   if [ "${is_file}" = "1" ] && [ "${open_in_tool_bin}" = "xdg-open" ]; then
++      set -- "${input_file_path}"
++   fi
++
+    open_in_tool_exit_code="0"
+    # shellcheck disable=SC2086
+    ## "$@" is correct here. input_object_original contains a display string

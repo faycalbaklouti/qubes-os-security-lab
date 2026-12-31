@@ -1,0 +1,44 @@
+From c4ee2fb09ec90396f8e798a994d74c251571544c Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 22:07:00 +0000
+Subject: [PATCH] Open local HTML and XML files in a browser
+
+xdg-open opens text/html and text/xml files with x-www-browser.desktop,
+which runs this script. For such a file the script called xdg-open
+again. Each call showed a confirmation dialog, hit the recursion limit
+and exited with 211. xdg-open then started $BROWSER, which is this
+script too, so every level started more calls than the one before. A
+local .html file opened with xdg-open, or through qubes.OpenInVM,
+produced dozens of dialogs and was never opened. A file of a type that
+no application handles ended the same way.
+
+When x-www-browser.desktop is the handler of a file, or no application
+handles it, choose a browser the way it is done for a link.
+---
+ .../open-link-confirmation/open-link-confirmation    | 12 +++++++++++-
+ 1 file changed, 11 insertions(+), 1 deletion(-)
+
+diff --git a/usr/libexec/open-link-confirmation/open-link-confirmation b/usr/libexec/open-link-confirmation/open-link-confirmation
+index f7fb3b0..2d93db7 100755
+--- a/usr/libexec/open-link-confirmation/open-link-confirmation
++++ b/usr/libexec/open-link-confirmation/open-link-confirmation
+@@ -313,8 +313,18 @@ workstation() {
+          xdg_file_type="$(DE=generic xdg-mime query filetype "${input_object_original}")" || true
+          xdg_desktop_file="$(DE=generic xdg-mime query default "${xdg_file_type}")" || true
+          open_in_tool_bin_name="${xdg_desktop_file}"
++         ## xdg-open would start this script again if x-www-browser.desktop
++         ## handles the file type, such as text/html, and if no application
++         ## handles it, because it then runs $BROWSER. Open the file in a
++         ## browser instead.
++         if [ -z "${xdg_desktop_file}" ] || [ "${xdg_desktop_file}" = "x-www-browser.desktop" ]; then
++            open_in_tool_bin=""
++            open_in_tool_bin_name=""
++         fi
+       fi
+-   else
++   fi
++
++   if [ "${is_file}" != "1" ] || [ -z "${open_in_tool_bin}" ]; then
+       if test -e /usr/share/kicksecure/marker ; then
+          if has brave-browser; then
+             [ -n "${open_in_tool_bin}" ] || open_in_tool_bin="brave-browser"

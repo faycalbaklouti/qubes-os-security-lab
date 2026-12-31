@@ -1,0 +1,50 @@
+From 9c715c191393c05eb79819851c0dda356b97d9e2 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 22:02:00 +0000
+Subject: [PATCH] livecheck: decode only three-digit octal escapes
+
+The mount path decoder matched a backslash followed by any number of
+digits. A removable drive named "Backup 20260512" is mounted at
+/media/user/Backup\04020260512. The decoder read 04020260512 as one
+octal number, chr() raised ValueError, and the thread that watches the
+mounts ended. The tray icon then kept showing the state from before the
+drive was attached. Shorter labels such as "USB 2026" were decoded to
+a wrong character.
+
+Match exactly three octal digits, as /proc/self/mounts writes them, and
+decode all escapes in one substitution.
+---
+ .../python3/dist-packages/livecheck/livecheck.py | 16 ++++++----------
+ 1 file changed, 6 insertions(+), 10 deletions(-)
+
+diff --git a/usr/lib/python3/dist-packages/livecheck/livecheck.py b/usr/lib/python3/dist-packages/livecheck/livecheck.py
+index 1427368..f90fcb1 100755
+--- a/usr/lib/python3/dist-packages/livecheck/livecheck.py
++++ b/usr/lib/python3/dist-packages/livecheck/livecheck.py
+@@ -1012,20 +1012,16 @@ class MountChecker(QObject):
+         unsafe_writable_fs_list.extend(
+             [x for x in writable_fs_lists_str_list[1].split(" ") if x != ""]
+         )
+-        decode_re: Pattern[str] = re.compile(r"\\\d+")
++        ## /proc/self/mounts escapes a character as a backslash and exactly
++        ## three octal digits.
++        decode_re: Pattern[str] = re.compile(r"\\([0-7]{3})")
+         for wfl_idx, writable_fs_list in enumerate(
+             (safe_writable_fs_list, unsafe_writable_fs_list)
+         ):
+             for wf_idx, writable_fs in enumerate(writable_fs_list):
+-                octal_escape_list: list[str] = decode_re.findall(writable_fs)
+-                for octal_escape in octal_escape_list:
+-                    octal_str: str = octal_escape.strip("\\")
+-                    try:
+-                        octal_int: int = int(octal_str, 8)
+-                    except ValueError:
+-                        continue
+-                    real_char: str = chr(octal_int)
+-                    writable_fs = writable_fs.replace(octal_escape, real_char)
++                writable_fs = decode_re.sub(
++                    lambda match: chr(int(match.group(1), 8)), writable_fs
++                )
+                 if wfl_idx == 0:
+                     safe_writable_fs_list[wf_idx] = writable_fs
+                 elif wfl_idx == 1:

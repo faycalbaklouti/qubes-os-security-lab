@@ -1,0 +1,39 @@
+## Stand-in for the few functions of helper-scripts strings.bsh that the
+## backlight scripts use. The real library is not part of the checked repository.
+
+is_whole_number() {
+  [[ "${1:-}" =~ ^(0|[1-9][0-9]*)$ ]]
+}
+
+is_whole_number_int64() {
+  is_whole_number "${1:-}" && [ "${#1}" -lt 19 ]
+}
+
+stcat() {
+  [ "${1:-}" = '--' ] && shift
+  local content
+  content="$(cat -- "$1")" || return 1
+  printf '%s\n' "$content"
+}
+
+overwrite() {
+  printf '%s\n' "$2" > "$1"
+}
+
+## Same checks and messages as read_integer_file of helper-scripts.
+read_integer_file() {
+  local target_file="${1:-}" lower_bound="${2:-}" upper_bound="${3:-}" value
+  [ -f "$target_file" ] || { printf '%s\n' "$0: ERROR: Target file '$target_file' does not exist!" >&2; return 1; }
+  value="$(stcat -- "$target_file")" || return 1
+  [ -n "$value" ] || { printf '%s\n' "$0: ERROR: Empty target file '$target_file'!" >&2; return 1; }
+  is_whole_number_int64 "$value" || { printf '%s\n' "$0: ERROR: Non-numeric or out-of-range value in target file '$target_file'!" >&2; return 1; }
+  if [ -n "$lower_bound" ] && [ "$value" -lt "$lower_bound" ]; then
+    printf '%s\n' "$0: ERROR: Target file's '$target_file' value '$value' is below the lower bound '$lower_bound'!" >&2
+    return 1
+  fi
+  if [ -n "$upper_bound" ] && [ "$value" -gt "$upper_bound" ]; then
+    printf '%s\n' "$0: ERROR: Target file's '$target_file' value '$value' is above the upper bound '$upper_bound'!" >&2
+    return 1
+  fi
+  printf '%s\n' "$value"
+}

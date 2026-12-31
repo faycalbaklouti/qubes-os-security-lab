@@ -1,0 +1,31 @@
+From 20161e97c4452dcbb97673817322a33533872843 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 22:12:00 +0000
+Subject: [PATCH] 75_growfs: add x-systemd.growfs only to the root
+
+The sed command added x-systemd.growfs to every fstab line that had
+by-uuid and defaults in it. That included /boot and /home, for which the
+option does nothing or is wrong. In a line with tab separated fields it
+put the option after the last field, as "1,x-systemd.growfs". The
+command skipped a root line that starts with UUID= or has options other
+than defaults, which is the form that the Debian installer writes.
+
+Match the line of the root file system, whatever its source and
+options, and add the option to its fourth field.
+---
+ usr/libexec/initializer-dist/75_growfs | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/usr/libexec/initializer-dist/75_growfs b/usr/libexec/initializer-dist/75_growfs
+index f9bcc11..6b8e3b1 100755
+--- a/usr/libexec/initializer-dist/75_growfs
++++ b/usr/libexec/initializer-dist/75_growfs
+@@ -79,7 +79,7 @@ cat -- /etc/fstab | tee -- "${temp1}"
+ ## Add an `x-systemd.growfs` parameter to the mount options for the root
+ ## partition. This will make systemd grow the filesystem inside in the event
+ ## systemd-repart grew the partition during bootup.
+-sed -i 's/\(.*by-uuid.*defaults[^ ]*\)/\1,x-systemd.growfs/' /etc/fstab
++sed -E -i '/x-systemd\.growfs/!s|^([[:space:]]*[^#[:space:]][^[:space:]]*[[:space:]]+/[[:space:]]+[^[:space:]]+[[:space:]]+[^[:space:]]+)|\1,x-systemd.growfs|' /etc/fstab
+ 
+ true "$0: fstab after:"
+ cat -- /etc/fstab | tee -- "${temp2}"

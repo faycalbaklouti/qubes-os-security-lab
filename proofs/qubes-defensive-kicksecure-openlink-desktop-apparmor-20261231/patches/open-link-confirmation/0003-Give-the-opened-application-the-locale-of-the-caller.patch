@@ -1,0 +1,48 @@
+From 4ba672451628f583c3acc690251ab796870d2c77 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 22:09:00 +0000
+Subject: [PATCH] Give the opened application the locale of the caller
+
+The script sets LC_ALL=C for its own commands and never set it back.
+Tor Browser, other browsers and the editor that it starts ran with
+LC_ALL=C, whatever locale the caller had.
+
+Use manage_lc_all_c.bsh of helper-scripts to restore the caller's
+locale, or leave LC_ALL unset if it was unset, just before the
+application starts.
+---
+ usr/libexec/open-link-confirmation/open-link-confirmation | 7 ++++++-
+ 1 file changed, 6 insertions(+), 1 deletion(-)
+
+diff --git a/usr/libexec/open-link-confirmation/open-link-confirmation b/usr/libexec/open-link-confirmation/open-link-confirmation
+index ca55c4c..8a773dd 100755
+--- a/usr/libexec/open-link-confirmation/open-link-confirmation
++++ b/usr/libexec/open-link-confirmation/open-link-confirmation
+@@ -9,7 +9,10 @@ set -o pipefail
+ set -o errtrace
+ shopt -s inherit_errexit
+ shopt -s shift_verbose
+-export LC_ALL=C
++
++# shellcheck source=../../../../helper-scripts/usr/libexec/helper-scripts/manage_lc_all_c.bsh
++source "${HELPER_SCRIPTS_PATH:-}"/usr/libexec/helper-scripts/manage_lc_all_c.bsh
++enable_lc_all_c
+ 
+ ## 'errexit' is important. For example if open-link-confirmation is called from
+ ## other applications that are confined (by AppArmor or otherwise),
+@@ -254,6 +257,7 @@ gateway() {
+       #msg="$input_object_original will be opened in $open_in_tool_bin_name. Continue?"
+ 
+       open_in_tool_exit_code="0"
++      disable_lc_all_c
+       # shellcheck disable=SC2086
+       "${open_in_tool_bin}" ${open_in_tool_extra_opts} "${input_file_path}" >/dev/null 2>/dev/null \
+          || open_in_tool_exit_code="$?"
+@@ -513,6 +517,7 @@ final() {
+    fi
+ 
+    open_in_tool_exit_code="0"
++   disable_lc_all_c
+    # shellcheck disable=SC2086
+    ## "$@" is correct here. input_object_original contains a display string
+    ## for all elements in "$@" (except in case of truncation, in which case
