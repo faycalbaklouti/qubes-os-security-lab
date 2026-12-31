@@ -1,0 +1,47 @@
+From 4982d1fb0872ad7a6b3b081b19dec64239faefce Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 21:00:00 +0000
+Subject: [PATCH 1/2] Remove SETENV from the Calamares wrapper sudo rule
+
+Users of the sudo group could run install-host-calamares-wrapper as
+root with an environment of their choice, for example a PATH that
+starts with their own calamares, or a BASH_ENV file. The sudoers rule
+allowed that through the SETENV tag, which was only there for the
+preserve-env option that install-host passed to sudo.
+
+Drop the tag and the option. Keep DISPLAY and XAUTHORITY for the
+Calamares window. The wrapper already sets QT_QPA_PLATFORM itself.
+---
+ etc/sudoers.d/live-config-dist | 8 +++++---
+ usr/bin/install-host           | 2 +-
+ 2 files changed, 6 insertions(+), 4 deletions(-)
+
+diff --git a/etc/sudoers.d/live-config-dist b/etc/sudoers.d/live-config-dist
+index aa044bf..857def3 100644
+--- a/etc/sudoers.d/live-config-dist
++++ b/etc/sudoers.d/live-config-dist
+@@ -6,6 +6,8 @@
+ ## Necessary to allow callers to enable MOK enrollment.
+ Defaults env_keep += "MOK_ENROLL"
+ 
+-## Necessary to allow passing through environment variables to Calamares. This
+-## allows Calamares to show a GUI window under Wayland.
+-%sudo ALL=(ALL) NOPASSWD:SETENV: /usr/bin/install-host-calamares-wrapper
++## Pass only the variables that Calamares needs to show a GUI window. The
++## wrapper runs as root, so users must not be able to set other variables, for
++## example PATH or BASH_ENV, which is what SETENV would allow.
++Defaults!/usr/bin/install-host-calamares-wrapper env_keep += "DISPLAY XAUTHORITY"
++%sudo ALL=(ALL) NOPASSWD: /usr/bin/install-host-calamares-wrapper
+diff --git a/usr/bin/install-host b/usr/bin/install-host
+index f1473e9..71ba502 100755
+--- a/usr/bin/install-host
++++ b/usr/bin/install-host
+@@ -102,7 +102,7 @@ export DISPLAY=:0
+ xhost +si:localuser:root >/dev/null
+ 
+ ## Not easy to pass extra options here. Doing so inside the wrapper.
+-sudo --non-interactive --preserve-env install-host-calamares-wrapper
++sudo --non-interactive install-host-calamares-wrapper
+ 
+ xhost -si:localuser:root >/dev/null
+ 

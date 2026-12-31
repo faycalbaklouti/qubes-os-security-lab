@@ -1,0 +1,65 @@
+From 1d6d36841a2f78304c7aecee9db75eb593c364c5 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 21:00:00 +0000
+Subject: [PATCH 1/5] Pass the launch argument to bash as a parameter
+
+When browser-choice is started with a URL, it joined the URL to the
+launch script and ran the result with bash -c. A URL with an & in its
+query was cut at the &. A $(...), a backtick or a semicolon in a URL ran
+as a command.
+
+Pass the URL as $1 and quote it in the script instead. An argument that
+starts with a dash would become an option of the browser, so
+run_launch() no longer starts anything for it.
+---
+ .../browser_choice/browser_choice_core.py     | 19 ++++++++++++++++---
+ 1 file changed, 16 insertions(+), 3 deletions(-)
+
+diff --git a/usr/lib/python3/dist-packages/browser_choice/browser_choice_core.py b/usr/lib/python3/dist-packages/browser_choice/browser_choice_core.py
+index 6c53392..514784a 100644
+--- a/usr/lib/python3/dist-packages/browser_choice/browser_choice_core.py
++++ b/usr/lib/python3/dist-packages/browser_choice/browser_choice_core.py
+@@ -153,11 +153,16 @@ class ChoicePluginRepo(QObject):
+             self.mod_requires_privileges = self.check_mod_unprivileged()
+ 
+     def __run_script(
+-        self, script: str, set_x: bool = False, detach: bool = False
++        self,
++        script: str,
++        set_x: bool = False,
++        detach: bool = False,
++        script_args: list[str] | None = None,
+     ) -> QProcess:
+         """
+         Runs the provided script asynchronously with QProcess. Used internally
+-        to run plugin-defined scripts.
++        to run plugin-defined scripts. 'script_args' become the positional
++        parameters of the script.
+         """
+ 
+         if set_x:
+@@ -171,6 +176,8 @@ class ChoicePluginRepo(QObject):
+                 "-c",
+                 "--",
+                 script,
++                "bash",
++                *(script_args or []),
+             ]
+         )
+         if detach:
+@@ -264,8 +271,14 @@ class ChoicePluginRepo(QObject):
+ 
+         if extra_args is None:
+             return self.__run_script(self.launch_script, detach=True)
++        ## The argument comes from the caller of browser-choice. Never let
++        ## it become an option of the application.
++        if extra_args.startswith("-"):
++            return None
+         return self.__run_script(
+-            self.launch_script + " " + extra_args, detach=True
++            self.launch_script + ' "$1"',
++            detach=True,
++            script_args=[extra_args],
+         )
+ 
+     def check_installed(self) -> bool:

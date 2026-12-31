@@ -1,0 +1,41 @@
+From 0281df724b81bb592bfa48c5e218f3d2f3fddfd1 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 21:00:00 +0000
+Subject: [PATCH 1/2] Stop a swap file that SWAPFILE links to
+
+do_stop() looked for SWAPFILE in the output of swapon, but swapon lists
+the file that a symlink points to. With SWAPFILE as a symlink, which the
+script says it supports, do_stop() decided that swap was not active,
+skipped swapoff and removed the symlink. The swap file stayed in use and
+do_start() went on to write a new swap file.
+
+Look for the canonical path instead.
+---
+ usr/share/swap-file-creator/swap-file-creator | 6 ++++--
+ 1 file changed, 4 insertions(+), 2 deletions(-)
+
+diff --git a/usr/share/swap-file-creator/swap-file-creator b/usr/share/swap-file-creator/swap-file-creator
+index ebbcb54..3ff63fb 100755
+--- a/usr/share/swap-file-creator/swap-file-creator
++++ b/usr/share/swap-file-creator/swap-file-creator
+@@ -184,7 +184,7 @@ swapon_last_record_matching() {
+ }
+ 
+ do_stop() {
+-  local swapon_output swapoff_exitcode swapon_listing_ok swap_is_active
++  local swapon_output swapoff_exitcode swapon_listing_ok swap_is_active swapfile_real_path
+   if ! [[ "${SWAPFILE}" = /* ]]; then
+     log "ERROR: 'SWAPFILE' value '${SWAPFILE}' is not an absolute path. Refusing to operate." >&2
+     return 1
+@@ -194,8 +194,10 @@ do_stop() {
+   swap_is_active='true'
+   swapon_output="$(swapon 2>/dev/null)" || swapon_listing_ok='false'
+   if [ -f "${SWAPFILE}" ]; then
++    ## swapon lists the file that a symlink points to, not the symlink.
++    swapfile_real_path="$(readlink --canonicalize -- "${SWAPFILE}")"
+     if [ "${swapon_listing_ok}" = 'true' ] \
+-      && [ -z "$(swapon_last_record_matching "${swapon_output}" "${SWAPFILE}")" ]; then
++      && [ -z "$(swapon_last_record_matching "${swapon_output}" "${swapfile_real_path}")" ]; then
+       swap_is_active='false'
+     fi
+ 

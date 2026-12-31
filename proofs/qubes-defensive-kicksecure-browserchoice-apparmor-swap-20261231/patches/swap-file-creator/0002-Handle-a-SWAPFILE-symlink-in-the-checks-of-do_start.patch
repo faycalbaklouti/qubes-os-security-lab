@@ -1,0 +1,41 @@
+From d4ddc900bbafc477f7e1c46e0362afe23ed3bfa3 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 21:00:00 +0000
+Subject: [PATCH 2/2] Handle a SWAPFILE symlink in the checks of do_start()
+
+do_start() counted the length of a SWAPFILE symlink, a few dozen bytes,
+as reclaimable disk space. do_stop() removes only the symlink and leaves
+the file behind it, so nothing is reclaimed. After swapon it also looked
+for the symlink in the swapon listing, which shows the canonical path,
+and skipped the size check.
+
+Count only a regular SWAPFILE as reclaimable space, and look for the
+canonical path in the listing.
+---
+ usr/share/swap-file-creator/swap-file-creator | 6 ++++--
+ 1 file changed, 4 insertions(+), 2 deletions(-)
+
+diff --git a/usr/share/swap-file-creator/swap-file-creator b/usr/share/swap-file-creator/swap-file-creator
+index 3ff63fb..e6a5ad1 100755
+--- a/usr/share/swap-file-creator/swap-file-creator
++++ b/usr/share/swap-file-creator/swap-file-creator
+@@ -303,7 +303,9 @@ do_start() {
+   [[ -v "HIBERNATION" ]] || HIBERNATION="${hibernation_consideration}"
+ 
+   local swapfile_actual_size_in_bytes
+-  if [ -f "${SWAPFILE}" ]; then
++  ## do_stop() removes a symlink but not the file behind it, so only a regular
++  ## file frees space.
++  if [ -f "${SWAPFILE}" ] && ! [ -L "${SWAPFILE}" ]; then
+     ## Sanity test.
+     test -r "${SWAPFILE}"
+ 
+@@ -415,7 +417,7 @@ do_start() {
+   ## output by swapon_line is not predictable, G vs M as unit.
+   local swapon_line
+   swapon_line="$(swapon --noheadings --raw --show=NAME,SIZE)" || true
+-  swapon_line="$(swapon_last_record_matching "${swapon_line}" "${SWAPFILE}")" || true
++  swapon_line="$(swapon_last_record_matching "${swapon_line}" "$(readlink --canonicalize -- "${SWAPFILE}")")" || true
+   ## example swapon_line:
+   #swapon_line="/var/swapfile 1024M"
+   swapfile_size_with_unit="$(awk '{print $NF}' <<< "${swapon_line}")" || true
