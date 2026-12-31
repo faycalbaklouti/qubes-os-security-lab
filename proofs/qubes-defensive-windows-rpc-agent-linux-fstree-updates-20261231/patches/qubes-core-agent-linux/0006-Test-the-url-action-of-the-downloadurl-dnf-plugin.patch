@@ -1,0 +1,86 @@
+From 4451b717e8b4ee873c69d55f11bd5aeccb6b94b5 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 08:45:12 +0000
+Subject: [PATCH 6/6] Test the url action of the downloadurl dnf plugin
+
+Load the plugin with a stub of dnf and run the url action with all
+mirrors and a protocol filter.
+---
+ qubesagent/test_package_managers.py | 51 +++++++++++++++++++++++++++++
+ 1 file changed, 51 insertions(+)
+
+diff --git a/qubesagent/test_package_managers.py b/qubesagent/test_package_managers.py
+index acbff1a..bf6aba4 100644
+--- a/qubesagent/test_package_managers.py
++++ b/qubesagent/test_package_managers.py
+@@ -1,8 +1,14 @@
++import contextlib
++import importlib.util
++import io
+ import os
+ import shutil
+ import subprocess
++import sys
+ import tempfile
++import types
+ import unittest
++from unittest import mock
+ 
+ PACKAGE_MANAGERS = os.path.join(os.path.dirname(__file__), '..',
+                                 'package-managers')
+@@ -10,6 +16,8 @@ PACKAGE_MANAGERS = os.path.join(os.path.dirname(__file__), '..',
+ DOM0_UPDATES_SCRIPT = os.path.join(PACKAGE_MANAGERS,
+                                    'qubes-download-dom0-updates.sh')
+ 
++DNF_PLUGIN = os.path.join(PACKAGE_MANAGERS, 'dnf-plugin-downloadurl.py')
++
+ FAKE_DNF5 = """#!/bin/sh
+ case " $* " in
+ *" check-upgrade "*) exit "$FAKE_DNF_EXIT_CODE" ;;
+@@ -71,3 +79,46 @@ class TestDownloadDom0Updates(unittest.TestCase):
+                 result = self._check_only(exit_code)
+                 self.assertEqual(result.returncode, exit_code)
+                 self.assertNotIn('No new updates available', result.stdout)
++
++
++class FakeDnfCommand:
++    def __init__(self, cli):
++        self.cli = cli
++
++
++@unittest.skipUnless(os.path.exists(DNF_PLUGIN),
++                     'dnf-plugin-downloadurl.py not found')
++class TestDnfPluginDownloadUrl(unittest.TestCase):
++    def setUp(self):
++        # the plugin needs dnf only for its base classes and decorators
++        modules = {name: mock.MagicMock() for name in (
++            'dnf', 'dnf.cli', 'dnf.cli.option_parser', 'dnf.exceptions',
++            'dnf.i18n', 'dnf.subject', 'dnf.util', 'hawkey')}
++        modules['dnf'].i18n.translation.return_value = (str, str)
++        modules['dnf'].plugin.register_command = lambda cls: cls
++        modules['dnf'].cli.Command = FakeDnfCommand
++        modules['hawkey'].CMDLINE_REPO_NAME = '@commandline'
++        patcher = mock.patch.dict(sys.modules, modules)
++        patcher.start()
++        self.addCleanup(patcher.stop)
++
++        spec = importlib.util.spec_from_file_location('downloadurl', DNF_PLUGIN)
++        self.plugin = importlib.util.module_from_spec(spec)
++        spec.loader.exec_module(self.plugin)
++
++    def test_00_url_all_mirrors_with_protocol(self):
++        command = self.plugin.DownloadCommand(None)
++        command.base = mock.MagicMock()
++        command.opts = types.SimpleNamespace(
++            url=True, all_mirrors=True, urlprotocols=['https'], source=False,
++            debuginfo=False, debugsource=False, packages=['pkg'],
++            resolve=False)
++        pkg = mock.MagicMock(repoid='updates', location='/pkg.rpm')
++        pkg.repo._repo.getMirrors.return_value = [
++            'http://a.example/', 'https://b.example/']
++        output = io.StringIO()
++        with mock.patch.object(command, '_get_pkg_objs_rpms',
++                               return_value=[pkg]):
++            with contextlib.redirect_stdout(output):
++                command.run()
++        self.assertEqual(output.getvalue(), 'https://b.example/pkg.rpm\n')

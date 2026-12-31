@@ -1,0 +1,35 @@
+From d2977b21799b07136d75310c72b6d03bd4e928ae Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 08:42:07 +0000
+Subject: [PATCH 3/6] Keep the unsafe name result of qubes-fs-tree-check for
+ links
+
+The check of a symbolic link target replaced the result of the check of
+its name. A link with an unsafe name and a safe target counted as safe.
+With the allow-all-names option, a link with an unsafe target counted as
+unsafe.
+
+Only set the result when the target is unsafe, and skip that check when
+unsafe characters are allowed, as for the names.
+---
+ qubes-rpc/qubes-fs-tree-check.c | 7 ++++++-
+ 1 file changed, 6 insertions(+), 1 deletion(-)
+
+diff --git a/qubes-rpc/qubes-fs-tree-check.c b/qubes-rpc/qubes-fs-tree-check.c
+index 5ba1e41..9f6e436 100644
+--- a/qubes-rpc/qubes-fs-tree-check.c
++++ b/qubes-rpc/qubes-fs-tree-check.c
+@@ -142,7 +142,12 @@ process_dirent(const char *d_name, int fd, int flags, const char *name,
+     if (link_res != statbuf.st_size)
+         errx(1, "readlink(%s) returned wrong size", escaped);
+     buf[link_res] = '\0'; // add NUL terminator
+-    bad = !qubes_pure_string_safe_for_display(buf, 0);
++    if ((flags & COPY_ALLOW_UNSAFE_CHARACTERS) == 0 &&
++            !qubes_pure_string_safe_for_display(buf, 0)) {
++        if (!machine)
++            warnx("symbolic link target of %s is not safe for display", escaped);
++        bad = true;
++    }
+     // charset checks done already, do not repeat them
+     if (qubes_pure_validate_symbolic_link_v2((const uint8_t *)name,
+                                              (const uint8_t *)buf,

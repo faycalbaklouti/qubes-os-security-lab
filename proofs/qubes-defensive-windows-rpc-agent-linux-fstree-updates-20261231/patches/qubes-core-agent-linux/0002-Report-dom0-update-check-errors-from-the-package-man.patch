@@ -1,0 +1,35 @@
+From d1c4c72ef9b673104ad0722d248ef2673b0bd956 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 08:42:06 +0000
+Subject: [PATCH 2/6] Report dom0 update check errors from the package manager
+
+The update check ended with an error only for exit code 1 in check-only
+mode. Any other code, for example 2 from dnf5 for a bad option or 127
+for a missing command, printed "No new updates available" and exited
+with 0. The check then told the user that dom0 is up to date.
+
+Exit with the code of the package manager, except for 0 and 100.
+---
+ package-managers/qubes-download-dom0-updates.sh | 9 +++++----
+ 1 file changed, 5 insertions(+), 4 deletions(-)
+
+diff --git a/package-managers/qubes-download-dom0-updates.sh b/package-managers/qubes-download-dom0-updates.sh
+index 6dcf5a9..8f3dc4d 100755
+--- a/package-managers/qubes-download-dom0-updates.sh
++++ b/package-managers/qubes-download-dom0-updates.sh
+@@ -111,10 +111,11 @@ if [ ${#PKGLIST[@]} -eq 0 ] && [ "$CHECK_ONLY" = "1" ]; then
+     # shellcheck disable=SC2086
+     UPDATES_FULL=$($UPDATE_CMD $UPDATE_ACTION "${UPDATE_ARGUMENTS[@]}" "${OPTS[@]}")
+     check_update_retcode=$?
+-    if [ "$check_update_retcode" -eq 1 ]; then
+-        # Exit here if yum have reported an error. Exit code 100 isn't an
+-        # error, it's "updates available" info, so check specifically for exit code 1
+-        exit 1
++    if [ "$check_update_retcode" -ne 0 ] && [ "$check_update_retcode" -ne 100 ]; then
++        # Exit here if yum or dnf have reported an error. Exit code 100 isn't
++        # an error, it's "updates available" info; 0 means no updates.
++        echo "$UPDATE_CMD $UPDATE_ACTION failed with exit code $check_update_retcode" >&2
++        exit "$check_update_retcode"
+     fi
+     if [ $check_update_retcode -eq 100 ]; then
+         echo "Available updates: "

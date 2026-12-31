@@ -1,0 +1,37 @@
+From 0fb96668f278dd5ea8aad0cfbf39e2b5c7515fc7 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 08:41:09 +0000
+Subject: [PATCH 4/5] qrexec-wrapper: do not run as SYSTEM when the user fails
+
+When CreateNormalProcessAsUser() failed, for example because the user
+was not logged on, StartChild() started the command as SYSTEM instead.
+A request for a normal user ended up with full privileges.
+
+Return the error. A request for SYSTEM still starts the command as
+SYSTEM.
+---
+ src/qrexec-wrapper/qrexec-wrapper.c | 6 +-----
+ 1 file changed, 1 insertion(+), 5 deletions(-)
+
+diff --git a/src/qrexec-wrapper/qrexec-wrapper.c b/src/qrexec-wrapper/qrexec-wrapper.c
+index fbff606..f752fa7 100644
+--- a/src/qrexec-wrapper/qrexec-wrapper.c
++++ b/src/qrexec-wrapper/qrexec-wrapper.c
+@@ -199,13 +199,9 @@ DWORD StartChild(
+                 interactive,
+                 &child->Process);
+ 
++            // Do not fall back to running the command as SYSTEM.
+             if (ERROR_SUCCESS != status)
+-            {
+                 win_perror2(status, "CreateNormalProcessAsUser");
+-                status = CreateNormalProcessAsCurrentUser(
+-                    commandLine,
+-                    &child->Process);
+-            }
+         }
+     }
+     else // userName
+-- 
+2.43.0
+

@@ -1,0 +1,85 @@
+From 489440a6bbbf1656c5879fcb8264717c364c6399 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 08:41:10 +0000
+Subject: [PATCH 5/5] qrexec-agent: limit the trigger pipe to administrators
+
+The qrexec_trigger pipe was open to Everyone. A client chooses the user
+and the local command of its request, and a user name of (null) runs
+the command as SYSTEM. Any local user could get a command run as
+SYSTEM.
+
+Allow only SYSTEM and administrators and deny network clients.
+---
+ src/qrexec-agent/qrexec-agent.c | 27 +++++++++++++++++++++++----
+ 1 file changed, 23 insertions(+), 4 deletions(-)
+
+diff --git a/src/qrexec-agent/qrexec-agent.c b/src/qrexec-agent/qrexec-agent.c
+index 4e11418..cd537f5 100644
+--- a/src/qrexec-agent/qrexec-agent.c
++++ b/src/qrexec-agent/qrexec-agent.c
+@@ -27,6 +27,7 @@
+ #include <crtdbg.h>
+ #include <PathCch.h>
+ #include <strsafe.h>
++#include <sddl.h>
+ 
+ #include "qrexec-agent.h"
+ 
+@@ -1397,6 +1398,26 @@ cleanup:
+     return status;
+ }
+ 
++/**
++ * @brief Create the security descriptor of the trigger pipe.
++ *
++ * The user name and the local command of a request are taken from the client
++ * as they are, so only SYSTEM and administrators may use the pipe. Clients
++ * from the network are denied explicitly.
++ * @param sd Security descriptor. Must be freed with LocalFree().
++ * @return Error code.
++ */
++static DWORD CreateTriggerPipeSecurityDescriptor(_Out_ PSECURITY_DESCRIPTOR* sd)
++{
++    if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(
++        L"D:(D;;GA;;;NU)(A;;GA;;;SY)(A;;GA;;;BA)", SDDL_REVISION_1, sd, NULL))
++    {
++        return GetLastError();
++    }
++
++    return ERROR_SUCCESS;
++}
++
+ /**
+  * @brief Service worker thread.
+  * @param param Worker context.
+@@ -1408,7 +1429,6 @@ DWORD WINAPI ServiceExecutionThread(void* param)
+     HANDLE pipeServerThread;
+     PSERVICE_WORKER_CONTEXT ctx = param; // supplied by the common service code.
+     PSECURITY_DESCRIPTOR sd;
+-    PACL acl;
+     SECURITY_ATTRIBUTES sa = { 0 };
+ 
+     LogInfo("Service started");
+@@ -1417,9 +1437,9 @@ DWORD WINAPI ServiceExecutionThread(void* param)
+ 
+     ProcessAutostarts();
+ 
+-    status = CreatePublicPipeSecurityDescriptor(&sd, &acl);
++    status = CreateTriggerPipeSecurityDescriptor(&sd);
+     if (status != ERROR_SUCCESS)
+-        return win_perror("create pipe security descriptor");
++        return win_perror2(status, "create pipe security descriptor");
+ 
+     sa.nLength = sizeof(sa);
+     sa.bInheritHandle = FALSE;
+@@ -1464,7 +1484,6 @@ DWORD WINAPI ServiceExecutionThread(void* param)
+         TerminateThread(pipeServerThread, 0);
+     CloseHandle(pipeServerThread);
+ 
+-    LocalFree(acl);
+     LocalFree(sd);
+ 
+     LogInfo("Shutting down");
+-- 
+2.43.0
+

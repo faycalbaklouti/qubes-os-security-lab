@@ -1,0 +1,139 @@
+PowerShell 7.4.6
+gcc 13.3.0
+
+== Apply the patches and compare the trees
+qubes-core-agent-windows base 02d51a15f681
+PASS qubes-core-agent-windows/0001-open-url-allow-only-http-https-and-ftp-URLs.patch tree d3063f26d2233e77d7ccfb96eda4a15d9eafe170
+PASS qubes-core-agent-windows/0002-VMExec-Decode-reject-a-outside-an-escape.patch tree cd297d1162059de8c4549e06de8fbfd8ce864e97
+PASS qubes-core-agent-windows/0003-VMExec-run-the-program-without-cmd.exe.patch tree 08b90cc65d5d3e00e82a7540e2b87f01fcf69422
+PASS qubes-core-agent-windows/0004-qrexec-wrapper-do-not-run-as-SYSTEM-when-the-user-fa.patch tree 3014e3d3e712b60558fc19cb3398aaba5c074aad
+PASS qubes-core-agent-windows/0005-qrexec-agent-limit-the-trigger-pipe-to-administrator.patch tree 91875cdf151042badff8424ba06d4bbc099b9526
+qubes-core-agent-linux base b7b82087aaf3
+PASS qubes-core-agent-linux/0001-Import-urllib.parse-in-the-downloadurl-dnf-plugin.patch tree abe3208779741348bcb5db188b941d1d13cb2870
+PASS qubes-core-agent-linux/0002-Report-dom0-update-check-errors-from-the-package-man.patch tree 659e3c6823230fa4c85c56aaa6b76938dbf57e19
+PASS qubes-core-agent-linux/0003-Keep-the-unsafe-name-result-of-qubes-fs-tree-check-f.patch tree 81d518c5db45ad9884836a54c6c6cbefee9e5243
+PASS qubes-core-agent-linux/0004-Test-qubes-fs-tree-check-on-symbolic-links.patch tree 4b7d980c5a890bfce2977cca90627dc1d129af49
+PASS qubes-core-agent-linux/0005-Test-the-exit-status-of-qubes-download-dom0-updates.patch tree 1173021483bc625bdeb85c31c1a13d78e65f9cd4
+PASS qubes-core-agent-linux/0006-Test-the-url-action-of-the-downloadurl-dnf-plugin.patch tree 9e35a4b80e7b21684d466ab591d260d2882ea195
+
+== Windows: open-url.c
+-- open-url, base tree (must fail)
+FAIL drive path: expected refuse, got run
+FAIL UNC path: expected refuse, got run
+FAIL bare file name: expected refuse, got run
+FAIL file: URL: expected refuse, got run
+FAIL ms-msdt scheme: expected refuse, got run
+FAIL scheme only: expected refuse, got run
+FAIL upper case scheme: expected refuse, got run
+FAIL space in URL: expected refuse, got run
+FAIL tab in URL: expected refuse, got run
+FAIL LF in the middle: expected refuse, got run
+FAIL DEL byte: expected refuse, got run
+FAIL only a newline: expected refuse, got run
+PASS open-url fails on the base tree
+-- open-url, patched tree (must pass)
+ok   full buffer (refuse)
+ok   longest accepted (run)
+ok   no NUL after the input (run)
+failed cases: 0
+PASS open-url passes on the patched tree
+
+== Windows: VMExec.ps1 and VMExec-Decode.ps1
+-- vmexec, base tree (must fail)
+FAIL decode '-C3-A9': Linux decoder gives 'c3a9', VMExec-Decode gives '3f3f'
+FAIL decode '-E2-82-AC': Linux decoder gives 'e282ac', VMExec-Decode gives '3f3f3f'
+FAIL decode 'a-b': Linux decoder gives 'error', VMExec-Decode gives '612d62'
+FAIL decode 'a-': Linux decoder gives 'error', VMExec-Decode gives '612d'
+FAIL decode '-': Linux decoder gives 'error', VMExec-Decode gives '2d'
+FAIL decode '-1': Linux decoder gives 'error', VMExec-Decode gives '2d31'
+FAIL decode '-GG': Linux decoder gives 'error', VMExec-Decode gives '2d4747'
+FAIL decode '-2f': Linux decoder gives 'error', VMExec-Decode gives '2d3266'
+FAIL decode 'a--b-': Linux decoder gives 'error', VMExec-Decode gives '612d622d'
+FAIL decode '-C3' gives '3f'
+FAIL '&&' inside an argument ran a second command
+FAIL echo printed 'hi'
+PASS vmexec fails on the base tree
+-- vmexec, patched tree (must pass)
+ok   a name with '?' matches no program
+ok   a name that starts with '-' is not an option of Get-Command
+ok   no argument is refused cleanly
+failed cases: 0
+PASS vmexec passes on the patched tree
+
+== Windows: StartChild() in qrexec-wrapper.c
+-- qrexec-wrapper, base tree (must fail)
+FAIL user not logged on, not piped: status 0, started as SYSTEM 1 time(s), expected status not 0 and 0
+failed cases: 1
+PASS qrexec-wrapper fails on the base tree
+-- qrexec-wrapper, patched tree (must pass)
+ok   user logged on, not piped (status 0, started as SYSTEM 0 time(s))
+ok   SYSTEM requested, not piped (status 0, started as SYSTEM 1 time(s))
+ok   SYSTEM requested, piped (status 0, started as SYSTEM 1 time(s))
+failed cases: 0
+PASS qrexec-wrapper passes on the patched tree
+
+== Windows: MinGW syntax check of the changed C files (patched tree)
+PASS mingw: src/qubes-rpc-services/open-url/open-url.c compiles without warnings
+PASS mingw: src/qrexec-agent/qrexec-agent.c compiles without warnings
+PASS mingw: src/qrexec-wrapper/qrexec-wrapper.c compiles without warnings
+
+== Linux: build libqubes-pure and qubes-fs-tree-check
+PASS core-agent-linux-base: qubes-fs-tree-check builds with -Wall -Wextra -Werror
+PASS core-agent-linux: qubes-fs-tree-check builds with -Wall -Wextra -Werror
+
+== Linux: qubes-fs-tree-check
+-- test_tools.TestFsTreeCheck, base tree (must fail)
+FAIL: test_01_unsafe_symlink_name (qubesagent.test_tools.TestFsTreeCheck.test_01_unsafe_symlink_name)
+AssertionError: 0 != 2
+FAIL: test_04_unsafe_symlink_target_allowed (qubesagent.test_tools.TestFsTreeCheck.test_04_unsafe_symlink_target_allowed)
+AssertionError: 2 != 0
+Ran 5 tests in 0.010s
+FAILED (failures=2)
+PASS test_tools.TestFsTreeCheck fails on the base tree
+-- test_tools.TestFsTreeCheck, patched tree (must pass)
+----------------------------------------------------------------------
+Ran 5 tests in 0.009s
+
+OK
+PASS test_tools.TestFsTreeCheck passes on the patched tree
+
+== Linux: qubes-download-dom0-updates.sh
+-- test_package_managers.TestDownloadDom0Updates, base tree (must fail)
+FAIL: test_02_error (qubesagent.test_package_managers.TestDownloadDom0Updates.test_02_error) (exit_code=2)
+AssertionError: 0 != 2
+FAIL: test_02_error (qubesagent.test_package_managers.TestDownloadDom0Updates.test_02_error) (exit_code=127)
+AssertionError: 0 != 127
+FAIL: test_02_error (qubesagent.test_package_managers.TestDownloadDom0Updates.test_02_error) (exit_code=137)
+AssertionError: 0 != 137
+Ran 3 tests in 0.077s
+FAILED (failures=3)
+PASS test_package_managers.TestDownloadDom0Updates fails on the base tree
+-- test_package_managers.TestDownloadDom0Updates, patched tree (must pass)
+----------------------------------------------------------------------
+Ran 3 tests in 0.075s
+
+OK
+PASS test_package_managers.TestDownloadDom0Updates passes on the patched tree
+
+== Linux: dnf-plugin-downloadurl.py
+-- test_package_managers.TestDnfPluginDownloadUrl, base tree (must fail)
+NameError: name 'urllib' is not defined. Did you forget to import 'urllib'
+Ran 1 test in 0.007s
+FAILED (errors=1)
+PASS test_package_managers.TestDnfPluginDownloadUrl fails on the base tree
+-- test_package_managers.TestDnfPluginDownloadUrl, patched tree (must pass)
+----------------------------------------------------------------------
+Ran 1 test in 0.005s
+
+OK
+PASS test_package_managers.TestDnfPluginDownloadUrl passes on the patched tree
+
+== Linux: shellcheck and the whole unit test suite on the patched tree
+PASS shellcheck qubes-download-dom0-updates.sh
+----------------------------------------------------------------------
+Ran 55 tests in 0.232s
+
+OK (skipped=2)
+PASS all unit tests of qubes-core-agent-linux
+
+RESULT: all checks passed

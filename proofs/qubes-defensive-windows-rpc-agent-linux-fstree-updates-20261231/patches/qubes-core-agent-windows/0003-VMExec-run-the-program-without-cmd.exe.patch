@@ -1,0 +1,54 @@
+From e99309dacb7d889cdff878dfd23824414384ac86 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 08:37:50 +0000
+Subject: [PATCH 3/5] VMExec: run the program without cmd.exe
+
+VMExec.ps1 joined the decoded arguments with spaces and gave the string
+to "cmd.exe /c". An argument with a space was split, and one with '&'
+or '|' started more commands. A qrexec policy that allows only some
+program arguments did not limit what ran.
+
+Run the program itself with the decoded arguments, as qubes-vmexec
+does on Linux. Only programs found in the path are started, not
+cmdlets or aliases, and the exit status is passed on. The name is
+matched literally, so "*", "[a]" or a name that starts with "-" finds
+no program. Calling it with no argument fails with an error message.
+---
+ src/qubes-rpc-services/VMExec.ps1 | 19 +++++++++++++++++--
+ 1 file changed, 17 insertions(+), 2 deletions(-)
+
+diff --git a/src/qubes-rpc-services/VMExec.ps1 b/src/qubes-rpc-services/VMExec.ps1
+index a587bd0..eeabb72 100644
+--- a/src/qubes-rpc-services/VMExec.ps1
++++ b/src/qubes-rpc-services/VMExec.ps1
+@@ -1,10 +1,25 @@
+ . $env:QUBES_TOOLS\qubes-rpc-services\VMExec-Decode.ps1
+ 
+ try {
++    if (-not $args -or -not $args[0]) {
++        throw [DecodeError]'No program given'
++    }
+     $parts = ($args[0]).split("+")
+     $decoded = @($parts.foreach({VMExec-Decode $_}))
+-    $cmd = $decoded -join " "
+-    & cmd.exe /c $cmd
++
++    # Run the program with its arguments as they are: no shell parses them.
++    $program = $null
++    if ($decoded[0]) {
++        $program = Get-Command -CommandType Application -TotalCount 1 -ErrorAction SilentlyContinue `
++            -Name ([WildcardPattern]::Escape($decoded[0]))
++    }
++    if (-not $program) {
++        throw [DecodeError]"'$($decoded[0])' is not an executable"
++    }
++    $programArgs = @($decoded | Select-Object -Skip 1)
++    & $program.Path @programArgs
++    exit $LASTEXITCODE
+ } catch [DecodeError] {
+     Write-Error $_.Exception.Message
++    exit 1
+ }
+-- 
+2.43.0
+

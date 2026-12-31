@@ -1,0 +1,104 @@
+From ba5955d7cfb6ce1565aac1a455c2063382334802 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 08:43:43 +0000
+Subject: [PATCH 5/6] Test the exit status of qubes-download-dom0-updates.sh
+
+Run the script with a fake dnf5 that exits with a chosen code in
+check-only mode.
+---
+ qubesagent/test_package_managers.py | 73 +++++++++++++++++++++++++++++
+ rpm_spec/core-agent.spec.in         |  1 +
+ 2 files changed, 74 insertions(+)
+ create mode 100644 qubesagent/test_package_managers.py
+
+diff --git a/qubesagent/test_package_managers.py b/qubesagent/test_package_managers.py
+new file mode 100644
+index 0000000..acbff1a
+--- /dev/null
++++ b/qubesagent/test_package_managers.py
+@@ -0,0 +1,73 @@
++import os
++import shutil
++import subprocess
++import tempfile
++import unittest
++
++PACKAGE_MANAGERS = os.path.join(os.path.dirname(__file__), '..',
++                                'package-managers')
++
++DOM0_UPDATES_SCRIPT = os.path.join(PACKAGE_MANAGERS,
++                                   'qubes-download-dom0-updates.sh')
++
++FAKE_DNF5 = """#!/bin/sh
++case " $* " in
++*" check-upgrade "*) exit "$FAKE_DNF_EXIT_CODE" ;;
++esac
++exit 0
++"""
++
++
++@unittest.skipUnless(os.path.exists(DOM0_UPDATES_SCRIPT),
++                     'qubes-download-dom0-updates.sh not found')
++class TestDownloadDom0Updates(unittest.TestCase):
++    def setUp(self):
++        tmpdir = tempfile.mkdtemp()
++        self.addCleanup(shutil.rmtree, tmpdir)
++        self.dom0_updates_dir = os.path.join(tmpdir, 'dom0-updates')
++        os.mkdir(self.dom0_updates_dir)
++        self.bindir = os.path.join(tmpdir, 'bin')
++        os.mkdir(self.bindir)
++
++        # run a copy that works in the temporary directory
++        self.script = os.path.join(self.bindir, 'download-dom0-updates.sh')
++        with open(DOM0_UPDATES_SCRIPT, encoding='utf-8') as f:
++            script = f.read().replace(
++                'DOM0_UPDATES_DIR=/var/lib/qubes/dom0-updates',
++                'DOM0_UPDATES_DIR=' + self.dom0_updates_dir, 1)
++        self._write_executable(self.script, script)
++        self._write_executable(
++            os.path.join(self.bindir, 'qubes-download-dom0-updates-init.sh'),
++            '#!/bin/sh\nexit 0\n')
++        self._write_executable(os.path.join(self.bindir, 'dnf5'), FAKE_DNF5)
++
++    @staticmethod
++    def _write_executable(path, content):
++        with open(path, 'w', encoding='utf-8') as f:
++            f.write(content)
++        os.chmod(path, 0o755)
++
++    def _check_only(self, exit_code):
++        env = os.environ.copy()
++        env['PATH'] = self.bindir + os.pathsep + env['PATH']
++        env['FAKE_DNF_EXIT_CODE'] = str(exit_code)
++        return subprocess.run(
++            ['bash', self.script, '--check-only', '--nogui'],
++            env=env, capture_output=True, text=True, check=False)
++
++    def test_00_no_updates(self):
++        result = self._check_only(0)
++        self.assertEqual(result.returncode, 0)
++        self.assertIn('No new updates available', result.stdout)
++
++    def test_01_updates_available(self):
++        result = self._check_only(100)
++        self.assertEqual(result.returncode, 100)
++        self.assertIn('Available updates', result.stdout)
++
++    def test_02_error(self):
++        for exit_code in (1, 2, 127, 137):
++            with self.subTest(exit_code=exit_code):
++                result = self._check_only(exit_code)
++                self.assertEqual(result.returncode, exit_code)
++                self.assertNotIn('No new updates available', result.stdout)
+diff --git a/rpm_spec/core-agent.spec.in b/rpm_spec/core-agent.spec.in
+index 1da12f4..33dd770 100644
+--- a/rpm_spec/core-agent.spec.in
++++ b/rpm_spec/core-agent.spec.in
+@@ -1102,6 +1102,7 @@ rm -f %{name}-%{version}
+ %{python3_sitelib}/qubesagent/xdg.py*
+ %{python3_sitelib}/qubesagent/test_xdg.py*
+ %{python3_sitelib}/qubesagent/test_tools.py*
++%{python3_sitelib}/qubesagent/test_package_managers.py*
+ %{python3_sitelib}/qubesagent/test_getimgrgba.py*
+ %{python3_sitelib}/qubesagent/test_qubes_iptables.py*
+ 
