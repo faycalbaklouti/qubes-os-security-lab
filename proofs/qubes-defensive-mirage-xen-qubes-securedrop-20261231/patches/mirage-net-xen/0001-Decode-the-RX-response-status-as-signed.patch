@@ -1,0 +1,30 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 21:00:00 +0000
+Subject: [PATCH 1/3] Decode the RX response status as signed
+
+netif_rx_response.status is an int16_t: NETIF_RSP_ERROR is -1 and
+NETIF_RSP_DROPPED is -2. The code read it as unsigned. An error response
+became a packet of 65535 or 65534 bytes, and the frontend allocated that
+much memory instead of dropping the response.
+---
+ lib/rX.ml | 6 +++++-
+ 1 file changed, 5 insertions(+), 1 deletion(-)
+
+diff --git a/lib/rX.ml b/lib/rX.ml
+index 5038f2c..5451195 100644
+--- a/lib/rX.ml
++++ b/lib/rX.ml
+@@ -54,7 +54,11 @@ module Response = struct
+   let set_resp_offset c off = Cstruct.LE.set_uint16 c 2 off
+   let get_resp_flags c = Cstruct.LE.get_uint16 c 4
+   let set_resp_flags c fl = Cstruct.LE.set_uint16 c 4 fl
+-  let get_resp_status c = Cstruct.LE.get_uint16 c 6
++  (* netif_rx_response.status is a signed 16-bit value: the size of the
++     data, or a negative NETIF_RSP_* error. *)
++  let get_resp_status c =
++    let status = Cstruct.LE.get_uint16 c 6 in
++    if status >= 0x8000 then status - 0x10000 else status
+   let set_resp_status c s = Cstruct.LE.set_uint16 c 6 s
+   let sizeof_resp = 8
+ 

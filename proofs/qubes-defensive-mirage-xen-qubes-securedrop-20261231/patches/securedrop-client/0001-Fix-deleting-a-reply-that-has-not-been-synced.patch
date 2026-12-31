@@ -1,0 +1,54 @@
+From 224c9358d710ed86fd373653d0d379f22ceb499e Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 21:12:00 +0000
+Subject: [PATCH 1/5] Fix deleting a reply that has not been synced
+
+A reply that is still queued exists only as a reply_sent pending event,
+so the item_deleted event added when the journalist deletes it violated
+the foreign key to items, and addPendingItemEvent swallowed the error.
+The reply stayed visible, and the next sync sent it to the source.
+Remove the queued reply instead.
+---
+ app/src/main/database/index.ts | 12 ++++++++++++
+ 1 file changed, 12 insertions(+)
+
+diff --git a/app/src/main/database/index.ts b/app/src/main/database/index.ts
+index d5c3fce..9a397c0 100644
+--- a/app/src/main/database/index.ts
++++ b/app/src/main/database/index.ts
+@@ -185,6 +185,7 @@ export class DB {
+     },
+     void
+   >;
++  private deleteUnsentReply: Statement<{ uuid: string }, void>;
+   private selectSourceConversationSeenEvent: Statement<
+     { source_uuid: string },
+     { snowflake_id: string; data: string }
+@@ -422,6 +423,14 @@ export class DB {
+       INSERT INTO pending_events (snowflake_id, item_uuid, type, data) VALUES(@snowflake_id, @item_uuid, @type, @data)
+     `);
+ 
++    // A reply that has not been synced is only a pending event, with no row in
++    // `items` for an item_deleted event to refer to.
++    this.deleteUnsentReply = this.db.prepare(`
++      DELETE FROM pending_events
++      WHERE type = '${PendingEventType.ReplySent}'
++        AND json_extract(data, '$.metadata.uuid') = @uuid
++    `);
++
+     this.selectSourceConversationSeenEvent = this.db.prepare(`
+       SELECT snowflake_id, data FROM pending_events
+       WHERE source_uuid = @source_uuid AND type = 'source_conversation_seen'
+@@ -1293,6 +1302,9 @@ export class DB {
+     } catch (err) {
+       if (err instanceof Error && "code" in err) {
+         if (err.code === "SQLITE_CONSTRAINT_FOREIGNKEY") {
++          if (type === PendingEventType.ItemDeleted) {
++            this.deleteUnsentReply.run({ uuid: itemUuid });
++          }
+           return null;
+         } else {
+           throw err;
+-- 
+2.43.0
+

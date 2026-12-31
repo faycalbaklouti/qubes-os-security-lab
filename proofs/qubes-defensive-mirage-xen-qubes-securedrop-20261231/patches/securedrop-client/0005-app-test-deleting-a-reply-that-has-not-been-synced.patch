@@ -1,0 +1,45 @@
+From e0ec0a97da81b8e70cd80d69a19720071b8c9a76 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 21:16:00 +0000
+Subject: [PATCH 5/5] app: test deleting a reply that has not been synced
+
+Cover the case addPendingItemEvent used to lose: the reply is a pending
+event with no row in items, and deleting it has to cancel it.
+---
+ app/src/main/datastore.test.ts | 20 ++++++++++++++++++++
+ 1 file changed, 20 insertions(+)
+
+diff --git a/app/src/main/datastore.test.ts b/app/src/main/datastore.test.ts
+index 381c617..1ca2499 100644
+--- a/app/src/main/datastore.test.ts
++++ b/app/src/main/datastore.test.ts
+@@ -1040,6 +1040,26 @@ describe("Datastore Method Tests", () => {
+     ).toBeUndefined();
+   });
+ 
++  it("deleting a reply that has not been synced should cancel it", async () => {
++    db.updateSources({
++      source1: mockSourceMetadata("source1"),
++    });
++
++    await db.addPendingReplySentEvent("reply text", "source1", 1);
++    let sourceWithItems = db.getSourceWithItems("source1", { limit: "all" });
++    expect(sourceWithItems.items.length).toEqual(1);
++    const pendingReplyUuid = sourceWithItems.items[0].uuid;
++
++    // The reply is not in `items` yet, so there is no event to record
++    expect(
++      db.addPendingItemEvent(pendingReplyUuid, PendingEventType.ItemDeleted),
++    ).toBeNull();
++
++    sourceWithItems = db.getSourceWithItems("source1", { limit: "all" });
++    expect(sourceWithItems.items.length).toEqual(0);
++    expect(db.getPendingEvents()).toEqual([]);
++  });
++
+   it("pending multiple ItemDeleted events should delete all specified items", () => {
+     db.updateSources({
+       source1: mockSourceMetadata("source1"),
+-- 
+2.43.0
+

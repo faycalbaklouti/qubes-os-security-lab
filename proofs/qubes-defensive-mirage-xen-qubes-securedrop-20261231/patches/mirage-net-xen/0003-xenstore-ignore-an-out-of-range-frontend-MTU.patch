@@ -1,0 +1,32 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 21:02:00 +0000
+Subject: [PATCH 3/3] xenstore: ignore an out of range frontend MTU
+
+A netback reads the MTU from the frontend directory, which the client
+qube writes, and allocates frame buffers of that size. A huge value
+exhausted the heap of the unikernel and a negative one made the
+allocation raise. Use the default of 1500 outside 68 to 9000.
+---
+ lib/xenstore.ml | 8 ++++++++
+ 1 file changed, 8 insertions(+)
+
+diff --git a/lib/xenstore.ml b/lib/xenstore.ml
+index 26a8114..2c0ba84 100644
+--- a/lib/xenstore.ml
++++ b/lib/xenstore.ml
+@@ -93,6 +93,14 @@ module Make(Xs: Xs_client_lwt.S) = struct
+          Xs.(immediate xsc (fun h -> read h (frontend / "mtu")))
+          >|= int_of_string)
+       (fun _ -> return 1500)
++    >|= fun mtu ->
++    (* A backend reads this from the frontend's directory, which the client
++       controls, and sizes its frame buffers from it. *)
++    if mtu < 68 || mtu > 9000 then begin
++      Log.warn (fun f -> f "%s: ignoring MTU %d outside 68-9000, using 1500"
++        (id_to_string id) mtu);
++      1500
++    end else mtu
+ 
+   let read_features side path =
+     Xs.make ()

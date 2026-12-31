@@ -1,0 +1,32 @@
+From f3bc719a7bc4b44461433c096d8b75f930f2025b Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 21:13:00 +0000
+Subject: [PATCH 2/5] proxy: ignore a trailing slash in the onion service
+ origin
+
+configure_onion_service.py wrote SD_PROXY_ORIGIN into the Tor client
+authorization file after removing the scheme only. An origin written as
+http://<id>.onion/ produced an entry with a trailing slash, which Tor
+does not accept, so the journalist onion service stayed unreachable.
+---
+ proxy/configure_onion_service.py | 4 +++-
+ 1 file changed, 3 insertions(+), 1 deletion(-)
+
+diff --git a/proxy/configure_onion_service.py b/proxy/configure_onion_service.py
+index 823f33b..712f3ef 100755
+--- a/proxy/configure_onion_service.py
++++ b/proxy/configure_onion_service.py
+@@ -45,7 +45,9 @@ def setup_journalist_access(keystore_path: Path, hidserv_key, hidserv_hostname):
+ 
+     with onion_service_key_path.open("w") as key_file:
+         onion_service_key = CTOR_TEMPLATE.format(
+-            hidserv_hostname=hidserv_hostname.removeprefix("http://").removeprefix("https://"),
++            hidserv_hostname=hidserv_hostname.removeprefix("http://")
++            .removeprefix("https://")
++            .rstrip("/"),
+             hidserv_key=hidserv_key,
+         )
+         key_file.write(onion_service_key)
+-- 
+2.43.0
+

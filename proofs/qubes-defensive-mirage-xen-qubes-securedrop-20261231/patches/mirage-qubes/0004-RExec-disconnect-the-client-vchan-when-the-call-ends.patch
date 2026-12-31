@@ -1,0 +1,32 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 21:18:00 +0000
+Subject: [PATCH 4/6] RExec: disconnect the client vchan when the call ends
+
+Client_flow keeps the vchan that start_connection serves for the call.
+Nothing closed it once the service sent its exit code or closed the
+connection. Every outgoing call kept a grant and an event channel.
+Close it when read sees the exit code or the end of the stream.
+---
+ lib/rExec.ml | 3 +--
+ 1 file changed, 1 insertion(+), 2 deletions(-)
+
+diff --git a/lib/rExec.ml b/lib/rExec.ml
+index a47e95e..5219b22 100644
+--- a/lib/rExec.ml
++++ b/lib/rExec.ml
+@@ -167,13 +167,12 @@ module Client_flow = struct
+     | `Ok (ty, _) ->
+       Log.err Formats.Qrexec.(fun f -> f "unexpected message of type %ld (%s) received; \
+                                           closing connection" (int_of_type ty) (string_of_type ty));
+-      QV.disconnect t.dstream >>= fun () ->
+       Lwt.return `Eof
+     | `Eof -> Lwt.return `Eof
+ 
+   let read t =
+     let rec aux = function
+-      | `Eof | `Exit_code _ as s -> Lwt.return s
++      | `Eof | `Exit_code _ as s -> QV.disconnect t.dstream >|= fun () -> s
+       | `Ok t ->
+         let drain_stdout () =
+           let output = t.stdout_buf in

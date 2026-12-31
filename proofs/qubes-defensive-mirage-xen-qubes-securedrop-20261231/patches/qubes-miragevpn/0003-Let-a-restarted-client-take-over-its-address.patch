@@ -1,0 +1,80 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 21:05:00 +0000
+Subject: [PATCH 3/3] Let a restarted client take over its address
+
+add_client waited for an older client with the same address to leave.
+The wait ran inside the XenStore watch callback. That callback also
+removes the clients that are gone. A qube that restarted before the
+old interface disappeared blocked the loop, and no client could attach
+again. Replace the old entry instead, and make rem_client of the old
+client leave the new one in place.
+---
+ clients.ml | 33 +++++++++++----------------------
+ 1 file changed, 11 insertions(+), 22 deletions(-)
+
+diff --git a/clients.ml b/clients.ml
+index ff7eb1f..29d94ef 100644
+--- a/clients.ml
++++ b/clients.ml
+@@ -1,14 +1,11 @@
+ (* Copyright (C) 2016, Thomas Leonard <thomas.leonard@unikernel.com>
+    See the README file for details. *)
+ 
+-open Lwt.Infix
+-
+ let src = Logs.Src.create "client_eth" ~doc:"Ethernet networks for NetVM clients"
+ module Log = (val Logs.src_log src : Logs.LOG)
+ 
+ type t = {
+   mutable vif_of_ip : Vif.t Ipaddr.V4.Map.t;
+-  update : unit Lwt_condition.t; (* Fires when [iface_of_ip] changes. *)
+   default_gateway : Ipaddr.V4.t; (* The IP that clients are given as their default gateway. *)
+ }
+ 
+@@ -18,34 +15,26 @@ type host =
+   | `External of Ipaddr.t ]
+ 
+ let create config =
+-  let update = Lwt_condition.create () in
+   let default_gateway = config.Dao.ip in
+-  { vif_of_ip = Ipaddr.V4.Map.empty; default_gateway; update }
++  { vif_of_ip = Ipaddr.V4.Map.empty; default_gateway }
+ 
+ let default_gateway t = t.default_gateway
+ 
+ let add_client t vif =
+   let (_, ip) = vif.Vif.ipaddr in
+-  let rec go () =
+-    match Ipaddr.V4.Map.find_opt ip t.vif_of_ip with
+-    | Some old ->
+-      (* Wait for old client to disappear before adding one with the same IP address.
+-         Otherwise, its [rem_client] call will remove the new client instead. *)
+-      Log.info (fun m -> m "Waiting for old client %a to go away \
+-        before accepting new one" Vif.pp old);
+-      Lwt_condition.wait t.update >>= go
+-    | None ->
+-      t.vif_of_ip <- Ipaddr.V4.Map.add ip vif t.vif_of_ip;
+-      Lwt_condition.broadcast t.update ();
+-      Lwt.return_unit
+-  in
+-  go ()
++  (* A qube that restarted can show up before the old one is seen to be gone.
++     The new client takes over the address, and [rem_client] of the old one
++     leaves it alone. Waiting for the old one here would block the loop that
++     removes it. *)
++  t.vif_of_ip <- Ipaddr.V4.Map.add ip vif t.vif_of_ip;
++  Lwt.return_unit
+ 
+ let rem_client t vif =
+   let (_, ip) = vif.Vif.ipaddr in
+-  assert (Ipaddr.V4.Map.mem ip t.vif_of_ip);
+-  t.vif_of_ip <- Ipaddr.V4.Map.remove ip t.vif_of_ip;
+-  Lwt_condition.broadcast t.update ()
++  match Ipaddr.V4.Map.find_opt ip t.vif_of_ip with
++  | Some current when current == vif ->
++    t.vif_of_ip <- Ipaddr.V4.Map.remove ip t.vif_of_ip
++  | _ -> ()
+ 
+ let lookup t ip = Ipaddr.V4.Map.find_opt ip t.vif_of_ip
+ 

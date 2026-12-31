@@ -1,0 +1,31 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 21:19:00 +0000
+Subject: [PATCH 5/6] DB: keep the committed values when a prefix is removed
+
+qubesd replaces the firewall rules of a qube by removing
+/qubes-firewall/<ip>/, writing the new entries and then writing the
+empty /qubes-firewall/<ip> key to commit. The removal also dropped the
+committed rules, so any commit of another qube in between woke the
+waiter for this one, which returned an empty rule set that was never
+committed. Keep the committed values until the next commit replaces
+them.
+---
+ lib/dB.ml | 4 +---
+ 1 file changed, 1 insertion(+), 3 deletions(-)
+
+diff --git a/lib/dB.ml b/lib/dB.ml
+index 49f636e..9b7a0a5 100644
+--- a/lib/dB.ml
++++ b/lib/dB.ml
+@@ -91,9 +91,7 @@ let rm t path =
+         false
+       ) else true
+     )
+-    |> update t ;
+-    let path_without_slash = String.sub path 0 (len - 1) in
+-    t.committed_store <- KeyMap.remove path_without_slash t.committed_store;
++    |> update t
+   ) else (
+     if not (KeyMap.mem path t.store) then
+       Log.err (fun f -> f "%S not found (fatal database de-synchronization)" path);

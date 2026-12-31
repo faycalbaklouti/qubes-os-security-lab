@@ -1,0 +1,34 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 21:04:00 +0000
+Subject: [PATCH 2/3] Read the network config when the secondary DNS is empty
+
+Qubes writes an empty /qubes-secondary-dns when the qube has a single
+resolver. Ipaddr.V4.of_string_exn raised on it, so the unikernel failed
+at start instead of running with the primary resolver. Use the primary
+address for both.
+---
+ dao.ml | 10 ++++++++--
+ 1 file changed, 8 insertions(+), 2 deletions(-)
+
+diff --git a/dao.ml b/dao.ml
+index 71149fc..4bddada 100644
+--- a/dao.ml
++++ b/dao.ml
+@@ -114,8 +114,14 @@ let try_read_network_config db =
+   in
+   let ip = get "/qubes-ip" in
+   let gateway = get "/qubes-gateway" in
+-  let dns = (get "/qubes-primary-dns", get "/qubes-secondary-dns") in
+-  { ip; gateway; dns }
++  let dns0 = get "/qubes-primary-dns" in
++  (* Qubes leaves the secondary resolver empty when there is only one *)
++  let dns1 =
++    match DB.KeyMap.find_opt "/qubes-secondary-dns" db with
++    | Some "" -> dns0
++    | _ -> get "/qubes-secondary-dns"
++  in
++  { ip; gateway; dns = (dns0, dns1) }
+ 
+ let read_network_config qubesDB =
+   let rec go bindings =

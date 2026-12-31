@@ -1,0 +1,34 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 21:08:00 +0000
+Subject: [PATCH 3/6] RExec: skip the empty DATA_STDIN in Client_flow.write
+
+qrexec treats a DATA_STDIN message with no data as end of stdin, so
+Client_flow.write with an empty string closed the standard input of the
+service. Write nothing in that case, and let writef go through write.
+---
+ lib/rExec.ml | 10 ++++++----
+ 1 file changed, 6 insertions(+), 4 deletions(-)
+
+diff --git a/lib/rExec.ml b/lib/rExec.ml
+index b201f28..a47e95e 100644
+--- a/lib/rExec.ml
++++ b/lib/rExec.ml
+@@ -146,11 +146,13 @@ module Client_flow = struct
+     { dstream; stdout_buf = "";
+       stderr_buf = ""; version }
+ 
+-  let write t data = send ~version:t.version ~ty:`Data_stdin t.dstream data
++  (* An empty DATA_STDIN message tells the service that stdin is closed, so
++     writing no data must not send one. *)
++  let write t data =
++    if data = "" then Lwt.return (`Ok ())
++    else send ~version:t.version ~ty:`Data_stdin t.dstream data
+ 
+-  let writef t fmt =
+-    fmt |> Printf.ksprintf @@ fun s ->
+-    send ~version:t.version ~ty:`Data_stdin t.dstream s
++  let writef t fmt = Printf.ksprintf (write t) fmt
+ 
+   let next_msg t =
+     recv t.dstream >>= function
