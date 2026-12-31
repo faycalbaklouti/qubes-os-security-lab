@@ -1,0 +1,97 @@
+From e9983dfd9f82cea74ebb107494787cb4d53c4a08 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 03:44:58 +0000
+Subject: [PATCH 3/4] Keep JUnit log splitting inside its output directory
+
+split_logs.py built the output path by appending a name made from the
+JUnit classname to the output directory. A classname with "../" or a
+slash wrote outside that directory. Now only the last component of the
+name is used, joined with os.path.join().
+
+A failed test not named test_NNN, such as a setUpClass error, crashed
+the script with AttributeError. Use the full test name for the file
+instead. April was missing from the journalctl timestamp pattern.
+
+convert_junit.py raised ValueError for a classname without a dot, and
+built an XPath query from the classname, which breaks on a quote. The
+testsuite holds only testcases of that classname, so look them up
+without a query. A testcase without a time counts as 0.0.
+---
+ extra-files/convert_junit.py | 11 +++++------
+ extra-files/split_logs.py    | 11 ++++++++---
+ 2 files changed, 13 insertions(+), 9 deletions(-)
+
+diff --git a/extra-files/convert_junit.py b/extra-files/convert_junit.py
+index e756323..f3551d8 100644
+--- a/extra-files/convert_junit.py
++++ b/extra-files/convert_junit.py
+@@ -76,7 +76,7 @@ def main():
+ 
+     output_xml = ElementTree.Element('testsuites')
+     for classname in testcases:
+-        category, name = classname.rsplit('.', 1)
++        category, _, name = classname.rpartition('.')
+         testsuite = ElementTree.Element('testsuite')
+         failures = 0
+         errors = 0
+@@ -103,9 +103,7 @@ def main():
+             system_err = testcase.find('system-err')
+             if system_err is not None and not system_err.text:
+                 testcase.remove(system_err)
+-            # xpath support in ElementTree is limited, 'and' not supported
+-            existing = [e for e in testsuite.findall(
+-                "./testcase[@classname='{}']".format(classname))
++            existing = [e for e in testsuite.findall('testcase')
+                 if e.get('name') == testcase.get('name')]
+             if existing:
+                 existing = existing[0]
+@@ -126,10 +124,11 @@ def main():
+                         existing.append(el)
+             else:
+                 tests += 1
+-                time += float(testcase.get('time'))
++                time += float(testcase.get('time', '0.0'))
+                 testsuite.append(testcase)
+ 
+-        testsuite.set('package', str(category.replace('.', '_') + '.' + name))
++        testsuite.set('package', str(
++            category.replace('.', '_') + '.' + name if category else name))
+         testsuite.set('name', str(name))
+         testsuite.set('failures', str(failures))
+         testsuite.set('errors', str(errors))
+diff --git a/extra-files/split_logs.py b/extra-files/split_logs.py
+index 86bd44a..f52f3aa 100644
+--- a/extra-files/split_logs.py
++++ b/extra-files/split_logs.py
+@@ -47,7 +47,7 @@ def get_timestamp_from_xen_logs(log_line):
+             XENLOGFORMAT)
+ 
+ def get_timestamp_from_journalctl(log_line):
+-    timestamp_re = r'(Jan|Feb|Mar|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)'\
++    timestamp_re = r'(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)'\
+         ' [0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}'
+     timestamp_match = re.search(timestamp_re, log_line)
+     if timestamp_match is None:
+@@ -114,7 +114,9 @@ def main():
+                continue
+             test_name  = testcase.attributes['classname'].value
+             test_title = testcase.attributes['name'].value
+-            test_title_short = re.match(r'test_[0-9]*', test_title).group(0)
++            short_match = re.match(r'test_[0-9]*', test_title)
++            test_title_short = short_match.group(0) if short_match \
++                else test_title
+ 
+             time = datetime.timedelta(
+                 seconds=float(testcase.attributes['time'].value))
+@@ -136,7 +138,10 @@ def main():
+                 lines = testcase_logs[log_name]
+                 log_filename = "{}.{}.{}".format(
+                     test_name, test_title_short, log_name)
+-                with open(args.outdir + log_filename, 'wb') as f:
++                # names come from the JUnit XML: stay inside outdir
++                log_path = os.path.join(
++                    args.outdir, os.path.basename(log_filename))
++                with open(log_path, 'wb') as f:
+                     f.writelines(lines)
+ 
+ if __name__ == '__main__':

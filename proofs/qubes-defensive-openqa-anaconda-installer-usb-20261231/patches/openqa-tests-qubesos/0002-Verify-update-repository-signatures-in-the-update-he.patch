@@ -1,0 +1,146 @@
+From d65241d90d6a4e086e18c5f85d09ca50b0a957b2 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 03:43:45 +0000
+Subject: [PATCH 2/4] Verify update repository signatures in the update helpers
+
+The update-test repository of the Fedora and CentOS templates had
+gpgcheck=0 although a key is imported for it. The "unless" guard of the
+key import queried "gpg-pubkey-update-key", a file name and never an
+installed key. The import already runs only when the key file changes
+("onchanges"), so drop the guard and turn gpgcheck on.
+
+update2_xen.pm imported the key as update-key but pointed the repository
+at update-test, a file that did not exist. Save the key under the path
+the repository names. The testing repositories for dom0 and the
+templates now use https, and update_templates.pm uses curl -f so an
+HTTP error page is not installed as a template package.
+---
+ extra-files/update/dom0.sls                     | 1 -
+ extra-files/update/qubes-templates-testing.repo | 4 ++--
+ extra-files/update/qubes-testing-dom0.repo      | 6 +++---
+ extra-files/update/vm.sls                       | 5 ++---
+ tests/update2_xen.pm                            | 7 +++----
+ tests/update_templates.pm                       | 2 +-
+ 6 files changed, 11 insertions(+), 14 deletions(-)
+
+diff --git a/extra-files/update/dom0.sls b/extra-files/update/dom0.sls
+index 1b06917..fa19142 100644
+--- a/extra-files/update/dom0.sls
++++ b/extra-files/update/dom0.sls
+@@ -47,7 +47,6 @@ update-test-import:
+   cmd.run:
+     - order: 12
+     - name: rpm --import /etc/pki/rpm-gpg/update-test
+-    - unless: rpm -q gpg-pubkey-{{salt['pillar.get']('update:key', '19f9875c')}}
+     - onchanges:
+       - file: /etc/pki/rpm-gpg/update-test
+ 
+diff --git a/extra-files/update/qubes-templates-testing.repo b/extra-files/update/qubes-templates-testing.repo
+index 1ddcbcc..f85a626 100644
+--- a/extra-files/update/qubes-templates-testing.repo
++++ b/extra-files/update/qubes-templates-testing.repo
+@@ -1,11 +1,11 @@
+ [templates-itl-testing]
+ name = Qubes templates-itl testing
+-baseurl = http://yum.qubes-os.org/r$releasever/templates-itl-testing
++baseurl = https://yum.qubes-os.org/r$releasever/templates-itl-testing
+ gpgkey = file:///etc/pki/rpm-gpg/RPM-GPG-KEY-qubes-$releasever-primary
+ gpgcheck = 1
+ 
+ [templates-community-testing]
+ name = Qubes templates-community testing
+-baseurl = http://yum.qubes-os.org/r$releasever/templates-community-testing
++baseurl = https://yum.qubes-os.org/r$releasever/templates-community-testing
+ gpgkey = file:///etc/pki/rpm-gpg/RPM-GPG-KEY-qubes-$releasever-templates-community
+ gpgcheck = 1
+diff --git a/extra-files/update/qubes-testing-dom0.repo b/extra-files/update/qubes-testing-dom0.repo
+index 8cc1b2e..15e931e 100644
+--- a/extra-files/update/qubes-testing-dom0.repo
++++ b/extra-files/update/qubes-testing-dom0.repo
+@@ -1,17 +1,17 @@
+ [qubes-testing]
+ name = Qubes updates testing
+-baseurl = http://yum.qubes-os.org/r$releasever/current-testing/host/{{basedist}}
++baseurl = https://yum.qubes-os.org/r$releasever/current-testing/host/{{basedist}}
+ gpgkey = file:///etc/pki/rpm-gpg/RPM-GPG-KEY-qubes-$releasever-primary
+ gpgcheck = 1
+ 
+ [templates-itl-testing]
+ name = Qubes templates-itl testing
+-baseurl = http://yum.qubes-os.org/r$releasever/templates-itl-testing
++baseurl = https://yum.qubes-os.org/r$releasever/templates-itl-testing
+ gpgkey = file:///etc/pki/rpm-gpg/RPM-GPG-KEY-qubes-$releasever-primary
+ gpgcheck = 1
+ 
+ [templates-community-testing]
+ name = Qubes templates-community testing
+-baseurl = http://yum.qubes-os.org/r$releasever/templates-community-testing
++baseurl = https://yum.qubes-os.org/r$releasever/templates-community-testing
+ gpgkey = file:///etc/pki/rpm-gpg/RPM-GPG-KEY-qubes-$releasever-templates-community
+ gpgcheck = 1
+diff --git a/extra-files/update/vm.sls b/extra-files/update/vm.sls
+index 75b62db..2340104 100644
+--- a/extra-files/update/vm.sls
++++ b/extra-files/update/vm.sls
+@@ -56,13 +56,13 @@ update-test:
+     - name: update-test
+     - baseurl: {{ update_repo }}/vm/fc{{ grains['osrelease'] }}
+     - gpgkey: file:///etc/pki/rpm-gpg/update-test
+-    - gpgcheck: 0
++    - gpgcheck: 1
+     - skip_if_unavailable: True
+ {% elif grains['os'] == 'CentOS' %}
+     - name: update-test
+     - baseurl: {{ update_repo }}/vm/centos{{ grains['osrelease'] }}
+     - gpgkey: file:///etc/pki/rpm-gpg/update-test
+-    - gpgcheck: 0
++    - gpgcheck: 1
+     - skip_if_failure: True
+ {% elif grains['os'] == 'Debian' %}
+     - key_url: salt://update/{{salt['pillar.get']('update:key', '19f9875c')}}.asc
+@@ -123,7 +123,6 @@ repository-dist --enable --repository {{salt['pillar.get']('update:whonix_repo',
+ update-test-import:
+   cmd.run:
+     - name: rpm --import /etc/pki/rpm-gpg/update-test
+-    - unless: rpm -q gpg-pubkey-{{salt['pillar.get']('update:key', '19f9875c')}}.asc
+     - onchanges:
+       - file: /etc/pki/rpm-gpg/update-test
+ 
+diff --git a/tests/update2_xen.pm b/tests/update2_xen.pm
+index 72fd855..10aea0d 100644
+--- a/tests/update2_xen.pm
++++ b/tests/update2_xen.pm
+@@ -41,9 +41,8 @@ sub run {
+             $repo_url = 'https://openqa.qubes-os.org/assets/repo/' .  get_var('REPO_1');
+         }
+         if (get_var('KEY_1')) {
+-            my $key_url = get_var('KEY_1');
+-            assert_script_run("curl -f $repo_url/key.pub > /etc/pki/rpm-gpg/update-key");
+-            assert_script_run("rpm --import /etc/pki/rpm-gpg/update-key");
++            assert_script_run("curl -f $repo_url/key.pub > /etc/pki/rpm-gpg/update-test");
++            assert_script_run("rpm --import /etc/pki/rpm-gpg/update-test");
+         }
+         assert_script_run("echo '[update-test]
+ name = update test
+@@ -57,7 +56,7 @@ skip_if_unavailable=True
+     my $qubes_ver = get_var('VERSION');
+     assert_script_run("echo '[qubes-testing]
+ name = Qubes updates testing
+-baseurl = http://yum.qubes-os.org/r$qubes_ver/current-testing/host/fc41
++baseurl = https://yum.qubes-os.org/r$qubes_ver/current-testing/host/fc41
+ gpgkey = file:///etc/pki/rpm-gpg/RPM-GPG-KEY-qubes-$qubes_ver-primary
+ gpgcheck = 1
+ ' > /etc/yum.repos.d/qubes-dom0-testing.repo");
+diff --git a/tests/update_templates.pm b/tests/update_templates.pm
+index 4bda2b3..e592759 100644
+--- a/tests/update_templates.pm
++++ b/tests/update_templates.pm
+@@ -45,7 +45,7 @@ sub run {
+             $template =~ s/^qubes-template-(.*)-(.*)-(.*).noarch.rpm$/\1/;
+ 
+             script_run("qvm-features -D $template fixups-installed");
+-            script_run("curl -L $_ > $rpm", timeout => 1500);
++            script_run("curl -fL $_ > $rpm", timeout => 1500);
+             if (check_var('VERSION', '4.0')) {
+                 assert_script_run("sudo rpm -ivh $rpm", timeout => 1500);
+             } else {

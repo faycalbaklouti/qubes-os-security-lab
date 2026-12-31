@@ -1,0 +1,29 @@
+From 452cce66497e221ee5bbb55f57aaf16dd9b9733f Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 03:43:45 +0000
+Subject: [PATCH 1/4] Reject PR comments with unexpected characters
+
+A PR comment can start an openQA run. The pattern that checks its
+characters could match zero characters. Also re.match() does not need
+the whole string to match. So it accepted every comment and the "basic
+validation" never refused anything. Use re.fullmatch() with a non-empty
+pattern. A comment with other characters now gets HTTP 400 before its
+parameters go to GitLab and openQA. The dot stays allowed for
+VERSION=4.3.
+---
+ api/gitlab_api.py | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/api/gitlab_api.py b/api/gitlab_api.py
+index 4006eb3..8d1c148 100755
+--- a/api/gitlab_api.py
++++ b/api/gitlab_api.py
+@@ -489,7 +489,7 @@ def schedule_pr_build(params, pr_details=None):
+ def run_test_pr(comment_details):
+     comment_body = comment_details['body'].strip()
+     # basic validation, to avoid command injection
+-    if not re.match(r"[a-zA-Z0-9_,= -]*", comment_body):
++    if not re.fullmatch(r"[a-zA-Z0-9_.,= -]+", comment_body):
+         return respond(400, "invalid parameters format")
+ 
+     comment_params = dict([

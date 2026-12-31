@@ -1,0 +1,40 @@
+From 48a3596db269067dab9a3ef155dce37ca35025d7 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 03:47:01 +0000
+Subject: [PATCH 1/2] Unhide USB controllers when the option starts a quoted
+ value
+
+qvm.usb-keyboard replaces " rd.qubes.hide_all_usb" with
+" usbcore.authorized_default=0" in the kernel command line, so it
+missed the option when it directly follows the opening quote of
+GRUB_CMDLINE_LINUX="...". dom0 then kept hiding the USB controllers
+and a USB keyboard stayed unusable there. Accept a quote as well as a
+space before the option and keep the character that was matched.
+---
+ qvm/usb-keyboard.sls | 8 ++++----
+ 1 file changed, 4 insertions(+), 4 deletions(-)
+
+diff --git a/qvm/usb-keyboard.sls b/qvm/usb-keyboard.sls
+index ec13836..9f34ed3 100644
+--- a/qvm/usb-keyboard.sls
++++ b/qvm/usb-keyboard.sls
+@@ -37,15 +37,15 @@ sys-usb-input-proxy-keyboard:
+ unhide-usb-from-dom0-uefi:
+   file.replace:
+     - name: {{ uefi_xen_cfg }}
+-    - pattern: ' rd.qubes.hide_all_usb'
+-    - repl: ' usbcore.authorized_default=0'
++    - pattern: '([ "])rd\.qubes\.hide_all_usb\b'
++    - repl: '\1usbcore.authorized_default=0'
+     - onlyif: test -f {{ uefi_xen_cfg }}
+ 
+ unhide-usb-from-dom0-grub:
+   file.replace:
+     - name: /etc/default/grub
+-    - pattern: ' rd.qubes.hide_all_usb'
+-    - repl: ' usbcore.authorized_default=0'
++    - pattern: '([ "])rd\.qubes\.hide_all_usb\b'
++    - repl: '\1usbcore.authorized_default=0'
+     - onlyif: test -f /etc/default/grub
+ 
+ grub-regenerate-unhide:

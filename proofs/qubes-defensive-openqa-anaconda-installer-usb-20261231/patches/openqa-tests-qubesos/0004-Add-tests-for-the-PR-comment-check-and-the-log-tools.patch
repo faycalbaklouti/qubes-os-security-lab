@@ -1,0 +1,136 @@
+From 7e961889e2d71d69b94bff54b3fc7296778500cd Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 03:46:10 +0000
+Subject: [PATCH 4/4] Add tests for the PR comment check and the log tools
+
+Add pytest tests for the openQArun comment validation in
+api/gitlab_api.py and for split_logs.py and convert_junit.py. Run them
+with "python3 -m pytest unittests".
+---
+ unittests/test_gitlab_api.py  | 40 ++++++++++++++++++++
+ unittests/test_log_parsers.py | 69 +++++++++++++++++++++++++++++++++++
+ 2 files changed, 109 insertions(+)
+ create mode 100644 unittests/test_gitlab_api.py
+ create mode 100644 unittests/test_log_parsers.py
+
+diff --git a/unittests/test_gitlab_api.py b/unittests/test_gitlab_api.py
+new file mode 100644
+index 0000000..cab49d0
+--- /dev/null
++++ b/unittests/test_gitlab_api.py
+@@ -0,0 +1,40 @@
++# Run with: python3 -m pytest unittests
++import os
++import sys
++
++import pytest
++
++sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'api'))
++import gitlab_api
++
++
++class Reached(Exception):
++    """Raised by the fake GitHub API: the comment passed validation."""
++
++
++@pytest.fixture(autouse=True)
++def fake_github(monkeypatch):
++    def get(url, *args, **kwargs):
++        raise Reached(url)
++    monkeypatch.setattr(gitlab_api.requests, 'get', get)
++
++
++@pytest.mark.parametrize('body', [
++    'OpenQARun',
++    'OpenQARun VERSION=4.3 TEST=a_b,c MACHINE=hw1 FLAVOR=update-1',
++])
++def test_valid_comment_is_accepted(body):
++    with pytest.raises(Reached):
++        gitlab_api.run_test_pr({'body': body, 'issue_url': 'https://x/1'})
++
++
++@pytest.mark.parametrize('body', [
++    'OpenQARun PR_LABEL=openqa WHONIX_REPO=a%b:c',
++    'OpenQARun DEFAULT_TEMPLATE=tpl/with/slash',
++    'OpenQARun TEST=a;reboot',
++    'OpenQARun\nVERSION=4.3',
++    'OpenQARun VERSION=$(id)',
++])
++def test_comment_with_other_characters_is_refused(body):
++    resp = gitlab_api.run_test_pr({'body': body, 'issue_url': 'https://x/1'})
++    assert resp.status_code == 400
+diff --git a/unittests/test_log_parsers.py b/unittests/test_log_parsers.py
+new file mode 100644
+index 0000000..b2634e0
+--- /dev/null
++++ b/unittests/test_log_parsers.py
+@@ -0,0 +1,69 @@
++# Run with: python3 -m pytest unittests
++import os
++import subprocess
++import sys
++
++import pytest
++
++EXTRA_FILES = os.path.join(os.path.dirname(__file__), '..', 'extra-files')
++sys.path.insert(0, EXTRA_FILES)
++import split_logs
++
++TESTCASE = (
++    '<testsuite name="s"><testcase classname="{classname}" name="{name}" '
++    'status="failure" time="10.0" timestamp="2026-12-31T12:00:00">'
++    '<failure>err</failure></testcase></testsuite>')
++
++
++def run_script(script, *args, **kwargs):
++    return subprocess.run(
++        [sys.executable, os.path.join(EXTRA_FILES, script), *args],
++        capture_output=True, text=True, check=True, **kwargs)
++
++
++def split(tmp_path, classname, name):
++    xen = tmp_path / 'xen'
++    xen.mkdir()
++    (xen / 'guest-work.log').write_bytes(
++        b'[2026-12-31 12:00:05] guest log line\n')
++    junit = tmp_path / 'junit.xml'
++    junit.write_text(TESTCASE.format(classname=classname, name=name))
++    outdir = tmp_path / 'nested' / 'out'
++    outdir.mkdir(parents=True)
++    run_script('split_logs.py', '--junit-xml', str(junit),
++               '--xen-logs', str(xen), '--outdir', str(outdir) + '/',
++               env={**os.environ, 'TZ': 'UTC'})
++    return tmp_path / 'nested', outdir
++
++
++def test_classname_cannot_leave_outdir(tmp_path):
++    nested, outdir = split(tmp_path, '../escaped.suite', 'test_001_demo')
++    assert os.listdir(nested) == ['out']
++    assert os.listdir(outdir) == ['escaped.suite.test_001.guest-work.log']
++
++
++def test_test_without_number_prefix_is_split(tmp_path):
++    _, outdir = split(tmp_path, 'qubes.tests.integ', 'setUpClass')
++    assert os.listdir(outdir) == [
++        'qubes.tests.integ.setUpClass.guest-work.log']
++
++
++def test_journalctl_timestamp_in_april():
++    assert split_logs.get_timestamp_from_journalctl(
++        'Apr 15 19:13:11 dom0 kernel: msg') is not None
++
++
++def test_convert_class_without_dot(tmp_path):
++    raw = tmp_path / 'raw.xml'
++    raw.write_text('<testsuite name="s"><testcase classname="topmodule" '
++                   'name="test_1"/></testsuite>')
++    out = tmp_path / 'out.xml'
++    run_script('convert_junit.py', str(raw), str(out))
++    assert 'package="topmodule"' in out.read_text()
++
++
++def test_convert_class_with_quote(tmp_path):
++    raw = tmp_path / 'raw.xml'
++    raw.write_text('<testsuite name="s"><testcase classname="a.b\'c" '
++                   'name="test_1" time="1.0"/></testsuite>')
++    run_script('convert_junit.py', str(raw), str(tmp_path / 'out.xml'))

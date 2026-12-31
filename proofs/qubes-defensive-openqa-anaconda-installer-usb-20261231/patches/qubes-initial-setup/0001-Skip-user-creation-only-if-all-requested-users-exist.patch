@@ -1,0 +1,100 @@
+From e188bd69a362d669f03ff1889ad06fd7cf95f613 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 03:51:20 +0000
+Subject: [PATCH] Skip user creation only if all requested users exist
+
+Fix checking if users/groups are already configured: the patch set the
+flags as soon as one requested user or group existed, so the other ones
+were never created. Require all of them. This changes the existing
+patch in place.
+---
+ ...users-groups-are-already-configured-.patch | 53 ++++++++++++-------
+ 1 file changed, 33 insertions(+), 20 deletions(-)
+
+diff --git a/0003-Fix-checking-if-users-groups-are-already-configured-.patch b/0003-Fix-checking-if-users-groups-are-already-configured-.patch
+index 5dc3fdf..330bbc2 100644
+--- a/0003-Fix-checking-if-users-groups-are-already-configured-.patch
++++ b/0003-Fix-checking-if-users-groups-are-already-configured-.patch
+@@ -1,4 +1,4 @@
+-From fc754d175b66ef61a69604c31d2642278e99b54e Mon Sep 17 00:00:00 2001
++From 082b346950934c1a1babfe68083dcc6d0906baea Mon Sep 17 00:00:00 2001
+ From: =?UTF-8?q?Marek=20Marczykowski-G=C3=B3recki?=
+  <marmarek@invisiblethingslab.com>
+ Date: Thu, 30 Nov 2023 05:05:32 +0100
+@@ -9,12 +9,15 @@ Previous patch moved the check to the ProgressSpoke(), but that
+ unfortunately is evaluated after user already set the configuration. So,
+ ProgressSpoke() does not see the initial state anymore. To avoid
+ re-configuring users, check for their existence directly.
++
++Create the missing users and groups when only some of the requested ones
++exist: the check now requires all of them.
+ ---
+- initial_setup/gui/spokes/setup_progress.py | 23 ++++++++++++++++++++--
+- 1 file changed, 21 insertions(+), 2 deletions(-)
++ initial_setup/gui/spokes/setup_progress.py | 26 ++++++++++++++++++++--
++ 1 file changed, 24 insertions(+), 2 deletions(-)
+ 
+ diff --git a/initial_setup/gui/spokes/setup_progress.py b/initial_setup/gui/spokes/setup_progress.py
+-index eec3154..deb41f7 100644
++index eec3154..21e2f6d 100644
+ --- a/initial_setup/gui/spokes/setup_progress.py
+ +++ b/initial_setup/gui/spokes/setup_progress.py
+ @@ -16,6 +16,9 @@
+@@ -27,7 +30,23 @@ index eec3154..deb41f7 100644
+  import gi
+  gi.require_version('Gtk', '3.0')
+  from gi.repository import Gtk
+-@@ -64,9 +67,25 @@ class ProgressSpoke(FirstbootOnlySpokeMixIn, StandaloneSpoke):
++@@ -37,6 +40,15 @@ log = logging.getLogger("initial-setup")
++ __all__ = ["ProgressSpoke"]
++ 
++ 
+++def _exists(lookup, name):
+++    """Check if the group or user *name* exists, *lookup* is grp/pwd getXXnam."""
+++    try:
+++        lookup(name)
+++    except KeyError:
+++        return False
+++    return True
+++
+++
++ class ProgressSpoke(FirstbootOnlySpokeMixIn, StandaloneSpoke):
++     """
++        .. inheritance-diagram:: ProgressSpoke
++@@ -64,9 +76,19 @@ class ProgressSpoke(FirstbootOnlySpokeMixIn, StandaloneSpoke):
+          # Record if groups, users or root password has been set before Initial Setup
+          # has been started, so that we don't trample over existing configuration.
+          log.info("collecting initial state")
+@@ -38,23 +57,17 @@ index eec3154..deb41f7 100644
+          users_proxy = USERS.get_proxy()
+ -        self._groups_already_configured = bool(users_proxy.Groups)
+ -        self._users_already_configured = bool(users_proxy.Users)
+-+        self._groups_already_configured = False
+-+        for group in users_proxy.Groups:
+-+            try:
+-+                grp.getgrnam(group['name'].unpack())
+-+                self._groups_already_configured = True
+-+            except KeyError:
+-+                pass
+-+        self._users_already_configured = False
+-+        for user in users_proxy.Users:
+-+            try:
+-+                pwd.getpwnam(user['name'].unpack())
+-+                self._users_already_configured = True
+-+            except KeyError:
+-+                pass
+++        # only when all the requested groups and users exist, a partly
+++        # configured system still gets the missing ones created
+++        self._groups_already_configured = bool(users_proxy.Groups) and all(
+++            _exists(grp.getgrnam, group['name'].unpack())
+++            for group in users_proxy.Groups)
+++        self._users_already_configured = bool(users_proxy.Users) and all(
+++            _exists(pwd.getpwnam, user['name'].unpack())
+++            for user in users_proxy.Users)
+          self._root_password_already_configured = users_proxy.IsRootPasswordSet
+  
+      @property
+ -- 
+-2.45.2
++2.43.0
+ 

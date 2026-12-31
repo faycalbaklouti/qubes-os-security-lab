@@ -1,0 +1,52 @@
+From 1bc371de6b23d7374b233847fd99e9e9190278d6 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 03:47:01 +0000
+Subject: [PATCH 2/2] Scope PCI no-strict-reset to USB controllers in sys-usb
+
+When sys-usb and sys-net are the same qube, the state assigned the
+network cards together with the USB controllers in one qvm.prefs call
+with pci_strictreset set to False. This also dropped the strict reset
+of the network cards. Pass only the USB controllers, the network cards
+are assigned by qvm.sys-net.
+
+The state also required "sls: qvm.sys-net" without including it, which
+makes the requisite fail. Include qvm.sys-net in that case.
+---
+ qvm/sys-usb.sls | 9 +++++++--
+ 1 file changed, 7 insertions(+), 2 deletions(-)
+
+diff --git a/qvm/sys-usb.sls b/qvm/sys-usb.sls
+index 1b649b6..d5f0813 100644
+--- a/qvm/sys-usb.sls
++++ b/qvm/sys-usb.sls
+@@ -30,7 +30,12 @@
+   {% endif %}
+ {% endfor %}
+ 
++{% set usb_in_sys_net = salt['pillar.get']('qvm:sys-usb:name', 'sys-usb') == salt['pillar.get']('qvm:sys-net:name', 'sys-net') %}
++
+ include:
++  {% if usb_in_sys_net %}
++  - qvm.sys-net
++  {% endif %}
+   {% if salt['pillar.get']('qvm:sys-usb:disposable', false) %}
+   - qvm.default-dispvm
+   {% endif %}
+@@ -42,7 +47,7 @@ include:
+ {% from "qvm/template.jinja" import load -%}
+ 
+ # Avoid duplicated states
+-{% if salt['pillar.get']('qvm:sys-usb:name', 'sys-usb') != salt['pillar.get']('qvm:sys-net:name', 'sys-net') %}
++{% if not usb_in_sys_net %}
+ 
+ {% load_yaml as defaults -%}
+ name:          sys-usb
+@@ -86,7 +91,7 @@ require:
+ {{ vmname }}-usb:
+   qvm.prefs:
+     - name: {{ vmname }}
+-    - pcidevs: {{ (salt['grains.get']('pci_net_devs', []) + usb_pcidevs)|yaml }}
++    - pcidevs: {{ usb_pcidevs|yaml }}
+     - pci_strictreset: False
+     - require:
+       - sls: qvm.sys-net

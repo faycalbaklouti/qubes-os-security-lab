@@ -1,0 +1,83 @@
+From 84f7b470831a47edde7411305f75d3d57b0e37cb Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 03:50:20 +0000
+Subject: [PATCH] Add created users to the qubes group
+
+Only the GUI user spoke added the new user to the "wheel" and "qubes"
+groups. A user created in the text UI or from a kickstart file got
+neither. The new patch adds them where the users are created.
+---
+ ...Add-created-users-to-the-qubes-group.patch | 51 +++++++++++++++++++
+ anaconda.spec.in                              |  1 +
+ 2 files changed, 52 insertions(+)
+ create mode 100644 0048-Add-created-users-to-the-qubes-group.patch
+
+diff --git a/0048-Add-created-users-to-the-qubes-group.patch b/0048-Add-created-users-to-the-qubes-group.patch
+new file mode 100644
+index 0000000..a1001e7
+--- /dev/null
++++ b/0048-Add-created-users-to-the-qubes-group.patch
+@@ -0,0 +1,51 @@
++From 1e172e1a7d39b811251435350e298de991040bf7 Mon Sep 17 00:00:00 2001
++From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
++Date: Thu, 31 Dec 2026 03:50:09 +0000
++Subject: [PATCH] Add created users to the qubes group
++
++Only the GUI user spoke added the new user to the "wheel" and "qubes"
++groups (Check-add-user-to-wheel-and-qubes-groups). A user created in
++the text UI or from a kickstart file got neither. It could then not use
++the Qubes tools or administer the system.
++
++Add the groups where the users are created, for all user interfaces:
++every user joins "qubes" and the first user joins "wheel".
++---
++ pyanaconda/modules/users/installation.py | 11 +++++++++--
++ 1 file changed, 9 insertions(+), 2 deletions(-)
++
++diff --git a/pyanaconda/modules/users/installation.py b/pyanaconda/modules/users/installation.py
++index 36fbae0..aa9682b 100644
++--- a/pyanaconda/modules/users/installation.py
+++++ b/pyanaconda/modules/users/installation.py
++@@ -82,10 +82,17 @@ class CreateUsersTask(Task):
++         self._create_users()
++ 
++     def _create_users(self):
++-        for user_data in self._user_data_list:
+++        for index, user_data in enumerate(self._user_data_list):
++             uid = user_data.get_uid()
++             gid = user_data.get_gid()
++ 
+++            # Qubes OS needs an administrator user: the first user joins
+++            # wheel, and every user joins qubes to use the Qubes tools.
+++            required_groups = ["qubes"] + (["wheel"] if index == 0 else [])
+++            groups = list(user_data.groups) + [
+++                group for group in required_groups
+++                if group not in user_data.groups]
+++
++             try:
++                 users.create_user(username=user_data.name,
++                                   password=user_data.password,
++@@ -93,7 +100,7 @@ class CreateUsersTask(Task):
++                                   lock=user_data.lock,
++                                   homedir=user_data.homedir,
++                                   uid=uid, gid=gid,
++-                                  groups=user_data.groups,
+++                                  groups=groups,
++                                   shell=user_data.shell,
++                                   gecos=user_data.gecos,
++                                   root=self._sysroot)
++-- 
++2.43.0
++
+diff --git a/anaconda.spec.in b/anaconda.spec.in
+index ddd0878..f8089d2 100644
+--- a/anaconda.spec.in
++++ b/anaconda.spec.in
+@@ -72,6 +72,7 @@ Patch0044: 0044-Deduplicate-kernel-versions-not-kernel-paths.patch
+ Patch0045: 0045-Fix-dead-GRUB-terminal-fallback-and-a-template-size-.patch
+ Patch0046: 0046-inform-user-installer-is-completely-offline.patch
+ Patch0047: 0047-pyanaconda-storage-platform-Raise-boot-to-2-GiB.patch
++Patch0048: 0048-Add-created-users-to-the-qubes-group.patch
+ 
+ # Versions of required components (done so we make sure the buildrequires
+ # match the requires versions of things).
