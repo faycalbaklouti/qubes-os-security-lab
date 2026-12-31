@@ -1,0 +1,83 @@
+From 997a0cef6fab7b64e464692713df8a6c32a5be7f Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 15:27:09 +0000
+Subject: [PATCH 4/6] tests: check the device model found for update-heads
+
+Add patch 0016 with unit tests for patch 0015.
+---
+ ...k-the-device-model-found-for-update-.patch | 53 +++++++++++++++++++
+ fwupd.spec.in                                 |  1 +
+ 2 files changed, 54 insertions(+)
+ create mode 100644 0016-qubes-tests-check-the-device-model-found-for-update-.patch
+
+diff --git a/0016-qubes-tests-check-the-device-model-found-for-update-.patch b/0016-qubes-tests-check-the-device-model-found-for-update-.patch
+new file mode 100644
+index 0000000..dabee0a
+--- /dev/null
++++ b/0016-qubes-tests-check-the-device-model-found-for-update-.patch
+@@ -0,0 +1,53 @@
++From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
++From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
++Date: Thu, 31 Dec 2026 15:26:17 +0000
++Subject: [PATCH] qubes tests: check the device model found for update-heads
++
++Cover the model that _get_hwid_device() returns for a ThinkPad, with and
++without trailing spaces and without a model, and that
++_parse_heads_updates() finds an update for it.
++---
++ contrib/qubes/test/test_qubes_fwupdmgr.py | 23 ++++++++++++++++++++++-
++ 1 file changed, 22 insertions(+), 1 deletion(-)
++
++diff --git a/contrib/qubes/test/test_qubes_fwupdmgr.py b/contrib/qubes/test/test_qubes_fwupdmgr.py
++index 722507d..08ee54c 100755
++--- a/contrib/qubes/test/test_qubes_fwupdmgr.py
+++++ b/contrib/qubes/test/test_qubes_fwupdmgr.py
++@@ -18,7 +18,7 @@ import platform
++ import tempfile
++ from packaging.version import Version
++ from .fwupd_logs import UPDATE_INFO, GET_DEVICES, DMI_DECODE
++-from .fwupd_logs import GET_DEVICES_NO_VERSION
+++from .fwupd_logs import GET_DEVICES_NO_VERSION, HEADS_XML
++ from unittest.mock import patch
++ 
++ 
++@@ -253,6 +253,27 @@ class TestQubesFwupdmgr(unittest.TestCase):
++             self.q.heads_update_url, self.q.heads_update_sha, whonix=True
++         )
++ 
+++    def test_get_hwid_device(self):
+++        for line, model in (
+++            ("Family: ThinkPad X230", "x230"),
+++            ("Family: ThinkPad X230 ", "x230"),
+++            ("Family: ThinkPad", None),
+++        ):
+++            with self.subTest(line=line):
+++                self.q.dom0_hwids_info = (
+++                    f"BiosVendor: coreboot\n{line}\nManufacturer: LENOVO\n"
+++                )
+++                self.assertEqual(self.q._get_hwid_device(), model)
+++
+++    def test_heads_update_detected_device(self):
+++        self.q.dom0_hwids_info = "Family: ThinkPad X230\n"
+++        self.q.metadata_info = HEADS_XML
+++        self.q.heads_version = "0.2.2"
+++        device = self.q._get_hwid_device()
+++        self.assertEqual(
+++            self.q._parse_heads_updates(device), qfwupd.EXIT_CODES["SUCCESS"]
+++        )
+++
++     def test_user_input_empty_dict(self):
++         self.assertEqual(self.q._user_input([]), -2)
++ 
+diff --git a/fwupd.spec.in b/fwupd.spec.in
+index 5bbb557..342f8ff 100644
+--- a/fwupd.spec.in
++++ b/fwupd.spec.in
+@@ -20,6 +20,7 @@ Patch12: 0012-qubes-download-the-Heads-update-over-Tor-with-whonix.patch
+ Patch13: 0013-qubes-compare-firmware-versions-without-PEP-440.patch
+ Patch14: 0014-qubes-tests-check-firmware-versions-that-are-not-PEP.patch
+ Patch15: 0015-qubes-use-the-model-of-a-ThinkPad-for-update-heads.patch
++Patch16: 0016-qubes-tests-check-the-device-model-found-for-update-.patch
+ BuildArch: noarch
+ 
+ BuildRequires: meson

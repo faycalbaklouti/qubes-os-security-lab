@@ -1,0 +1,40 @@
+From 5f9e57fdb271836297eec5df93ed0491461b238f Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 14:53:19 +0000
+Subject: [PATCH 2/4] tests: check an empty gnupghome option
+
+Check that an empty gnupghome selects GnuPG's default home and not the
+directory from isolated_gnupghome_dirs.
+---
+ splitgpg2/test_server.py | 18 ++++++++++++++++++
+ 1 file changed, 18 insertions(+)
+
+diff --git a/splitgpg2/test_server.py b/splitgpg2/test_server.py
+index 7893a9e..e6aa882 100644
+--- a/splitgpg2/test_server.py
++++ b/splitgpg2/test_server.py
+@@ -783,6 +783,24 @@ class TC_Config(TestCase):
+         self.assertFalse(gpg_server.timer_delay['PKSIGN'])
+         self.assertTrue(gpg_server.timer_delay['PKDECRYPT'])
+ 
++    def test_005_empty_gnupghome(self) -> None:
++        default_home = self.gpg_dir.name + '/default'
++        os.mkdir(default_home, mode=0o700)
++        reader = mock.Mock()
++        writer = mock.Mock()
++        config = configparser.ConfigParser()
++        # configparser allows indented options
++        config.read_string(
++            f"""
++            [DEFAULT]
++            isolated_gnupghome_dirs = {self.gpg_dir.name}
++            gnupghome =
++            """)
++        gpg_server = GpgServer(reader, writer, 'server')
++        with mock.patch.dict(os.environ, {'GNUPGHOME': default_home}):
++            gpg_server.load_config(config['DEFAULT'])
++        self.assertEqual(gpg_server.gnupghome, default_home + '/qubes-auto-keyring')
++
+     def test_010_gpghome(self) -> None:
+         self.genkey()
+ 

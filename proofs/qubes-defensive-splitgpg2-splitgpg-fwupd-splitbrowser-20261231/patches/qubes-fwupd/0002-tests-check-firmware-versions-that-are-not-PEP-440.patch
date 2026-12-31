@@ -1,0 +1,115 @@
+From 6dbd8ffb802c07c5b62be23131abdfe715de02f7 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 15:27:07 +0000
+Subject: [PATCH 2/6] tests: check firmware versions that are not PEP 440
+
+Add patch 0014 with unit tests for patch 0013.
+---
+ ...k-firmware-versions-that-are-not-PEP.patch | 85 +++++++++++++++++++
+ fwupd.spec.in                                 |  1 +
+ 2 files changed, 86 insertions(+)
+ create mode 100644 0014-qubes-tests-check-firmware-versions-that-are-not-PEP.patch
+
+diff --git a/0014-qubes-tests-check-firmware-versions-that-are-not-PEP.patch b/0014-qubes-tests-check-firmware-versions-that-are-not-PEP.patch
+new file mode 100644
+index 0000000..2e9afbc
+--- /dev/null
++++ b/0014-qubes-tests-check-firmware-versions-that-are-not-PEP.patch
+@@ -0,0 +1,85 @@
++From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
++From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
++Date: Thu, 31 Dec 2026 15:25:41 +0000
++Subject: [PATCH] qubes tests: check firmware versions that are not PEP 440
++
++Cover the choice of the newest release in _parse_parameters() and the
++list of older releases in _parse_downgrades(), each with a plain and a
++hex version format.
++---
++ contrib/qubes/test/test_qubes_fwupdmgr.py | 55 +++++++++++++++++++++++
++ 1 file changed, 55 insertions(+)
++
++diff --git a/contrib/qubes/test/test_qubes_fwupdmgr.py b/contrib/qubes/test/test_qubes_fwupdmgr.py
++index 908097b..722507d 100755
++--- a/contrib/qubes/test/test_qubes_fwupdmgr.py
+++++ b/contrib/qubes/test/test_qubes_fwupdmgr.py
++@@ -288,6 +288,30 @@ class TestQubesFwupdmgr(unittest.TestCase):
++         )
++         self.assertEqual(self.q.version, "2.0.7")
++ 
+++    def test_parse_parameters_non_pep440_version(self):
+++        for older, newer in (("4B2QEXM7", "4B2QEXM8"), ("0x1000800", "0x2000d00")):
+++            with self.subTest(newer=newer):
+++                updates_list = [
+++                    {
+++                        "Name": "Device",
+++                        "Version": "0",
+++                        "Releases": [
+++                            {
+++                                "Version": version,
+++                                "Url": f"https://fwupd.org/downloads/{version}.cab",
+++                                "Checksum": "0" * 64,
+++                                "Description": "",
+++                            }
+++                            for version in (older, newer)
+++                        ],
+++                    }
+++                ]
+++                self.q._parse_parameters(updates_list, 0)
+++                self.assertEqual(self.q.version, newer)
+++                self.assertEqual(
+++                    self.q.url, f"https://fwupd.org/downloads/{newer}.cab"
+++                )
+++
++     @unittest.skipUnless("qubes" in platform.release(), "Requires Qubes OS")
++     def test_clean_cache_dom0(self):
++         self.q.clean_cache()
++@@ -382,6 +406,37 @@ class TestQubesFwupdmgr(unittest.TestCase):
++             "4ee9dfa38df3b810f739d8a19d13da1b3175fb87",
++         )
++ 
+++    def test_parse_downgrades_non_pep440_version(self):
+++        for installed, older, newer in (
+++            ("4B2QEXM7", "4B2QEXM6", "4B2QEXM8"),
+++            ("0x2000d00", "0x1000800", "0x3000d07"),
+++        ):
+++            with self.subTest(installed=installed):
+++                devices = {
+++                    "Devices": [
+++                        {
+++                            "Name": "Device",
+++                            "Version": installed,
+++                            "Releases": [
+++                                {
+++                                    "Version": version,
+++                                    "Description": "",
+++                                    "Locations": [
+++                                        f"https://fwupd.org/downloads/{version}.cab"
+++                                    ],
+++                                    "Checksum": ["0" * 40, "1" * 64],
+++                                }
+++                                for version in (newer, older)
+++                            ],
+++                        }
+++                    ]
+++                }
+++                downgrades = self.q._parse_downgrades(json.dumps(devices))
+++                self.assertEqual(
+++                    [release["Version"] for release in downgrades[0]["Releases"]],
+++                    [older],
+++                )
+++
++     def test_user_input_downgrade_dom0(self):
++         user_input = ["1", "6", "sth", "2.2.1", "", " ", "\0", "2"]
++         with patch("builtins.input", side_effect=user_input):
+diff --git a/fwupd.spec.in b/fwupd.spec.in
+index acb4419..61c4b0e 100644
+--- a/fwupd.spec.in
++++ b/fwupd.spec.in
+@@ -18,6 +18,7 @@ Patch10: 0010-qubes-tests-fix-metadata-signature-timestamp-skew.patch
+ Patch11: 0011-qubes-replace-PGP-with-PKCS-7-verification.patch
+ Patch12: 0012-qubes-download-the-Heads-update-over-Tor-with-whonix.patch
+ Patch13: 0013-qubes-compare-firmware-versions-without-PEP-440.patch
++Patch14: 0014-qubes-tests-check-firmware-versions-that-are-not-PEP.patch
+ BuildArch: noarch
+ 
+ BuildRequires: meson

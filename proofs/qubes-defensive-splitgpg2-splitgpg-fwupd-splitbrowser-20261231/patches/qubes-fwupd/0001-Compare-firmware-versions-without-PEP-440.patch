@@ -1,0 +1,106 @@
+From a7b874a355bddef7a0f95800c1213134341c652f Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 15:27:05 +0000
+Subject: [PATCH 1/6] Compare firmware versions without PEP 440
+
+Add patch 0013. qubes-fwupdmgr raised InvalidVersion in "update" and
+"downgrade" for a firmware version that is not valid PEP 440, such as
+"F907.14.10" or "0x2004b03".
+---
+ ...re-firmware-versions-without-PEP-440.patch | 74 +++++++++++++++++++
+ fwupd.spec.in                                 |  1 +
+ 2 files changed, 75 insertions(+)
+ create mode 100644 0013-qubes-compare-firmware-versions-without-PEP-440.patch
+
+diff --git a/0013-qubes-compare-firmware-versions-without-PEP-440.patch b/0013-qubes-compare-firmware-versions-without-PEP-440.patch
+new file mode 100644
+index 0000000..566bbb3
+--- /dev/null
++++ b/0013-qubes-compare-firmware-versions-without-PEP-440.patch
+@@ -0,0 +1,74 @@
++From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
++From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
++Date: Thu, 31 Dec 2026 15:24:01 +0000
++Subject: [PATCH] qubes: compare firmware versions without PEP 440
++
++qubes-fwupdmgr parsed firmware versions with packaging.version, which
++raises InvalidVersion for a version that is not valid PEP 440, such as
++"F907.14.10" or "0x2004b03". "update" failed for a device with such a
++release, and "downgrade" failed as soon as any device had one.
++
++Use LooseVersion, as the Heads code does. It splits a hex version such
++as "0x2004b03" at the letters and orders it wrongly, so read such a
++version as one number.
++---
++ contrib/qubes/src/qubes_fwupd_common.py | 4 ++++
++ contrib/qubes/src/qubes_fwupdmgr.py     | 9 ++++-----
++ 2 files changed, 8 insertions(+), 5 deletions(-)
++
++diff --git a/contrib/qubes/src/qubes_fwupd_common.py b/contrib/qubes/src/qubes_fwupd_common.py
++index d8394fc..078813e 100644
++--- a/contrib/qubes/src/qubes_fwupd_common.py
+++++ b/contrib/qubes/src/qubes_fwupd_common.py
++@@ -80,6 +80,10 @@ class LooseVersion:
++         # from the parsed tuple -- so I just store the string here for
++         # use by __str__
++         self.vstring = vstring
+++        if re.fullmatch(r"0[xX][0-9a-fA-F]+", vstring):
+++            # fwupd's "hex" version format: one number, not digits and letters
+++            self.version = [int(vstring, 16)]
+++            return
++         components = [x for x in self.component_re.split(vstring) if x and x != "."]
++         for i, obj in enumerate(components):
++             try:
++diff --git a/contrib/qubes/src/qubes_fwupdmgr.py b/contrib/qubes/src/qubes_fwupdmgr.py
++index 7b275d6..eda30e6 100755
++--- a/contrib/qubes/src/qubes_fwupdmgr.py
+++++ b/contrib/qubes/src/qubes_fwupdmgr.py
++@@ -18,7 +18,6 @@ import sys
++ import xml.etree.ElementTree as ET
++ 
++ from pathlib import Path
++-from packaging import version as pversion
++ 
++ FWUPD_QUBES_DIR = "/usr/share/qubes-fwupd"
++ 
++@@ -32,7 +31,7 @@ try:
++     from qubes_fwupd_heads import FwupdHeads
++     from qubes_fwupd_update import FwupdUpdate, run_in_tty
++     from fwupd_receive_updates import FwupdReceiveUpdates
++-    from qubes_fwupd_common import EXIT_CODES, create_dirs
+++    from qubes_fwupd_common import EXIT_CODES, create_dirs, LooseVersion
++ except ModuleNotFoundError:
++     raise ModuleNotFoundError(
++         "qubes-fwupd modules not found.  You may need to reinstall package."
++@@ -317,7 +316,7 @@ class QubesFwupdmgr(FwupdHeads, FwupdUpdate, FwupdReceiveUpdates):
++         self.name = updates_list[choice]["Name"]
++         self.version = updates_list[choice]["Releases"][0]["Version"]
++         for ver_check in updates_list[choice]["Releases"]:
++-            if pversion.parse(ver_check["Version"]) >= pversion.parse(self.version):
+++            if LooseVersion(ver_check["Version"]) >= LooseVersion(self.version):
++                 self.version = ver_check["Version"]
++                 self.url = ver_check["Url"]
++                 self.sha = ver_check["Checksum"]
++@@ -389,8 +388,8 @@ class QubesFwupdmgr(FwupdHeads, FwupdUpdate, FwupdReceiveUpdates):
++                                 "Checksum": downgrade["Checksum"][-1],
++                             }
++                             for downgrade in device["Releases"]
++-                            if pversion.parse(downgrade["Version"])
++-                            < pversion.parse(version)
+++                            if LooseVersion(downgrade["Version"])
+++                            < LooseVersion(version)
++                         ],
++                     }
++                 )
+diff --git a/fwupd.spec.in b/fwupd.spec.in
+index 9a14b72..acb4419 100644
+--- a/fwupd.spec.in
++++ b/fwupd.spec.in
+@@ -17,6 +17,7 @@ Patch9: 0009-qubes-use-Locations-0-field-of-update-instead-of-Uri.patch
+ Patch10: 0010-qubes-tests-fix-metadata-signature-timestamp-skew.patch
+ Patch11: 0011-qubes-replace-PGP-with-PKCS-7-verification.patch
+ Patch12: 0012-qubes-download-the-Heads-update-over-Tor-with-whonix.patch
++Patch13: 0013-qubes-compare-firmware-versions-without-PEP-440.patch
+ BuildArch: noarch
+ 
+ BuildRequires: meson

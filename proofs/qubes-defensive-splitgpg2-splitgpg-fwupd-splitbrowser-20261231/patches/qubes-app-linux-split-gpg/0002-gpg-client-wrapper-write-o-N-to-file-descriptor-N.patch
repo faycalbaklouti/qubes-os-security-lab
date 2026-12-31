@@ -1,0 +1,33 @@
+From c05e504fb85be75dae2d386e5a8a14e0dc2fad3f Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 14:50:46 +0000
+Subject: [PATCH 2/2] gpg-client-wrapper: write -o -&N to file descriptor N
+
+The wrapper created a file named -&N in the current directory for
+"-o -&N", and the caller got no output. gpg writes to file descriptor N
+for this name when --enable-special-filenames is set, and GPGME passes
+the plain text of a verified signed message this way.
+
+Only a decimal N counts, as in gpg. A name like -&foo stays a file name.
+The wrapper already maps -&N to /proc/self/fd/N for input files.
+---
+ gpg-client-wrapper | 6 +++++-
+ 1 file changed, 5 insertions(+), 1 deletion(-)
+
+diff --git a/gpg-client-wrapper b/gpg-client-wrapper
+index 9b88696..9d23fbc 100755
+--- a/gpg-client-wrapper
++++ b/gpg-client-wrapper
+@@ -335,7 +335,11 @@ fi
+ . /etc/profile.d/qubes-gpg.sh
+ 
+ if ((output)); then
+-    if [[ "$target" != '-' ]]; then exec > "$target" || exit 1; fi
++    if ((special_filenames)) && [[ "$target" =~ ^-\&([0-9]+)$ ]]; then
++        exec >&"${BASH_REMATCH[1]}" || exit 1
++    elif [[ "$target" != '-' ]]; then
++        exec > "$target" || exit 1
++    fi
+     exec qubes-gpg-client -o- "${options[@]}"
+ else
+     exec qubes-gpg-client "${options[@]}"

@@ -1,0 +1,36 @@
+From a42f50b8bc773dbe29e725089e0b0acc0014c154 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 15:28:51 +0000
+Subject: [PATCH 3/4] Rebuild the subkey keyring when the key directories
+ changed
+
+split-gpg2 rebuilds qubes-auto-keyring only when the directory of the
+source keyring is newer than it. With keyboxd (use-keyboxd in
+common.conf), adding or deleting a key changes a subdirectory and leaves
+that directory alone. A deleted secret subkey stayed in
+qubes-auto-keyring, the keyring that clients use.
+
+Compare with private-keys-v1.d and public-keys.d as well.
+---
+ splitgpg2/__init__.py | 8 +++++++-
+ 1 file changed, 7 insertions(+), 1 deletion(-)
+
+diff --git a/splitgpg2/__init__.py b/splitgpg2/__init__.py
+index 06b44a9..0b3bf18 100755
+--- a/splitgpg2/__init__.py
++++ b/splitgpg2/__init__.py
+@@ -427,7 +427,13 @@ class GpgServer:
+                 if stat1.st_ino == stat2.st_ino and stat1.st_dev == stat2.st_dev:
+                     raise ValueError('{!r} and {!r} are the same directory'
+                                      .format(self.gnupghome, self.source_keyring_dir)) from None
+-                if stat1.st_mtime <= stat2.st_mtime:
++                # with keyboxd, changing a key does not modify the home itself
++                source_mtime = max([stat1.st_mtime] + [
++                    os.stat(path).st_mtime
++                    for path in (self.source_keyring_dir + '/private-keys-v1.d',
++                                 self.source_keyring_dir + '/public-keys.d')
++                    if os.path.isdir(path)])
++                if source_mtime <= stat2.st_mtime:
+                     return
+             self.setup_subkey_keyring()
+ 

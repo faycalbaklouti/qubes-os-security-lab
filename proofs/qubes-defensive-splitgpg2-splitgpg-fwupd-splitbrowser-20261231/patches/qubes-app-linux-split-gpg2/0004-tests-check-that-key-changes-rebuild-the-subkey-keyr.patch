@@ -1,0 +1,54 @@
+From abb6f3f3cacb5b5d1d35d3c9d99b53fe8a8f0bbb Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 15:28:51 +0000
+Subject: [PATCH 4/4] tests: check that key changes rebuild the subkey keyring
+
+Check that a newer private-keys-v1.d or public-keys.d in the source
+keyring makes load_config() rebuild qubes-auto-keyring, and that an
+older one does not.
+---
+ splitgpg2/test_server.py | 31 +++++++++++++++++++++++++++++++
+ 1 file changed, 31 insertions(+)
+
+diff --git a/splitgpg2/test_server.py b/splitgpg2/test_server.py
+index e6aa882..2542ebb 100644
+--- a/splitgpg2/test_server.py
++++ b/splitgpg2/test_server.py
+@@ -801,6 +801,37 @@ class TC_Config(TestCase):
+             gpg_server.load_config(config['DEFAULT'])
+         self.assertEqual(gpg_server.gnupghome, default_home + '/qubes-auto-keyring')
+ 
++    def test_006_rebuild_after_key_change(self) -> None:
++        source = self.gpg_dir.name + '/source'
++        key_dirs = [source + '/private-keys-v1.d', source + '/public-keys.d']
++        for key_dir in key_dirs:
++            os.makedirs(key_dir, mode=0o700)
++        auto_keyring = self.gpg_dir.name + '/dest/qubes-auto-keyring'
++        config = configparser.ConfigParser()
++        # configparser allows indented options
++        config.read_string(
++            f"""
++            [DEFAULT]
++            source_keyring_dir = {source}
++            gnupghome = {self.gpg_dir.name}/dest
++            """)
++        gpg_server = GpgServer(mock.Mock(), mock.Mock(), 'server')
++        with mock.patch.object(GpgServer, 'setup_subkey_keyring') as setup:
++            gpg_server.load_config(config['DEFAULT'])
++            for key_dir in key_dirs:
++                with self.subTest(key_dir=key_dir):
++                    setup.reset_mock()
++                    # the keyring is newer than the source ...
++                    for path in [source] + key_dirs:
++                        os.utime(path, (100, 100))
++                    os.utime(auto_keyring, (200, 200))
++                    gpg_server.load_config(config['DEFAULT'])
++                    setup.assert_not_called()
++                    # ... until a key directory changes
++                    os.utime(key_dir, (300, 300))
++                    gpg_server.load_config(config['DEFAULT'])
++                    setup.assert_called_once_with()
++
+     def test_010_gpghome(self) -> None:
+         self.genkey()
+ 
