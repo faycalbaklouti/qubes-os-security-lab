@@ -4,6 +4,7 @@ provenance: "inferred, not a user decision"
 ---
 ## Explicit
 
+- [2026-12-31] #11508, 8262439689: Marek said non-modifiers held at focus loss and released elsewhere stay marked down until refocus to avoid a false key-up and possible later false key-down.
 - [2026-12-31] qubes-gui-daemon#209, review 6573601215: Marek suggested syncing only modifiers while unfocused. See [[notes/facts/2026-12.md]] for the two possible regressions.
 - [2026-12-28] qubes-issues#11500, 8149814797: Marek proposed “Feature request: support @dispvm:uuid:... syntax” for the issue only, not core-qrexec#275. He saw `uuid:` as direct-name only.
 - [2026-12-27] qubes-desktop-linux-common#79, another’s PR: Marek asked to drop dom0 from the clipboard tool name, use a local name for sys-gui. He suggested X timestamps (wrap can yield zero).
@@ -36,10 +37,9 @@ provenance: "inferred, not a user decision"
 - [2026-12-19 to 2026-12-20] Marek requested changes on qrexec#263 (why not self.target for the remote case?) and core-agent-linux#712 (why pass --gpgdir?).
 - [2026-12-20] fwupd#11617: Marek asked for a standalone PKCS#7 metadata check in dom0 before fwupd, not necessarily OpenSSL. He said `jcat-tool verify` accepts hashes alone as a signature.
 - [2026-12-22] Matrix: Marek asked to verify qubes-desktop-linux-common#81 because refactoring desktop-file handling could affect security.
-- [2026-12-23] 21:07 UTC, Matrix: The agent reported that Marek requested review of the 23-patch Xen TrenchBoot Secure Launch v4 series for future Anti-Evil-Maid support.
+- [2026-12-23] 21:07Z Matrix: Marek reportedly requested review of 23 Xen TrenchBoot v4 patches for AEM. <!-- status: open vs 24 in 2026-12-23/24 review, [[notes/facts/2026-12.md]]. -->
 - [2026-12-23] 23:04:52 UTC: Marek approved and merged QubesOS/qvm-create-windows-qube#102, “install.sh: Verify signature of HEAD instead of root commit [sec:mid]”.
 - [2026-12-23] 22:49:15 UTC: Marek approved QubesOS/qubes-app-yubikey#25, “yk-auth: refuse login when the key cannot be used [bug:mid]”.
-- [2026-12-24] The TrenchBoot reply was posted and read back in Marek’s Matrix thread, event $ZrFAOSf9snHG0wQOwIXBIsl35_GvRfa4hUBTAbDpfUM.
 - [2026-12-11] qubes-core-admin#999: Marek preferred loading the firewall on domain load to optimizing it away. He objected to extra passes over rules and duplicating save() logic.
 - [2026-12-26] The agent reported that watch_qubes.py identified Marek as the maintainer who merged qubes-core-admin#1045 and #1018.
 - [2026-12-26] openqa-tests-qubesos#71: `tests/check_packages_versions.pm:46`. Agent reported changes requested on 2026-12-24. The 2026-12-27 note repeats discussion_r5009616924.

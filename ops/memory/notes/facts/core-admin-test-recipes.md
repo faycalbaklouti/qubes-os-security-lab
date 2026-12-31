@@ -1,5 +1,5 @@
 ---
-description: Read when testing Qubes changes outside CI, especially when Salt or other test doubles, installed packages, driver builds or VM fixtures may behave differently from a source checkout.
+description: Read when testing Qubes changes outside CI, especially when signing keys, Salt or other test doubles, installed packages, driver builds or VM fixtures may behave differently from a source checkout.
 provenance: "agent suggestion, not a user decision"
 ---
 - qubes-core-admin CI (`checks:tests`) installs OpenZFS and runs `qubes/tests/storage_zfs.py` including `TC_10_ZFSPool` on a real pool (GitLab job 18897607741 on main, 2026-12-11). A ZFS-driver PR whose TC_10 tests were never run can turn CI red; IF7's #9855 fix was held on 2026-12-13 because its new test_031 failed in setup.
@@ -26,6 +26,10 @@ On 2026-12-30 a reviewer blocked a proposed `linuxboot/heads` patch series despi
 
 - For `mount-boot.sh`, check that the exact command text has a valid signature from the configured boot keyring. Successful plaintext extraction alone does not establish that. Include unsigned input and a signer trusted only by the default keyring as rejection cases.
 - For `strip_grub_variables()`, compare the same boot entry in an empty directory and a populated one. A literal wildcard must stay literal, and spaces within the title must survive. An empty working directory alone can hide shell expansion.
+
+## Signing key rotation in CI
+
+In the 2026-12-31 `securedrop-workstation-keyring` review, a proposed expiry check rejected a shipped certificate because it listed expired or revoked historical subkeys alongside a valid signing subkey. Test both the CI workflow and the expiry script with that combination. Check the primary key’s validity separately and require at least one usable signer per certificate within the check’s expiry policy. Include negative cases with an invalid primary or no usable signer. This tests current signing availability, not whether a particular signature is valid.
 
 ## Linux kernel package patch queue
 
