@@ -1,0 +1,40 @@
+From c2846fcd5ffcbb64d193fdfde3a7b8316e51219f Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 12:35:08 +0000
+Subject: [PATCH 01/12] Link the signed SRPM back into the build artifacts
+
+The build stage hardlinks the SRPM from prep/ into build/rpm/. Signing
+the SRPM in prep/ replaces the file and breaks the link. The buildinfo
+then recorded the checksum and size of the unsigned SRPM, while the
+signed one was published. Link the signed SRPM into build/rpm/ again
+before the buildinfo is updated.
+---
+ qubesbuilder/plugins/sign_rpm/__init__.py | 8 ++++++++
+ 1 file changed, 8 insertions(+)
+
+diff --git a/qubesbuilder/plugins/sign_rpm/__init__.py b/qubesbuilder/plugins/sign_rpm/__init__.py
+index 923dcae..d1826a6 100644
+--- a/qubesbuilder/plugins/sign_rpm/__init__.py
++++ b/qubesbuilder/plugins/sign_rpm/__init__.py
+@@ -16,6 +16,7 @@
+ # with this program. If not, see <https://www.gnu.org/licenses/>.
+ #
+ # SPDX-License-Identifier: GPL-3.0-or-later
++import os
+ import shutil
+ import tempfile
+ from pathlib import Path
+@@ -163,6 +164,13 @@ class RPMSignPlugin(SignPlugin):
+                 msg = f"{self.component}:{self.dist}:{build}: Failed to sign RPMs."
+                 raise SignError(msg) from e
+ 
++            # rpmsign replaces the SRPM with a new file, which breaks the link
++            # to the copy next to the RPMs. Link it again, as the buildinfo is
++            # computed from there.
++            srpm_path = build_artifacts_dir / "rpm" / build_info["srpm"]
++            srpm_path.unlink(missing_ok=True)
++            os.link(prep_artifacts_dir / build_info["srpm"], srpm_path)
++
+             buildinfo_file = (
+                 build_artifacts_dir / "rpm" / build_info["buildinfo"]
+             )

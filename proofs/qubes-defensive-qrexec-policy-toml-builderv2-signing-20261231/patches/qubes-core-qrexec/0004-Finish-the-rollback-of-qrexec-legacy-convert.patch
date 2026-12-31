@@ -1,0 +1,59 @@
+From 395bca9f9bec3bc4b151722c57b60130d6c22973 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 12:18:41 +0000
+Subject: [PATCH 04/14] Finish the rollback of qrexec-legacy-convert
+
+The rollback stopped at the first legacy file, because that file had
+been renamed away and unlink() raised FileNotFoundError. Files created
+by the conversion were never removed. If the policy graph could not be
+computed afterwards, the error state was a string and the comparison
+raised AttributeError.
+
+Ignore the missing file, remove the created files, and use a set for the
+error state.
+---
+ qrexec/tools/qrexec_legacy_convert.py | 9 +++++++--
+ 1 file changed, 7 insertions(+), 2 deletions(-)
+
+diff --git a/qrexec/tools/qrexec_legacy_convert.py b/qrexec/tools/qrexec_legacy_convert.py
+index 76442ee..98e6119 100644
+--- a/qrexec/tools/qrexec_legacy_convert.py
++++ b/qrexec/tools/qrexec_legacy_convert.py
+@@ -266,6 +266,7 @@ def main(args=None):
+         rules_to_save[CONFIG_FILE].extend(user_file)
+ 
+     backups_made: Dict[pathlib.Path, pathlib.Path] = {}
++    files_created: List[pathlib.Path] = []
+ 
+     # do actual rule saving
+     for filename, rules in rules_to_save.items():
+@@ -289,6 +290,8 @@ def main(args=None):
+                 if current_text.startswith(TOOL_DISCLAIMER):
+                     current_text = current_text[len(TOOL_DISCLAIMER) :]
+                 text = text.rstrip("\n") + "\n" + current_text.lstrip("\n")
++        else:
++            files_created.append(file)
+ 
+         print("Writing " + str(file) + "...")
+         file.write_text(text)
+@@ -311,7 +314,7 @@ def main(args=None):
+         )
+         current_state = set(current_state_string.getvalue().split("\n"))
+     except Exception:  # pylint: disable=broad-except
+-        current_state = "ERROR"
++        current_state = {"ERROR"}
+ 
+     if initial_state != current_state:
+         print(
+@@ -325,8 +328,10 @@ def main(args=None):
+         for line in current_state.difference(initial_state):
+             print(line)
+         if input("Do you want to restore initial state? [Y/n] ").upper() != "N":
+-            for new_file, backup in backups_made.items():
++            for new_file in files_created:
+                 new_file.unlink()
++            for new_file, backup in backups_made.items():
++                new_file.unlink(missing_ok=True)
+                 backup.rename(new_file)
+             print("Conversion reverted.")
+ 

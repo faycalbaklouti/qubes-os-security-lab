@@ -1,0 +1,53 @@
+From 1e975086be075c7912174ade0616ba55c2e9eb5d Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 12:35:08 +0000
+Subject: [PATCH 02/12] Stop update-rpmbuildinfo before signing a partial
+ buildinfo
+
+If a file listed in the buildinfo was missing, sha256sum failed inside a
+pipe, and gpg still signed the checksums printed before the failure.
+Write the checksums to a file first, so the script stops before signing.
+---
+ .../sign_rpm/scripts/update-rpmbuildinfo      | 22 +++++++++++++------
+ 1 file changed, 15 insertions(+), 7 deletions(-)
+
+diff --git a/qubesbuilder/plugins/sign_rpm/scripts/update-rpmbuildinfo b/qubesbuilder/plugins/sign_rpm/scripts/update-rpmbuildinfo
+index 72bb7c4..a8e5df8 100755
+--- a/qubesbuilder/plugins/sign_rpm/scripts/update-rpmbuildinfo
++++ b/qubesbuilder/plugins/sign_rpm/scripts/update-rpmbuildinfo
+@@ -35,20 +35,28 @@ fi
+ 
+ dir="$(dirname "$buildinfo")"
+ 
++# Everything is written to files first, so that a failure of sha256sum or stat
++# stops the script before anything is signed. A pipe would hide it.
++workdir="$(mktemp -d)"
++trap 'rm -rf "$workdir"' EXIT
++
++sed -n '/^Checksums-Sha256:/,/^[^ ]/{ /^ /p}' < "$buildinfo" > "$workdir/listed"
++
+ # Print everything until old Signed-Checksums-Sha256: header, skipping signature
+ # header if any
+-(
++{
+ sed -n '/^Format:/,/^Signed-Checksums-Sha256:/{/^Signed-Checksums-Sha256/d; p}' < "$buildinfo"
+ 
+ echo "Signed-Checksums-Sha256:"
+ 
+ # Then, for each file listed in Checksums-Sha256, add it to Signed-Checksums-Sha256
+-sed -n '/^Checksums-Sha256:/,/^[^ ]/{ /^ /p}' < "$buildinfo" |\
+-while read -r _ size name; do
+-    checksum=$(sha256sum -b "$dir/$name" | cut -c 1-64)
++while read -r _ _ name; do
++    checksum=$(sha256sum -b "$dir/$name")
+     size=$(stat -c '%s' "$dir/$name")
+-    printf ' %s %s %s\n' "$checksum" "$size" "$name"
+-done
+-) | "$gpg_client" --clearsign --local-user "$gpg_sign_key" > "$buildinfo.signed"
++    printf ' %s %s %s\n' "${checksum%% *}" "$size" "$name"
++done < "$workdir/listed"
++} > "$workdir/unsigned"
++
++"$gpg_client" --clearsign --local-user "$gpg_sign_key" < "$workdir/unsigned" > "$buildinfo.signed"
+ 
+ mv "$buildinfo.signed" "$buildinfo"

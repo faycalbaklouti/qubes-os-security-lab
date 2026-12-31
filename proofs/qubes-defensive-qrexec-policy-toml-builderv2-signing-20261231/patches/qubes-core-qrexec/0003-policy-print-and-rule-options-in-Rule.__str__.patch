@@ -1,0 +1,60 @@
+From b3067874d2d8a05fbe275d45eb3447f759bc1fe2 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 12:18:41 +0000
+Subject: [PATCH 03/14] policy: print * and rule options in Rule.__str__
+
+str(rule) printed "None" for a "*" service and left out autostart= and
+notify=, so a rule written back from it lost both options. Print "*",
+and print autostart=no and notify=yes (notify=no for deny) where they
+differ from the defaults.
+---
+ qrexec/policy/parser.py | 15 +++++++++++++--
+ 1 file changed, 13 insertions(+), 2 deletions(-)
+
+diff --git a/qrexec/policy/parser.py b/qrexec/policy/parser.py
+index 53f35f5..ea368ae 100644
+--- a/qrexec/policy/parser.py
++++ b/qrexec/policy/parser.py
+@@ -1146,7 +1146,10 @@ class Deny(ActionType):
+         return f"<{type(self).__name__}>"
+ 
+     def __str__(self) -> str:
+-        return "deny"
++        return_str = "deny"
++        if not self.notify:
++            return_str += " notify=no"
++        return return_str
+ 
+     def evaluate(self, request: Request) -> NoReturn:
+         """Evalute policy.
+@@ -1202,6 +1205,10 @@ class Allow(ActionType):
+             return_str += f" target={self.target}"
+         if self.user:
+             return_str += f" user={self.user}"
++        if not self.autostart:
++            return_str += " autostart=no"
++        if self.notify:
++            return_str += " notify=yes"
+         return return_str
+ 
+     def evaluate(self, request: Request) -> AllowResolution:
+@@ -1297,6 +1304,10 @@ class Ask(ActionType):
+             return_str += f" default_target={self.default_target}"
+         if self.user:
+             return_str += f" user={self.user}"
++        if not self.autostart:
++            return_str += " autostart=no"
++        if self.notify:
++            return_str += " notify=yes"
+         return return_str
+ 
+     def evaluate(self, request: Request) -> AskResolution:
+@@ -1511,7 +1522,7 @@ class Rule:
+         )
+ 
+     def __str__(self) -> str:
+-        return_str = f"{self.service}\t"
++        return_str = f"{self.service or '*'}\t"
+         if self.argument:
+             return_str += f"{self.argument}\t"
+         else:

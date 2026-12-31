@@ -1,0 +1,74 @@
+From ad6aa032a665c9385ab596baa969bb1cf2e1e57c Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 12:24:56 +0000
+Subject: [PATCH 14/14] tests: cover symlinked policy directories
+
+Cover PolicyAdmin on a symlinked policy directory and
+qrexec-policy-restore with a symlinked include/ directory.
+---
+ qrexec/tests/policy/admin.py                | 13 ++++++++
+ qrexec/tests/tools/qrexec_policy_restore.py | 34 +++++++++++++++++++++
+ 2 files changed, 47 insertions(+)
+ create mode 100644 qrexec/tests/tools/qrexec_policy_restore.py
+
+diff --git a/qrexec/tests/policy/admin.py b/qrexec/tests/policy/admin.py
+index f96ce04..4b4d1a1 100644
+--- a/qrexec/tests/policy/admin.py
++++ b/qrexec/tests/policy/admin.py
+@@ -339,3 +339,16 @@ def test_register_argument_invalid_service(
+     assert exc.value.code == 1
+     assert not (policy_dir / "60-registered-arguments.policy").exists()
+     assert reason in caplog.text
++
++
++def test_api_symlinked_policy_dir(policy_dir, tmp_path):
++    link = tmp_path / "policy-link"
++    link.symlink_to(policy_dir)
++    api = PolicyAdmin(link)
++    sample = b"rpc.Name * * * deny"
++
++    api.handle_request("policy.Replace", "file1", b"new\n" + sample)
++    api.handle_request("policy.include.Replace", "inc1", b"new\n" + sample)
++
++    assert (policy_dir / "file1.policy").read_bytes() == sample
++    assert (policy_dir / "include" / "inc1").read_bytes() == sample
+diff --git a/qrexec/tests/tools/qrexec_policy_restore.py b/qrexec/tests/tools/qrexec_policy_restore.py
+new file mode 100644
+index 0000000..a046858
+--- /dev/null
++++ b/qrexec/tests/tools/qrexec_policy_restore.py
+@@ -0,0 +1,34 @@
++#
++# The Qubes OS Project, https://www.qubes-os.org/
++#
++# This library is free software; you can redistribute it and/or
++# modify it under the terms of the GNU Lesser General Public
++# License as published by the Free Software Foundation; either
++# version 2.1 of the License, or (at your option) any later version.
++#
++# This library is distributed in the hope that it will be useful,
++# but WITHOUT ANY WARRANTY; without even the implied warranty of
++# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
++# Lesser General Public License for more details.
++#
++# You should have received a copy of the GNU Lesser General Public
++# License along with this library; if not, see <https://www.gnu.org/licenses/>.
++#
++
++from qrexec.tools import qrexec_policy_restore
++
++
++def test_symlinked_include_aborts(tmp_path, capsys):
++    backup = tmp_path / "backup"
++    backup.mkdir()
++    dest = tmp_path / "dest"
++    dest.mkdir()
++    outside = tmp_path / "outside"
++    outside.mkdir()
++    (dest / "include").symlink_to(outside)
++
++    rc = qrexec_policy_restore.main(["--dest", str(dest), str(backup)])
++
++    assert rc == 1
++    assert "is not a directory, aborting" in capsys.readouterr().err
++    assert not list(outside.iterdir())

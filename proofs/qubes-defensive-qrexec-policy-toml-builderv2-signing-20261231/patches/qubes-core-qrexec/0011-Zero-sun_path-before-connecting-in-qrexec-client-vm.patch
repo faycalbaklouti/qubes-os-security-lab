@@ -1,0 +1,32 @@
+From d91cfc1ba5c2328c8e341ef7993050d693023fe1 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 12:18:53 +0000
+Subject: [PATCH 11/14] Zero sun_path before connecting in qrexec-client-vm
+
+strncpy() into the uninitialized sockaddr_un does not terminate the
+path when the agent socket path is at least as long as sun_path, so
+strlen() read past it. Initialize the structure at the declaration.
+---
+ agent/qrexec-client-vm.c | 3 +--
+ 1 file changed, 1 insertion(+), 2 deletions(-)
+
+diff --git a/agent/qrexec-client-vm.c b/agent/qrexec-client-vm.c
+index 7edc4c3..04d18b0 100644
+--- a/agent/qrexec-client-vm.c
++++ b/agent/qrexec-client-vm.c
+@@ -52,14 +52,13 @@ static int connect_unix_socket(const char *path)
+ {
+     int s;
+     size_t len;
+-    struct sockaddr_un remote;
++    struct sockaddr_un remote = { .sun_family = AF_UNIX };
+ 
+     if ((s = socket(AF_UNIX, SOCK_STREAM, 0)) == -1) {
+         PERROR("socket");
+         return -1;
+     }
+ 
+-    remote.sun_family = AF_UNIX;
+     strncpy(remote.sun_path, path,
+             sizeof(remote.sun_path) - 1);
+     len = strlen(remote.sun_path) + sizeof(remote.sun_family);

@@ -1,0 +1,98 @@
+From baff47ab5fa5f3541d6dec284473fe8b5a06450b Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 12:39:40 +0000
+Subject: [PATCH 10/12] tests: cover the chroot cages
+
+Check that the second mock cage does not initialize the chroot again,
+and that both pbuilder cages use the configured mirror of a Debian and
+an Ubuntu distribution.
+---
+ tests/test_plugins.py | 71 +++++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 71 insertions(+)
+
+diff --git a/tests/test_plugins.py b/tests/test_plugins.py
+index 3b4a580..d75dc38 100644
+--- a/tests/test_plugins.py
++++ b/tests/test_plugins.py
+@@ -32,6 +32,8 @@ from qubesbuilder.executors import ExecutorError
+ import qubesbuilder.log as qb_log
+ import qubesbuilder.plugins as qb_plugins
+ import qubesbuilder.plugins.sign_rpm as qb_sign_rpm
++from qubesbuilder.plugins.chroot_deb import DEBChrootPlugin
++from qubesbuilder.plugins.chroot_rpm import RPMChrootPlugin
+ from qubesbuilder.plugins.sign_rpm import RPMSignPlugin
+ from qubesbuilder.plugins.upload import UploadError, UploadPlugin
+ 
+@@ -298,3 +300,72 @@ def test_sign_rpm_buildinfo_records_signed_srpm(tmp_path, monkeypatch):
+     signed_hash = hashlib.sha256(b"signed unsigned srpm").hexdigest()
+     assert (rpm_dir / srpm).read_bytes() == b"signed unsigned srpm"
+     assert f" {signed_hash} 20 {srpm}" in (rpm_dir / buildinfo).read_text()
++
++
++def _chroot_plugin(tmp_path, monkeypatch, plugin_class, dist, extra_conf):
++    artifacts_dir = tmp_path / "artifacts"
++    artifacts_dir.mkdir()
++    conf_file = tmp_path / "builder.yml"
++    conf_file.write_text(
++        f"executor:\n  type: local\nartifacts-dir: {artifacts_dir}\n"
++        + extra_conf
++    )
++    plugin = plugin_class(
++        dist=QubesDistribution(dist),
++        config=Config(conf_file),
++        stage="init-cache",
++    )
++    commands = []
++    monkeypatch.setattr(plugin, "default_copy_in", lambda *args: [])
++    monkeypatch.setattr(
++        plugin.executor,
++        "run",
++        lambda cmd, *args, **kwargs: commands.append(list(cmd)),
++    )
++    return plugin, commands
++
++
++def test_chroot_rpm_second_cage_does_not_init_again(tmp_path, monkeypatch):
++    plugin, commands = _chroot_plugin(
++        tmp_path,
++        monkeypatch,
++        RPMChrootPlugin,
++        "vm-fc41",
++        "cache:\n  vm-fc41:\n    packages:\n      - gcc\n",
++    )
++
++    plugin.run()
++
++    assert len(commands) == 2
++    assert any("--init" in cmd for cmd in commands[0])
++    assert not any("--init" in cmd for cmd in commands[1])
++    assert "--install 'gcc'" in commands[1][0]
++
++
++@pytest.mark.parametrize(
++    ("dist", "mirrors"),
++    [
++        ("vm-jammy", "vm-jammy"),
++        ("vm-bookworm", "debian"),
++    ],
++)
++@pytest.mark.parametrize("install_packages", ["true", "false"])
++def test_chroot_deb_uses_configured_mirror(
++    tmp_path, monkeypatch, dist, mirrors, install_packages
++):
++    plugin, commands = _chroot_plugin(
++        tmp_path,
++        monkeypatch,
++        DEBChrootPlugin,
++        dist,
++        f"mirrors:\n  {mirrors}:\n    - https://mirror.example.org/pub\n"
++        f"cache:\n  {dist}:\n    install-packages: {install_packages}\n"
++        "    packages:\n      - build-essential\n",
++    )
++
++    plugin.run()
++
++    sed = "sed -i 's@MIRRORSITE=.*@MIRRORSITE=https://mirror.example.org/pub@'"
++    assert len(commands) == 2
++    for cage in commands:
++        assert any(cmd.startswith(sed) for cmd in cage)

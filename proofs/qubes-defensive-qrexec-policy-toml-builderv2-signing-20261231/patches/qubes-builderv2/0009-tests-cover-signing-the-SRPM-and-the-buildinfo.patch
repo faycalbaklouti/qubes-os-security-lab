@@ -1,0 +1,183 @@
+From abb2383cc107f61e5903b82d740181c63b0fb1b9 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 12:39:40 +0000
+Subject: [PATCH 09/12] tests: cover signing the SRPM and the buildinfo
+
+Check that the buildinfo records the checksum and size of the signed
+SRPM after the sign stage, and that update-rpmbuildinfo stops before
+signing when a listed package is missing.
+---
+ tests/test_plugins.py | 89 +++++++++++++++++++++++++++++++++++++++++++
+ tests/test_scripts.py | 48 +++++++++++++++++++++++
+ 2 files changed, 137 insertions(+)
+
+diff --git a/tests/test_plugins.py b/tests/test_plugins.py
+index 23cb510..3b4a580 100644
+--- a/tests/test_plugins.py
++++ b/tests/test_plugins.py
+@@ -19,12 +19,20 @@
+ 
+ import pytest
+ import importlib
++import hashlib
++import os
++import stat
++import subprocess
++from pathlib import Path
+ 
++from qubesbuilder.component import QubesComponent
+ from qubesbuilder.config import Config
+ from qubesbuilder.distribution import QubesDistribution
+ from qubesbuilder.executors import ExecutorError
+ import qubesbuilder.log as qb_log
+ import qubesbuilder.plugins as qb_plugins
++import qubesbuilder.plugins.sign_rpm as qb_sign_rpm
++from qubesbuilder.plugins.sign_rpm import RPMSignPlugin
+ from qubesbuilder.plugins.upload import UploadError, UploadPlugin
+ 
+ 
+@@ -209,3 +217,84 @@ def test_run_wraps_executor_error(config, monkeypatch):
+ 
+     with pytest.raises(UploadError, match="Failed to upload to remote host"):
+         plugin.run(repository_publish="unstable")
++
++
++FAKE_GPG = """\
++#!/bin/sh
++echo '-----BEGIN PGP SIGNED MESSAGE-----'
++echo
++cat
++echo '-----BEGIN PGP SIGNATURE-----'
++"""
++
++
++def test_sign_rpm_buildinfo_records_signed_srpm(tmp_path, monkeypatch):
++    gpg = tmp_path / "gpg"
++    gpg.write_text(FAKE_GPG)
++    gpg.chmod(stat.S_IRWXU)
++    artifacts_dir = tmp_path / "artifacts"
++    artifacts_dir.mkdir()
++    conf_file = tmp_path / "builder.yml"
++    conf_file.write_text(
++        f"executor:\n  type: local\nartifacts-dir: {artifacts_dir}\n"
++        f"gpg-client: {gpg}\nsign-key:\n  rpm: DEADBEEF\n"
++    )
++    source_dir = tmp_path / "component"
++    (source_dir / "rpm_spec").mkdir(parents=True)
++    (source_dir / "version").write_text("1.0\n")
++    (source_dir / "rel").write_text("1\n")
++    (source_dir / ".qubesbuilder").write_text(
++        "host:\n  rpm:\n    build:\n      - rpm_spec/demo.spec\n"
++    )
++    (source_dir / "rpm_spec" / "demo.spec").write_text("Name: demo\n")
++    plugin = RPMSignPlugin(
++        component=QubesComponent(source_dir),
++        dist=QubesDistribution("host-fc41"),
++        config=Config(conf_file),
++        stage="sign",
++    )
++
++    prep_dir = plugin.get_dist_component_artifacts_dir(stage="prep")
++    rpm_dir = plugin.get_dist_component_artifacts_dir(stage="build") / "rpm"
++    rpm_dir.mkdir(parents=True)
++    prep_dir.mkdir(parents=True)
++    srpm, rpm, buildinfo = (
++        "demo-1.0-1.src.rpm",
++        "demo-1.0-1.rpm",
++        "demo.buildinfo",
++    )
++    (prep_dir / srpm).write_bytes(b"unsigned srpm")
++    os.link(prep_dir / srpm, rpm_dir / srpm)
++    (rpm_dir / rpm).write_bytes(b"unsigned rpm")
++    (rpm_dir / buildinfo).write_text(
++        "Format: 0.2-rpm\nChecksums-Sha256:\n"
++        f" {hashlib.sha256(b'unsigned srpm').hexdigest()} 13 {srpm}\n"
++    )
++    plugin.save_dist_artifacts_info(
++        "build",
++        plugin.get_parameters("sign")["build"][0].mangle(),
++        {"srpm": srpm, "rpms": [rpm], "buildinfo": buildinfo},
++    )
++
++    def run(cmd, *args, **kwargs):
++        # rpmsign writes a new file and renames it over the package
++        if "/sign-rpm " in cmd[0]:
++            path = Path(cmd[0].split("--rpm ")[1])
++            signed = path.with_name(path.name + ".tmp")
++            signed.write_bytes(b"signed " + path.read_bytes())
++            os.replace(signed, path)
++        elif "update-rpmbuildinfo" in cmd[0]:
++            subprocess.run(["sh", "-c", cmd[0]], check=True)
++
++    monkeypatch.setattr(plugin, "check_dependencies", lambda: None)
++    monkeypatch.setattr(plugin.executor, "run", run)
++    monkeypatch.setattr(
++        qb_sign_rpm, "provision_local_repository", lambda **_: None
++    )
++    monkeypatch.setattr(qb_sign_rpm, "clean_local_repository", lambda *_: None)
++
++    plugin.run()
++
++    signed_hash = hashlib.sha256(b"signed unsigned srpm").hexdigest()
++    assert (rpm_dir / srpm).read_bytes() == b"signed unsigned srpm"
++    assert f" {signed_hash} 20 {srpm}" in (rpm_dir / buildinfo).read_text()
+diff --git a/tests/test_scripts.py b/tests/test_scripts.py
+index 020c10c..69d9326 100644
+--- a/tests/test_scripts.py
++++ b/tests/test_scripts.py
+@@ -1,3 +1,4 @@
++import hashlib
+ import importlib
+ import random
+ import shutil
+@@ -718,3 +719,50 @@ def test_repository_shallow_clone(temp_directory):
+         == "true"
+     )
+     assert (temp_directory / "version").exists()
++
++
++UPDATE_RPMBUILDINFO = (
++    PROJECT_PATH / "qubesbuilder/plugins/sign_rpm/scripts/update-rpmbuildinfo"
++)
++
++
++def _update_rpmbuildinfo(tmp_path, packages):
++    gpg = tmp_path / "gpg"
++    gpg.write_text(
++        "#!/bin/sh\n"
++        f"touch {tmp_path}/gpg-called\n"
++        "echo '-----BEGIN PGP SIGNED MESSAGE-----'\n"
++        "cat\n"
++    )
++    gpg.chmod(0o755)
++    buildinfo = tmp_path / "demo.buildinfo"
++    buildinfo.write_text(
++        "Format: 0.2-rpm\nChecksums-Sha256:\n"
++        + "".join(f" {'0' * 64} 1 {name}\n" for name in packages)
++    )
++    result = subprocess.run(
++        [str(UPDATE_RPMBUILDINFO), str(buildinfo), str(gpg), "DEADBEEF"],
++        capture_output=True,
++        text=True,
++    )
++    return result, buildinfo
++
++
++def test_update_rpmbuildinfo(tmp_path):
++    (tmp_path / "demo.rpm").write_bytes(b"signed")
++    result, buildinfo = _update_rpmbuildinfo(tmp_path, ["demo.rpm"])
++    assert result.returncode == 0, result.stderr
++    assert (
++        f" {hashlib.sha256(b'signed').hexdigest()} 6 demo.rpm"
++        in buildinfo.read_text().split("Signed-Checksums-Sha256:")[1]
++    )
++
++
++def test_update_rpmbuildinfo_missing_package(tmp_path):
++    (tmp_path / "demo.rpm").write_bytes(b"signed")
++    result, buildinfo = _update_rpmbuildinfo(
++        tmp_path, ["missing-debuginfo.rpm", "demo.rpm"]
++    )
++    assert result.returncode != 0
++    assert not (tmp_path / "gpg-called").exists()
++    assert "Signed-Checksums-Sha256" not in buildinfo.read_text()

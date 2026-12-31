@@ -1,0 +1,79 @@
+From 040f50543399240b5c9f6ef5677973da4f76cb5f Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 12:24:56 +0000
+Subject: [PATCH 12/14] tests: cover @dispvm template checks and rule
+ serialization
+
+Check that a default disposable template without template_for_dispvms
+is denied. Check that ask target=@dispvm resolves to the template, and
+that a missing template in a rule does not break the ask choices. Check
+that str(rule) keeps "*", autostart= and notify=.
+---
+ qrexec/tests/policy/parser.py | 47 +++++++++++++++++++++++++++++++++++
+ 1 file changed, 47 insertions(+)
+
+diff --git a/qrexec/tests/policy/parser.py b/qrexec/tests/policy/parser.py
+index 595ef84..dc818ea 100644
+--- a/qrexec/tests/policy/parser.py
++++ b/qrexec/tests/policy/parser.py
+@@ -1100,6 +1100,24 @@ def test_line_autostart(action_name, action):
+     assert line.action.autostart is False
+ 
+ 
++@pytest.mark.parametrize(
++    "line",
++    [
++        "* * @anyvm @anyvm deny",
++        "* * @anyvm @anyvm deny notify=no",
++        "test.Service * work personal allow autostart=no notify=yes",
++        "test.Service +arg work personal allow target=test-vm1 user=root",
++        "test.Service * work personal ask autostart=no notify=yes",
++        "test.Service * work personal ask target=test-vm1 user=root",
++    ],
++)
++def test_rule_str_keeps_service_and_options(line):
++    rule = parser.Rule.from_line(
++        None, line, filepath=Path("filename"), lineno=12
++    )
++    assert str(rule) == "\t".join(line.split(" ", 4))
++
++
+ class TC_11_Rule_service(ParserTestCase):
+     def test_020_line_simple(self):
+         line = parser.Rule.from_line_service(
+@@ -1880,6 +1898,35 @@ class TC_40_evaluate(ParserTestCase):
+         self.assertEqual(resolution.default_target, "@dispvm:default-dvm")
+         self.assertEqual(resolution.request.target, "test-vm1")
+ 
++    def test_056_eval_resolve_dispvm_not_template(self):
++        policy = parser.StringPolicy(policy="""\
++            * * @anyvm @dispvm allow""")
++        with self.assertRaises(exc.AccessDenied):
++            policy.evaluate(self.gen_req("test-invalid-dvm", "@dispvm"))
++
++    def test_057_eval_ask_target_dispvm(self):
++        policy = parser.StringPolicy(policy="""\
++            * * @anyvm @anyvm ask target=@dispvm""")
++        resolution = policy.evaluate(self.gen_req("test-vm3", "test-vm1"))
++
++        self.assertIsInstance(resolution, parser.AskResolution)
++        self.assertEqual(
++            list(resolution.targets_for_ask), ["@dispvm:default-dvm"]
++        )
++
++        for source in ("test-no-dvm", "test-invalid-dvm"):
++            with self.assertRaises(exc.AccessDenied):
++                policy.evaluate(self.gen_req(source, "test-vm1"))
++
++    def test_058_eval_ask_missing_dispvm_template_in_policy(self):
++        policy = parser.StringPolicy(policy="""\
++            * * @anyvm @dispvm:no-such-dvm deny
++            * * @anyvm @anyvm ask""")
++        resolution = policy.evaluate(self.gen_req("test-vm3", "test-vm1"))
++
++        self.assertIsInstance(resolution, parser.AskResolution)
++        self.assertNotIn("@dispvm:no-such-dvm", resolution.targets_for_ask)
++
+     def test_060_eval_to_dom0(self):
+         policy = parser.StringPolicy(policy="""\
+             * * test-vm3 @adminvm allow""")

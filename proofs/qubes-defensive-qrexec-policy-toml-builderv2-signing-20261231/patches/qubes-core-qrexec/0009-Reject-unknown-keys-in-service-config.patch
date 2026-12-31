@@ -1,0 +1,38 @@
+From 26021f8716bf23755e92a0af2552d31166ec6223 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 12:18:53 +0000
+Subject: [PATCH 09/14] Reject unknown keys in service config
+
+An unsupported key was only logged, and the file was still reported as
+loaded. A misspelled option, such as force_user, was ignored without
+notice and the service ran with the defaults. Fail loading the file, as
+for every other invalid line.
+
+Free the user name that an earlier force-user line stored when the load
+fails, because callers take it over only on success.
+---
+ libqrexec/toml.c | 6 ++++++
+ 1 file changed, 6 insertions(+)
+
+diff --git a/libqrexec/toml.c b/libqrexec/toml.c
+index 79594c6..f45695e 100644
+--- a/libqrexec/toml.c
++++ b/libqrexec/toml.c
+@@ -312,11 +312,17 @@ int qubes_toml_config_parse(const char *config_full_path, bool *wait_for_session
+         } else {
+             LOG(ERROR, "%s:%zu: Unsupported key %s", config_full_path, lineno, current_line);
+             toml_value_free(&value, ty);
++            goto bad;
+         }
+     }
+ 
+     result = 1;
+ bad:
++    if (result < 0 && seen_user) {
++        /* The caller takes over the string only on success. */
++        free(*user);
++        *user = NULL;
++    }
+     free(current_line);
+     fclose(config_file);
+     return result;

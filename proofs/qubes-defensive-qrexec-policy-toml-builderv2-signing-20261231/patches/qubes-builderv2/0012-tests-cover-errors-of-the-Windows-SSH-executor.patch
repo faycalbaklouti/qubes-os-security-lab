@@ -1,0 +1,76 @@
+From 6d7c934748c4b4b51ef009cb4fb59fa74b1ddefc Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 12:39:40 +0000
+Subject: [PATCH 12/12] tests: cover errors of the Windows SSH executor
+
+Check that failed scp calls raise ExecutorError, and that a failing
+command is not followed by the next one.
+---
+ tests/test_executors.py | 43 ++++++++++++++++++++++++++++++++++++++++-
+ 1 file changed, 42 insertions(+), 1 deletion(-)
+
+diff --git a/tests/test_executors.py b/tests/test_executors.py
+index 9e500dc..41049b2 100644
+--- a/tests/test_executors.py
++++ b/tests/test_executors.py
+@@ -1,7 +1,7 @@
+ import os
+ import subprocess
+ import tempfile
+-from pathlib import Path
++from pathlib import Path, PureWindowsPath
+ 
+ import pytest
+ 
+@@ -9,6 +9,7 @@ from qubesbuilder.exc import QubesBuilderError
+ from qubesbuilder.executors import Executor, ExecutorError
+ from qubesbuilder.executors.container import ContainerExecutor
+ from qubesbuilder.executors.local import LocalExecutor
++from qubesbuilder.executors.windows import SSHWindowsExecutor
+ from qubesbuilder.executors.qubes import (
+     LinuxQubesExecutor,
+     build_run_cmd,
+@@ -514,3 +515,43 @@ def test_copy_out_invalid_symlinks(executor, link, target):
+         with pytest.raises(ExecutorError):
+             executor.run(cmd, copy_out=[(builder_dir / "titi", Path(temp_dir))])
+         assert os.listdir(temp_dir) == []
++
++
++@pytest.fixture
++def ssh_windows_executor(monkeypatch):
++    executor = SSHWindowsExecutor(ssh_ip="192.0.2.1")
++    calls = []
++
++    def execute(cmd, collect=False, **kwargs):
++        calls.append(cmd)
++        if cmd[0] == "scp":
++            return 255
++        return (0, b"", b"") if collect else 0
++
++    monkeypatch.setattr(executor, "execute", execute)
++    executor.calls = calls
++    return executor
++
++
++def test_ssh_windows_copy_in_scp_error(ssh_windows_executor, tmp_path):
++    source = tmp_path / "payload"
++    source.write_text("data")
++    with pytest.raises(ExecutorError, match="scp"):
++        ssh_windows_executor.copy_in(source, PureWindowsPath("c:\\builder"))
++
++
++def test_ssh_windows_copy_out_scp_error(ssh_windows_executor, tmp_path):
++    with pytest.raises(ExecutorError, match="scp"):
++        ssh_windows_executor.copy_out(
++            PureWindowsPath("c:\\builder\\out.msi"), tmp_path
++        )
++
++
++def test_ssh_windows_upload_scp_error(ssh_windows_executor, tmp_path):
++    with pytest.raises(ExecutorError, match="scp"):
++        ssh_windows_executor._scp_file(tmp_path / "ewdk.iso", "c:\\ewdk.iso")
++
++
++def test_ssh_windows_cmd_stops_at_first_error(ssh_windows_executor):
++    ssh_windows_executor.ssh_cmd(["exit /b 1", "echo not reached"])
++    assert "exit /b 1 && echo not reached" in ssh_windows_executor.calls[-1]

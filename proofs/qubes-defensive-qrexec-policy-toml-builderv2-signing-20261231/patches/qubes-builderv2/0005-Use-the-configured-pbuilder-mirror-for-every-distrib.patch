@@ -1,0 +1,42 @@
+From 954791262720c14ea1b8850157bc9b83973630c9 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 12:35:08 +0000
+Subject: [PATCH 05/12] Use the configured pbuilder mirror for every
+ distribution
+
+The sed command replaced only the Debian mirror in pbuilderrc, so a
+configured Ubuntu mirror was ignored. The second cage, which updates the
+chroot with the override-config option, did not use any mirror. Replace
+MIRRORSITE whatever its value and set it in both cages.
+---
+ qubesbuilder/plugins/chroot_deb/__init__.py | 8 ++++++--
+ 1 file changed, 6 insertions(+), 2 deletions(-)
+
+diff --git a/qubesbuilder/plugins/chroot_deb/__init__.py b/qubesbuilder/plugins/chroot_deb/__init__.py
+index fe59cde..c620ded 100644
+--- a/qubesbuilder/plugins/chroot_deb/__init__.py
++++ b/qubesbuilder/plugins/chroot_deb/__init__.py
+@@ -131,10 +131,13 @@ class DEBChrootPlugin(ChrootPlugin):
+         mirrors = self.config.get("mirrors", {}).get(
+             self.dist.distribution, []
+         ) or self.config.get("mirrors", {}).get(self.dist.fullname, [])
++        mirror_cmd = []
+         if mirrors:
+-            cmd += [
+-                f"sed -i 's@MIRRORSITE=https://deb.debian.org/debian@MIRRORSITE={mirrors[0]}@' {self.executor.get_plugins_dir()}/chroot_deb/pbuilder/pbuilderrc"
++            # pbuilderrc sets MIRRORSITE separately for each distribution
++            mirror_cmd = [
++                f"sed -i 's@MIRRORSITE=.*@MIRRORSITE={mirrors[0]}@' {self.executor.get_plugins_dir()}/chroot_deb/pbuilder/pbuilderrc"
+             ]
++        cmd += mirror_cmd
+         pbuilder_cmd = [
+             f"sudo -E pbuilder create --distribution {self.dist.name}",
+             f"--configfile {self.executor.get_plugins_dir()}/chroot_deb/pbuilder/pbuilderrc",
+@@ -165,6 +168,7 @@ class DEBChrootPlugin(ChrootPlugin):
+             cmd = [
+                 f"sed -i '/qubes-deb/d' {self.executor.get_plugins_dir()}/chroot_deb/pbuilder/pbuilderrc",
+                 f"mkdir -p {self.executor.get_cache_dir()}/aptcache",
++                *mirror_cmd,
+             ]
+             if install_into_chroot:
+                 copy_out = [

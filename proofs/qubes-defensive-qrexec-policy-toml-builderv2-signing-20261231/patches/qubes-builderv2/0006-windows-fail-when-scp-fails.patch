@@ -1,0 +1,89 @@
+From 77de73c8bd96061abafb75d152991b0c6af4a1e1 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 12:35:08 +0000
+Subject: [PATCH 06/12] windows: fail when scp fails
+
+copy_in(), copy_out() and the EWDK upload ignored the exit status of
+scp, so a failed copy went unnoticed until a later command failed.
+Raise ExecutorError for a non-zero exit status, through one helper.
+---
+ qubesbuilder/executors/windows.py | 45 +++++++------------------------
+ 1 file changed, 10 insertions(+), 35 deletions(-)
+
+diff --git a/qubesbuilder/executors/windows.py b/qubesbuilder/executors/windows.py
+index de87058..83517c4 100644
+--- a/qubesbuilder/executors/windows.py
++++ b/qubesbuilder/executors/windows.py
+@@ -289,6 +289,13 @@ class SSHWindowsExecutor(BaseWindowsExecutor):
+             )
+         return self.decode_win(stdout)
+ 
++    def _scp(self, *args: str):
++        ret = self.execute(
++            ["scp", "-i", self.key_path, "-B", "-q", *args],
++        )
++        if ret != 0:
++            raise ExecutorError(f"Failed to run scp {args}: exit code {ret}")
++
+     def copy_in(self, source_path: Path, destination_dir: PurePath):
+         src = str(source_path.expanduser().resolve())
+         dst = str(destination_dir)
+@@ -301,18 +308,7 @@ class SSHWindowsExecutor(BaseWindowsExecutor):
+         )
+ 
+         target = f"{self.user}@{self.ip}"
+-        self.execute(
+-            [
+-                "scp",
+-                "-i",
+-                self.key_path,
+-                "-r",
+-                "-B",
+-                "-q",
+-                src,
+-                f"{target}:{dst}",
+-            ]
+-        )
++        self._scp("-r", src, f"{target}:{dst}")
+ 
+     def copy_out(self, source_path: PurePath, destination_dir: Path):
+         self.log.debug(f"copy_out: {source_path} -> {destination_dir}")
+@@ -321,18 +317,7 @@ class SSHWindowsExecutor(BaseWindowsExecutor):
+ 
+         target = f"{self.user}@{self.ip}"
+         target_path = src.replace("\\", "/")
+-        self.execute(
+-            [
+-                "scp",
+-                "-i",
+-                self.key_path,
+-                "-r",
+-                "-B",
+-                "-q",
+-                f"{target}:{target_path}",
+-                dst,
+-            ]
+-        )
++        self._scp("-r", f"{target}:{target_path}", dst)
+ 
+     def _remote_file_exists(self, path: str) -> bool:
+         """
+@@ -368,17 +353,7 @@ class SSHWindowsExecutor(BaseWindowsExecutor):
+         SCP a single file to the remote host at the exact path specified.
+         """
+         remote_path_fwd = remote_path.replace("\\", "/")
+-        self.execute(
+-            [
+-                "scp",
+-                "-i",
+-                self.key_path,
+-                "-B",
+-                "-q",
+-                str(local_path),
+-                f"{self.user}@{self.ip}:{remote_path_fwd}",
+-            ]
+-        )
++        self._scp(str(local_path), f"{self.user}@{self.ip}:{remote_path_fwd}")
+ 
+     def _run_powershell(self, ps_script: str):
+         """

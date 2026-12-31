@@ -1,0 +1,42 @@
+From dec964118322a0dfc8df0e91a78e822367d008f6 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 12:18:32 +0000
+Subject: [PATCH 02/14] Fix assume-yes-for-ask with @dispvm, @adminvm and
+ @default
+
+The ask choices hold the default disposable template, dom0 and qube
+names, but the intended target was used as given. Calls to @dispvm,
+@adminvm, uuid: names and @default were therefore always denied. Map the
+intended target to its choice, and use default_target= for @default.
+---
+ qrexec/tools/qrexec_policy_exec.py | 17 ++++++++++++++---
+ 1 file changed, 14 insertions(+), 3 deletions(-)
+
+diff --git a/qrexec/tools/qrexec_policy_exec.py b/qrexec/tools/qrexec_policy_exec.py
+index f19a4f4..acbabd1 100644
+--- a/qrexec/tools/qrexec_policy_exec.py
++++ b/qrexec/tools/qrexec_policy_exec.py
+@@ -48,9 +48,20 @@ class JustEvaluateAskResolution(parser.AskResolution):
+ 
+ class AssumeYesForAskResolution(parser.AskResolution):
+     async def execute(self) -> str:
+-        return await self.handle_user_response(
+-            True, self.request.target
+-        ).execute()
++        target = self.request.target
++        if target == "@default":
++            target = self.default_target
++        elif isinstance(target, parser.DispVM):
++            target = target.get_dispvm_template(
++                self.request.source, system_info=self.request.system_info
++            )
++        elif parser.is_dom0(target):
++            target = "dom0"
++        else:
++            target = utils.uuid_to_name(
++                self.request.system_info["domains"], target
++            )
++        return await self.handle_user_response(True, target).execute()
+ 
+ 
+ class AgentAskResolution(parser.AskResolution):

@@ -1,0 +1,58 @@
+From 358c98683b7d67f7056568ee9bc0133290825187 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 12:18:32 +0000
+Subject: [PATCH 01/14] policy: check the @dispvm template of allow and ask
+ rules
+
+An allow rule that resolves @dispvm to the default disposable template
+of the source did not check template_for_dispvms, unlike an explicit
+@dispvm:NAME target. An ask rule with target=@dispvm put the literal
+"@dispvm" into the list of choices, and the call then failed with
+KeyError. A rule naming a template that does not exist (anymore) made
+collecting the ask targets fail with KeyError too.
+
+Verify the resolved template, resolve target=@dispvm of an ask rule to
+it, and skip missing templates when expanding.
+---
+ qrexec/policy/parser.py | 14 ++++++++++++--
+ 1 file changed, 12 insertions(+), 2 deletions(-)
+
+diff --git a/qrexec/policy/parser.py b/qrexec/policy/parser.py
+index 4da47f6..53f35f5 100644
+--- a/qrexec/policy/parser.py
++++ b/qrexec/policy/parser.py
+@@ -667,7 +667,7 @@ class DispVMTemplate(Source, Target, Redirect, IntendedTarget):
+         self, *, system_info: FullSystemInfo
+     ) -> Iterable["DispVMTemplate"]:
+         info = system_info["domains"]
+-        if info[self.value]["template_for_dispvms"]:
++        if self.value in info and info[self.value]["template_for_dispvms"]:
+             yield uuid_to_name(info, self)
+         # else: log a warning?
+ 
+@@ -1236,7 +1236,7 @@ class Allow(ActionType):
+                         self.rule.filepath, self.rule.lineno
+                     )
+                 )
+-            target = target_
++            target = target_.verify(system_info=request.system_info)
+             del target_
+         # expand @adminvm but keep uuid:0
+         elif target == "@adminvm":
+@@ -1314,6 +1314,16 @@ class Ask(ActionType):
+         if self.target is not None:
+             if is_dom0(self.target):
+                 targets_for_ask = ["dom0"]
++            elif isinstance(self.target, DispVM):
++                # pylint: disable=no-member
++                template = self.target.get_dispvm_template(
++                    request.source, system_info=request.system_info
++                )
++                targets_for_ask = (
++                    list(template.expand(system_info=request.system_info))
++                    if template is not None
++                    else []
++                )
+             else:
+                 targets_for_ask = [self.target]
+         else:

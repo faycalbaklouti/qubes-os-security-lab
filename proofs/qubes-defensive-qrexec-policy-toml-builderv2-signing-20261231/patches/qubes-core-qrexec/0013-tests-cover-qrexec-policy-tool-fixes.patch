@@ -1,0 +1,153 @@
+From 0570da6ed1bda731bebd3bbf71a706e7de60e31a Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 12:24:56 +0000
+Subject: [PATCH 13/14] tests: cover qrexec-policy tool fixes
+
+Cover --assume-yes-for-ask with @adminvm, @dispvm and @default, the
+qrexec-legacy-convert rollback, and qrexec-policy-graph with a null
+label.
+---
+ qrexec/tests/tools/qrexec_legacy_convert.py | 51 +++++++++++++++++++++
+ qrexec/tests/tools/qrexec_policy_exec.py    | 25 ++++++++++
+ qrexec/tests/tools/qrexec_policy_graph.py   | 32 +++++++++++++
+ 3 files changed, 108 insertions(+)
+
+diff --git a/qrexec/tests/tools/qrexec_legacy_convert.py b/qrexec/tests/tools/qrexec_legacy_convert.py
+index 7c313d6..c2afdf8 100644
+--- a/qrexec/tests/tools/qrexec_legacy_convert.py
++++ b/qrexec/tests/tools/qrexec_legacy_convert.py
+@@ -539,3 +539,54 @@ qubes.Filecopy\t*\tpersonal\twork\tallow
+ qubes.Filecopy * @anyvm @anyvm ask
+ """
+     )
++
++
++def test_rollback_removes_new_files_and_restores_legacy_files(
++    mock_policy_dirs: Tuple[pathlib.Path, pathlib.Path],
++):
++    new_policy_dir, old_policy_dir = mock_policy_dirs
++    (old_policy_dir / "test.Service").write_text("work personal allow\n")
++    (old_policy_dir / "qubes.Filecopy").write_text("work @anyvm ask\n")
++
++    runs = []
++
++    def graph_main(_args, output):
++        runs.append(output)
++        output.write(f"state {len(runs)}\n")
++
++    with mock.patch(
++        "qrexec.tools.qrexec_policy_graph.main", side_effect=graph_main
++    ), mock.patch("builtins.input", return_value="Y"):
++        with pytest.raises(SystemExit) as e:
++            qrexec_legacy_convert.main([])
++
++    assert e.value.code == 1
++    assert (old_policy_dir / "test.Service").exists()
++    assert (old_policy_dir / "qubes.Filecopy").exists()
++    assert not list(old_policy_dir.glob("*.rpmsave"))
++    assert sorted(p.name for p in new_policy_dir.iterdir()) == [
++        "35-compat.policy"
++    ]
++
++
++def test_rollback_when_policy_graph_fails(
++    mock_policy_dirs: Tuple[pathlib.Path, pathlib.Path],
++):
++    new_policy_dir, old_policy_dir = mock_policy_dirs
++    (old_policy_dir / "qubes.Filecopy").write_text("work @anyvm ask\n")
++
++    def graph_main(_args, output):
++        if runs:
++            raise ValueError("broken policy")
++        runs.append(output)
++
++    runs = []
++    with mock.patch(
++        "qrexec.tools.qrexec_policy_graph.main", side_effect=graph_main
++    ), mock.patch("builtins.input", return_value="Y"):
++        with pytest.raises(SystemExit) as e:
++            qrexec_legacy_convert.main([])
++
++    assert e.value.code == 1
++    assert (old_policy_dir / "qubes.Filecopy").exists()
++    assert not (new_policy_dir / "50-config-filecopy.policy").exists()
+diff --git a/qrexec/tests/tools/qrexec_policy_exec.py b/qrexec/tests/tools/qrexec_policy_exec.py
+index 78288d7..1d703e7 100644
+--- a/qrexec/tests/tools/qrexec_policy_exec.py
++++ b/qrexec/tests/tools/qrexec_policy_exec.py
+@@ -512,3 +512,28 @@ def test_034_allow_policy_exec(policy, agent_service):
+                 )
+             ),
+         ]
++
++
++@pytest.mark.parametrize(
++    "target, targets_for_ask, default_target",
++    [
++        ("@adminvm", ["dom0"], None),
++        ("@dispvm", ["@dispvm:test-vm3"], None),
++        ("@default", ["test-vm1", "test-vm2"], "test-vm2"),
++    ],
++)
++def test_035_just_evaluate_ask_assume_yes_keyword_target(
++    policy, system_info, target, targets_for_ask, default_target
++):
++    system_info["domains"]["source"]["default_dispvm"] = "test-vm3"
++    policy.set_ask(targets_for_ask, default_target=default_target)
++    retval = qrexec_policy_exec.get_result(
++        [
++            "--just-evaluate",
++            "--assume-yes-for-ask",
++            "source",
++            target,
++            "service+arg",
++        ]
++    )
++    assert retval == 0
+diff --git a/qrexec/tests/tools/qrexec_policy_graph.py b/qrexec/tests/tools/qrexec_policy_graph.py
+index 7f106b6..54d5436 100644
+--- a/qrexec/tests/tools/qrexec_policy_graph.py
++++ b/qrexec/tests/tools/qrexec_policy_graph.py
+@@ -16,6 +16,7 @@
+ #
+ # You should have received a copy of the GNU General Public
+ # License along with this library; if not, see <https://www.gnu.org/licenses/>.
++import json
+ import os
+ import tempfile
+ 
+@@ -305,3 +306,34 @@ def test_simple_redirect():
+ }
+ """
+             assert content == expected
++
++
++def test_qube_without_label(system_info):
++    domains = {
++        name: dict(info)
++        for name, info in system_info["domains"].items()
++        if not name.startswith("uuid:")
++    }
++    domains["dom0"]["label"] = None
++    for info in list(domains.values()):
++        domains["uuid:" + info["uuid"]] = info
++    with tempfile.TemporaryDirectory() as policy_dir:
++        with open(os.path.join(policy_dir, "10-test.policy"), "w") as policy:
++            policy.write("test.Service * work dom0 allow\n")
++        sysinfo_path = os.path.join(policy_dir, "system-info.json")
++        with open(sysinfo_path, "w") as f:
++            json.dump({"domains": domains}, f)
++        with tempfile.NamedTemporaryFile() as output:
++            main(
++                [
++                    "--policy-dir",
++                    policy_dir,
++                    "--system-info",
++                    sysinfo_path,
++                    "--output",
++                    output.name,
++                ]
++            )
++            content = output.read().decode()
++    assert '  "dom0" [style = dotted];\n' in content
++    assert '  "work" -> "dom0" [label="test.Service" color=red];\n' in content
