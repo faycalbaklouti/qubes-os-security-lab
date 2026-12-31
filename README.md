@@ -228,6 +228,9 @@ Waves 14 to 17 filed reports (section 1). From wave 18 on, no finding broke a Qu
 |  |  | [splitgpg2 splitgpg fwupd splitbrowser](proofs/qubes-defensive-splitgpg2-splitgpg-fwupd-splitbrowser-20261231/README.md) | 13 | Empty `gnupghome`, subkey keyring rebuild, `-o -&N` output, firmware version compare, Heads board name, split-browser downloads |
 | [Wave 41](docs/audits/qubes-wave41-windows-gpgsign-builder-proxies-2026-12-31.md) | 12 `QubesOS/*` repositories. 54 defensive commits, no QSB break. | [winutils wingui qwt winqube](proofs/qubes-defensive-winutils-wingui-qwt-winqube-20261231/README.md) | 24 | Windows vchan send, pipe handles, modifier keys, installer key events, `Filecopy` policy cleanup |
 |  |  | [gpgsign builderrpm splitssh proxies](proofs/qubes-defensive-gpgsign-builderrpm-splitssh-proxies-20261231/README.md) | 30 | Signing `gpg.conf`, changelog `%` macros, SRPM package list, Split SSH key directory, truncated input proxy streams |
+| [Wave 42](docs/audits/qubes-wave42-r43-packaging-upstream-delta-contrib-2026-12-31.md) | 17 repositories. 49 defensive commits, no QSB break. | [salt aem mesa stubdom lorax](proofs/qubes-defensive-salt-aem-mesa-stubdom-lorax-20261231/README.md) | 13 | Salt date and master ownership, Anti Evil Maid TPM flush, Mesa vdrm bounds, legacy stubdomain DHCP and `gntalloc`, lorax key syntax |
+|  |  | [resize rootfs virtgpu wlproxy linuxnext](proofs/qubes-defensive-resize-rootfs-virtgpu-wlproxy-linuxnext-20261231/README.md) | 13 | `resize-rootfs` in AppVMs, virglrenderer shmem import, monitor privacy events, Wayland proxy blobs, virtio-gpu queue errors |
+|  |  | [contrib bridgedevice tunnel splitgit keyring](proofs/qubes-defensive-contrib-bridgedevice-tunnel-splitgit-keyring-20261231/README.md) | 23 | Bridge attach and filters, WireGuard hooks, Split Git tag check, keyring key checks |
 
 The [Qubes OS per-file audit](docs/audits/qubes-per-file-2026-12.md) reviewed 5,583 source entries in 308 chunks, and the [coverage ledger](docs/coverage-ledger-2026-12-12.md) lists every component shipped in R4.3.
 
@@ -310,7 +313,7 @@ Every patch set went through hostile reviews by models from different vendors. T
 
 A deployed fix is never proven by a clean dry run, a sanitizer model or a parameter self-check. A live pre-fix effect, a source-bound test, a standalone model and a patch dry run are different observations, and each report says which one it has.
 
-- 109 official R4.3 components plus 15 Whonix and Kicksecure repositories, [124 of 124 synced](verification/maintainer-triage/upstream-refs-2026-12-04-124repos.json) on 4 December. The mirror grew to [204 repositories](verification/maintainer-triage/upstream-refs-2026-12-09-204repos.json) plus [34 community repositories](verification/maintainer-triage/community-repos-2026-12-09-34repos.json), and all 238 were audited.
+- 109 official R4.3 components plus 15 Whonix and Kicksecure repositories, [124 of 124 synced](verification/maintainer-triage/upstream-refs-2026-12-04-124repos.json) on 4 December. The mirror grew to [204 repositories](verification/maintainer-triage/upstream-refs-2026-12-09-204repos.json) plus [34 community repositories](verification/maintainer-triage/community-repos-2026-12-09-34repos.json), and all 238 were audited. [Wave 42](docs/audits/qubes-wave42-r43-packaging-upstream-delta-contrib-2026-12-31.md) counted 114 official R4.3 component repositories in the release configs and has now audited all of them.
 - 450 issues and pull requests opened so far (253 open, 47 merged, 150 closed), listed on the [submissions page](docs/submissions.md).
 - Retractions stay visible. See the [retracted reports](advisories/retracted/README.md) and the [security policy](SECURITY.md).
 
