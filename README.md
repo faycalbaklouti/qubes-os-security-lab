@@ -196,6 +196,9 @@ Waves 14 to 17 filed reports (section 1). From wave 18 on, no finding broke a Qu
 |  |  | [crossrepo policy rpc features](proofs/qubes-defensive-crossrepo-policy-rpc-features-20261230) | 12 | Microphone detach lookup, Whonix update proxy rule, boot mode user, `os` feature, USB port name |
 | [Wave 27](docs/audits/qubes-wave27-stubdom-protocol-2026-12-31.md) | 6 `QubesOS/*` repositories. 14 defensive commits (9 fixes, 5 tests), no QSB break. | [stubdom pci hexslot vchan](proofs/qubes-defensive-stubdom-pci-hexslot-vchan-20261230) | 6 | PCI hex virtual slot detach, bridged PCI lookup, stub domain vchan proxy, GUI agent discard loop |
 |  |  | [firewall dns inputproxy winvchan](proofs/qubes-defensive-firewall-dns-inputproxy-winvchan-20261231) | 8 | CIDR prefix leading zeros, `specialtarget=dns` protocol and port ranges, input proxy `--name`, Windows vchan write |
+| [Wave 28](docs/audits/qubes-wave28-storage-backup-salt-2026-12-31.md) | 6 `QubesOS/*` repositories. 31 defensive commits (19 fixes, 12 tests), no QSB break. | [storage snapshot tar udev](proofs/qubes-defensive-storage-snapshot-tar-udev-20261231) | 10 | AppVM snapshot cleanup, volume import trap, failed clone, tarwriter padding, `resize-rootfs` wrapper, udev slave cache |
+|  |  | [dom0update vmupdate qubesctl](proofs/qubes-defensive-dom0update-vmupdate-qubesctl-20261231) | 8 | Dom0 update progress status, `vmupdate` transfer and signal codes, Debian update check, `qubesctl` signal and `qubes.SaltLinuxVM` input |
+|  |  | [backup manifest block binddirs](proofs/qubes-defensive-backup-manifest-block-binddirs-20261231) | 13 | Backup file list and failed imports, block disk and partition exclusivity, unknown parent identity, `bind-dirs.sh` symlinks |
 
 The [Qubes OS per-file audit](docs/audits/qubes-per-file-2026-12.md) reviewed 5,583 source entries in 308 chunks, and the [coverage ledger](docs/coverage-ledger-2026-12-12.md) lists every component shipped in R4.3.
 
