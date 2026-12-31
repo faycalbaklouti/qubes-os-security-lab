@@ -1,5 +1,5 @@
 ---
-description: Read before scheduling Qubes lab work, troubleshooting serial console or qvm-run timeouts, reading qube properties with qvm-prefs, checking Xfce tests and proof screenshots, diagnosing SSH host key changes, checking missing runner devices, freeing disk space, investigating Qubes memory pressure, or benchmarking shared hosts.
+description: Read before scheduling Qubes lab work, troubleshooting serial console or qvm-run timeouts, reading qube properties with qvm-prefs, checking Xfce tests and proof screenshots, diagnosing SSH host key changes, checking missing runner devices, planning test cleanup, assessing accidental deletion, freeing disk space, investigating Qubes memory pressure, or benchmarking shared hosts.
 provenance: "inferred, not a user decision"
 ---
 Bare-metal scheduling (2026-12-21): Reserve the whole host for one lane whenever a test can reboot it or change its next boot. Check ownership before resuming a lane, even when the nested VM queue has spare slots. Two lanes resumed together on `intlab` and both still showed as running during a host reboot. Mark the waiting lane's `STATUS` as `blocked` so the exit watcher won't restart it before handoff (see [[reference/omo-orchestration-facts.md]]).
@@ -100,6 +100,10 @@ Console screenshots (2026-12-24): In three Qubes 4.3.2 QMP captures (#11460, #11
 Reporting headroom (2026-12-30): In `free -h`, report `available` as estimated RAM available for new work, not `free`. For disk, give both `Avail` and `Use%` from `df -h` on the target filesystem. I called a 98% full runner healthy based on small worktree sizes. `du` on those directories misses shared Git objects stored elsewhere and concurrent jobs’ growth. Compare available space with expected peak demand before saying it’s sufficient.
 
 Workstation disk usage (2026-12-27): Use `df -h /tmp /tmp/opencode` to distinguish tmpfs from the persistent bind mount described in [[reference/runs/2026-12-12-handoff.md]]. For a breakdown use `du -x -d1 /tmp`, not `du -shx /tmp/*`: the glob makes each child a separate starting filesystem. A top-20 listing is not total usage. Don't subtract the bind mount's size from the tmpfs figure reported by `df`.
+
+Test cleanup on shared runners (`aws2`, 2026-12-31): A cleanup command after a test used the build directory instead of the harness directory as its base. The path looked local but `..` components took it to the host’s `/srv`. Record the exact disposable directory at creation. For recursive removal, reject relative paths and any `..` component. Verify the resolved target is the recorded directory and strictly below the job’s private scratch root. If uncertain, leave it in place. Keep cleanup separate from the test command and preserve errors from both.
+
+After an unintended deletion, inspect the full command, not just the test script. The log preview cut off the target. Compare the affected host with a pre-run manifest or backup before reporting what was lost. Surviving directory counts and an intact lab on a different host don’t prove that only scratch files were removed.
 
 Shared workstation cleanup (2026-12-28): Record exact staging paths when creating them. Remove only those confirmed disposable and no longer in use. When `Bun.$` rejected an unmatched glob, retrying the same patterns through `sh -c` still selected directories by shared prefixes, not by session. A successful exit and more free space don't establish whose files were removed. Leave uncertain paths alone.
 

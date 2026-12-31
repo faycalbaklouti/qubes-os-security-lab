@@ -63,6 +63,8 @@ Read each suite’s result even when `verify.sh` ends with `ALL CHECKS AS EXPECT
 
 If the base already has type errors, compare the full diagnostics from the same command on the base, fix commit and final tree. Equal counts can hide a new error replacing an old one. In a 2026-12-27 qrexec review, the `mypy qrexec` diff showed only line numbers shifting after a deletion. Report “no new diagnostics”, not a clean pass.
 
+Check which files each tool covered before summarizing results across repositories. On 2026-12-31, `qubes-desktop-linux-manager` passed Black, but its configured mypy run covered only `qubes_config`, which the patch didn’t touch. In `qubes-core-admin-client`, both trees had mypy errors and files Black would reformat. When only totals match, report that and compare the diagnostics and `black --diff` output before claiming the patch added no issues.
+
 Read the overall review verdict before reporting approval. On 2026-12-30 the reviewer approved the production changes (`production_code_verdict: SHIP`) but blocked the series (`verdict: CHANGES_NEEDED`). The test commits had fixture bugs that style checks missed.
 
 ## GLib error assertions
