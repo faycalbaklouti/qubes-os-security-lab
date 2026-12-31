@@ -1,0 +1,30 @@
+From 74f8f97c3c6ea56264227c273e1391e256a867c5 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 10:02:16 +0000
+Subject: [PATCH] Run sysctl in setup-minimal-vm only if the file exists
+
+qubes-core-agent-networking ships the sysctl file for minimal netvms.
+Without that package, systemd-sysctl reported a failure for the missing
+file at every boot.
+
+Skip the file when it is not installed.
+---
+ vm-systemd/setup-minimal-vm | 5 ++++-
+ 1 file changed, 4 insertions(+), 1 deletion(-)
+
+diff --git a/vm-systemd/setup-minimal-vm b/vm-systemd/setup-minimal-vm
+index ad6e786..e58ec3b 100755
+--- a/vm-systemd/setup-minimal-vm
++++ b/vm-systemd/setup-minimal-vm
+@@ -28,7 +28,10 @@ is_minimal_usbvm() {
+ 
+ setup_minimal_netvm() {
+ 	if [ "$(id -u)" = "0" ]; then
+-		systemd-sysctl /etc/sysctl.d/82-qubes-minimal-sys-net.conf.optional
++		# only qubes-core-agent-networking ships this file
++		if test -e /etc/sysctl.d/82-qubes-minimal-sys-net.conf.optional; then
++			systemd-sysctl /etc/sysctl.d/82-qubes-minimal-sys-net.conf.optional
++		fi
+ 		systemctl --global --runtime mask gvfs-daemon.service
+ 	fi
+ }

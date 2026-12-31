@@ -1,0 +1,46 @@
+From 3bd5d5de1b5ba6850ec87a1e4702e473859ef44f Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 10:04:57 +0000
+Subject: [PATCH] Keep nested FORMULA values in yaml-dumper output
+
+yaml-dumper skipped every list and dict in a FORMULA file. The
+state-tops of qubes-mgmt-salt-base-config were lost that way, and
+Makefile.vars never saw them.
+
+Write nested values as one line of JSON in the matching MGMT_ variable.
+Scalar values come out as before.
+---
+ yaml-dumper | 7 ++++---
+ 1 file changed, 4 insertions(+), 3 deletions(-)
+
+diff --git a/yaml-dumper b/yaml-dumper
+index bd9574a..d2802eb 100755
+--- a/yaml-dumper
++++ b/yaml-dumper
+@@ -13,6 +13,7 @@ Dump a YAML configuration file to key = value pairs
+ 
+ import argparse
+ import collections
++import json
+ import os
+ import sys
+ import yaml
+@@ -92,15 +93,15 @@ def main(argv):
+     width = 20 + len(args.prefix)
+ 
+     for key, item in config.items():
+-        if isinstance(item, (list, dict)):
+-            continue
+-
+         # Don't add prefix to ENV vars
+         if key not in args.env:
+             key = '{0}{1}'.format(args.prefix, str(key).upper().replace('-', '_'))
+ 
+         if item is None:
+             item = ''
++        elif isinstance(item, (list, dict)):
++            # keep nested values, like state-tops, as one line of JSON
++            item = json.dumps(item)
+         else:
+             item = str(item)
+             item = item.replace('\n', '\\\n')

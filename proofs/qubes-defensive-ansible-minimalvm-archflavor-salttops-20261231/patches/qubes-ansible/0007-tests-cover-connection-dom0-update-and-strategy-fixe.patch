@@ -1,0 +1,149 @@
+From 6b807b90541ecbf1c82ba40d245d420d3a91abfc Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 10:00:18 +0000
+Subject: [PATCH] tests: cover connection, dom0 update and strategy fixes
+
+Check that fetch_file() uses the service of the remote user and quotes
+paths, that failed dom0 installs and audio switches fail the task, and
+that update-ansible-default-strategy keeps the first ansible.cfg backup.
+The two tests that expected exit_json() for a failed command now expect
+fail_json().
+---
+ tests/qubes/test_connection_units.py         | 48 ++++++++++++++++++++
+ tests/qubes/test_default_strategy_units.py   | 27 +++++++++++
+ tests/qubes/test_module_dom0_update_units.py | 19 +++++++-
+ 3 files changed, 92 insertions(+), 2 deletions(-)
+ create mode 100644 tests/qubes/test_connection_units.py
+ create mode 100644 tests/qubes/test_default_strategy_units.py
+
+diff --git a/tests/qubes/test_connection_units.py b/tests/qubes/test_connection_units.py
+new file mode 100644
+index 0000000..00ced15
+--- /dev/null
++++ b/tests/qubes/test_connection_units.py
+@@ -0,0 +1,48 @@
++from unittest.mock import MagicMock, patch
++
++import pytest
++from ansible.playbook.play_context import PlayContext
++
++from ansible_collections.qubesos.core.plugins.connection import qubes
++
++
++def make_connection(user):
++    play_context = PlayContext()
++    play_context.remote_addr = "work"
++    play_context.remote_user = user
++    return qubes.Connection(play_context, None)
++
++
++@pytest.fixture
++def run():
++    with patch.object(
++        qubes.shutil, "which", return_value="/usr/bin/qrexec-client-vm"
++    ), patch.object(qubes.subprocess, "run") as mock_run:
++        mock_run.return_value = MagicMock(
++            returncode=0, stdout=b"content", stderr=b""
++        )
++        yield mock_run
++
++
++@pytest.mark.parametrize(
++    "user,service", [("root", "qubes.VMRootShell"), ("user", "qubes.VMShell")]
++)
++def test_fetch_file_uses_service_of_remote_user(run, tmp_path, user, service):
++    make_connection(user).fetch_file("/root/a file", str(tmp_path / "out"))
++    assert run.call_args.args[0][-1].decode() == service
++    assert run.call_args.kwargs["input"] == b"exec cat -- '/root/a file'\n"
++    assert (tmp_path / "out").read_bytes() == b"content"
++
++
++def test_fetch_file_failure_leaves_no_file(run, tmp_path):
++    run.return_value = MagicMock(returncode=1, stdout=b"", stderr=b"")
++    with pytest.raises(RuntimeError):
++        make_connection("user").fetch_file("/missing", str(tmp_path / "out"))
++    assert not (tmp_path / "out").exists()
++
++
++def test_put_file_quotes_path(run, tmp_path):
++    source = tmp_path / "in"
++    source.write_bytes(b"data")
++    make_connection("user").put_file(str(source), '/tmp/a "b" $c')
++    assert run.call_args.kwargs["input"] == b"cat > '/tmp/a \"b\" $c'\ndata"
+diff --git a/tests/qubes/test_default_strategy_units.py b/tests/qubes/test_default_strategy_units.py
+new file mode 100644
+index 0000000..412b5ce
+--- /dev/null
++++ b/tests/qubes/test_default_strategy_units.py
+@@ -0,0 +1,27 @@
++import subprocess
++import sys
++from pathlib import Path
++
++SCRIPT = Path(__file__).parents[2] / "update-ansible-default-strategy"
++
++
++def run_script(tmp_path):
++    """Run the script against a config file in tmp_path instead of /etc."""
++    script = tmp_path / "update-ansible-default-strategy"
++    script.write_text(
++        SCRIPT.read_text().replace(
++            "/etc/ansible/ansible.cfg", str(tmp_path / "ansible.cfg")
++        )
++    )
++    subprocess.run([sys.executable, str(script)], check=True)
++
++
++def test_second_run_keeps_original_backup(tmp_path):
++    config = tmp_path / "ansible.cfg"
++    config.write_text("[defaults]\nforks = 10\n")
++    run_script(tmp_path)
++    run_script(tmp_path)
++    assert "qubes_proxy" in config.read_text()
++    assert (tmp_path / "ansible.cfg.rpmsave").read_text() == (
++        "[defaults]\nforks = 10\n"
++    )
+diff --git a/tests/qubes/test_module_dom0_update_units.py b/tests/qubes/test_module_dom0_update_units.py
+index bb8ca36..6ef4a2f 100644
+--- a/tests/qubes/test_module_dom0_update_units.py
++++ b/tests/qubes/test_module_dom0_update_units.py
+@@ -259,6 +259,21 @@ def test_process_install_multiple_missing_packages():
+     assert ["pkg1", "pkg2"] == sorted(mock_run.call_args_list[0].args[0][3:])
+ 
+ 
++def test_init_dnf_fails_on_broken_configuration():
++    module = init_module()
++    base = _libdnf5.base.Base.return_value
++    with patch.object(
++        base.load_config, "side_effect", RuntimeError("corrupt dnf.conf")
++    ):
++        with pytest.raises(AnsibleFailJson) as exc:
++            module._init_dnf()
++    assert exc.value.args[0]["msg"] == "corrupt dnf.conf"
++    assert (
++        exc.value.args[0]["conf_file"]
++        == base.get_config.return_value.config_file_path
++    )
++
++
+ def test_process_install_exits_on_command_failure():
+     set_module_args({"name": ["pkg1"], "state": "present"})
+     with patch.object(QubesDom0UpdateModule, "_init_dnf"), patch.object(
+@@ -268,7 +283,7 @@ def test_process_install_exits_on_command_failure():
+         "run_command",
+         return_value=(1, "", "download failed"),
+     ):
+-        with pytest.raises(AnsibleExitJson) as exc:
++        with pytest.raises(AnsibleFailJson) as exc:
+             main()
+     assert exc.value.args[0]["rc"] == 1
+ 
+@@ -558,7 +573,7 @@ def test_switch_audio_server_command_fails():
+         "run_command",
+         return_value=(1, "", "switch failed"),
+     ):
+-        with pytest.raises(AnsibleExitJson) as exc:
++        with pytest.raises(AnsibleFailJson) as exc:
+             main()
+     assert exc.value.args[0]["rc"] == 1
+     assert (

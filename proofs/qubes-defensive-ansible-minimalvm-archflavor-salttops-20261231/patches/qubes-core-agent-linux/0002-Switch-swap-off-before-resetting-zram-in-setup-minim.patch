@@ -1,0 +1,27 @@
+From ad8a05a522718b209d934e36796b5878426d3aab Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 10:02:16 +0000
+Subject: [PATCH] Switch swap off before resetting zram in setup-minimal-vm
+
+zram0 can already be active swap when the script runs. zramctl then
+fails with EBUSY. The script exits with that status, so
+qubes-setup-minimal-vm.service ends in the failed state.
+
+Run swapoff on the device first.
+---
+ vm-systemd/setup-minimal-vm | 2 ++
+ 1 file changed, 2 insertions(+)
+
+diff --git a/vm-systemd/setup-minimal-vm b/vm-systemd/setup-minimal-vm
+index dcb5d90..ad6e786 100755
+--- a/vm-systemd/setup-minimal-vm
++++ b/vm-systemd/setup-minimal-vm
+@@ -38,6 +38,8 @@ disable_zram() {
+     ln -nsf /dev/null /run/systemd/zram-generator.conf
+     systemctl daemon-reload
+     if command -v zramctl >/dev/null && test -e /dev/zram0; then
++        # zramctl cannot reset a device that is in use as swap
++        swapoff /dev/zram0 || :
+         zramctl -r zram0
+     fi
+ }

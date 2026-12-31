@@ -1,0 +1,121 @@
+From 964b910f7cda8cf700fd299d2c0c83229817b853 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 10:04:22 +0000
+Subject: [PATCH] Add tests for the minimal VM systemd files
+
+Check that each preset entry names one unit. Check that
+setup-minimal-vm switches zram swap off before it resets the device and
+applies the netvm sysctl file only when the file exists. Check that the
+bluetooth drop-in orders the unit after qubes-sysinit.service.
+---
+ qubesagent/test_vm_systemd.py | 88 +++++++++++++++++++++++++++++++++++
+ rpm_spec/core-agent.spec.in   |  1 +
+ 2 files changed, 89 insertions(+)
+ create mode 100644 qubesagent/test_vm_systemd.py
+
+diff --git a/qubesagent/test_vm_systemd.py b/qubesagent/test_vm_systemd.py
+new file mode 100644
+index 0000000..afe3ba4
+--- /dev/null
++++ b/qubesagent/test_vm_systemd.py
+@@ -0,0 +1,88 @@
++import configparser
++import os
++import subprocess
++import tempfile
++import unittest
++
++VM_SYSTEMD = os.path.join(os.path.dirname(__file__), '..', 'vm-systemd')
++
++
++class TestPreset(unittest.TestCase):
++    def test_00_entries_name_one_unit(self):
++        # package scripts pass everything after the action to systemctl
++        # preset as a single unit name
++        with open(os.path.join(VM_SYSTEMD, '75-qubes-vm.preset')) as f:
++            for line in f:
++                if not line.strip() or line.lstrip().startswith(('#', ';')):
++                    continue
++                with self.subTest(line=line):
++                    self.assertEqual(len(line.split()), 2)
++
++
++class TestBluetoothDropin(unittest.TestCase):
++    def test_00_after_sysinit(self):
++        conf = configparser.ConfigParser(strict=False)
++        conf.read(os.path.join(VM_SYSTEMD, 'bluetooth.service.d',
++                               '30_qubes.conf'))
++        self.assertEqual(conf['Unit']['After'], 'qubes-sysinit.service')
++
++
++class TestSetupMinimalVm(unittest.TestCase):
++    def run_script(self, flag, sysctl_file=False, zram_in_swap=False):
++        with tempfile.TemporaryDirectory() as tmpdir:
++            for name in ('run/qubes-service', 'run/systemd', 'dev',
++                         'etc/sysctl.d'):
++                os.makedirs(os.path.join(tmpdir, name))
++            open(os.path.join(tmpdir, 'run/qubes-service', flag), 'w').close()
++            open(os.path.join(tmpdir, 'dev/zram0'), 'w').close()
++            if sysctl_file:
++                open(os.path.join(
++                    tmpdir, 'etc/sysctl.d/82-qubes-minimal-sys-net.conf.'
++                    'optional'), 'w').close()
++            stubs = {
++                'id': 'echo 0\n',
++                'systemctl': '',
++                'udevadm': '',
++                'systemd-sysctl': 'echo "sysctl $1" >> calls\n',
++                'swapoff': 'echo swapoff >> calls\nrm -f in-swap\n',
++                'zramctl': 'echo zramctl >> calls\n'
++                           '[ ! -e in-swap ] || exit 1\n',
++            }
++            for name, body in stubs.items():
++                path = os.path.join(tmpdir, name)
++                with open(path, 'w') as f:
++                    f.write('#!/bin/sh\n' + body)
++                os.chmod(path, 0o755)
++            if zram_in_swap:
++                open(os.path.join(tmpdir, 'in-swap'), 'w').close()
++            with open(os.path.join(VM_SYSTEMD, 'setup-minimal-vm')) as f:
++                script = f.read()
++            for path in ('/run/', '/dev/zram0', '/etc/sysctl.d/'):
++                script = script.replace(path, tmpdir + path)
++            env = dict(os.environ,
++                       PATH=tmpdir + os.pathsep + os.environ['PATH'])
++            result = subprocess.run(['sh', '-c', script], cwd=tmpdir, env=env,
++                                    stderr=subprocess.DEVNULL)
++            try:
++                with open(os.path.join(tmpdir, 'calls')) as f:
++                    calls = f.read().splitlines()
++            except FileNotFoundError:
++                calls = []
++            return result.returncode, [
++                call.replace(tmpdir, '') for call in calls]
++
++    def test_00_active_zram_swap(self):
++        status, calls = self.run_script('minimal-usbvm', zram_in_swap=True)
++        self.assertEqual(status, 0)
++        self.assertEqual(calls, ['swapoff', 'zramctl'])
++
++    def test_01_networking_package_missing(self):
++        status, calls = self.run_script('minimal-netvm')
++        self.assertEqual(status, 0)
++        self.assertNotIn('sysctl', ' '.join(calls))
++
++    def test_02_networking_package_installed(self):
++        _, calls = self.run_script('minimal-netvm', sysctl_file=True)
++        self.assertEqual(
++            calls[0],
++            'sysctl /etc/sysctl.d/82-qubes-minimal-sys-net.conf.optional')
+diff --git a/rpm_spec/core-agent.spec.in b/rpm_spec/core-agent.spec.in
+index 1da12f4..0d142bf 100644
+--- a/rpm_spec/core-agent.spec.in
++++ b/rpm_spec/core-agent.spec.in
+@@ -1104,6 +1104,7 @@ rm -f %{name}-%{version}
+ %{python3_sitelib}/qubesagent/test_tools.py*
+ %{python3_sitelib}/qubesagent/test_getimgrgba.py*
+ %{python3_sitelib}/qubesagent/test_qubes_iptables.py*
++%{python3_sitelib}/qubesagent/test_vm_systemd.py*
+ 
+ %dir /usr/share/qubes/mime-override
+ /usr/share/qubes/mime-override/globs

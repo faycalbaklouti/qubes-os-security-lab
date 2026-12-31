@@ -1,0 +1,48 @@
+From 18080b8fce7c135ca6b01824fd1b86fc16818b50 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 09:56:38 +0000
+Subject: [PATCH] Fail the dom0 update module when a dom0 command fails
+
+When qubes-dom0-update failed during an install or an audio server
+switch, the module called exit_json() with rc=1. Ansible then marked
+the task as ok and the play went on without the package, for example
+without the dom0 part of split-ssh.
+
+Call fail_json() instead. Also read the dnf configuration path from the
+attribute that _init_dnf() fills. The old name did not exist, so a
+broken dnf.conf raised AttributeError instead of the intended error.
+---
+ .../qubesos/core/plugins/modules/qubes_dom0_update.py       | 6 +++---
+ 1 file changed, 3 insertions(+), 3 deletions(-)
+
+diff --git a/ansible_collections/qubesos/core/plugins/modules/qubes_dom0_update.py b/ansible_collections/qubesos/core/plugins/modules/qubes_dom0_update.py
+index de6587d..161962a 100644
+--- a/ansible_collections/qubesos/core/plugins/modules/qubes_dom0_update.py
++++ b/ansible_collections/qubesos/core/plugins/modules/qubes_dom0_update.py
+@@ -191,7 +191,7 @@ class QubesDom0UpdateModule:
+ 
+     def _init_dnf(self):
+         self.dnf_base = libdnf5.base.Base()
+-        self.conf = self.dnf_base.get_config()
++        self.dnf_conf = self.dnf_base.get_config()
+         try:
+             self.dnf_base.load_config()
+         except RuntimeError as e:
+@@ -241,7 +241,7 @@ class QubesDom0UpdateModule:
+             )
+ 
+             if rc != 0:
+-                self.module.exit_json(
++                self.module.fail_json(
+                     msg="Failed to installed the specified package",
+                     failures=stderr,
+                     rc=1,
+@@ -389,7 +389,7 @@ class QubesDom0UpdateModule:
+         )
+ 
+         if rc != 0:
+-            self.module.exit_json(
++            self.module.fail_json(
+                 msg=f"Failed to switch audio daemon to {self.switch_audio_server}",
+                 failures=stderr,
+                 rc=1,

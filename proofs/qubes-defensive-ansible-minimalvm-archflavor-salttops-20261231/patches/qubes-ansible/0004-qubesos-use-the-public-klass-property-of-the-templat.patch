@@ -1,0 +1,41 @@
+From 954b02bbd01982c6b422ff30c9de7e938c83c2ff Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 09:56:38 +0000
+Subject: [PATCH] qubesos: use the public klass property of the template
+
+The module and the helper read the private QubesVM._klass cache. The
+domains cache fills it today, but it is None for a qube object built
+without a class, and the comparison then picks the wrong branch.
+
+Use the klass property, which loads the class when needed.
+---
+ .../qubesos/core/plugins/module_utils/qubes_helper.py           | 2 +-
+ plugins/modules/qubesos.py                                      | 2 +-
+ 2 files changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/ansible_collections/qubesos/core/plugins/module_utils/qubes_helper.py b/ansible_collections/qubesos/core/plugins/module_utils/qubes_helper.py
+index 3475de2..7314297 100644
+--- a/ansible_collections/qubesos/core/plugins/module_utils/qubes_helper.py
++++ b/ansible_collections/qubesos/core/plugins/module_utils/qubes_helper.py
+@@ -209,7 +209,7 @@ class QubesHelper(object):
+         else:
+             network_vm = self.get_vm(netvm)
+         if vmtype == "AppVM":
+-            if template_vm and self.get_vm(template_vm)._klass == vmtype:
++            if template_vm and self.get_vm(template_vm).klass == vmtype:
+                 vm = self.app.clone_vm(
+                     template_vm, vmname, vmtype, ignore_devices=True
+                 )
+diff --git a/plugins/modules/qubesos.py b/plugins/modules/qubesos.py
+index 5111956..f9bb594 100644
+--- a/plugins/modules/qubesos.py
++++ b/plugins/modules/qubesos.py
+@@ -490,7 +490,7 @@ def core(module):
+         if (
+             vmtype in ["AppVM", None]
+             and template
+-            and v.get_vm(template)._klass == "AppVM"
++            and v.get_vm(template).klass == "AppVM"
+         ):
+             # Clone VM when specifying
+             clone_src = template

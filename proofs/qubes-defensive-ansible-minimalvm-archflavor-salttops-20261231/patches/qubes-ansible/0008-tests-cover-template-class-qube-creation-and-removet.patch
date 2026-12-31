@@ -1,0 +1,79 @@
+From 3d4406c6a28d8f9bb69cfbac8b0634fbe7dc7969 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 10:00:26 +0000
+Subject: [PATCH] tests: cover template class, qube creation and removetags
+
+Check that create_or_clone() clones from a qube that has only the
+public klass property. Check that it creates qubes of every type
+without a template. Check that removetags removes every tag the qube
+has.
+---
+ tests/qubes/test_helper_units.py | 59 ++++++++++++++++++++++++++++++++
+ 1 file changed, 59 insertions(+)
+ create mode 100644 tests/qubes/test_helper_units.py
+
+diff --git a/tests/qubes/test_helper_units.py b/tests/qubes/test_helper_units.py
+new file mode 100644
+index 0000000..a298261
+--- /dev/null
++++ b/tests/qubes/test_helper_units.py
+@@ -0,0 +1,59 @@
++from unittest.mock import MagicMock, patch
++
++import pytest
++from qubesadmin.exc import QubesTagNotFoundError
++
++from ansible_collections.qubesos.core.plugins.module_utils import (
++    qubes_helper,
++    qubes_module_command,
++)
++
++
++class FakeVM:
++    """A qube that exposes only the public klass property."""
++
++    def __init__(self, klass):
++        self.klass = klass
++
++
++@pytest.fixture
++def helper():
++    with patch.object(qubes_helper.qubesadmin, "Qubes") as qubes:
++        helper = qubes_helper.QubesHelper(MagicMock())
++    helper.app = qubes.return_value
++    helper.app.domains.__getitem__.side_effect = {
++        "tpl": FakeVM("AppVM")
++    }.__getitem__
++    return helper
++
++
++def test_create_or_clone_clones_template_of_same_class(helper):
++    helper.create_or_clone("new", "AppVM", template="tpl")
++    helper.app.clone_vm.assert_called_once_with(
++        "tpl", "new", "AppVM", ignore_devices=True
++    )
++    helper.app.add_new_vm.assert_not_called()
++
++
++@pytest.mark.parametrize("vmtype", ["StandaloneVM", "TemplateVM", "DispVM"])
++def test_create_or_clone_without_template_creates_qube(helper, vmtype):
++    helper.create_or_clone("new", vmtype)
++    helper.app.add_new_vm.assert_called_once_with(
++        vmtype, "new", "red", template=""
++    )
++
++
++def test_remove_tags_removes_every_present_tag():
++    class Tags(set):
++        def remove(self, tag):
++            if tag not in self:
++                raise QubesTagNotFoundError(tag)
++            super().remove(tag)
++
++    vm = MagicMock(tags=Tags({"b"}))
++    module = MagicMock(params={"tags": ["a", "b"], "name": "work"})
++    qubes_module_command.remove_tags(
++        module, MagicMock(get_vm=MagicMock(return_value=vm)), "work"
++    )
++    assert not vm.tags
++    module.exit_json.assert_called_once_with(changed=True)

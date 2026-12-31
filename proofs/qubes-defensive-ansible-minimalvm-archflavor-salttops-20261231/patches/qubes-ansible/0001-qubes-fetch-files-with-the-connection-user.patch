@@ -1,0 +1,72 @@
+From 00860c7dbf9ecbd037186313fd7fef9785d0847f Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 09:56:38 +0000
+Subject: [PATCH] qubes: fetch files with the connection user
+
+The fetch of a file always started qubes.VMShell, so a play that uses
+ansible_user=root read the file as the unprivileged user and failed on
+root-only files. It also sent the path unquoted, so a path with spaces
+or shell characters broke.
+
+Run the fetch through the helper that runs every other command. It
+selects qubes.VMRootShell for root. Quote the path for fetch and for
+put.
+---
+ .../qubesos/core/plugins/connection/qubes.py  | 29 +++++--------------
+ 1 file changed, 8 insertions(+), 21 deletions(-)
+
+diff --git a/ansible_collections/qubesos/core/plugins/connection/qubes.py b/ansible_collections/qubesos/core/plugins/connection/qubes.py
+index 48a0663..4cf2c11 100644
+--- a/ansible_collections/qubesos/core/plugins/connection/qubes.py
++++ b/ansible_collections/qubesos/core/plugins/connection/qubes.py
+@@ -50,6 +50,7 @@ DOCUMENTATION = """
+             - name: ansible_user
+ """
+ 
++import shlex
+ import shutil
+ import subprocess
+ 
+@@ -174,7 +175,9 @@ class Connection(ConnectionBase):
+         with open(in_path, "rb") as fobj:
+             source_data = fobj.read()
+ 
+-        retcode, _, _ = self._qubes(f'cat > "{out_path}"\n', source_data)
++        retcode, _, _ = self._qubes(
++            f"cat > {shlex.quote(out_path)}\n", source_data
++        )
+         if retcode != 0:
+             raise RuntimeError(f"Failed to put_file to {out_path}")
+ 
+@@ -183,27 +186,11 @@ class Connection(ConnectionBase):
+         Retrieve a file from the remote VM located at 'in_path' and save it to 'out_path'.
+         """
+         display.vvv(f"FETCH {in_path} TO {out_path}", host=self._remote_vmname)
+-        if shutil.which("qrexec-client-vm"):
+-            cmd_args = [
+-                "qrexec-client-vm",
+-                self._remote_vmname,
+-                "qubes.VMShell",
+-            ]
+-        else:
+-            cmd_args = [
+-                "qvm-run",
+-                "--pass-io",
+-                "--no-gui",
+-                "--service",
+-                self._remote_vmname,
+-                "qubes.VMShell",
+-            ]
+-        with open(out_path, "wb") as fobj:
+-            result = subprocess.run(
+-                cmd_args, stdout=fobj, input=f"cat {in_path}".encode()
+-            )
+-        if result.returncode != 0:
++        retcode, stdout, _ = self._qubes(f"exec cat -- {shlex.quote(in_path)}")
++        if retcode != 0:
+             raise RuntimeError(f"Failed to fetch file to {out_path}")
++        with open(out_path, "wb") as fobj:
++            fobj.write(stdout)
+ 
+     def close(self):
+         """
