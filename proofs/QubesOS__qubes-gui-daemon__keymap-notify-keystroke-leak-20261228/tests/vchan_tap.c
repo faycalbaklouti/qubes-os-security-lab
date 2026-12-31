@@ -3,7 +3,50 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
-#include <qubes-gui-protocol.h>
+
+struct msg_hdr {
+    uint32_t type;
+    uint32_t window;
+    uint32_t untrusted_len;
+};
+
+enum {
+    MSG_MIN = 123,
+    MSG_KEYPRESS,
+    MSG_BUTTON,
+    MSG_MOTION,
+    MSG_CROSSING,
+    MSG_FOCUS,
+    MSG_RESIZE,
+    MSG_CREATE,
+    /** Destroy a window.  In version 1.4 and below, it is only sent by
+     * the agent.  In version 1.5 and above, it is sent by the daemon to
+     * acknowledge window destruction.  No body. */
+    MSG_DESTROY,
+    MSG_MAP,
+    MSG_UNMAP, // 133
+    MSG_CONFIGURE,
+    MSG_MFNDUMP,
+    MSG_SHMIMAGE,
+    MSG_CLOSE,
+    MSG_EXECUTE,
+    MSG_CLIPBOARD_REQ,
+    MSG_CLIPBOARD_DATA,
+    MSG_WMNAME,
+    MSG_KEYMAP_NOTIFY,
+    MSG_DOCK, // 143
+    MSG_WINDOW_HINTS,
+    MSG_WINDOW_FLAGS,
+    MSG_WMCLASS,
+    MSG_WINDOW_DUMP,
+    MSG_CURSOR,
+    MSG_WINDOW_DUMP_ACK,
+    MSG_CLIPBOARD_DATA_IMAGE,
+    MSG_MAX,
+};
+enum {
+    WINDOW_DUMP_TYPE_GRANT_REFS
+};
 
 static int (*real_recv)(void *, void *, size_t) = NULL;
 static FILE *logf = NULL;
@@ -54,6 +97,8 @@ int libvchan_read(void *ctrl, void *data, size_t size) {
                 fprintf(logf, "VCHAN_MSG_CROSSING win=0x%x\n", h.window);
             } else if (h.type == MSG_KEYPRESS) {
                 fprintf(logf, "VCHAN_MSG_KEYPRESS win=0x%x\n", h.window);
+            } else if (h.type == MSG_BUTTON) {
+                fprintf(logf, "VCHAN_MSG_BUTTON win=0x%x\n", h.window);
             }
         }
     }

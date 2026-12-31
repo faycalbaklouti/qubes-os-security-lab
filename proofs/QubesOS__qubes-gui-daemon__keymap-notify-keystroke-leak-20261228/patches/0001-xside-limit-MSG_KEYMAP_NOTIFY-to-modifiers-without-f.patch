@@ -1,0 +1,137 @@
+From e63003593e280249552cea769c6841027aff4afe Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 12:09:57 +0000
+Subject: [PATCH] xside: limit MSG_KEYMAP_NOTIFY to modifiers without focus
+
+A qube can learn which keys the user types in dom0 or in another qube.
+qubes-guid sends a qube the keys that are down on the X server when the
+pointer enters one of its windows. A qube can move a small
+override-redirect window under the pointer to request that state. A
+keyboard grab by another client does not stop it: the server still
+reports a window as focused if it had the focus before the grab.
+
+Send every key only while one of the windows of the qube is the focus
+window and no other client grabs the keyboard. Otherwise qubes-guid
+sends only the held modifiers, as before.
+---
+ gui-daemon/xside.c | 66 +++++++++++++++++++++++++++++++++-------------
+ gui-daemon/xside.h |  1 +
+ 2 files changed, 48 insertions(+), 19 deletions(-)
+
+diff --git a/gui-daemon/xside.c b/gui-daemon/xside.c
+index d2897d3..121fd20 100644
+--- a/gui-daemon/xside.c
++++ b/gui-daemon/xside.c
+@@ -2477,6 +2477,39 @@ static void handle_configure_from_vm(Ghandles * g, struct windowdata *vm_window)
+     }
+ }
+ 
++/* Tell the VM which keys are down, so that it releases the others.
++ * XQueryKeymap() lists the keys held on the whole X server, including the ones
++ * typed into dom0 and into other qubes. Pass on every key only while one of
++ * the VM windows has the input focus, otherwise only the modifiers, which the
++ * VM needs to handle clicks and scrolling. A keyboard grab by another client
++ * leaves the X input focus unchanged, so g->keyboard_grabbed tracks it.
++ */
++static void send_keymap_notify(Ghandles * g)
++{
++    struct msg_hdr hdr;
++    struct msg_keymap_notify keymap = { { 0 } };
++    char down[32];
++    Window focus;
++    int revert;
++    XModifierKeymap *modmap;
++
++    XQueryKeymap(g->display, down);
++    XGetInputFocus(g->display, &focus, &revert);
++    if (list_lookup(g->wid2windowdata, focus) && !g->keyboard_grabbed) {
++        memcpy(keymap.keys, down, sizeof(down));
++    } else if ((modmap = XGetModifierMapping(g->display))) {
++        /* unused slots are keycode 0, which is never down */
++        for (int i = 0; i < 8 * modmap->max_keypermod; i++) {
++            KeyCode key = modmap->modifiermap[i];
++            keymap.keys[key / 8] |= down[key / 8] & (1 << (key % 8));
++        }
++        XFreeModifiermap(modmap);
++    }
++    hdr.type = MSG_KEYMAP_NOTIFY;
++    hdr.window = 0;
++    write_message(g->vchan, hdr, keymap);
++}
++
+ /* handle local Xserver event: EnterNotify, LeaveNotify
+  * send it to VM, but alwo we use it to fix docked
+  * window position */
+@@ -2486,13 +2519,8 @@ static void process_xevent_crossing(Ghandles * g, const XCrossingEvent * ev)
+     struct msg_crossing k;
+     CHECK_NONMANAGED_WINDOW(g, ev->window);
+ 
+-    if (ev->type == EnterNotify) {
+-        char keys[32];
+-        XQueryKeymap(g->display, keys);
+-        hdr.type = MSG_KEYMAP_NOTIFY;
+-        hdr.window = 0;
+-        write_message(g->vchan, hdr, keys);
+-    }
++    if (ev->type == EnterNotify)
++        send_keymap_notify(g);
+     /* move tray to correct position in VM */
+     if (vm_window->is_docked &&
+         fix_docked_xy(g, vm_window, "process_xevent_crossing")) {
+@@ -2538,6 +2566,15 @@ static void process_xevent_focus(Ghandles * g, const XFocusChangeEvent * ev)
+     struct msg_focus k;
+     CHECK_NONMANAGED_WINDOW(g, ev->window);
+ 
++    /* While another client grabs the keyboard, the VM does not get the keys,
++     * although it can still be the focus window. Any other FocusIn ends the
++     * grab for it, a grab ending elsewhere does not send events to the VM.
++     */
++    if (ev->mode == NotifyGrab || ev->mode == NotifyWhileGrabbed)
++        g->keyboard_grabbed = true;
++    else if (ev->type == FocusIn)
++        g->keyboard_grabbed = false;
++
+     /* Ignore everything other than normal, non-temporary focus change. In
+      * practice it ignores NotifyGrab and NotifyUngrab. VM does not have any
+      * way to grab focus in dom0, so it shouldn't care about those events. Grab
+@@ -2547,13 +2584,8 @@ static void process_xevent_focus(Ghandles * g, const XFocusChangeEvent * ev)
+     if (ev->mode != NotifyNormal && ev->mode != NotifyWhileGrabbed)
+         return;
+ 
+-    if (ev->type == FocusIn) {
+-        char keys[32];
+-        XQueryKeymap(g->display, keys);
+-        hdr.type = MSG_KEYMAP_NOTIFY;
+-        hdr.window = 0;
+-        write_message(g->vchan, hdr, keys);
+-    }
++    if (ev->type == FocusIn)
++        send_keymap_notify(g);
+     hdr.type = MSG_FOCUS;
+     hdr.window = vm_window->remote_winid;
+     k.type = ev->type;
+@@ -2962,11 +2994,7 @@ static void process_xevent_xembed(Ghandles * g, const XClientMessageEvent * ev)
+     } else if (ev->data.l[1] == XEMBED_FOCUS_IN) {
+         struct msg_hdr hdr;
+         struct msg_focus k;
+-        char keys[32];
+-        XQueryKeymap(g->display, keys);
+-        hdr.type = MSG_KEYMAP_NOTIFY;
+-        hdr.window = 0;
+-        write_message(g->vchan, hdr, keys);
++        send_keymap_notify(g);
+         hdr.type = MSG_FOCUS;
+         hdr.window = vm_window->remote_winid;
+         k.type = FocusIn;
+diff --git a/gui-daemon/xside.h b/gui-daemon/xside.h
+index 091d67c..0f4072f 100644
+--- a/gui-daemon/xside.h
++++ b/gui-daemon/xside.h
+@@ -276,6 +276,7 @@ struct _global_handles {
+     int xen_fd; /* O_PATH file descriptor to /dev/xen/gntdev */
+     int xen_dir_fd; /* file descriptor to /dev/xen */
+     bool permit_subwindows : 1; /* Permit subwindows */
++    bool keyboard_grabbed : 1; /* another client grabbed the keyboard, VM has no input focus */
+     uint32_t ebuf_max_delay;
+     /* ebuf state */
+     TAILQ_HEAD(tailhead, ebuf_entry) ebuf_head;

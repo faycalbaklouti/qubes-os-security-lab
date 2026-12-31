@@ -1,18 +1,17 @@
-From 5af77b969986bf3e03af52ba9c1546d624912494 Mon Sep 17 00:00:00 2001
+From 06adf2dd0acfa381a7f15622db639ee8a2f0d4cd Mon Sep 17 00:00:00 2001
 From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
-Date: Mon, 28 Dec 2026 13:32:24 +0000
-Subject: [PATCH 2/2] xside: test which keys qubes-guid reports to a qube
+Date: Thu, 31 Dec 2026 12:09:57 +0000
+Subject: [PATCH] xside: test which keys qubes-guid reports to a qube
 
 Run the event handlers of xside.c on Xvfb, with the keys pressed through
-XTest, and compare every message that qubes-guid sends to the qube.
+XTest, and check the keymap, key, crossing and focus messages that
+qubes-guid sends to the qube.
 
-The tests check that qubes-guid reports no key typed in another window,
-also under a keyboard grab. A qube that gets the focus gets only the
-modifiers. When the focus leaves the qube, also when the qube destroys
-its window, the qube releases every key. A window manager grabs the
-keyboard during Alt+Tab. That grab releases nothing, even when
-qubes-guid reads its events only after the focus has moved. Docked
-windows follow the same rules through XEMBED.
+A qube without the input focus gets only the modifiers, also when it had
+the focus before a keyboard grab. A qube with the focus gets every held
+key, also when the pointer enters another of its windows. The key state
+is the one at the time qubes-guid handles the event. Docked windows
+follow the same rule.
 ---
  qubesguidaemon/tests/keymap_harness.c      | 120 +++++++++++++++++++++
  qubesguidaemon/tests/test_keymap_notify.py | 107 ++++++++++++++++++
@@ -22,22 +21,21 @@ windows follow the same rules through XEMBED.
 
 diff --git a/qubesguidaemon/tests/keymap_harness.c b/qubesguidaemon/tests/keymap_harness.c
 new file mode 100644
-index 0000000..0d0508a
+index 0000000..2e55492
 --- /dev/null
 +++ b/qubesguidaemon/tests/keymap_harness.c
 @@ -0,0 +1,120 @@
 +/*
 + * Runs the event handlers of gui-daemon/xside.c against a real X server.
 + * Each argument is a command. It prints what qubes-guid sends to the qube
-+ * because of it, one line per message. A command that starts with + leaves
-+ * its X events unread until the next command without +, like a qubes-guid
-+ * that is busy.
-+ *   down|up KEYSYM      press or release a key, like the keyboard (XTest)
++ * because of it, one line per message. A command that starts with + leaves its
++ * X events unread until the next command without +, like a busy qubes-guid.
++ *   down KEYSYM         press a key, like the keyboard (XTest)
 + *   focus vm|vm2|other  give the focus to the first or second qube window,
 + *                       or to another client
++ *   point vm|vm2|other  move the pointer into one of the windows
 + *   grab|ungrab         the other client grabs or releases the keyboard
-+ *   xembed in|out       XEMBED_FOCUS_IN or XEMBED_FOCUS_OUT for the first window
-+ *   move|destroy        move the first window under the pointer, or destroy it
++ *   xembed              XEMBED_FOCUS_IN for the first window
 + */
 +#define main guid_main
 +#define real_write_message fake_write_message
@@ -87,30 +85,31 @@ index 0000000..0d0508a
 +static void run(const char *cmd)
 +{
 +    char verb[8] = "", arg[16] = "";
++    int x = 100, y = 100;
++
 +    int unread = *cmd == '+';
 +
 +    sscanf(cmd + unread, "%7s %15s", verb, arg);
-+    if (!strcmp(verb, "down") || !strcmp(verb, "up"))
-+        XTestFakeKeyEvent(dom0, XKeysymToKeycode(dom0, XStringToKeysym(arg)), verb[0] == 'd', 0);
++    if (!strcmp(verb, "down"))
++        XTestFakeKeyEvent(dom0, XKeysymToKeycode(dom0, XStringToKeysym(arg)), True, 0);
 +    else if (!strcmp(verb, "focus"))
 +        XSetInputFocus(dom0, !strcmp(arg, "other") ? other : vm[!strcmp(arg, "vm2")].local_winid,
 +                       RevertToNone, CurrentTime);
-+    else if (!strcmp(verb, "xembed")) {
++    else if (!strcmp(verb, "point")) {
++        if (strcmp(arg, "other"))
++            x = 320 + 100 * !strcmp(arg, "vm2"), y = 320;
++        XTestFakeMotionEvent(dom0, -1, x, y, 0);
++    } else if (!strcmp(verb, "xembed")) {
 +        XClientMessageEvent msg = {
 +            .type = ClientMessage, .window = vm[0].local_winid, .format = 32,
 +            .message_type = ghandles.xembed_message,
-+            .data.l = {CurrentTime, !strcmp(arg, "in") ? XEMBED_FOCUS_IN : XEMBED_FOCUS_OUT},
++            .data.l = {CurrentTime, XEMBED_FOCUS_IN},
 +        };
 +        XSendEvent(dom0, msg.window, False, NoEventMask, (XEvent *) &msg);
 +    } else if (!strcmp(verb, "grab"))
 +        XGrabKeyboard(dom0, other, False, GrabModeAsync, GrabModeAsync, CurrentTime);
 +    else if (!strcmp(verb, "ungrab"))
 +        XUngrabKeyboard(dom0, CurrentTime);
-+    else if (!strcmp(verb, "destroy")) {
-+        XDestroyWindow(ghandles.display, vm[0].local_winid);
-+        list_remove(list_lookup(ghandles.wid2windowdata, vm[0].local_winid));
-+    } else if (!strcmp(verb, "move"))
-+        XMoveWindow(ghandles.display, vm[0].local_winid, 90, 90);
 +    XSync(dom0, False);
 +    XSync(ghandles.display, False);
 +    while (!unread && XPending(ghandles.display))
@@ -131,7 +130,7 @@ index 0000000..0d0508a
 +    XMapWindow(ghandles.display, other);
 +    for (int i = 0; i < 2; i++) {
 +        vm[i] = (struct windowdata) {
-+            .x = 500 + 200 * i, .y = 500, .width = 40, .height = 40,
++            .x = 300 + 100 * i, .y = 300, .width = 40, .height = 40,
 +            .is_mapped = 1, .override_redirect = 1,
 +            .shmseg = QUBES_NO_SHM_SEGMENT, .remote_winid = i + 1,
 +        };
@@ -148,7 +147,7 @@ index 0000000..0d0508a
 +}
 diff --git a/qubesguidaemon/tests/test_keymap_notify.py b/qubesguidaemon/tests/test_keymap_notify.py
 new file mode 100644
-index 0000000..89f21a8
+index 0000000..a90c1f6
 --- /dev/null
 +++ b/qubesguidaemon/tests/test_keymap_notify.py
 @@ -0,0 +1,107 @@
@@ -196,16 +195,14 @@ index 0000000..89f21a8
 +class TestKeymapNotify(unittest.TestCase):
 +    @classmethod
 +    def setUpClass(cls):
-+        try:
-+            libs = subprocess.check_output(
-+                ["pkg-config", "--cflags", "--libs", *PKGS], text=True
-+            )
-+        except subprocess.CalledProcessError as err:
-+            raise unittest.SkipTest(str(err))
++        libs = subprocess.check_output(
++            ["pkg-config", "--cflags", "--libs", *PKGS], text=True
++        )
 +        cls.harness = os.path.join(tempfile.mkdtemp(), "keymap_harness")
 +        cls.addClassCleanup(shutil.rmtree, os.path.dirname(cls.harness))
 +        # CFLAGS="-fsanitize=address,undefined -fno-sanitize-recover=all" runs
-+        # the handlers under the sanitizers
++        # the handlers under the sanitizers, with ASAN_OPTIONS=detect_leaks=0
++        # because the harness exits without freeing its windows
 +        subprocess.check_call(
 +            ["gcc", "-g", "-D_GNU_SOURCE", "-I" + ROOT + "/include"]
 +            + os.environ.get("CFLAGS", "").split()
@@ -220,45 +217,44 @@ index 0000000..89f21a8
 +            ["xvfb-run", "-a", self.harness, *commands.split(", ")],
 +            text=True,
 +            timeout=60,
-+            env=dict(os.environ, ASAN_OPTIONS="detect_leaks=0"),
 +        )
 +        self.assertEqual(out.splitlines(), expected.split(", "))
 +
-+    def test_000_unfocused_enter_sends_no_keys(self):
-+        self.assert_sent("down s, down e, down c, move", "enter 0")
-+
-+    def test_001_grabbed_keyboard_sends_no_keys(self):
++    def test_000_unfocused_enter_sends_only_modifiers(self):
 +        self.assert_sent(
-+            "focus vm, grab, down s, down e, down c, move, focus vm2, ungrab, "
-+            "focus other",
-+            "keymap, focus in, enter 1, focus out, focus in, focus out, keymap",
++            "down Shift_L, down s, down e, down c, point vm",
++            "keymap Shift_L, enter 0",
 +        )
 +
-+    def test_002_modifiers_follow_the_focus_and_keys_are_released_on_loss(self):
++    def test_001_modifiers_survive_leaving_and_the_focus_loss(self):
 +        self.assert_sent(
-+            "down Shift_L, down s, focus vm, down x, focus vm2, focus other, "
-+            "up x, down x, move",
-+            "keymap Shift_L, focus in, press x, focus out, keymap Shift_L, "
-+            "focus in, focus out, keymap, enter 0",
++            "focus vm, down Shift_L, focus other, point vm2, point other, "
++            "point vm",
++            "keymap, focus in, press Shift_L, focus out, keymap Shift_L, "
++            "enter 0, leave 0, keymap Shift_L, enter 0",
 +        )
 +
-+    def test_003_destroyed_focus_window_releases_keys(self):
++    def test_002_grabbed_keyboard_sends_only_modifiers(self):
 +        self.assert_sent(
-+            "down Control_L, focus vm, destroy",
-+            "keymap Control_L, focus in, keymap",
++            "focus vm, grab, down Shift_L, down s, down e, down c, point vm, "
++            "focus vm2, ungrab, point other, point vm",
++            "keymap, focus in, keymap Shift_L, enter 1, focus out, "
++            "keymap Shift_L, focus in, leave 0, keymap e s Shift_L c, enter 0",
 +        )
 +
-+    def test_004_xembed_focus_follows_the_same_rules(self):
++    def test_003_focused_qube_gets_all_keys(self):
 +        self.assert_sent(
-+            "down Shift_L, down s, xembed in, xembed out",
-+            "keymap Shift_L, focus in, keymap",
++            "down x, focus vm, point vm2",
++            "keymap x, focus in, keymap x, enter 0",
 +        )
 +
-+    def test_005_release_once_after_focus_out_when_events_are_read_late(self):
++    def test_004_embedded_window_follows_the_focus(self):
 +        self.assert_sent(
-+            "focus vm, down Alt_L, +grab, +up Alt_L, +ungrab, focus other",
-+            "keymap, focus in, press Alt_L, focus out, keymap",
++            "down x, xembed, focus vm, xembed",
++            "keymap, focus in, keymap x, focus in, keymap x, focus in",
 +        )
--- 
-2.43.0
-
++
++    def test_005_focus_is_read_when_the_event_is_handled(self):
++        self.assert_sent(
++            "down s, +focus vm, focus other", "keymap, focus in, focus out"
++        )
