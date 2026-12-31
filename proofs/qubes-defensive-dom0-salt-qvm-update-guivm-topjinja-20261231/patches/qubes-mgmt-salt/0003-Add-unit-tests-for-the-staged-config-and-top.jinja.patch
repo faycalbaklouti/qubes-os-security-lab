@@ -1,0 +1,220 @@
+From 86af94e294e4b27c24186cc82d849939f51ca088 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 08:13:09 +0000
+Subject: [PATCH 3/3] Add unit tests for the staged config and top.jinja
+
+Run ManageVM.prepare_salt_config_for_vm on a fake /srv with a dangling
+symlink in _tops. Render the merge_tops macro of top.jinja with a
+comment-only top file. Neither test needs Salt or qubesadmin.
+---
+ tests/test_qubessalt.py | 106 ++++++++++++++++++++++++++++++++++++++++
+ tests/test_top_jinja.py |  87 +++++++++++++++++++++++++++++++++
+ 2 files changed, 193 insertions(+)
+ create mode 100644 tests/test_qubessalt.py
+ create mode 100644 tests/test_top_jinja.py
+
+diff --git a/tests/test_qubessalt.py b/tests/test_qubessalt.py
+new file mode 100644
+index 0000000..a0c0d08
+--- /dev/null
++++ b/tests/test_qubessalt.py
+@@ -0,0 +1,106 @@
++# vim: set ts=4 sw=4 sts=4 et :
++"""
++Unit tests for ManageVM.prepare_salt_config_for_vm.
++
++Run them with ``python3 -m unittest discover -s tests`` from the repository
++root. Salt and qubesadmin do not need to be installed.
++"""
++
++import importlib.util
++import os
++import shutil
++import subprocess
++import sys
++import tempfile
++import types
++import unittest
++from unittest import mock
++
++import yaml
++
++REPO = os.path.join(os.path.dirname(os.path.abspath(__file__)), os.pardir)
++
++NODEGROUPS = {'dom0': 'dom0', 'vm': '* and not dom0'}
++
++
++def load_qubessalt():
++    names = ('salt', 'salt.client', 'salt.config', 'salt.version',
++             'qubesadmin', 'qubesadmin.exc', 'qubesadmin.vm')
++    stubs = {name: types.ModuleType(name) for name in names}
++    stubs['salt'].version = stubs['salt.version']
++    stubs['salt.version'].__version__ = '3006.9'
++    stubs['qubesadmin.exc'].QubesException = RuntimeError
++    spec = importlib.util.spec_from_file_location(
++        'qubessalt_under_test', os.path.join(REPO, 'qubessalt', '__init__.py'))
++    module = importlib.util.module_from_spec(spec)
++    with mock.patch.dict(sys.modules, stubs):
++        spec.loader.exec_module(module)
++    return module
++
++
++class PrepareSaltConfigTest(unittest.TestCase):
++    def setUp(self):
++        self.qubessalt = load_qubessalt()
++        scratch = tempfile.mkdtemp()
++        self.addCleanup(shutil.rmtree, scratch)
++        self.scratch = os.path.join(scratch, 'tmp')
++        os.mkdir(self.scratch)
++        self.srv = os.path.join(scratch, 'srv')
++        os.makedirs(os.path.join(self.srv, 'salt', '_tops', 'base'))
++        os.makedirs(os.path.join(self.srv, 'pillar'))
++
++        real_mkdtemp = tempfile.mkdtemp
++        real_copytree = shutil.copytree
++        pillar = {'local': {'master': {
++            'file_roots': {'base': ['/srv/salt']},
++            'pillar_roots': {'base': ['/srv/pillar']},
++            'nodegroups': NODEGROUPS,
++        }}}
++
++        class FakePopen:
++            def __init__(self, *args, **kwargs):
++                pass
++
++            def communicate(self):
++                return yaml.safe_dump(pillar).encode(), b''
++
++        for patcher in (
++                mock.patch.object(
++                    tempfile, 'mkdtemp',
++                    side_effect=lambda: real_mkdtemp(dir=self.scratch)),
++                mock.patch.object(
++                    shutil, 'copytree',
++                    side_effect=lambda src, *args, **kwargs: real_copytree(
++                        self.srv if src == '/srv' else src, *args, **kwargs)),
++                mock.patch.object(subprocess, 'Popen', FakePopen)):
++            patcher.start()
++            self.addCleanup(patcher.stop)
++
++        self.manager = object.__new__(self.qubessalt.ManageVM)
++        self.manager.vm = types.SimpleNamespace(name='work')
++
++    def test_nodegroups_are_kept(self):
++        output_dir = self.manager.prepare_salt_config_for_vm()
++        with open(os.path.join(output_dir, 'master'), encoding='utf-8') as f:
++            master = yaml.safe_load(f)
++        self.assertEqual(master['nodegroups'], NODEGROUPS)
++        self.assertEqual(master['file_roots'], {'base': ['/srv/salt']})
++        self.assertEqual(os.path.basename(output_dir), 'srv')
++
++    def test_dangling_symlink(self):
++        os.symlink('/nonexistent/stale.top',
++                   os.path.join(self.srv, 'salt', '_tops', 'base', 'stale.top'))
++        output_dir = self.manager.prepare_salt_config_for_vm()
++        self.assertEqual(
++            os.listdir(os.path.join(output_dir, 'salt', '_tops', 'base')), [])
++
++    def test_failure_removes_the_staging_directory(self):
++        with mock.patch.object(subprocess, 'Popen',
++                               side_effect=OSError('no qubesctl')):
++            with self.assertRaises(OSError):
++                self.manager.prepare_salt_config_for_vm()
++        self.assertEqual(os.listdir(self.scratch), [])
++
++
++if __name__ == '__main__':
++    unittest.main()
+diff --git a/tests/test_top_jinja.py b/tests/test_top_jinja.py
+new file mode 100644
+index 0000000..863f626
+--- /dev/null
++++ b/tests/test_top_jinja.py
+@@ -0,0 +1,87 @@
++# vim: set ts=4 sw=4 sts=4 et :
++"""
++Unit tests for the merge_tops macro of srv/salt/top.jinja.
++
++Run them with ``python3 -m unittest discover -s tests`` from the repository
++root. Salt does not need to be installed, the test provides the load_yaml tag
++and the yaml filter of Salt's Jinja environment.
++"""
++
++import os
++import tempfile
++import unittest
++
++import jinja2
++import jinja2.nodes
++import jinja2.ext
++import yaml
++
++SRV_SALT = os.path.join(os.path.dirname(os.path.abspath(__file__)),
++                        os.pardir, 'srv', 'salt')
++
++
++class LoadYaml(jinja2.ext.Extension):
++    """
++    The {% load_yaml as name %}...{% endload %} tag, built like Salt does it.
++    """
++    tags = {'load_yaml'}
++
++    def parse(self, parser):
++        lineno = next(parser.stream).lineno
++        parser.stream.expect('name:as')
++        target = parser.parse_assign_target()
++        body = parser.parse_statements(('name:endload',), drop_needle=True)
++        macro = jinja2.nodes.Macro('_load_yaml_body', [], [], body)
++        call = jinja2.nodes.Call(
++            jinja2.nodes.Name('_load_yaml_body', 'load'), [], [], None, None)
++        value = jinja2.nodes.Filter(call, 'load_yaml', [], [], None, None)
++        return [macro.set_lineno(lineno),
++                jinja2.nodes.Assign(target, value).set_lineno(lineno)]
++
++
++class MergeTopsTest(unittest.TestCase):
++    def merge(self, tops):
++        """
++        Render merge_tops for the {name: content} dict of top files.
++        """
++        with tempfile.TemporaryDirectory() as directory:
++            names = []
++            for name, content in tops.items():
++                names.append(name)
++                with open(os.path.join(directory, name), 'w',
++                          encoding='utf-8') as top:
++                    top.write(content)
++            env = jinja2.Environment(
++                loader=jinja2.FileSystemLoader([directory, SRV_SALT]),
++                extensions=[LoadYaml])
++            env.filters['load_yaml'] = yaml.safe_load
++            env.filters['yaml'] = lambda data: yaml.safe_dump(
++                data, default_flow_style=True).removesuffix('\n...\n').strip()
++            template = env.from_string(
++                '{% from "top.jinja" import merge_tops %}'
++                '{{ merge_tops(tops) }}')
++            return yaml.safe_load(template.render(tops=names))
++
++    def test_merge(self):
++        merged = self.merge({
++            'a.top': "base:\n  '*':\n    - one\n  dom0:\n    - two\n",
++            'b.top': "base:\n  '*':\n    - one\n    - three\n",
++        })
++        self.assertEqual(
++            merged, {'base': {'*': ['one', 'three'], 'dom0': ['two']}})
++
++    def test_comment_only_top(self):
++        merged = self.merge({
++            'a.top': "base:\n  '*':\n    - one\n",
++            'b.top': '# temporarily disabled\n',
++            'c.top': "base:\n  '*':\n    - two\n",
++        })
++        self.assertEqual(merged, {'base': {'*': ['one', 'two']}})
++
++    def test_only_comment_only_tops(self):
++        merged = self.merge({'a.top': '# nothing here\n'})
++        self.assertEqual(merged, {})
++
++
++if __name__ == '__main__':
++    unittest.main()

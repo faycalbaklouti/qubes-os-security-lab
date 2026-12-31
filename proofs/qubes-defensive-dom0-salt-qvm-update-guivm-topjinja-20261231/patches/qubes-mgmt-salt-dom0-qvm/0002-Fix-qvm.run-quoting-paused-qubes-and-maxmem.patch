@@ -1,0 +1,94 @@
+From 5ff71f6d26ee8f27de94311cb7da4196e0c404f9 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 08:04:41 +0000
+Subject: [PATCH 2/6] Fix qvm.run quoting, paused qubes and maxmem
+
+qvm.run joined its arguments into one string for the shell of dom0. A
+command like "ls && echo x" ran its second part in dom0 and not in the
+qube. Pass the arguments as a list, which module_utils quotes.
+
+qvm.shutdown resumed a paused qube and returned without calling
+qvm-shutdown or qvm-kill. Hence qvm.kill and qvm.remove left the qube
+running. Resume the qube only for a clean shutdown and run the command
+afterwards. Kill a paused qube directly when asked to.
+
+qvm.create had no maxmem argument and dropped the maxmem value that
+qvm/sys-gui.sls and its siblings pass to qvm.present.
+---
+ _modules/ext_module_qvm.py | 32 ++++++++++++++++++++++----------
+ 1 file changed, 22 insertions(+), 10 deletions(-)
+
+diff --git a/_modules/ext_module_qvm.py b/_modules/ext_module_qvm.py
+index cbfa689..32ea666 100644
+--- a/_modules/ext_module_qvm.py
++++ b/_modules/ext_module_qvm.py
+@@ -336,6 +336,7 @@ def create(vmname, *varargs, **kwargs):
+         - label:                <label>
+         - class:                <class>
+         - memory:               <memory>
++        - maxmem:               <maxmem>
+         - vcpus:                <vcpus>
+         - root-move-from:       <root_move>
+         - root-copy-from:       <root_copy>
+@@ -414,6 +415,12 @@ def create(vmname, *varargs, **kwargs):
+         help=
+         'Use provided root.img instead of default/empty one (file will be COPIED)'
+     )
++    qvm.parser.add_argument(
++        '--maxmem',
++        nargs=1,
++        help=
++        'Specify the maximum memory size of the VM'
++    )
+     qvm.parser.add_argument('--vcpus', nargs=1, help='VCPUs count')
+     qvm.parser.add_argument('vmname', help='Virtual machine name')
+     args = qvm.parse_args(vmname, *varargs, **kwargs)
+@@ -429,6 +436,8 @@ def create(vmname, *varargs, **kwargs):
+     properties = {}
+     if args.memory:
+         properties['memory'] = args.memory[0]
++    if args.maxmem:
++        properties['maxmem'] = args.maxmem[0]
+     if args.vcpus:
+         properties['vcpus'] = args.vcpus[0]
+     if args.hvm:
+@@ -1980,7 +1989,9 @@ def run(vmname, *varargs, **kwargs):
+             return qvm.status()
+ 
+     # Execute command (will not execute in test mode)
+-    cmd = '/usr/bin/qvm-run {0}'.format(' '.join(args._argv))  # pylint: disable=W0212
++    # Pass a list so that the arguments are quoted for dom0's shell and the
++    # command stays one argument for the shell of the qube
++    cmd = ['/usr/bin/qvm-run'] + args._argv  # pylint: disable=W0212
+     status = qvm.run(cmd)  # pylint: disable=W0612
+ 
+     # Returns the status 'data' dictionary
+@@ -2199,18 +2210,19 @@ def shutdown(vmname, *varargs, **kwargs):
+     if is_halted(qvm):
+         return qvm.status()
+ 
+-    # 'unpause' VM then if its 'paused', then confirm 'halted' power state
++    # A paused VM must be resumed before a clean shutdown, qvm-kill does not
++    # need that
+     paused_status = state(args.vmname, *['paused'])
+-    if paused_status.passed():
++    if paused_status.passed() and not args.kill:
+         args.vm.unpause()
+-        # pylint: disable=W0612
+-        halted = qvm.save_status(
+-            is_halted(
+-                qvm,
+-                message='VM failed to resume from pause!'
+-            )
++        running_status = state(args.vmname, *['running'])
++        qvm.save_status(
++            running_status,
++            retcode=running_status.retcode,
++            error_message='VM failed to resume from pause!'
+         )
+-        return qvm.status()
++        if running_status.failed():
++            return qvm.status()
+ 
+     if is_transient():
+         return qvm.status()

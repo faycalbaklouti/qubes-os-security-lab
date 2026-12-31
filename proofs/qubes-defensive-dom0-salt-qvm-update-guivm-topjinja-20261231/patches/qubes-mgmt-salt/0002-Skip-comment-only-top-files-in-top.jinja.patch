@@ -1,0 +1,34 @@
+From e20afe7599b19addbd5c9d12bae763b010f8238c Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 08:13:09 +0000
+Subject: [PATCH 2/3] Skip comment-only top files in top.jinja
+
+A file in _tops with only comments loads as None. Merging it failed
+with "argument of type 'NoneType' is not iterable", and the management
+disposable applied no state. Skip such files, as top.sls already skips
+an empty tops.yaml.
+---
+ srv/salt/top.jinja | 3 +++
+ 1 file changed, 3 insertions(+)
+
+diff --git a/srv/salt/top.jinja b/srv/salt/top.jinja
+index b1939c4..8b4c252 100644
+--- a/srv/salt/top.jinja
++++ b/srv/salt/top.jinja
+@@ -79,6 +79,8 @@
+ {%- load_yaml as single_top -%}
+ {% include top %}
+ {%- endload -%}
++# A file with only comments loads as None, there is nothing to merge
++{%- if single_top %}
+ # 2. Merge with output buffer (merged_top), saving result in new_merged_top
+ {%- load_yaml as new_merged_top -%}
+ {{ deep_merge(merged_top[0], single_top) }}
+@@ -93,6 +95,7 @@ result: {{ new_merged_top }}
+ # 3. Override output buffer with new_merged_top
+ {%- set _ = merged_top.pop() -%}
+ {%- set _ = merged_top.append(new_merged_top) -%}
++{%- endif %}
+ 
+ {%- endfor -%}
+ 

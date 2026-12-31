@@ -1,0 +1,75 @@
+From b1445bfce58897a6eac25908d749fdebf2ccc40b Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 08:05:21 +0000
+Subject: [PATCH 3/6] qvm.prefs: honor pci-strictreset and removed pcidevs
+
+Only the spelling pci_strictreset was read. So "pci-strictreset: false"
+had no effect, but the state reported a change. Read both spellings.
+
+A device dropped from pcidevs stayed assigned. Updating the options of
+a device given as "00:14.0" raised ValueError, because the list of
+current devices holds "00_14.0". Unassign the devices that are not
+listed and keep the list in the port id form.
+---
+ _modules/ext_module_qvm.py | 18 +++++++++++++++---
+ 1 file changed, 15 insertions(+), 3 deletions(-)
+
+diff --git a/_modules/ext_module_qvm.py b/_modules/ext_module_qvm.py
+index 32ea666..e436287 100644
+--- a/_modules/ext_module_qvm.py
++++ b/_modules/ext_module_qvm.py
+@@ -881,7 +881,8 @@ def prefs(vmname, *varargs, **kwargs):
+                 qvm.save_status(status, message=message)
+ 
+     # compatibility with Qubes 3.x
+-    pci_strictreset = kwargs.get('pci_strictreset', None)
++    pci_strictreset = kwargs.get('pci_strictreset',
++                                 kwargs.get('pci-strictreset'))
+     current_pci_strictreset = None
+ 
+     changed = False
+@@ -941,6 +942,7 @@ def prefs(vmname, *varargs, **kwargs):
+         if dest == 'pcidevs':
+             pci_changed = False
+             value_combined = value_current[:]
++            wanted_ports = []
+             for dev_id in value_new:
+                 if not dev_id.startswith('*'):
+                     # proper qubes pci ID should have single `:`
+@@ -960,6 +962,8 @@ def prefs(vmname, *varargs, **kwargs):
+                             retcode=1,
+                             message=f"PCI device {dev_id_api} does not exist.")
+                         return qvm.status()
++                port_id = str(v_dev.port_id)
++                wanted_ports.append(port_id)
+                 current_assignment = None
+                 for a in args.vm.devices['pci'].get_assigned_devices(required_only=True):
+                     if a == v_dev:
+@@ -970,7 +974,7 @@ def prefs(vmname, *varargs, **kwargs):
+                             (not pci_strictreset):
+                     # unassign and assign again to adjust options
+                     args.vm.devices['pci'].unassign(current_assignment)
+-                    value_combined.remove(dev_id)
++                    value_combined.remove(port_id)
+                 elif current_assignment:
+                     # no change necessary
+                     continue
+@@ -984,9 +988,17 @@ def prefs(vmname, *varargs, **kwargs):
+                     args.vm.devices['pci'].assign(assignment)
+                 except qubesadmin.exc.DeviceAlreadyAssigned:
+                     continue
+-                value_combined.append(dev_id)
++                value_combined.append(port_id)
+                 changed = True
+                 pci_changed = True
++            # pcidevs is the complete list, so unassign the other devices
++            for assignment in list(args.vm.devices['pci'].get_assigned_devices(
++                    required_only=True)):
++                if str(assignment.port_id) not in wanted_ports:
++                    args.vm.devices['pci'].unassign(assignment)
++                    value_combined.remove(str(assignment.port_id))
++                    changed = True
++                    pci_changed = True
+             if pci_changed:
+                 status = qvm.save_status(retcode=0)
+                 status.changes.setdefault(data['key'], {})

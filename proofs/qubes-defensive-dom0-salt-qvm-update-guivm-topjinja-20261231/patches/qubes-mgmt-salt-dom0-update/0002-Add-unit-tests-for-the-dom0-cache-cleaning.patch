@@ -1,0 +1,152 @@
+From 3aed7a3f6d36cdc3493ec07dcceae1f12bdeba53 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 08:08:44 +0000
+Subject: [PATCH 2/2] Add unit tests for the dom0 cache cleaning
+
+Run update/dnf-cleancache with a stub qubes-dom0-update that succeeds
+and with one that fails. Check that pkg.uptodate requires the script.
+Call pkg.refresh_db with a failing and a working cache expiry.
+---
+ tests/test_cleancache.py | 133 +++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 133 insertions(+)
+ create mode 100644 tests/test_cleancache.py
+
+diff --git a/tests/test_cleancache.py b/tests/test_cleancache.py
+new file mode 100644
+index 0000000..10a02a5
+--- /dev/null
++++ b/tests/test_cleancache.py
+@@ -0,0 +1,133 @@
++# -*- coding: utf-8 -*-
++# vim: set ts=4 sw=4 sts=4 et :
++"""
++Unit tests for the metadata cache cleaning of update.qubes-dom0.
++
++Run them with ``python3 -m unittest discover -s tests`` from the repository
++root. Salt does not need to be installed.
++"""
++
++import importlib.util
++import os
++import stat
++import subprocess
++import sys
++import tempfile
++import types
++import unittest
++
++import yaml
++
++REPO = os.path.join(os.path.dirname(os.path.abspath(__file__)), os.pardir)
++
++
++def load_module():
++    """
++    Import _modules/qubes_dom0_update.py with the few Salt parts it needs
++    replaced by stubs.
++    """
++    salt = types.ModuleType('salt')
++    salt.__path__ = []
++    utils = types.ModuleType('salt.utils')
++    utils.__path__ = []
++    for name in ('args', 'data', 'environment', 'files', 'functools',
++                 'itertools', 'lazy', 'path', 'pkg', 'systemd', 'versions'):
++        sub = types.ModuleType('salt.utils.' + name)
++        sub.__path__ = []
++        setattr(utils, name, sub)
++        sys.modules['salt.utils.' + name] = sub
++    rpm = types.ModuleType('salt.utils.pkg.rpm')
++    utils.pkg.rpm = rpm
++    sys.modules['salt.utils.pkg.rpm'] = rpm
++    utils.environment.get_module_environment = lambda grains: {}
++    utils.functools.alias_function = lambda func, name: func
++    utils.lazy.LazyDict = dict
++    utils.pkg.clear_rtag = lambda opts: None
++    utils.systemd.has_scope = lambda context: False
++    utils.versions.LooseVersion = str
++    exceptions = types.ModuleType('salt.exceptions')
++    exceptions.CommandExecutionError = RuntimeError
++    exceptions.MinionError = RuntimeError
++    exceptions.SaltInvocationError = ValueError
++    salt.utils = utils
++    salt.exceptions = exceptions
++    sys.modules.update({'salt': salt, 'salt.utils': utils,
++                        'salt.exceptions': exceptions})
++
++    spec = importlib.util.spec_from_file_location(
++        'qubes_dom0_update',
++        os.path.join(REPO, '_modules', 'qubes_dom0_update.py'))
++    module = importlib.util.module_from_spec(spec)
++    spec.loader.exec_module(module)
++    return module
++
++
++class CleancacheScriptTest(unittest.TestCase):
++    def run_script(self, update_status):
++        with tempfile.TemporaryDirectory() as bindir:
++            stub = os.path.join(bindir, 'qubes-dom0-update')
++            with open(stub, 'w', encoding='utf-8') as stub_file:
++                stub_file.write('#!/bin/sh\nexit {}\n'.format(update_status))
++            os.chmod(stub, stat.S_IRWXU)
++            env = dict(os.environ,
++                       PATH=bindir + os.pathsep + os.environ['PATH'])
++            return subprocess.run(
++                ['/bin/sh', os.path.join(REPO, 'update', 'dnf-cleancache')],
++                env=env, capture_output=True, text=True, check=False)
++
++    def test_success(self):
++        proc = self.run_script(0)
++        self.assertEqual(proc.returncode, 0)
++        self.assertEqual(proc.stdout.strip(),
++                         "changed=no comment='Cache cleaned'")
++
++    def test_failure_exits_non_zero(self):
++        proc = self.run_script(1)
++        self.assertNotEqual(proc.returncode, 0)
++        self.assertEqual(proc.stdout.strip(),
++                         "changed=no comment='Could not clean cache'")
++
++    def test_uptodate_requires_the_script(self):
++        with open(os.path.join(REPO, 'update', 'qubes-dom0.sls'),
++                  encoding='utf-8') as sls_file:
++            state = yaml.safe_load(sls_file)['update']
++        options = {key: value for item in state['pkg.uptodate']
++                   for key, value in item.items()}
++        self.assertEqual(options['require'], [{'cmd': 'update'}])
++        self.assertIn('cmd.script', state)
++
++
++class RefreshDbTest(unittest.TestCase):
++    def refresh_db(self, retcodes, **kwargs):
++        module = load_module()
++        calls = []
++
++        def run_all(cmd, **_kwargs):
++            calls.append(cmd)
++            return {'retcode': retcodes[len(calls) - 1], 'stdout': '',
++                    'stderr': ''}
++
++        module.__opts__ = {}
++        module.__context__ = {}
++        module.__grains__ = {'os_family': 'RedHat', 'osmajorrelease': 41}
++        module.__salt__ = {'config.get': lambda key, default=None: False,
++                           'cmd.run_all': run_all}
++        return module.refresh_db(**kwargs), calls
++
++    def test_failed_expire_cache(self):
++        result, calls = self.refresh_db([1], check_update=False)
++        self.assertIs(result, False)
++        self.assertEqual(len(calls), 1)
++
++    def test_expire_cache(self):
++        result, calls = self.refresh_db([0], check_update=False)
++        self.assertIs(result, True)
++
++    def test_failed_expire_cache_skips_update_check(self):
++        result, calls = self.refresh_db([1, 100])
++        self.assertIs(result, False)
++        self.assertEqual(len(calls), 1)
++
++
++if __name__ == '__main__':
++    unittest.main()

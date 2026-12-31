@@ -1,0 +1,60 @@
+From be1c2f7c44aa0a9e677bc2dabc103e4e0fdebfef Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 08:08:27 +0000
+Subject: [PATCH 1/2] Fail update.qubes-dom0 when the cache cannot be cleaned
+
+update/dnf-cleancache printed "result=False" and exited with 0 when
+qubes-dom0-update could not expire the metadata cache. Salt reads only
+"changed" and "comment" from a stateful script and takes the result
+from the exit status. It reported the failure as a success and listed
+"result" as a change. Then pkg.uptodate compared the packages with
+stale metadata.
+
+Print the supported keys and exit with 1 on failure. Make
+pkg.uptodate require the script. Let pkg.refresh_db return False when
+the cache cannot be expired, as it does for a failed update check.
+---
+ _modules/qubes_dom0_update.py | 4 +++-
+ update/dnf-cleancache         | 5 +++--
+ update/qubes-dom0.sls         | 2 ++
+ 3 files changed, 8 insertions(+), 3 deletions(-)
+
+diff --git a/_modules/qubes_dom0_update.py b/_modules/qubes_dom0_update.py
+index 0eea556..0753561 100644
+--- a/_modules/qubes_dom0_update.py
++++ b/_modules/qubes_dom0_update.py
+@@ -1231,7 +1231,9 @@ def refresh_db(**kwargs):
+     # QUBES-dom0 use --action for qubes_dom0_update
+     clean_cmd = ["--quiet", "--assumeyes", "--clean", "--action=clean", "expire-cache"]
+     clean_cmd.extend(options)
+-    _call_yum(clean_cmd, qubes_dom0_update=True, ignore_retcode=True)
++    # QUBES-DOM0 stale metadata must not be reported as refreshed
++    if _call_yum(clean_cmd, qubes_dom0_update=True, ignore_retcode=True)["retcode"]:
++        return False
+ 
+     if check_update_:
+         # QUBES-DOM0
+diff --git a/update/dnf-cleancache b/update/dnf-cleancache
+index 5af4119..9673593 100644
+--- a/update/dnf-cleancache
++++ b/update/dnf-cleancache
+@@ -1,6 +1,7 @@
+ #!/bin/sh --
+ if qubes-dom0-update --quiet --assumeyes --clean --action=clean expire-cache >/dev/null 2>&1; then
+-    echo "result=True comment='Cache cleaned'"
++    echo "changed=no comment='Cache cleaned'"
+ else
+-    echo "result=False comment='Could not clean cache'"
++    echo "changed=no comment='Could not clean cache'"
++    exit 1
+ fi
+diff --git a/update/qubes-dom0.sls b/update/qubes-dom0.sls
+index b82b17b..68d9dca 100644
+--- a/update/qubes-dom0.sls
++++ b/update/qubes-dom0.sls
+@@ -19,3 +19,5 @@ update:
+     - stateful: True
+   pkg.uptodate:
+     - refresh: False
++    - require:
++      - cmd: update

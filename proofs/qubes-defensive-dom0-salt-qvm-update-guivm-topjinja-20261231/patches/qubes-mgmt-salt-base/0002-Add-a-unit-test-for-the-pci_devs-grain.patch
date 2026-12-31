@@ -1,0 +1,74 @@
+From 820196cd2dc8b57a21fb60aab4dadab5e55be92e Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 08:07:52 +0000
+Subject: [PATCH 2/2] Add a unit test for the pci_devs grain
+
+Run the grain with a PCI device that has no interfaces next to a USB
+and a network device.
+---
+ tests/test_pci_devs.py | 56 ++++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 56 insertions(+)
+ create mode 100644 tests/test_pci_devs.py
+
+diff --git a/tests/test_pci_devs.py b/tests/test_pci_devs.py
+new file mode 100644
+index 0000000..3025fb1
+--- /dev/null
++++ b/tests/test_pci_devs.py
+@@ -0,0 +1,56 @@
++# -*- coding: utf-8 -*-
++# vim: set ts=4 sw=4 sts=4 et :
++"""
++Unit test for the pci_devs grain.
++
++Run it with ``python3 -m unittest discover -s tests`` from the repository
++root. qubesadmin must be importable (or set QUBES_CORE_ADMIN_CLIENT to a
++qubes-core-admin-client checkout).
++"""
++
++import importlib.util
++import os
++import sys
++import types
++import unittest
++from unittest import mock
++
++if os.environ.get('QUBES_CORE_ADMIN_CLIENT'):
++    sys.path.insert(0, os.environ['QUBES_CORE_ADMIN_CLIENT'])
++
++import qubesadmin  # pylint: disable=C0413
++
++GRAIN = os.path.join(os.path.dirname(os.path.abspath(__file__)),
++                     os.pardir, '_grains', 'pci_devs.py')
++
++
++def load_grain():
++    spec = importlib.util.spec_from_file_location('pci_devs', GRAIN)
++    module = importlib.util.module_from_spec(spec)
++    spec.loader.exec_module(module)
++    return module
++
++
++class Interface(str):
++    def __repr__(self):
++        return str(self)
++
++
++class PciDevsTest(unittest.TestCase):
++    def test_device_without_interfaces(self):
++        devices = [
++            types.SimpleNamespace(port_id='00_00.0', interfaces=[]),
++            types.SimpleNamespace(port_id='00_14.0', interfaces=[Interface('p0c0330')]),
++            types.SimpleNamespace(port_id='00_14.3', interfaces=[Interface('p020000')]),
++        ]
++        dom0 = types.SimpleNamespace(devices={'pci': devices})
++        app = types.SimpleNamespace(domains={'dom0': dom0})
++        with mock.patch.object(qubesadmin, 'Qubes', return_value=app):
++            grains = load_grain().pci_devs()
++        self.assertEqual(grains['pci_usb_devs'], ['00_14.0'])
++        self.assertEqual(grains['pci_net_devs'], ['00_14.3'])
++        self.assertEqual(grains['pci_audio_devs'], [])
++
++
++if __name__ == '__main__':
++    unittest.main()

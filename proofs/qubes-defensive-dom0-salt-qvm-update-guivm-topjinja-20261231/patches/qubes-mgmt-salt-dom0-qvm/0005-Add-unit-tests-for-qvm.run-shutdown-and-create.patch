@@ -1,0 +1,118 @@
+From e236122b92780c8c3333dc36f5eed63dd0898137 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 08:06:58 +0000
+Subject: [PATCH 5/6] Add unit tests for qvm.run, shutdown and create
+
+Cover the quoting of qvm.run arguments, qvm.kill, qvm.shutdown and
+qvm.remove on a paused qube, and the maxmem property of qvm.create.
+---
+ tests/test_run_shutdown_create.py | 100 ++++++++++++++++++++++++++++++
+ 1 file changed, 100 insertions(+)
+ create mode 100644 tests/test_run_shutdown_create.py
+
+diff --git a/tests/test_run_shutdown_create.py b/tests/test_run_shutdown_create.py
+new file mode 100644
+index 0000000..c14cbe3
+--- /dev/null
++++ b/tests/test_run_shutdown_create.py
+@@ -0,0 +1,100 @@
++# -*- coding: utf-8 -*-
++# vim: set ts=4 sw=4 sts=4 et :
++"""
++qvm.run quoting, shutdown of paused qubes and maxmem in qvm.create.
++"""
++
++import unittest
++
++import salt_stubs
++
++module_utils, ext_module_qvm, ext_state_qvm = salt_stubs.load()
++
++
++class FakeVM:
++    """
++    Qube that changes its power state like qvm-shutdown and qvm-kill do.
++    """
++
++    def __init__(self, name, power_state):
++        self.name = name
++        self.power_state = power_state
++        self.unpause_calls = 0
++
++    def get_power_state(self):
++        return self.power_state
++
++    def unpause(self):
++        self.unpause_calls += 1
++        self.power_state = 'Running'
++
++
++class QvmModuleTest(unittest.TestCase):
++    def setUp(self):
++        self.commands = []
++        self.vms = {}
++        salt_stubs.setup_environment(self, {
++            'cmd.run_all': self.run_all,
++            'qvm.check': ext_module_qvm.check,
++            'qvm.create': ext_module_qvm.create,
++        }, self.vms)
++
++    def run_all(self, cmd, **kwargs):
++        self.commands.append(cmd)
++        retcode = 0
++        if cmd.startswith('/usr/bin/qvm-check'):
++            retcode = 1
++        for vm in self.vms.values():
++            if cmd.startswith(('/usr/bin/qvm-kill ',
++                               '/usr/bin/qvm-shutdown ')) and vm.name in cmd:
++                vm.power_state = 'Halted'
++        return {'pid': 1, 'retcode': retcode, 'stdout': '', 'stderr': ''}
++
++    def test_run_quotes_the_command(self):
++        self.vms['work'] = FakeVM('work', 'Running')
++        ext_module_qvm.run('work', cmd='ls -la /rw && echo DOM0')
++        self.assertEqual(
++            self.commands[-1],
++            "/usr/bin/qvm-run work 'ls -la /rw && echo DOM0'")
++
++    def test_run_keeps_options(self):
++        self.vms['work'] = FakeVM('work', 'Running')
++        ext_module_qvm.run('work', cmd='id', user='root', flags=['quiet'])
++        self.assertEqual(
++            self.commands[-1], '/usr/bin/qvm-run --quiet --user root work id')
++
++    def test_kill_paused_qube(self):
++        vm = self.vms['paused'] = FakeVM('paused', 'Paused')
++        status = ext_module_qvm.kill('paused')
++        self.assertTrue(status.passed())
++        self.assertEqual(vm.unpause_calls, 0)
++        self.assertIn('/usr/bin/qvm-kill paused', self.commands)
++        self.assertEqual(vm.power_state, 'Halted')
++
++    def test_shutdown_paused_qube(self):
++        vm = self.vms['paused'] = FakeVM('paused', 'Paused')
++        status = ext_module_qvm.shutdown('paused')
++        self.assertTrue(status.passed())
++        self.assertEqual(vm.unpause_calls, 1)
++        self.assertTrue(
++            any(c.startswith('/usr/bin/qvm-shutdown') for c in self.commands))
++        self.assertEqual(vm.power_state, 'Halted')
++
++    def test_remove_paused_qube(self):
++        vm = self.vms['paused'] = FakeVM('paused', 'Paused')
++        ext_module_qvm.remove('paused')
++        self.assertEqual(vm.power_state, 'Halted')
++        self.assertTrue(
++            any(c.startswith('/usr/bin/qvm-remove') for c in self.commands))
++
++    def test_create_passes_maxmem(self):
++        ext_state_qvm.present('sys-gui', label='black', maxmem=4000,
++                              memory=400, template='fedora-44-xfce')
++        create = [c for c in self.commands if 'qvm-create' in c]
++        self.assertEqual(len(create), 1)
++        self.assertIn('--property=maxmem=4000', create[0])
++        self.assertIn('--property=memory=400', create[0])
++
++
++if __name__ == '__main__':
++    unittest.main()

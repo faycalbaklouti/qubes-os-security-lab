@@ -1,0 +1,187 @@
+From 59dfe8b80920aceea094ddcf3a9aa547e736f9bf Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 08:06:58 +0000
+Subject: [PATCH 4/6] Add unit tests for qvm.template_install
+
+Run qvm.template_install against the real qvm-template argument
+parser, without Salt. The helper in tests/salt_stubs.py loads the qvm
+modules for the other unit tests as well.
+---
+ tests/salt_stubs.py            | 102 +++++++++++++++++++++++++++++++++
+ tests/test_template_install.py |  58 +++++++++++++++++++
+ 2 files changed, 160 insertions(+)
+ create mode 100644 tests/salt_stubs.py
+ create mode 100644 tests/test_template_install.py
+
+diff --git a/tests/salt_stubs.py b/tests/salt_stubs.py
+new file mode 100644
+index 0000000..3be9387
+--- /dev/null
++++ b/tests/salt_stubs.py
+@@ -0,0 +1,102 @@
++# -*- coding: utf-8 -*-
++# vim: set ts=4 sw=4 sts=4 et :
++"""
++Load the dom0 qvm modules without Salt, for the unit tests in this directory.
++
++Run them with::
++
++    python3 -m unittest discover -s tests -p 'test_*.py'
++
++The sibling checkout of qubes-mgmt-salt-base is found automatically (or set
++QUBES_MGMT_SALT_BASE), and qubesadmin must be importable (or set
++QUBES_CORE_ADMIN_CLIENT to a qubes-core-admin-client checkout).
++"""
++
++import grp
++import os
++import sys
++import types
++from collections import OrderedDict
++from unittest import mock
++
++HERE = os.path.dirname(os.path.abspath(__file__))
++REPO = os.path.dirname(HERE)
++BASE = os.environ.get(
++    'QUBES_MGMT_SALT_BASE',
++    os.path.join(os.path.dirname(REPO), 'qubes-mgmt-salt-base'))
++ADMIN_CLIENT = os.environ.get('QUBES_CORE_ADMIN_CLIENT')
++
++
++def _install_salt_stubs():
++    try:
++        import salt.exceptions  # pylint: disable=W0611
++        return
++    except ImportError:
++        pass
++
++    class SaltException(Exception):
++        def __init__(self, message='', info=None):
++            super().__init__(message)
++            self.message = str(message)
++            self.info = info
++
++    class SaltInvocationError(SaltException):
++        pass
++
++    class CommandExecutionError(SaltException):
++        pass
++
++    modules = {}
++    for name in ('salt', 'salt.exceptions', 'salt.utils',
++                 'salt.utils.datastructures', 'salt.output',
++                 'salt.output.nested'):
++        modules[name] = types.ModuleType(name)
++    modules['salt.exceptions'].SaltException = SaltException
++    modules['salt.exceptions'].SaltInvocationError = SaltInvocationError
++    modules['salt.exceptions'].CommandExecutionError = CommandExecutionError
++    modules['salt.utils.datastructures'].OrderedDict = OrderedDict
++    modules['salt.output.nested'].output = str
++    modules['salt'].exceptions = modules['salt.exceptions']
++    modules['salt'].utils = modules['salt.utils']
++    modules['salt'].output = modules['salt.output']
++    modules['salt.utils'].datastructures = modules['salt.utils.datastructures']
++    modules['salt.output'].nested = modules['salt.output.nested']
++    sys.modules.update(modules)
++
++
++def load():
++    """
++    Return the (module_utils, ext_module_qvm, ext_state_qvm) modules.
++    """
++    _install_salt_stubs()
++    paths = [os.path.join(BASE, '_utils'), os.path.join(BASE, '_modules'),
++             os.path.join(REPO, '_modules'), os.path.join(REPO, '_states')]
++    if ADMIN_CLIENT:
++        paths.insert(0, ADMIN_CLIENT)
++    for path in paths:
++        if path not in sys.path:
++            sys.path.insert(0, path)
++
++    import module_utils
++    import ext_module_qvm
++    import ext_state_qvm
++    return module_utils, ext_module_qvm, ext_state_qvm
++
++
++def setup_environment(testcase, salt_functions, domains, test=False):
++    """
++    Give the modules a Salt context with the given __salt__ functions and
++    serve the given dict of qubes as qubesadmin.Qubes().domains.
++    """
++    import qubesadmin
++    opts = {'test': test}
++    for module in load():
++        module.__opts__ = opts
++        module.__salt__ = salt_functions
++    app = types.SimpleNamespace(domains=domains)
++    group = grp.struct_group(('qubes', 'x', 98, ['dom0admin']))
++    for patcher in (mock.patch.object(grp, 'getgrnam', return_value=group),
++                    mock.patch.object(qubesadmin, 'Qubes', return_value=app)):
++        patcher.start()
++        testcase.addCleanup(patcher.stop)
++    return app
+diff --git a/tests/test_template_install.py b/tests/test_template_install.py
+new file mode 100644
+index 0000000..24974b6
+--- /dev/null
++++ b/tests/test_template_install.py
+@@ -0,0 +1,58 @@
++# -*- coding: utf-8 -*-
++# vim: set ts=4 sw=4 sts=4 et :
++"""
++qvm.template_install must build a command line that qvm-template accepts.
++"""
++
++import shlex
++import unittest
++
++import salt_stubs
++
++_, ext_module_qvm, _ = salt_stubs.load()
++from qubesadmin.tools import qvm_template  # pylint: disable=C0413
++
++
++class TemplateInstallTest(unittest.TestCase):
++    def install_args(self, *args, **kwargs):
++        """
++        Run template_install and parse the command with the qvm-template
++        parser.
++        """
++        commands = []
++
++        def run_all(cmd, **_kwargs):
++            commands.append(cmd)
++            return {'retcode': 0, 'stdout': '', 'stderr': 'installed'}
++
++        salt_stubs.setup_environment(self, {'cmd.run_all': run_all}, {})
++        ext_module_qvm.template_install(*args, **kwargs)
++        self.assertEqual(len(commands), 1)
++        argv = shlex.split(commands[0])
++        self.assertEqual(argv[0], 'qvm-template')
++        return qvm_template.get_parser().parse_args(argv[1:])
++
++    def test_repoid_is_accepted(self):
++        args = self.install_args('whonix-gateway-18',
++                                 fromrepo='qubes-templates-community')
++        self.assertEqual(args.command, 'install')
++        self.assertEqual(args.repos, [('repoid', 'qubes-templates-community')])
++        self.assertEqual(args.templates, ['whonix-gateway-18'])
++
++    def test_version_and_pool(self):
++        args = self.install_args('fedora-44-xfce', version='4.2.0-1',
++                                 pool='varlibqubes')
++        self.assertEqual(args.templates, ['fedora-44-xfce-4.2.0-1'])
++        self.assertEqual(args.pool, 'varlibqubes')
++
++    def test_arguments_are_quoted(self):
++        args = self.install_args('fedora-44; id', fromrepo='repo --nogpgcheck',
++                                 pool='pool space')
++        self.assertEqual(args.repos, [('repoid', 'repo --nogpgcheck')])
++        self.assertEqual(args.pool, 'pool space')
++        self.assertFalse(args.nogpgcheck)
++        self.assertEqual(args.templates, ['fedora-44; id'])
++
++
++if __name__ == '__main__':
++    unittest.main()

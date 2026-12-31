@@ -1,0 +1,97 @@
+From ceb3c11f4df0313d880e4b0e42406902fd2fa3e2 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 08:06:58 +0000
+Subject: [PATCH 6/6] Add unit tests for qvm.prefs pcidevs
+
+Cover the hyphenated pci-strictreset property, the removal of a device
+from pcidevs and a pci_strictreset change with a colon PCI id.
+---
+ tests/test_prefs_pcidevs.py | 79 +++++++++++++++++++++++++++++++++++++
+ 1 file changed, 79 insertions(+)
+ create mode 100644 tests/test_prefs_pcidevs.py
+
+diff --git a/tests/test_prefs_pcidevs.py b/tests/test_prefs_pcidevs.py
+new file mode 100644
+index 0000000..515bb39
+--- /dev/null
++++ b/tests/test_prefs_pcidevs.py
+@@ -0,0 +1,79 @@
++# -*- coding: utf-8 -*-
++# vim: set ts=4 sw=4 sts=4 et :
++"""
++qvm.prefs: pci-strictreset spelling and removal of devices from pcidevs.
++"""
++
++import types
++import unittest
++
++import salt_stubs
++
++module_utils, ext_module_qvm, _ = salt_stubs.load()
++import qubesadmin.device_protocol as dp  # pylint: disable=C0413
++
++
++class FakeDeviceManager:
++    def __init__(self):
++        self.assigned = []
++
++    def get_assigned_devices(self, required_only=False):
++        # a generator, like the real one
++        return (a for a in list(self.assigned))
++
++    def assign(self, assignment):
++        self.assigned.append(assignment)
++
++    def unassign(self, assignment):
++        self.assigned.remove(assignment)
++
++
++class PrefsPcidevsTest(unittest.TestCase):
++    def setUp(self):
++        dom0 = types.SimpleNamespace(name='dom0')
++        dom0.devices = {'pci': {}}
++        for port in ('00_14.0', '00_1f.3'):
++            dom0.devices['pci'][port] = dp.DeviceInfo(
++                dp.Port(dom0, port, 'pci'),
++                device_id='0x8086:0x51ed::p0c0330')
++        self.manager = FakeDeviceManager()
++        domains = {'dom0': dom0}
++        app = salt_stubs.setup_environment(self, {}, domains)
++        domains['sys-usb'] = types.SimpleNamespace(
++            name='sys-usb', app=app, devices={'pci': self.manager},
++            property_is_default=lambda key: False)
++
++    def ports(self):
++        return sorted(str(a.port_id) for a in self.manager.assigned)
++
++    def test_hyphenated_strictreset(self):
++        ext_module_qvm.prefs('sys-usb', **{'pcidevs': ['00_14.0'],
++                                           'pci-strictreset': False})
++        self.assertEqual(len(self.manager.assigned), 1)
++        self.assertEqual(self.manager.assigned[0].options,
++                         {'no-strict-reset': True})
++
++    def test_removed_device_is_unassigned(self):
++        ext_module_qvm.prefs('sys-usb', pcidevs=['00_14.0', '00_1f.3'])
++        self.assertEqual(self.ports(), ['00_14.0', '00_1f.3'])
++        ext_module_qvm.prefs('sys-usb', pcidevs=['00_1f.3'])
++        self.assertEqual(self.ports(), ['00_1f.3'])
++        status = ext_module_qvm.prefs('sys-usb', pcidevs=[])
++        self.assertTrue(status.passed())
++        self.assertEqual(self.ports(), [])
++
++    def test_strictreset_change_with_colon_id(self):
++        ext_module_qvm.prefs('sys-usb', pcidevs=['00:14.0'],
++                             pci_strictreset=True)
++        self.assertEqual(self.manager.assigned[0].options,
++                         {'no-strict-reset': False})
++        status = ext_module_qvm.prefs('sys-usb', pcidevs=['00:14.0'],
++                                      pci_strictreset=False)
++        self.assertTrue(status.passed())
++        self.assertEqual(self.ports(), ['00_14.0'])
++        self.assertEqual(self.manager.assigned[0].options,
++                         {'no-strict-reset': True})
++
++
++if __name__ == '__main__':
++    unittest.main()

@@ -1,0 +1,71 @@
+From f93d7b354dc6ae7bc3eb9f09c0f17e8a01b2ca11 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 08:11:35 +0000
+Subject: [PATCH 1/3] Keep nodegroups and clean up the staged Salt config
+
+prepare_salt_config_for_vm wrote only file_roots to the master config
+of the management disposable. States that target the "vm" nodegroup
+matched in dom0 and in no qube. Pass nodegroups as well.
+
+The copy of /srv failed with shutil.Error on a dangling symlink, for
+example a stale file in _tops. Skip such links.
+
+Only the "srv" subdirectory of the staging directory was removed. Each
+run left a /tmp/tmp* directory in dom0, and a failed run left all of
+it. Remove the directory after the copy and on any error.
+---
+ qubessalt/__init__.py | 25 ++++++++++++++++++-------
+ 1 file changed, 18 insertions(+), 7 deletions(-)
+
+diff --git a/qubessalt/__init__.py b/qubessalt/__init__.py
+index 927f685..62b30ac 100644
+--- a/qubessalt/__init__.py
++++ b/qubessalt/__init__.py
+@@ -82,9 +82,18 @@ class ManageVM(object):
+                 'create it manually and set management_dispvm property.')
+ 
+     def prepare_salt_config_for_vm(self):
++        # the caller removes the parent directory of the returned path
+         tmpdir = tempfile.mkdtemp()
++        try:
++            return self._stage_salt_config_for_vm(tmpdir)
++        except BaseException:
++            shutil.rmtree(tmpdir)
++            raise
++
++    def _stage_salt_config_for_vm(self, tmpdir):
+         output_dir = os.path.join(tmpdir, 'srv')
+-        shutil.copytree('/srv', output_dir)
++        # skip dangling symlinks (like stale entries in _tops)
++        shutil.copytree('/srv', output_dir, ignore_dangling_symlinks=True)
+         # make sure only pillars for given host are sent
+ 
+         cmd = ['qubesctl', '--dom0-only',
+@@ -114,7 +123,7 @@ class ManageVM(object):
+ 
+         # pass selected configuration options
+         master_conf = {}
+-        for opt in ['file_roots']:
++        for opt in ['file_roots', 'nodegroups']:
+             if opt in pillar_data['master']:
+                 master_conf[opt] = pillar_data['master'][opt]
+         with open(os.path.join(output_dir, 'master'), 'w') as f:
+@@ -185,11 +194,13 @@ fi
+                                  stderr)
+             # Copy whole Salt configuration
+             salt_config = self.prepare_salt_config_for_vm()
+-            retcode = dispvm.run_service(
+-                'qubes.Filecopy',
+-                localcmd='/usr/lib/qubes/qfile-dom0-agent {}'.format(
+-                    shlex.quote(salt_config))).wait()
+-            shutil.rmtree(salt_config)
++            try:
++                retcode = dispvm.run_service(
++                    'qubes.Filecopy',
++                    localcmd='/usr/lib/qubes/qfile-dom0-agent {}'.format(
++                        shlex.quote(salt_config))).wait()
++            finally:
++                shutil.rmtree(os.path.dirname(salt_config))
+             if retcode != 0:
+                 raise qubesadmin.exc.QubesException(
+                     "Failed to copy Salt configuration to {}".
