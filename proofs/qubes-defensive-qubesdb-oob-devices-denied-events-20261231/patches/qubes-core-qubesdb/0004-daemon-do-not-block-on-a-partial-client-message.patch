@@ -1,0 +1,211 @@
+From a5fb0acd198a77e8db5d77c1e0685624b2abb955 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 04:51:48 +0000
+Subject: [PATCH 4/4] daemon: do not block on a partial client message
+
+qubesdb-daemon serves every local client from one poll loop. When a
+client socket was readable, handle_client_data() read the whole request
+with blocking read() calls.
+
+If a client sent part of a request and then stopped, the daemon sat in
+read() until the client sent more or went away. No other client and no
+vchan traffic got an answer in that time.
+
+Accept client sockets as non-blocking and collect what arrives in a
+per-client read queue. The daemon handles a message once it is complete,
+and an invalid length drops the client as before. The write path no
+longer toggles O_NONBLOCK around every write, since the socket already
+has it.
+---
+ daemon/db-cmds.c          | 76 +++++++++++++++++++++++++--------------
+ daemon/db-daemon.c        | 12 ++++---
+ daemon/qubesdb_internal.h |  5 +++
+ 3 files changed, 63 insertions(+), 30 deletions(-)
+
+diff --git a/daemon/db-cmds.c b/daemon/db-cmds.c
+index abbb0b5..3e2de71 100644
+--- a/daemon/db-cmds.c
++++ b/daemon/db-cmds.c
+@@ -232,10 +232,6 @@ int write_vchan_or_client(struct db_daemon_data *d, struct client *c,
+ 
+ static int read_vchan_or_client(struct db_daemon_data *d, struct client *c,
+         char *data, int data_len) {
+-#ifndef _WIN32
+-    int ret, count;
+-#endif
+-
+     if (data_len == 0)
+         /* nothing to do */
+         return 1;
+@@ -254,20 +250,10 @@ static int read_vchan_or_client(struct db_daemon_data *d, struct client *c,
+         return 1;
+     } else {
+ #ifndef _WIN32
+-        count = 0;
+-        while (count < data_len) {
+-            ret = read(c->fd, data + count, data_len - count);
+-            if (ret < 0) {
+-                if (errno == ECONNRESET)
+-                    return 0;
+-                perror("client read");
+-                return 0;
+-            }
+-            /* EOF */
+-            if (ret == 0)
+-                return 0;
+-            count += ret;
+-        }
++        /* handle_client_readable() collected the whole message */
++        assert(buffer_datacount(c->read_queue) >= data_len);
++        memcpy(data, buffer_data(c->read_queue), data_len);
++        buffer_substract(c->read_queue, data_len);
+ #else // !_WIN32
+         DWORD status = QpsRead(d->pipe_server, c->id, data, data_len);
+         if (status != ERROR_SUCCESS)
+@@ -334,10 +320,6 @@ int write_client_buffered(struct client *client, char *buf, size_t size) {
+ 
+     assert(client);
+ 
+-    if (fcntl(client->fd, F_SETFL, O_NONBLOCK) < 0) {
+-        perror("fcntl");
+-        return 0;
+-    }
+     while ((buf_datacount = buffer_datacount(client->write_queue))) {
+         ret = write(client->fd, buffer_data(client->write_queue), buf_datacount);
+         if (ret < 0) {
+@@ -373,10 +355,6 @@ int write_client_buffered(struct client *client, char *buf, size_t size) {
+     }
+     ret = 1;
+ out:
+-    if (fcntl(client->fd, F_SETFL, 0) < 0) {
+-        perror("fcntl");
+-        return 0;
+-    }
+     return ret;
+ }
+ #else // !_WIN32
+@@ -871,6 +849,52 @@ int handle_client_data(struct db_daemon_data *d, struct client *client,
+     return ret;
+ }
+ 
++#ifndef _WIN32
++/** Receive what a local client has sent so far and handle every complete
++ * message. The client socket is non-blocking and an incomplete message waits
++ * in client->read_queue, so a client that stops in the middle of a message
++ * cannot block the daemon.
++ * @param d Daemon global data
++ * @param client Client socket with data (or EOF) to read
++ * @return 1 on success, 0 if the client should be disconnected.
++ */
++int handle_client_readable(struct db_daemon_data *d, struct client *client) {
++    char buf[4096];
++    struct qdb_hdr hdr;
++    ssize_t ret;
++
++    ret = read(client->fd, buf, sizeof(buf));
++    if (ret < 0) {
++        if (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR)
++            return 1;
++        if (errno != ECONNRESET)
++            perror("client read");
++        return 0;
++    }
++    /* EOF */
++    if (ret == 0)
++        return 0;
++    if (!buffer_append(client->read_queue, buf, (int)ret))
++        return 0;
++
++    while (buffer_datacount(client->read_queue) >= (int)sizeof(hdr)) {
++        memcpy(&hdr, buffer_data(client->read_queue), sizeof(hdr));
++        /* a message of this size is invalid and cannot be waited for */
++        if (hdr.data_len >= QDB_MAX_DATA) {
++            fprintf(stderr, "invalid message received from client %d\n",
++                    client->fd);
++            return 0;
++        }
++        if (buffer_datacount(client->read_queue) <
++                (int)(sizeof(hdr) + hdr.data_len))
++            break;
++        if (!handle_client_data(d, client, NULL, 0))
++            return 0;
++    }
++    return 1;
++}
++#endif
++
+ int handle_client_connect(struct db_daemon_data *d, struct client *client) {
+     /* currently nothing */
+     return 1;
+diff --git a/daemon/db-daemon.c b/daemon/db-daemon.c
+index 883c36f..bb2f37b 100644
+--- a/daemon/db-daemon.c
++++ b/daemon/db-daemon.c
+@@ -113,8 +113,11 @@ static int add_client(struct db_daemon_data *d, client_socket_t c, int is_rw_soc
+     client->can_write = is_rw_socket;
+ 
+     client->write_queue = buffer_create();
+-    if (!client->write_queue) {
++    client->read_queue = buffer_create();
++    if (!client->write_queue || !client->read_queue) {
+         fprintf(stderr, "ERROR: cannot allocate memory for new client buffer\n");
++        buffer_free(client->write_queue);
++        buffer_free(client->read_queue);
+         free(client);
+         close(c);
+         return 0;
+@@ -138,6 +141,7 @@ static int disconnect_client(struct db_daemon_data *d, struct client *c) {
+ 
+     close(c->fd);
+     buffer_free(c->write_queue);
++    buffer_free(c->read_queue);
+ 
+     client = d->client_list;
+     prev_client = NULL;
+@@ -168,9 +172,9 @@ static int accept_new_client(struct db_daemon_data *d, int is_rw_socket) {
+ 
+     addrlen = sizeof(peer);
+     if (is_rw_socket) {
+-        new_client_fd = accept(d->rw_socket_fd, (struct sockaddr *) &peer, &addrlen);
++        new_client_fd = accept4(d->rw_socket_fd, (struct sockaddr *) &peer, &addrlen, SOCK_NONBLOCK);
+     } else {
+-        new_client_fd = accept(d->ro_socket_fd, (struct sockaddr *) &peer, &addrlen);
++        new_client_fd = accept4(d->ro_socket_fd, (struct sockaddr *) &peer, &addrlen, SOCK_NONBLOCK);
+     }
+     if (new_client_fd == -1) {
+         perror("unix accept");
+@@ -569,7 +573,7 @@ static int mainloop(struct db_daemon_data *d) {
+                 write_client_buffered(client, NULL, 0);
+             }
+             if (revents & (POLLIN | POLLHUP)) {
+-                if (!handle_client_data(d, client, NULL, 0)) {
++                if (!handle_client_readable(d, client)) {
+                     struct client *client_to_remove = client;
+                     client = client->next;
+                     disconnect_client(d, client_to_remove);
+diff --git a/daemon/qubesdb_internal.h b/daemon/qubesdb_internal.h
+index a64a45e..cc5517a 100644
+--- a/daemon/qubesdb_internal.h
++++ b/daemon/qubesdb_internal.h
+@@ -66,6 +66,8 @@ struct client {
+     struct client *next;
+     client_socket_t fd;
+     struct buffer *write_queue;
++    /* received bytes of a message that is not complete yet */
++    struct buffer *read_queue;
+     int can_write;
+ #endif
+ };
+@@ -121,6 +123,9 @@ int qubesdb_fire_watches(struct qubesdb *db, char *path);
+ int handle_vchan_data(struct db_daemon_data *d);
+ int handle_client_data(struct db_daemon_data *d, struct client *client,
+                 char *data, int data_len);
++#ifndef _WIN32
++int handle_client_readable(struct db_daemon_data *d, struct client *client);
++#endif
+ int handle_client_connect(struct db_daemon_data *d, struct client *client);
+ int handle_client_disconnect(struct db_daemon_data *d, struct client *client);
+ int write_vchan_or_client(struct db_daemon_data *d, struct client *c,
+-- 
+2.43.0
+

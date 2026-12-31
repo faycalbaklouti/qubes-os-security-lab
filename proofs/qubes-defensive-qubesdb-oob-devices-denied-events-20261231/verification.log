@@ -1,0 +1,225 @@
+
+=== versions ===
+Python 3.12.3
+gcc (Ubuntu 13.3.0-6ubuntu2~24.04.2) 13.3.0
+git version 2.43.0
+
+=== rebuild patched trees from patches ===
+qubes-core-qubesdb: tree bbde71a55f9408f4c611069e937979dedbf86331 matches trees.json
+qubes-core-admin: tree ef748cdcf616b292ae5c6f655ed661f323de23b0 matches trees.json
+
+=== qubesdb daemon sockets, base (a partial request blocks the daemon) ===
+PASS test_baseline
+PASS test_client_reset_mid_message
+FAIL test_client_that_never_reads_does_not_block: TimeoutError: timed out
+PASS test_client_tools
+FAIL test_data_in_pieces: TimeoutError: timed out
+FAIL test_header_in_pieces: TimeoutError: timed out
+FAIL test_oversize_message_drops_client: TimeoutError: timed out
+PASS test_pipelined_messages
+FAIL test_stalled_ro_client_does_not_block: TimeoutError: timed out
+PASS test_watch_notification
+5 passed, 5 failed
+failed as expected
+
+=== qubesdb daemon sockets, patched ===
+PASS test_baseline
+PASS test_client_reset_mid_message
+PASS test_client_that_never_reads_does_not_block
+PASS test_client_tools
+PASS test_data_in_pieces
+PASS test_header_in_pieces
+PASS test_oversize_message_drops_client
+PASS test_pipelined_messages
+PASS test_stalled_ro_client_does_not_block
+PASS test_watch_notification
+10 passed, 0 failed
+
+=== qubesdb daemon sockets, patched, with ASan and UBSan ===
+PASS test_baseline
+PASS test_client_reset_mid_message
+PASS test_client_that_never_reads_does_not_block
+PASS test_client_tools
+PASS test_data_in_pieces
+PASS test_header_in_pieces
+PASS test_oversize_message_drops_client
+PASS test_pipelined_messages
+PASS test_stalled_ro_client_does_not_block
+PASS test_watch_notification
+10 passed, 0 failed
+
+=== qubesdb client tests (empty path, closed handle, watch EOF), base ===
+FAIL qubesdb_remove() with an empty path
+    =================================================================
+    ==207555==ERROR: AddressSanitizer: heap-buffer-overflow on address 0x50200000006f at pc 0x55f8e893ddd9 bp 0x7ffc257ec2e0 sp 0x7ffc257ec2d0
+    READ of size 1 at 0x50200000006f thread T0
+        #0 0x55f8e893ddd8 in qubesdb_remove /tmp/verify-qdb-admin.CirwFM/qubesdb-base/daemon/db-core.c:165
+        #1 0x55f8e8933eab in rm /tmp/qdb-admin-bundle-run/harnesses/qubesdb/test_rm_empty_path.c:48
+        #2 0x55f8e89343e4 in main /tmp/qdb-admin-bundle-run/harnesses/qubesdb/test_rm_empty_path.c:77
+        #3 0x742d6b82a1c9  (/lib/x86_64-linux-gnu/libc.so.6+0x2a1c9) (BuildId: f4b9688e06e5cbd9a4d6ce8cb3c53d639fc8db42)
+        #4 0x742d6b82a28a in __libc_start_main (/lib/x86_64-linux-gnu/libc.so.6+0x2a28a) (BuildId: f4b9688e06e5cbd9a4d6ce8cb3c53d639fc8db42)
+        #5 0x55f8e89336a4 in _start (/tmp/qdb_client_ri2nf_xk/rm_empty_path+0x146a4) (BuildId: 678a63772be3793abfde470d39bcaacc0a80e937)
+    
+    0x50200000006f is located 1 bytes before 1-byte region [0x502000000070,0x502000000071)
+    allocated by thread T0 here:
+FAIL qdb_read_watch() after daemon EOF
+    watch_eof: /tmp/qdb-admin-bundle-run/harnesses/qubesdb/test_watch_eof.c:30: main: Assertion `h.connected == 0' failed.
+FAIL python binding on a closed handle
+    rm() on a closed handle: SystemError: <class 'qubesdb.Error'> returned a result with an exception set
+failed: 3
+failed as expected
+
+=== qubesdb client tests, patched ===
+PASS qubesdb_remove() with an empty path
+    vchan RM with empty path: handled
+    qubesdb_remove(""): 0
+    ordinary removals unchanged
+PASS qdb_read_watch() after daemon EOF
+    after EOF: connected=0 fd=-1
+PASS python binding on a closed handle
+    rm() on a closed handle: qubesdb.Error
+    read() on a closed handle: qubesdb.Error
+    list() on a closed handle: qubesdb.Error
+    watch() on a closed handle: qubesdb.Error
+    unwatch() on a closed handle: qubesdb.Error
+failed: 0
+
+=== core-admin test environment ===
+
+=== core-admin: base plus the tests only (the new tests must fail) ===
+F.FF                                                                     [100%]
+=================================== FAILURES ===================================
+_____________ TC_50_Admin.test_010_device_attach_denied_interface ______________
+
+    def test_010_device_attach_denied_interface(self):
+        backend = mock.MagicMock()
+        backend.name = "sys-usb"
+        device = DeviceInfo(
+            Port(backend, "2-1", devclass="usb"),
+            device_id="1234:5678::u030101",
+            interfaces=[DeviceInterface("u030101")],
+        )
+        dest = mock.MagicMock()
+        dest.devices_denied = "u03****"
+        # the payload of admin.vm.device.*.Attach sets the mode
+        for mode in ("manual", "auto-attach", "ask-to-attach", "required"):
+            with self.subTest(mode=mode):
+>               with self.assertRaises(qubes.exc.PermissionDenied):
+E               AssertionError: PermissionDenied not raised
+
+qubes/tests/ext_admin.py:128: AssertionError
+__________________ TC_50_Admin.test_020_events_domain_delete ___________________
+
+    def test_020_events_domain_delete(self):
+        # like the real app, it has no name
+        app = types.SimpleNamespace(
+            add_handler=mock.Mock(), remove_handler=mock.Mock()
+        )
+        sys_gui = FakeVM("sys-gui")
+        sys_gui.app = app
+        gui_disp = FakeVM("disp123", tags=("guivm-sys-gui",))
+        other_disp = FakeVM("disp456")
+        app.domains = [FakeVM("dom0"), sys_gui]
+        cache = qubes.api.internal.SystemInfoCache
+        cache.cache = None
+        cache.cache_for_app = None
+        self.addCleanup(setattr, cache, "cache_for_app", None)
+        self.addCleanup(setattr, cache, "cache", None)
+        policy = parser.StringPolicy(
+            policy=(
+                "admin.Events * sys-gui @tag:guivm-sys-gui allow target=dom0\n"
+                "admin.Events * sys-gui @anyvm deny\n"
+            )
+        )
+        filters = self.ext.admin_events(
+            sys_gui, "admin-permission:admin.Events", ""
+        )
+        # the qubes are already removed from app.domains, as for the event
+        for vm, expected in ((gui_disp, True), (other_disp, False)):
+            with self.subTest(vm=vm.name):
+                with mock.patch.object(
+                    self.ext.policy_cache, "get_policy", return_value=policy
+                ):
+                    delivered = list(
+                        qubes.api.apply_filters(
+                            [(app, "domain-delete", {"vm": vm})], filters
+                        )
+                    )
+>               self.assertEqual(bool(delivered), expected)
+E               AssertionError: False != True
+
+qubes/tests/ext_admin.py:194: AssertionError
+------------------------------ Captured log call -------------------------------
+WARNING  root:parser.py:454 qrexec: target 'disp123' does not exist, using @default instead
+________________ TC_00_DeviceCollection.test_014_vetoed_assign _________________
+
+    def test_014_vetoed_assign(self):
+        def veto(subject, event, **kwargs):
+            raise qubes.exc.QubesValueError("vetoed")
+    
+        self.emitter.add_handler("device-pre-assign:testclass", veto)
+        with self.assertRaises(qubes.exc.QubesValueError):
+            self.loop.run_until_complete(
+                self.collection.assign(self.assignment)
+            )
+>       self.assertEqual(set(), set(self.collection.get_assigned_devices()))
+E       AssertionError: Items in the second set but not the first:
+E       vm+testport:testdev
+
+qubes/tests/devices.py:208: AssertionError
+=============================== warnings summary ===============================
+qubes/tests/ext_admin.py::TC_50_Admin::test_010_device_attach_denied_interface
+  /tmp/verify-qdb-admin.CirwFM/admin-testonly/qubes/tests/__init__.py:520: DeprecationWarning: There is no current event loop
+    self.loop = asyncio.get_event_loop()
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED qubes/tests/ext_admin.py::TC_50_Admin::test_010_device_attach_denied_interface
+FAILED qubes/tests/ext_admin.py::TC_50_Admin::test_020_events_domain_delete
+FAILED qubes/tests/devices.py::TC_00_DeviceCollection::test_014_vetoed_assign
+3 failed, 1 passed, 58 deselected, 1 warning in 0.40s
+failed as expected
+FAILED qubes/tests/ext_admin.py::TC_50_Admin::test_010_device_attach_denied_interface
+FAILED qubes/tests/ext_admin.py::TC_50_Admin::test_020_events_domain_delete
+FAILED qubes/tests/devices.py::TC_00_DeviceCollection::test_014_vetoed_assign
+3 failed, 1 passed, 58 deselected, 1 warning in 0.46s
+
+=== core-admin: patched, new tests ===
+....                                                                     [100%]
+=============================== warnings summary ===============================
+qubes/tests/ext_admin.py::TC_50_Admin::test_010_device_attach_denied_interface
+  /tmp/verify-qdb-admin.CirwFM/qubes-core-admin/qubes/tests/__init__.py:520: DeprecationWarning: There is no current event loop
+    self.loop = asyncio.get_event_loop()
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+4 passed, 58 deselected, 1 warning in 0.30s
+
+=== core-admin: patched, related suites ===
+........................................................................ [ 98%]
+.                                                                        [100%]
+=============================== warnings summary ===============================
+qubes/tests/ext_admin.py::TC_50_Admin::test_000_features_permission
+  /tmp/verify-qdb-admin.CirwFM/qubes-core-admin/qubes/tests/__init__.py:520: DeprecationWarning: There is no current event loop
+    self.loop = asyncio.get_event_loop()
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+73 passed, 1 warning in 3.12s
+
+=== core-admin: patched, api_admin (test_notes_set fails on the base too) ===
+.................................s...........sss........................ [ 23%]
+........................................................................ [ 47%]
+........................................................................ [ 71%]
+........................................................................ [ 94%]
+..............s.                                                         [100%]
+=============================== warnings summary ===============================
+qubes/tests/api_admin.py::TC_00_VMs::test_000_vm_list
+  /tmp/verify-qdb-admin.CirwFM/qubes-core-admin/qubes/tests/__init__.py:520: DeprecationWarning: There is no current event loop
+    self.loop = asyncio.get_event_loop()
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+299 passed, 5 skipped, 1 deselected, 1 warning in 26.50s
+
+=== cleanup ===
+
+=== result ===
+VERIFY OK

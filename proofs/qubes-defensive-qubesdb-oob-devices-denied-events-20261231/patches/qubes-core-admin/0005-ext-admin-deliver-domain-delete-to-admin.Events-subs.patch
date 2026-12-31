@@ -1,0 +1,173 @@
+From 13957d2af9bbf7e606a1e27ddd5ad39145d653e4 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 05:03:24 +0000
+Subject: [PATCH 5/6] ext/admin: deliver domain-delete to admin.Events
+ subscribers
+
+The admin.Events filter asks the policy whether the subscriber may see
+an event about a qube. By the time domain-delete fires, the qube is
+already gone from app.domains, and the system info the policy uses no
+longer lists it. The policy logs that the target does not exist and
+falls back to @default, so rules by tag, type or name do not match and
+the event is dropped. A GUI or management qube that gets admin.Events
+through such a rule never learns that a qube was removed.
+
+Build the system info entry of the removed qube from the event's vm
+argument and add it for this one policy check. Move the code that
+builds an entry into SystemInfoCache.get_domain_info() to do that.
+---
+ qubes/api/internal.py | 83 +++++++++++++++++++++----------------------
+ qubes/ext/admin.py    | 20 +++++++++--
+ 2 files changed, 59 insertions(+), 44 deletions(-)
+
+diff --git a/qubes/api/internal.py b/qubes/api/internal.py
+index 884a72a2..012ba735 100644
+--- a/qubes/api/internal.py
++++ b/qubes/api/internal.py
+@@ -107,6 +107,46 @@ class SystemInfoCache:
+         for vm in app.domains:
+             cls.register_events_vm(vm)
+ 
++    @staticmethod
++    def get_domain_info(domain):
++        """The system_info entry of a single qube"""
++        return {
++            "internal": domain.features.get("internal", None),
++            "tags": list(domain.tags),
++            "type": domain.__class__.__name__,
++            "template_for_dispvms": getattr(
++                domain, "template_for_dispvms", False
++            ),
++            "default_dispvm": (
++                domain.default_dispvm.name
++                if getattr(domain, "default_dispvm", None)
++                else None
++            ),
++            # a qube without a label must not break policy
++            # evaluation for all qubes
++            "icon": (
++                str(domain.label.icon) if hasattr(domain, "label") else ""
++            ),
++            "label": (
++                str(domain.label.color) if hasattr(domain, "label") else ""
++            ),
++            "guivm": (
++                domain.guivm.name if getattr(domain, "guivm", None) else None
++            ),
++            "relayvm": (
++                domain.relayvm.name
++                if getattr(domain, "relayvm", None)
++                else None
++            ),
++            "transport_rpc": (
++                domain.transport_rpc
++                if getattr(domain, "transport_rpc", None)
++                else None
++            ),
++            "power_state": domain.get_power_state(),
++            "uuid": str(domain.uuid),
++        }
++
+     @classmethod
+     def get_system_info(cls, app):
+         if cls.cache_for_app is not app:
+@@ -121,48 +161,7 @@ class SystemInfoCache:
+             return cls.cache
+         system_info = {
+             "domains": {
+-                domain.name: {
+-                    "internal": domain.features.get("internal", None),
+-                    "tags": list(domain.tags),
+-                    "type": domain.__class__.__name__,
+-                    "template_for_dispvms": getattr(
+-                        domain, "template_for_dispvms", False
+-                    ),
+-                    "default_dispvm": (
+-                        domain.default_dispvm.name
+-                        if getattr(domain, "default_dispvm", None)
+-                        else None
+-                    ),
+-                    # a qube without a label must not break policy
+-                    # evaluation for all qubes
+-                    "icon": (
+-                        str(domain.label.icon)
+-                        if hasattr(domain, "label")
+-                        else ""
+-                    ),
+-                    "label": (
+-                        str(domain.label.color)
+-                        if hasattr(domain, "label")
+-                        else ""
+-                    ),
+-                    "guivm": (
+-                        domain.guivm.name
+-                        if getattr(domain, "guivm", None)
+-                        else None
+-                    ),
+-                    "relayvm": (
+-                        domain.relayvm.name
+-                        if getattr(domain, "relayvm", None)
+-                        else None
+-                    ),
+-                    "transport_rpc": (
+-                        domain.transport_rpc
+-                        if getattr(domain, "transport_rpc", None)
+-                        else None
+-                    ),
+-                    "power_state": domain.get_power_state(),
+-                    "uuid": str(domain.uuid),
+-                }
++                domain.name: cls.get_domain_info(domain)
+                 for domain in app.domains
+             }
+         }
+diff --git a/qubes/ext/admin.py b/qubes/ext/admin.py
+index ab702fa4..19d0b115 100644
+--- a/qubes/ext/admin.py
++++ b/qubes/ext/admin.py
+@@ -169,7 +169,12 @@ class AdminExtension(qubes.ext.Extension):
+                     dest = "@adminvm"
+ 
+             return self.policy_allows(
+-                vm, "admin.Events", "+" + event.replace(":", "_"), dest
++                vm,
++                "admin.Events",
++                "+" + event.replace(":", "_"),
++                dest,
++                # the qube is gone from app.domains by this event
++                deleted_vm=kwargs["vm"] if event == "domain-delete" else None,
+             )
+ 
+         return (filter_events,)
+@@ -189,9 +194,13 @@ class AdminExtension(qubes.ext.Extension):
+ 
+         return (filter_stats,)
+ 
+-    def policy_allows(self, source, service, arg, dest):
++    def policy_allows(self, source, service, arg, dest, deleted_vm=None):
+         """
+         Check the policy without asking
++
++        The policy looks up the destination in the system info, which no
++        longer lists a qube that was just removed. Pass such a qube as
++        ``deleted_vm`` to have it listed.
+         """
+         if not hasattr(source, "app"):
+             # process cleanup, do not allow anything anymore
+@@ -199,6 +208,13 @@ class AdminExtension(qubes.ext.Extension):
+         system_info = qubes.api.internal.SystemInfoCache.get_system_info(
+             source.app
+         )
++        if deleted_vm is not None:
++            info = qubes.api.internal.SystemInfoCache.get_domain_info(
++                deleted_vm
++            )
++            system_info = {
++                "domains": {**system_info["domains"], deleted_vm.name: info}
++            }
+         request = parser.Request(
+             service,
+             arg,
+-- 
+2.43.0
+

@@ -1,0 +1,74 @@
+From 6be113f454fea190bfd5c0e30904b7ab4ec4aa11 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 04:35:25 +0000
+Subject: [PATCH 3/4] client: drop the connection when qdb_read_watch() reads
+ EOF
+
+When the daemon closes the socket, get_response() closes the descriptor
+and clears h->connected, so the next call reconnects. qdb_read_watch()
+only set errno to EPIPE and left the dead descriptor in place.
+
+qdb_watch_fd() then returned the same descriptor, which polls readable
+with POLLHUP forever, so a watch loop spins on EPIPE and never
+reconnects. Move the cleanup into one helper and use it in both places.
+---
+ client/qdb-client.c | 29 +++++++++++++++++------------
+ 1 file changed, 17 insertions(+), 12 deletions(-)
+
+diff --git a/client/qdb-client.c b/client/qdb-client.c
+index ec8d94c..16abc31 100644
+--- a/client/qdb-client.c
++++ b/client/qdb-client.c
+@@ -316,6 +316,20 @@ void qdb_close(qdb_handle_t h) {
+     free(h);
+ }
+ 
++/** The daemon closed the connection: drop the dead descriptor, so the next
++ * call reconnects instead of polling an fd that is always readable */
++static void handle_daemon_eof(qdb_handle_t h) {
++    h->connected = 0;
++#ifdef _WIN32
++    CloseHandle(h->read_pipe);
++    h->read_pipe = INVALID_HANDLE_VALUE;
++#else
++    close(h->fd);
++    h->fd = -1;
++#endif
++    errno = EPIPE;
++}
++
+ /** Can get fired watches before actual response, so handle it in separate
+  * function */
+ static int get_response(qdb_handle_t h, struct qdb_hdr *hdr) {
+@@ -330,17 +344,8 @@ static int get_response(qdb_handle_t h, struct qdb_hdr *hdr) {
+         len = read(h->fd, hdr, sizeof(*hdr));
+ #endif
+         if (len <= 0) {
+-            if (len == 0) {
+-                h->connected = 0;
+-#ifdef _WIN32
+-                CloseHandle(h->read_pipe);
+-                h->read_pipe = INVALID_HANDLE_VALUE;
+-#else
+-                close(h->fd);
+-                h->fd = -1;
+-#endif
+-                errno = EPIPE;
+-            }
++            if (len == 0)
++                handle_daemon_eof(h);
+             return 0;
+         }
+         if (len < (int)sizeof(*hdr)) {
+@@ -800,7 +805,7 @@ char *qdb_read_watch(qdb_handle_t h) {
+         if ((len=read(h->fd, &hdr, sizeof(hdr))) < (int)sizeof(hdr)) {
+ #endif
+             if (len==0)
+-                errno = EPIPE;
++                handle_daemon_eof(h);
+             return NULL;
+         }
+         /* only MULTIREAD is handled with multiple qdb_* calls, so if this
+-- 
+2.43.0
+

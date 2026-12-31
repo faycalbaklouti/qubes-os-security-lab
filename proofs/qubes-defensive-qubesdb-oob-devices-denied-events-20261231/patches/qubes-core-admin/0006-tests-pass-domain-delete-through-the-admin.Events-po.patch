@@ -1,0 +1,100 @@
+From 0a4b8b8ceba057ec8682aa836fcfe24699feb454 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 05:05:46 +0000
+Subject: [PATCH 6/6] tests: pass domain-delete through the admin.Events policy
+
+Apply the admin.Events filter to a domain-delete event for a qube that
+no longer exists in app.domains. The event has to reach a subscriber
+whose policy allows the qube by tag, and not one whose policy does not.
+---
+ qubes/tests/ext_admin.py | 59 ++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 59 insertions(+)
+
+diff --git a/qubes/tests/ext_admin.py b/qubes/tests/ext_admin.py
+index 91da8841..5c2f63b6 100644
+--- a/qubes/tests/ext_admin.py
++++ b/qubes/tests/ext_admin.py
+@@ -18,10 +18,15 @@
+ # You should have received a copy of the GNU Lesser General Public
+ # License along with this library; if not, see <https://www.gnu.org/licenses/>.
+ 
++import types
++import uuid
+ from unittest import mock
+ 
++import qubes.api
++import qubes.api.internal
+ import qubes.ext.admin
+ import qubes.tests
++from qrexec.policy import parser
+ from qubes.device_protocol import (
+     DeviceInfo,
+     DeviceInterface,
+@@ -29,6 +34,23 @@ from qubes.device_protocol import (
+ )
+ 
+ 
++class FakeVM:
++    # pylint: disable=too-few-public-methods
++    def __init__(self, name, tags=()):
++        self.name = name
++        self.klass = "AppVM"
++        self.features = {}
++        self.tags = set(tags)
++        self.uuid = uuid.uuid4()
++        self.label = mock.Mock(icon="appvm-red", color="0xcc0000")
++        self.add_handler = mock.Mock()
++        self.remove_handler = mock.Mock()
++
++    @staticmethod
++    def get_power_state():
++        return "Halted"
++
++
+ class TC_50_Admin(qubes.tests.QubesTestCase):
+     maxDiff = None
+ 
+@@ -133,3 +155,40 @@ class TC_50_Admin(qubes.tests.QubesTestCase):
+                     device=device,
+                     mode=mode,
+                 )
++
++    def test_020_events_domain_delete(self):
++        # like the real app, it has no name
++        app = types.SimpleNamespace(
++            add_handler=mock.Mock(), remove_handler=mock.Mock()
++        )
++        sys_gui = FakeVM("sys-gui")
++        sys_gui.app = app
++        gui_disp = FakeVM("disp123", tags=("guivm-sys-gui",))
++        other_disp = FakeVM("disp456")
++        app.domains = [FakeVM("dom0"), sys_gui]
++        cache = qubes.api.internal.SystemInfoCache
++        cache.cache = None
++        cache.cache_for_app = None
++        self.addCleanup(setattr, cache, "cache_for_app", None)
++        self.addCleanup(setattr, cache, "cache", None)
++        policy = parser.StringPolicy(
++            policy=(
++                "admin.Events * sys-gui @tag:guivm-sys-gui allow target=dom0\n"
++                "admin.Events * sys-gui @anyvm deny\n"
++            )
++        )
++        filters = self.ext.admin_events(
++            sys_gui, "admin-permission:admin.Events", ""
++        )
++        # the qubes are already removed from app.domains, as for the event
++        for vm, expected in ((gui_disp, True), (other_disp, False)):
++            with self.subTest(vm=vm.name):
++                with mock.patch.object(
++                    self.ext.policy_cache, "get_policy", return_value=policy
++                ):
++                    delivered = list(
++                        qubes.api.apply_filters(
++                            [(app, "domain-delete", {"vm": vm})], filters
++                        )
++                    )
++                self.assertEqual(bool(delivered), expected)
+-- 
+2.43.0
+

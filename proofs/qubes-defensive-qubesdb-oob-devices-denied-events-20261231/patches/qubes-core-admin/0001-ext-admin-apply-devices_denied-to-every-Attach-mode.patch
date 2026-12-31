@@ -1,0 +1,40 @@
+From 0875da727d32009a451f6d4bc9cac443af428e63 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 04:57:17 +0000
+Subject: [PATCH 1/6] ext/admin: apply devices_denied to every Attach mode
+
+admin.vm.device.<class>.Attach takes the assignment mode from the
+caller's payload and passes it to the admin-permission event.
+on_device_attach() returned early for any mode other than "manual",
+as if the call were an auto-attachment. But Attach always attaches the
+device right away and ignores the mode, so a caller that sent
+"auto-attach" or "required" skipped the devices_denied check and could
+attach a device with a denied interface.
+
+Drop the mode test, so the denied list is checked for every Attach.
+---
+ qubes/ext/admin.py | 7 +++----
+ 1 file changed, 3 insertions(+), 4 deletions(-)
+
+diff --git a/qubes/ext/admin.py b/qubes/ext/admin.py
+index 08047ca2..ab702fa4 100644
+--- a/qubes/ext/admin.py
++++ b/qubes/ext/admin.py
+@@ -239,11 +239,10 @@ class AdminExtension(qubes.ext.Extension):
+             for ep in importlib.metadata.entry_points(group="qubes.devices")
+         )
+     )
+-    def on_device_attach(self, vm, event, dest, arg, device, mode, **kwargs):
++    def on_device_attach(self, vm, event, dest, arg, device, **kwargs):
+         # pylint: disable=unused-argument,too-many-positional-arguments
+-        # ignore auto-attachment
+-        if mode != "manual":
+-            return
++        # Attach always attaches the device now, whatever mode the caller
++        # put in the payload, so the denied list applies to every mode.
+ 
+         # check if any presented interface is on denied list
+         denied = set(DeviceInterface.from_str_bulk(dest.devices_denied))
+-- 
+2.43.0
+

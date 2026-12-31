@@ -1,0 +1,35 @@
+From 02a456869f6ed1d9fc2abb12225488e7b4f27fbf Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 04:35:13 +0000
+Subject: [PATCH 1/4] db-core: do not read before the path in qubesdb_remove()
+
+verify_path() accepts an empty path, so a QDB_CMD_RM message with an
+empty path passes verify_hdr() and reaches qubesdb_remove(). There
+strlen(path) is zero and the check for a trailing slash reads
+path[-1], one byte before the string.
+
+Over vchan this reads the type field of the request header. On any
+other buffer it is a heap or stack underflow, which AddressSanitizer
+reports. Return early when the path is empty, so nothing is removed and
+the caller answers as it does for any other missing key.
+---
+ daemon/db-core.c | 3 +++
+ 1 file changed, 3 insertions(+)
+
+diff --git a/daemon/db-core.c b/daemon/db-core.c
+index 73b0102..e7583c5 100644
+--- a/daemon/db-core.c
++++ b/daemon/db-core.c
+@@ -161,6 +161,9 @@ int qubesdb_remove(struct qubesdb *db, char *path) {
+     int anything_removed = 0;
+ 
+     cmp_len = (int)strlen(path);
++    /* nothing to remove, and path[cmp_len-1] would read before the buffer */
++    if (cmp_len == 0)
++        return 0;
+     /* check if requested whole dir remove */
+     if (path[cmp_len-1] == '/') {
+         remove_dir = 1;
+-- 
+2.43.0
+

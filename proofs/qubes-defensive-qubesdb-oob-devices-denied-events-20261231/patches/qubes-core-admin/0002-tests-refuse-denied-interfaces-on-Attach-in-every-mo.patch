@@ -1,0 +1,79 @@
+From c03539cbdfad8f4f0559a0d062fc0435c0031450 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 04:57:30 +0000
+Subject: [PATCH 2/6] tests: refuse denied interfaces on Attach in every mode
+
+Check that on_device_attach() refuses a device with a denied interface
+whatever mode the Attach payload carries, and still lets other devices
+through.
+---
+ qubes/tests/ext_admin.py | 49 ++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 49 insertions(+)
+
+diff --git a/qubes/tests/ext_admin.py b/qubes/tests/ext_admin.py
+index 9f80610c..91da8841 100644
+--- a/qubes/tests/ext_admin.py
++++ b/qubes/tests/ext_admin.py
+@@ -22,6 +22,11 @@ from unittest import mock
+ 
+ import qubes.ext.admin
+ import qubes.tests
++from qubes.device_protocol import (
++    DeviceInfo,
++    DeviceInterface,
++    Port,
++)
+ 
+ 
+ class TC_50_Admin(qubes.tests.QubesTestCase):
+@@ -84,3 +89,47 @@ class TC_50_Admin(qubes.tests.QubesTestCase):
+         self.ext.on_tag_set_or_remove(
+             "test-vm1", "admin-permission:admin.vm.tag.Set", "work"
+         )
++
++    def test_010_device_attach_denied_interface(self):
++        backend = mock.MagicMock()
++        backend.name = "sys-usb"
++        device = DeviceInfo(
++            Port(backend, "2-1", devclass="usb"),
++            device_id="1234:5678::u030101",
++            interfaces=[DeviceInterface("u030101")],
++        )
++        dest = mock.MagicMock()
++        dest.devices_denied = "u03****"
++        # the payload of admin.vm.device.*.Attach sets the mode
++        for mode in ("manual", "auto-attach", "ask-to-attach", "required"):
++            with self.subTest(mode=mode):
++                with self.assertRaises(qubes.exc.PermissionDenied):
++                    self.ext.on_device_attach(
++                        "test-vm1",
++                        "admin-permission:admin.vm.device.usb.Attach",
++                        dest=dest,
++                        arg="sys-usb+2-1+1234+5678++u030101",
++                        device=device,
++                        mode=mode,
++                    )
++
++    def test_011_device_attach_allowed_interface(self):
++        backend = mock.MagicMock()
++        backend.name = "sys-usb"
++        device = DeviceInfo(
++            Port(backend, "2-2", devclass="usb"),
++            device_id="1234:5678::u080650",
++            interfaces=[DeviceInterface("u080650")],
++        )
++        dest = mock.MagicMock()
++        dest.devices_denied = "u03****"
++        for mode in ("manual", "auto-attach"):
++            with self.subTest(mode=mode):
++                self.ext.on_device_attach(
++                    "test-vm1",
++                    "admin-permission:admin.vm.device.usb.Attach",
++                    dest=dest,
++                    arg="sys-usb+2-2+1234+5678++u080650",
++                    device=device,
++                    mode=mode,
++                )
+-- 
+2.43.0
+

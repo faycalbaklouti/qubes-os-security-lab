@@ -1,0 +1,40 @@
+From 0efe9e08b8bfa273cecdb7a27e74c73089d8240e Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 04:58:51 +0000
+Subject: [PATCH 3/6] devices: assign only after device-pre-assign passes
+
+DeviceCollection.assign() put the assignment in the collection first
+and then fired device-pre-assign. When a handler vetoed the assignment
+by raising, the assignment stayed in the collection. The next app.save()
+wrote the refused assignment to qubes.xml, and a second assign() failed
+with DeviceAlreadyAssigned.
+
+Fire the event first and add the assignment after it, as
+update_assignment() already does.
+---
+ qubes/devices.py | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/qubes/devices.py b/qubes/devices.py
+index 09c0826a..292179c9 100644
+--- a/qubes/devices.py
++++ b/qubes/devices.py
+@@ -280,7 +280,6 @@ class DeviceCollection:
+             raise ValueError("Only auto-attachable devices can be assigned.")
+ 
+         self._validate_mode_supported(assignment.mode)
+-        self._set.add(assignment)
+ 
+         await self._vm.fire_event_async(
+             "device-pre-assign:" + self._bus,
+@@ -289,6 +288,7 @@ class DeviceCollection:
+             options=assignment.options,
+         )
+ 
++        self._set.add(assignment)
+         await self._vm.fire_event_async(
+             "device-assign:" + self._bus,
+             device=device,
+-- 
+2.43.0
+

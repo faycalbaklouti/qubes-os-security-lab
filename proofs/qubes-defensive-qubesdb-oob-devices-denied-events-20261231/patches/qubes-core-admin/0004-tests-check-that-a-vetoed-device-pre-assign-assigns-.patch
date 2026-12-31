@@ -1,0 +1,45 @@
+From ec9493f538fb17798863d5057e8241477396a414 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 04:58:52 +0000
+Subject: [PATCH 4/6] tests: check that a vetoed device-pre-assign assigns
+ nothing
+
+Raise from a device-pre-assign handler and check that the assignment
+does not stay in the collection. Then check that assigning the same
+device works once the handler is removed.
+---
+ qubes/tests/devices.py | 18 ++++++++++++++++++
+ 1 file changed, 18 insertions(+)
+
+diff --git a/qubes/tests/devices.py b/qubes/tests/devices.py
+index 15467a3f..9b27c2c9 100644
+--- a/qubes/tests/devices.py
++++ b/qubes/tests/devices.py
+@@ -196,6 +196,24 @@ class TC_00_DeviceCollection(qubes.tests.QubesTestCase):
+                 self.collection.assign(self.assignment)
+             )
+ 
++    def test_014_vetoed_assign(self):
++        def veto(subject, event, **kwargs):
++            raise qubes.exc.QubesValueError("vetoed")
++
++        self.emitter.add_handler("device-pre-assign:testclass", veto)
++        with self.assertRaises(qubes.exc.QubesValueError):
++            self.loop.run_until_complete(
++                self.collection.assign(self.assignment)
++            )
++        self.assertEqual(set(), set(self.collection.get_assigned_devices()))
++        self.assertEventNotFired(self.emitter, "device-assign:testclass")
++
++        self.emitter.remove_handler("device-pre-assign:testclass", veto)
++        self.loop.run_until_complete(self.collection.assign(self.assignment))
++        self.assertEqual(
++            {self.assignment}, set(self.collection.get_assigned_devices())
++        )
++
+     def test_015_double_unassign(self):
+         self.loop.run_until_complete(self.collection.assign(self.assignment))
+         self.loop.run_until_complete(self.collection.unassign(self.assignment))
+-- 
+2.43.0
+
