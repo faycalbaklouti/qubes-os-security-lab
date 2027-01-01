@@ -1,0 +1,131 @@
+From ddf695f6c3eebda0e5c950adcfcb582b9fc3ee6e Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 13:47:46 +0000
+Subject: [RFC PATCH 09/17] drm/xe/guc_relay: Don't fail the G2H message for a
+ bad VF message
+
+The inner message of GUC2PF_RELAY_FROM_VF is chosen by the VF. If the PF
+fails to process it, xe_guc_relay_process_guc2pf() returns the error to
+process_g2h_msg(), which logs the whole message without any ratelimit
+and calls CT_DEAD() with no CTB. That doesn't mark the channel broken,
+but on debug builds it also captures a GuC log and a CT snapshot for the
+dead CT worker to dump. A VF can therefore flood the PF log, and on
+those builds trigger the dump, with malformed relay messages.
+
+Report only local failures to the CT and consume the errors that the VF
+can cause with what it sent:
+
+  -EPROTO   the inner message is empty or does not come from the host
+  -EBADRQC  the message type is not one that can be relayed
+  -EBUSY    the VF has too many actions queued
+  -ESRCH    a reply to a request that the PF never sent
+  -ENOBUFS  a reply that does not fit the buffer of the request
+
+relay_process_msg() logs all of them with the ratelimit of the relay.
+Builds with CONFIG_DRM_XE_DEBUG_SRIOV keep logging every message, as they
+do for the rest of the relay. Two of the cases, an empty message and a
+wrong origin, returned without logging anything, so log them too. A
+local failure, like -ENOMEM while allocating the transaction, is
+still returned, as no VF message caused it.
+
+The existing test that expected an error for a message without payload
+now expects 0.
+
+Fixes: 811fe9f556fc ("drm/xe/guc: Introduce Relay Communication for SR-IOV")
+---
+ drivers/gpu/drm/xe/tests/xe_guc_relay_test.c |  6 ++--
+ drivers/gpu/drm/xe/xe_guc_relay.c            | 32 +++++++++++++++++---
+ 2 files changed, 31 insertions(+), 7 deletions(-)
+
+diff --git a/drivers/gpu/drm/xe/tests/xe_guc_relay_test.c b/drivers/gpu/drm/xe/tests/xe_guc_relay_test.c
+index 13701451b..a4185d045 100644
+--- a/drivers/gpu/drm/xe/tests/xe_guc_relay_test.c
++++ b/drivers/gpu/drm/xe/tests/xe_guc_relay_test.c
+@@ -135,13 +135,13 @@ static void pf_rejects_guc2pf_too_long(struct kunit *test)
+ 	KUNIT_ASSERT_EQ(test, -EMSGSIZE, xe_guc_relay_process_guc2pf(relay, msg, len));
+ }
+ 
+-static void pf_rejects_guc2pf_no_payload(struct kunit *test)
++static void pf_ignores_guc2pf_no_payload(struct kunit *test)
+ {
+ 	const u32 len = GUC2PF_RELAY_FROM_VF_EVENT_MSG_MIN_LEN;
+ 	struct xe_guc_relay *relay = test->priv;
+ 	const u32 *msg = test_guc2pf;
+ 
+-	KUNIT_ASSERT_EQ(test, -EPROTO, xe_guc_relay_process_guc2pf(relay, msg, len));
++	KUNIT_ASSERT_EQ(test, 0, xe_guc_relay_process_guc2pf(relay, msg, len));
+ }
+ 
+ static void pf_fails_no_payload(struct kunit *test)
+@@ -412,7 +412,7 @@ static void pf_loopback_retry(struct kunit *test)
+ static struct kunit_case pf_relay_test_cases[] = {
+ 	KUNIT_CASE(pf_rejects_guc2pf_too_short),
+ 	KUNIT_CASE(pf_rejects_guc2pf_too_long),
+-	KUNIT_CASE(pf_rejects_guc2pf_no_payload),
++	KUNIT_CASE(pf_ignores_guc2pf_no_payload),
+ 	KUNIT_CASE(pf_fails_no_payload),
+ 	KUNIT_CASE(pf_fails_bad_origin),
+ 	KUNIT_CASE(pf_fails_bad_type),
+diff --git a/drivers/gpu/drm/xe/xe_guc_relay.c b/drivers/gpu/drm/xe/xe_guc_relay.c
+index 1162b5494..848168ce7 100644
+--- a/drivers/gpu/drm/xe/xe_guc_relay.c
++++ b/drivers/gpu/drm/xe/xe_guc_relay.c
+@@ -860,11 +860,16 @@ static int relay_process_msg(struct xe_guc_relay *relay, u32 origin, u32 rid,
+ 	u32 type;
+ 	int err;
+ 
+-	if (unlikely(len < GUC_HXG_MSG_MIN_LEN))
++	if (unlikely(len < GUC_HXG_MSG_MIN_LEN)) {
++		relay_notice(relay, "Dropped empty message %u from %u\n", rid, origin);
+ 		return -EPROTO;
++	}
+ 
+-	if (FIELD_GET(GUC_HXG_MSG_0_ORIGIN, msg[0]) != GUC_HXG_ORIGIN_HOST)
++	if (FIELD_GET(GUC_HXG_MSG_0_ORIGIN, msg[0]) != GUC_HXG_ORIGIN_HOST) {
++		relay_notice(relay, "Dropped message %u from %u with wrong origin %*ph\n",
++			     rid, origin, 4 * len, msg);
+ 		return -EPROTO;
++	}
+ 
+ 	type = FIELD_GET(GUC_HXG_MSG_0_TYPE, msg[0]);
+ 	relay_debug(relay, "received %s.%u from %u = %*ph\n",
+@@ -955,7 +960,9 @@ int xe_guc_relay_process_guc2vf(struct xe_guc_relay *relay, const u32 *msg, u32
+  *
+  * This function can only be used if driver is running in SR-IOV PF mode.
+  *
+- * Return: 0 on success or a negative error code on failure.
++ * Return: 0 on success, including when the relayed message was dropped because
++ *         the VF built it wrong, or a negative error code if the G2H message
++ *         is invalid or the PF failed to handle a valid one.
+  */
+ int xe_guc_relay_process_guc2pf(struct xe_guc_relay *relay, const u32 *msg, u32 len)
+ {
+@@ -993,7 +1000,24 @@ int xe_guc_relay_process_guc2pf(struct xe_guc_relay *relay, const u32 *msg, u32
+ 				msg + GUC2PF_RELAY_FROM_VF_EVENT_MSG_MIN_LEN,
+ 				len - GUC2PF_RELAY_FROM_VF_EVENT_MSG_MIN_LEN);
+ 
+-	return err;
++	/*
++	 * The relayed message is built by the VF. If it is wrong, relay_process_msg()
++	 * already logged it with the relay's ratelimit, and it is not a failure of
++	 * the G2H message that carried it: the CT would log it again without any
++	 * ratelimit and, on debug builds, capture a GuC log and CT dump for it.
++	 * Anything else, like a failed allocation, is a local problem and is still
++	 * reported.
++	 */
++	switch (err) {
++	case -EPROTO:	/* no message, or not from the host */
++	case -EBADRQC:	/* unknown message type */
++	case -EBUSY:	/* VF has too many actions queued */
++	case -ESRCH:	/* reply to a request that was never sent */
++	case -ENOBUFS:	/* reply does not fit the buffer of the request */
++		return 0;
++	default:
++		return err;
++	}
+ }
+ #endif
+ 
+-- 
+2.43.0
+

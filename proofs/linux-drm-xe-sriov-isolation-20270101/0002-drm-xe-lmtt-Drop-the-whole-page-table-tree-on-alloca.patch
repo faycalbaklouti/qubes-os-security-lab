@@ -1,0 +1,48 @@
+From 429e31d8b17572ac8e3d81ef550c507dd12b79ec Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 13:47:44 +0000
+Subject: [RFC PATCH 02/17] drm/xe/lmtt: Drop the whole page table tree on
+ allocation failure
+
+lmtt_alloc_range() links the new top level page table into the page
+directory, both in the software tree and in the hardware PDE, before it
+allocates the lower levels. If allocating a lower level fails, the error
+path frees only the top level table and leaves both links pointing to
+it, and leaks the lower level tables that were already allocated.
+
+The caller then calls xe_lmtt_drop_pages() on its own error path, which
+follows the stale entry, and frees the same table again: a use after
+free and a double free.
+
+Use lmtt_drop_pages() to unwind instead. It invalidates the PDE, clears
+the entry and destroys the tree below it.
+
+Fixes: b1d204058218 ("drm/xe/pf: Introduce Local Memory Translation Table")
+---
+ drivers/gpu/drm/xe/xe_lmtt.c | 6 +++---
+ 1 file changed, 3 insertions(+), 3 deletions(-)
+
+diff --git a/drivers/gpu/drm/xe/xe_lmtt.c b/drivers/gpu/drm/xe/xe_lmtt.c
+index ea2a3eeef..6f7d1a934 100644
+--- a/drivers/gpu/drm/xe/xe_lmtt.c
++++ b/drivers/gpu/drm/xe/xe_lmtt.c
+@@ -475,13 +475,13 @@ static int lmtt_alloc_range(struct xe_lmtt *lmtt, unsigned int vfid, u64 start,
+ 	if (pt->level != 0) {
+ 		err = __lmtt_alloc_range(lmtt, pt, start, end);
+ 		if (err)
+-			goto out_free_pt;
++			goto out_drop_pages;
+ 	}
+ 
+ 	return 0;
+ 
+-out_free_pt:
+-	lmtt_pt_free(pt);
++out_drop_pages:
++	lmtt_drop_pages(lmtt, vfid);
+ 	return err;
+ }
+ 
+-- 
+2.43.0
+

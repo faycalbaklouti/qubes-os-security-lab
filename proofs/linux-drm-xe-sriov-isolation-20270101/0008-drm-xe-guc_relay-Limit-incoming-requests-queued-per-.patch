@@ -1,0 +1,146 @@
+From bc38e908c202ae717d943981825d14c86c9897f0 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 13:47:45 +0000
+Subject: [RFC PATCH 08/17] drm/xe/guc_relay: Limit incoming requests queued
+ per VF
+
+Each incoming action is copied into a relay transaction (about 2 KiB)
+that comes from a mempool, which first tries a GFP_ATOMIC allocation and
+then falls back to its reserve, and is queued for the worker without any
+limit. A VF can send requests faster than the worker handles them, so it
+can make the PF queue an unbounded number of transactions from atomic
+context.
+
+Reject a new action from a VF if that VF already has
+XE_RELAY_MAX_INCOMING_PER_VF of them queued. The VF gets no reply and
+times out, as it does when the GuC drops the message. The limit applies
+only to the PF: a VF has a single origin, the PF, that it has no reason
+to limit.
+
+An action that the worker answered with a busy reply is put back on the
+queue. Keep it on the queue while it is handled, and until it is
+released for good, so that it counts. Otherwise a busy action, taken off
+the queue, could be queued again on top of a queue that refilled to the
+limit in the meantime.
+
+Fixes: 811fe9f556fc ("drm/xe/guc: Introduce Relay Communication for SR-IOV")
+---
+ drivers/gpu/drm/xe/xe_guc_relay.c | 52 +++++++++++++++++++++++++------
+ 1 file changed, 43 insertions(+), 9 deletions(-)
+
+diff --git a/drivers/gpu/drm/xe/xe_guc_relay.c b/drivers/gpu/drm/xe/xe_guc_relay.c
+index fbd651685..1162b5494 100644
+--- a/drivers/gpu/drm/xe/xe_guc_relay.c
++++ b/drivers/gpu/drm/xe/xe_guc_relay.c
+@@ -58,6 +58,13 @@ static struct xe_device *relay_to_xe(struct xe_guc_relay *relay)
+ #define XE_RELAY_DIAG_RATELIMIT_INTERVAL	(10 * HZ)
+ #define XE_RELAY_DIAG_RATELIMIT_BURST		10
+ 
++/*
++ * Incoming actions from a single VF that the PF keeps queued, including the
++ * one that the worker is handling, or that is waiting for a busy reply to be
++ * sent again.
++ */
++#define XE_RELAY_MAX_INCOMING_PER_VF		8
++
+ #define relay_ratelimit_printk(relay, _level, fmt...) ({			\
+ 	typeof(relay) _r = (relay);						\
+ 	if (IS_ENABLED(CONFIG_DRM_XE_DEBUG_SRIOV) ||				\
+@@ -706,19 +713,28 @@ static int relay_action_handler(struct xe_guc_relay *relay, u32 origin,
+ 	return ret;
+ }
+ 
+-static struct relay_transaction *relay_dequeue_transaction(struct xe_guc_relay *relay)
++/*
++ * The action stays on the list, and is counted against the limit of its VF,
++ * until the worker is done with it and unlinks it.
++ */
++static struct relay_transaction *relay_peek_incoming(struct xe_guc_relay *relay)
+ {
+ 	struct relay_transaction *txn;
+ 
+ 	spin_lock(&relay->lock);
+ 	txn = list_first_entry_or_null(&relay->incoming_actions, struct relay_transaction, link);
+-	if (txn)
+-		list_del_init(&txn->link);
+ 	spin_unlock(&relay->lock);
+ 
+ 	return txn;
+ }
+ 
++static void relay_unlink_incoming(struct xe_guc_relay *relay, struct relay_transaction *txn)
++{
++	spin_lock(&relay->lock);
++	list_del_init(&txn->link);
++	spin_unlock(&relay->lock);
++}
++
+ static void relay_process_incoming_action(struct xe_guc_relay *relay)
+ {
+ 	struct relay_transaction *txn;
+@@ -726,7 +742,7 @@ static void relay_process_incoming_action(struct xe_guc_relay *relay)
+ 	u32 type;
+ 	int ret;
+ 
+-	txn = relay_dequeue_transaction(relay);
++	txn = relay_peek_incoming(relay);
+ 	if (!txn)
+ 		return;
+ 
+@@ -760,18 +776,16 @@ static void relay_process_incoming_action(struct xe_guc_relay *relay)
+ 		ret = relay_send_transaction(relay, txn);
+ 	}
+ 
+-	if (again && !ret) {
+-		spin_lock(&relay->lock);
+-		list_add(&txn->link, &relay->incoming_actions);
+-		spin_unlock(&relay->lock);
++	/* the busy reply was sent, the action stays queued for another try */
++	if (again && !ret)
+ 		return;
+-	}
+ 
+ 	if (unlikely(ret < 0))
+ 		relay_notice(relay, "Failed to process action.%u (%pe) %*ph\n",
+ 			     txn->rid, ERR_PTR(ret), 4 * txn->request_len,
+ 			     txn->request_buf + txn->offset);
+ 
++	relay_unlink_incoming(relay, txn);
+ 	relay_release_transaction(relay, txn);
+ }
+ 
+@@ -803,11 +817,31 @@ static void relays_worker_fn(struct work_struct *w)
+ 		relay_kick_worker(relay);
+ }
+ 
++static bool relay_incoming_is_full(struct xe_guc_relay *relay, u32 origin)
++{
++	struct relay_transaction *txn;
++	unsigned int count = 0;
++
++	/* only the PF has to protect itself from its VFs */
++	if (origin == PFID)
++		return false;
++
++	spin_lock(&relay->lock);
++	list_for_each_entry(txn, &relay->incoming_actions, link)
++		count += txn->remote == origin;
++	spin_unlock(&relay->lock);
++
++	return count >= XE_RELAY_MAX_INCOMING_PER_VF;
++}
++
+ static int relay_queue_action_msg(struct xe_guc_relay *relay, u32 origin, u32 rid,
+ 				  const u32 *msg, u32 len)
+ {
+ 	struct relay_transaction *txn;
+ 
++	if (relay_incoming_is_full(relay, origin))
++		return -EBUSY;
++
+ 	txn = relay_new_incoming_transaction(relay, origin, rid, msg, len);
+ 	if (IS_ERR(txn))
+ 		return PTR_ERR(txn);
+-- 
+2.43.0
+

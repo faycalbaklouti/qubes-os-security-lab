@@ -1,0 +1,34 @@
+The finish-first regression test (pf_control.save_reset_right_after_finish_keeps_the_save_saved) calls
+pf_commit_vf_saved(), which only the new tip has. For the runs on the old tip (ad4f5185662c) and on the
+prefix tree the test file of the new tip was used with this function added in front of the test, and
+nothing else changed. Each copy does what finishing did before it left SAVE_WIP.
+
+--- old tip (ad4f5185662c): the lock section of the old pf_enter_vf_saved(), SAVE_WIP stays set ---
+/* old tip: the lock section of the old pf_enter_vf_saved(), which left SAVE_WIP set */
+static bool pf_commit_vf_saved(struct xe_gt *gt, unsigned int vfid)
+{
+	struct xe_gt_sriov_pf_control *pfc = &gt->sriov.pf.control;
+	bool saved;
+
+	spin_lock(&pfc->save_lock);
+	saved = pf_check_vf_state(gt, vfid, XE_GT_SRIOV_STATE_SAVE_WIP) &&
+		pf_exit_vf_state(gt, vfid, XE_GT_SRIOV_STATE_SAVE_DATA_DONE);
+	if (saved && !pf_enter_vf_state(gt, vfid, XE_GT_SRIOV_STATE_SAVED))
+		pf_enter_vf_state_machine_bug(gt, vfid);
+	spin_unlock(&pfc->save_lock);
+
+	return saved;
+}
+
+
+--- prefix tree (no fixes, no save lock) ---
+/* prefix tree (no fixes): what finishing does before it leaves SAVE_WIP */
+static bool pf_commit_vf_saved(struct xe_gt *gt, unsigned int vfid)
+{
+	if (!pf_exit_vf_state(gt, vfid, XE_GT_SRIOV_STATE_SAVE_DATA_DONE))
+		return false;
+	if (!pf_enter_vf_state(gt, vfid, XE_GT_SRIOV_STATE_SAVED))
+		pf_enter_vf_state_machine_bug(gt, vfid);
+	return true;
+}
+

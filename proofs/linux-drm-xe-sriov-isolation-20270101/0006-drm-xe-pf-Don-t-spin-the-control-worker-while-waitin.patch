@@ -1,0 +1,36 @@
+From 4db3d7e96aa94d1cd63b0addbfc1ff219477b6d2 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 13:47:45 +0000
+Subject: [RFC PATCH 06/17] drm/xe/pf: Don't spin the control worker while
+ waiting for PAUSE_DONE
+
+While a VF is in PAUSE_WAIT_GUC the state machine returns true, which
+tells the worker that there is more work and makes it queue the VF
+again right away. The worker keeps requeuing the VF until the GuC
+reports PAUSE_DONE, which can take as long as the VF preemption timeout.
+
+The states that wait for the GuC or userspace all return false, as the
+G2H handler queues the VF again when the event arrives. Do the same for
+PAUSE_WAIT_GUC.
+
+Fixes: 2bd87f0fc24a ("drm/xe/pf: Improve VF control")
+---
+ drivers/gpu/drm/xe/xe_gt_sriov_pf_control.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/drivers/gpu/drm/xe/xe_gt_sriov_pf_control.c b/drivers/gpu/drm/xe/xe_gt_sriov_pf_control.c
+index 058585f06..647493832 100644
+--- a/drivers/gpu/drm/xe/xe_gt_sriov_pf_control.c
++++ b/drivers/gpu/drm/xe/xe_gt_sriov_pf_control.c
+@@ -2063,7 +2063,7 @@ static bool pf_process_vf_state_machine(struct xe_gt *gt, unsigned int vfid)
+ 	if (pf_check_vf_state(gt, vfid, XE_GT_SRIOV_STATE_PAUSE_WAIT_GUC)) {
+ 		xe_gt_sriov_dbg_verbose(gt, "VF%u in %s\n", vfid,
+ 					control_bit_to_string(XE_GT_SRIOV_STATE_PAUSE_WAIT_GUC));
+-		return true;
++		return false;
+ 	}
+ 
+ 	if (pf_exit_vf_pause_guc_done(gt, vfid))
+-- 
+2.43.0
+

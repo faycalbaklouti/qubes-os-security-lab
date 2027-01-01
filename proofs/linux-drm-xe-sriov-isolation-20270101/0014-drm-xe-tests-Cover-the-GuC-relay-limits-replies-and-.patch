@@ -1,0 +1,501 @@
+From 475ca66eec7c1e1e31397526d0f8560584e2197b Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 13:47:47 +0000
+Subject: [RFC PATCH 14/17] drm/xe/tests: Cover the GuC relay limits, replies
+ and teardown
+
+Add tests for the recent relay fixes, run against a fake H2G channel
+that records how many messages the relay tried to send, how many were
+delivered and what they were:
+
+ - a VF can have eight actions queued and no more. The limit is per VF,
+   frees up as actions are handled, and counts an action that was
+   answered with a busy reply while more messages arrive;
+ - what a VF gets wrong in a relayed message is not reported as a G2H
+   failure, a local allocation failure still is;
+ - a failed action gets one error response, a failed send is not
+   followed by a second message whether the first was not delivered or
+   timed out after it was (the CT reports that with -ETIME), a busy
+   reply that could not be sent is not queued again, and events never
+   get a response;
+ - teardown releases what is still queued and gives all of it back to the
+   pool, and cancels a worker that has not started.
+
+The tests that need the PF code skip themselves without CONFIG_PCI_IOV.
+---
+ drivers/gpu/drm/xe/tests/xe_guc_relay_test.c | 452 +++++++++++++++++++
+ 1 file changed, 452 insertions(+)
+
+diff --git a/drivers/gpu/drm/xe/tests/xe_guc_relay_test.c b/drivers/gpu/drm/xe/tests/xe_guc_relay_test.c
+index a4185d045..1683f7cbc 100644
+--- a/drivers/gpu/drm/xe/tests/xe_guc_relay_test.c
++++ b/drivers/gpu/drm/xe/tests/xe_guc_relay_test.c
+@@ -409,6 +409,447 @@ static void pf_loopback_retry(struct kunit *test)
+ 	KUNIT_ASSERT_EQ(test, ret, GUC_HXG_RESPONSE_MSG_MIN_LEN);
+ }
+ 
++/* the limit of the PF, XE_RELAY_MAX_INCOMING_PER_VF */
++#define TEST_MAX_INCOMING	8
++
++static void test_requires_pci_iov(struct kunit *test)
++{
++	if (!IS_ENABLED(CONFIG_PCI_IOV))
++		kunit_skip(test, "requires %s\n", __stringify(CONFIG_PCI_IOV));
++}
++
++static void replacement_relay_kick_worker_nop(struct xe_guc_relay *relay)
++{
++}
++
++static int guc2pf_from_vf(struct xe_guc_relay *relay, u32 vfid, const u32 *inner, u32 inner_len)
++{
++	u32 msg[GUC2PF_RELAY_FROM_VF_EVENT_MSG_MAX_LEN] = {
++		test_guc2pf[0],
++		FIELD_PREP(GUC2PF_RELAY_FROM_VF_EVENT_MSG_1_VFID, vfid),
++		FIELD_PREP(GUC2PF_RELAY_FROM_VF_EVENT_MSG_2_RELAY_ID, TEST_RID),
++	};
++
++	memcpy(msg + GUC2PF_RELAY_FROM_VF_EVENT_MSG_MIN_LEN, inner, sizeof(u32) * inner_len);
++
++	return xe_guc_relay_process_guc2pf(relay, msg,
++					   GUC2PF_RELAY_FROM_VF_EVENT_MSG_MIN_LEN + inner_len);
++}
++
++static int guc2pf_testloop(struct xe_guc_relay *relay, u32 vfid, u32 type, u32 opcode)
++{
++	const u32 hxg0 = FIELD_PREP(GUC_HXG_MSG_0_ORIGIN, GUC_HXG_ORIGIN_HOST) |
++			 FIELD_PREP(GUC_HXG_MSG_0_TYPE, type) |
++			 FIELD_PREP(GUC_HXG_REQUEST_MSG_0_ACTION, GUC_RELAY_ACTION_VFXPF_TESTLOOP) |
++			 FIELD_PREP(GUC_HXG_REQUEST_MSG_0_DATA0, opcode);
++
++	return guc2pf_from_vf(relay, vfid, &hxg0, 1);
++}
++
++static unsigned int count_incoming(struct xe_guc_relay *relay, u32 vfid)
++{
++	struct relay_transaction *txn;
++	unsigned int count = 0;
++
++	spin_lock(&relay->lock);
++	list_for_each_entry(txn, &relay->incoming_actions, link)
++		count += txn->remote == vfid;
++	spin_unlock(&relay->lock);
++
++	return count;
++}
++
++static void drain_incoming(struct xe_guc_relay *relay)
++{
++	struct relay_transaction *txn;
++
++	while ((txn = list_first_entry_or_null(&relay->incoming_actions,
++					       struct relay_transaction, link))) {
++		list_del_init(&txn->link);
++		relay_release_transaction(relay, txn);
++	}
++}
++
++/* the H2G channel to the GuC: what the PF tried to send, and what became of it */
++static struct {
++	unsigned int attempts;		/* calls to send a message */
++	unsigned int delivered;		/* messages that reached the GuC */
++	u32 last_type;			/* HXG type of the last message */
++	bool busy_sent;			/* a busy reply was sent */
++	int result;			/* what the send reports */
++	bool delivers;			/* delivered even if the send reports an error */
++	struct xe_guc_relay *refill;	/* if set, VF messages arrive while a busy reply is sent */
++} fake_ct;
++
++static int replacement_xe_guc_ct_send_recv_fake(struct xe_guc_ct *ct, const u32 *msg, u32 len,
++						u32 *response_buffer)
++{
++	const u32 type = FIELD_GET(GUC_HXG_MSG_0_TYPE,
++				   msg[PF2GUC_RELAY_TO_VF_REQUEST_MSG_MIN_LEN]);
++	unsigned int n;
++
++	fake_ct.attempts++;
++	fake_ct.delivered += fake_ct.delivers;
++	fake_ct.last_type = type;
++
++	if (type == GUC_HXG_TYPE_NO_RESPONSE_BUSY) {
++		fake_ct.busy_sent = true;
++		for (n = 0; fake_ct.refill && n < 2 * TEST_MAX_INCOMING; n++)
++			guc2pf_testloop(fake_ct.refill, TEST_VFID, GUC_HXG_TYPE_REQUEST,
++					VFXPF_TESTLOOP_OPCODE_NOP);
++	}
++
++	return fake_ct.result;
++}
++
++static void fake_ct_start(struct kunit *test, int result, bool delivers)
++{
++	memset(&fake_ct, 0, sizeof(fake_ct));
++	fake_ct.result = result;
++	fake_ct.delivers = delivers;
++
++	kunit_activate_static_stub(test, relay_kick_worker, replacement_relay_kick_worker_nop);
++	kunit_activate_static_stub(test, xe_guc_ct_send_recv,
++				   replacement_xe_guc_ct_send_recv_fake);
++}
++
++static void queue_and_process(struct kunit *test, u32 type, u32 opcode)
++{
++	struct xe_guc_relay *relay = test->priv;
++
++	KUNIT_ASSERT_EQ(test, 0, guc2pf_testloop(relay, TEST_VFID, type, opcode));
++	relay_process_incoming_action(relay);
++}
++
++/* a transaction pool that counts the elements that it gets and gives back */
++static struct {
++	unsigned int allocated;
++	unsigned int freed;
++	bool fail;
++} test_pool;
++
++static void *test_pool_alloc(gfp_t gfp, void *data)
++{
++	if (test_pool.fail)
++		return NULL;
++
++	test_pool.allocated++;
++	return kzalloc(sizeof(struct relay_transaction), gfp);
++}
++
++static void test_pool_free(void *element, void *data)
++{
++	test_pool.freed++;
++	kfree(element);
++}
++
++static void use_test_pool(struct kunit *test, struct xe_guc_relay *relay)
++{
++	memset(&test_pool, 0, sizeof(test_pool));
++
++	mempool_exit(&relay->pool);
++	KUNIT_ASSERT_EQ(test, 0, mempool_init(&relay->pool, 1, test_pool_alloc, test_pool_free,
++					      NULL));
++}
++
++static void pf_limits_incoming_per_vf(struct kunit *test)
++{
++	struct xe_guc_relay *relay = test->priv;
++	unsigned int n;
++
++	test_requires_pci_iov(test);
++	fake_ct_start(test, 0, true);
++
++	for (n = 1; n <= TEST_MAX_INCOMING; n++) {
++		KUNIT_ASSERT_EQ(test, 0, guc2pf_testloop(relay, TEST_VFID, GUC_HXG_TYPE_REQUEST,
++							 VFXPF_TESTLOOP_OPCODE_NOP));
++		KUNIT_ASSERT_EQ(test, n, count_incoming(relay, TEST_VFID));
++	}
++
++	/* a VF that is that far behind is not served, and that is no failure of the G2H message */
++	for (n = 0; n < 4; n++)
++		KUNIT_EXPECT_EQ(test, 0, guc2pf_testloop(relay, TEST_VFID, GUC_HXG_TYPE_REQUEST,
++							 VFXPF_TESTLOOP_OPCODE_NOP));
++	KUNIT_EXPECT_EQ(test, TEST_MAX_INCOMING, count_incoming(relay, TEST_VFID));
++
++	/* the limit is per VF */
++	KUNIT_EXPECT_EQ(test, 0, guc2pf_testloop(relay, 1, GUC_HXG_TYPE_REQUEST,
++						 VFXPF_TESTLOOP_OPCODE_NOP));
++	KUNIT_EXPECT_EQ(test, 1, count_incoming(relay, 1));
++
++	/* handling one action makes room for exactly one more */
++	relay_process_incoming_action(relay);
++	KUNIT_ASSERT_EQ(test, TEST_MAX_INCOMING - 1, count_incoming(relay, TEST_VFID));
++	for (n = 0; n < 4; n++)
++		KUNIT_EXPECT_EQ(test, 0, guc2pf_testloop(relay, TEST_VFID, GUC_HXG_TYPE_REQUEST,
++							 VFXPF_TESTLOOP_OPCODE_NOP));
++	KUNIT_EXPECT_EQ(test, TEST_MAX_INCOMING, count_incoming(relay, TEST_VFID));
++
++	drain_incoming(relay);
++}
++
++static void pf_limit_counts_busy_action(struct kunit *test)
++{
++	struct xe_guc_relay *relay = test->priv;
++	unsigned int n;
++
++	test_requires_pci_iov(test);
++	test_requires_relay_testloop(test);
++	fake_ct_start(test, 0, true);
++	fake_ct.refill = relay;
++
++	/*
++	 * The test loop answers busy to the requests that come shortly after the
++	 * first one, and normally to the first one, so the second try is busy.
++	 */
++	for (n = 0; n < 2 && !fake_ct.busy_sent; n++)
++		queue_and_process(test, GUC_HXG_TYPE_REQUEST, VFXPF_TESTLOOP_OPCODE_BUSY);
++	KUNIT_ASSERT_TRUE(test, fake_ct.busy_sent);
++
++	/* the queue refilled while the busy reply was sent, and the busy action is still in it */
++	KUNIT_EXPECT_EQ(test, TEST_MAX_INCOMING, count_incoming(relay, TEST_VFID));
++
++	drain_incoming(relay);
++}
++
++static void pf_ignores_guc2pf_bad_vf_messages(struct kunit *test)
++{
++	struct xe_guc_relay *relay = test->priv;
++	const u32 bad_origin = FIELD_PREP(GUC_HXG_MSG_0_ORIGIN, GUC_HXG_ORIGIN_GUC) |
++			       FIELD_PREP(GUC_HXG_MSG_0_TYPE, GUC_HXG_TYPE_RESPONSE_SUCCESS);
++	const u32 bad_type = FIELD_PREP(GUC_HXG_MSG_0_ORIGIN, GUC_HXG_ORIGIN_HOST) |
++			     FIELD_PREP(GUC_HXG_MSG_0_TYPE, 4);
++	const u32 stray_reply = FIELD_PREP(GUC_HXG_MSG_0_ORIGIN, GUC_HXG_ORIGIN_HOST) |
++				FIELD_PREP(GUC_HXG_MSG_0_TYPE, GUC_HXG_TYPE_RESPONSE_SUCCESS);
++	const u32 long_reply[] = { stray_reply, TEST_DATA(1) };
++	u32 reply_buf[GUC_HXG_MSG_MIN_LEN];
++	struct relay_transaction *txn;
++
++	test_requires_pci_iov(test);
++
++	/* messages built by the VF must not be reported as G2H failure */
++	KUNIT_EXPECT_EQ(test, 0, guc2pf_from_vf(relay, TEST_VFID, &bad_origin, 1));
++	KUNIT_EXPECT_EQ(test, 0, guc2pf_from_vf(relay, TEST_VFID, &bad_type, 1));
++	KUNIT_EXPECT_EQ(test, 0, guc2pf_from_vf(relay, TEST_VFID, &stray_reply, 1));
++
++	/* a reply that does not fit the buffer of the request that it answers */
++	txn = __relay_get_transaction(relay, false, TEST_VFID, TEST_RID, TEST_MSG, TEST_LEN,
++				      reply_buf, ARRAY_SIZE(reply_buf));
++	KUNIT_ASSERT_NOT_ERR_OR_NULL(test, txn);
++	spin_lock(&relay->lock);
++	list_add_tail(&txn->link, &relay->pending_relays);
++	spin_unlock(&relay->lock);
++
++	KUNIT_EXPECT_EQ(test, 0, guc2pf_from_vf(relay, TEST_VFID, long_reply,
++						ARRAY_SIZE(long_reply)));
++	KUNIT_EXPECT_EQ(test, -ENOBUFS, txn->reply);
++
++	spin_lock(&relay->lock);
++	list_del_init(&txn->link);
++	spin_unlock(&relay->lock);
++	relay_release_transaction(relay, txn);
++}
++
++static void pf_reports_guc2pf_local_failure(struct kunit *test)
++{
++	struct xe_guc_relay *relay = test->priv;
++
++	test_requires_pci_iov(test);
++	fake_ct_start(test, 0, true);
++	use_test_pool(test, relay);
++	test_pool.fail = true;
++
++	/* the reserve of the pool serves the first action, then there is no memory */
++	KUNIT_EXPECT_EQ(test, 0, guc2pf_testloop(relay, TEST_VFID, GUC_HXG_TYPE_REQUEST,
++						 VFXPF_TESTLOOP_OPCODE_NOP));
++	KUNIT_EXPECT_EQ(test, -ENOMEM, guc2pf_testloop(relay, TEST_VFID, GUC_HXG_TYPE_REQUEST,
++						       VFXPF_TESTLOOP_OPCODE_NOP));
++	KUNIT_EXPECT_EQ(test, 1, count_incoming(relay, TEST_VFID));
++
++	drain_incoming(relay);
++}
++
++static void pf_answers_failed_request_once(struct kunit *test)
++{
++	test_requires_pci_iov(test);
++	test_requires_relay_testloop(test);
++	fake_ct_start(test, 0, true);
++
++	queue_and_process(test, GUC_HXG_TYPE_REQUEST, VFXPF_TESTLOOP_OPCODE_FAIL);
++
++	KUNIT_EXPECT_EQ(test, 1, fake_ct.attempts);
++	KUNIT_EXPECT_EQ(test, GUC_HXG_TYPE_RESPONSE_FAILURE, fake_ct.last_type);
++}
++
++static void pf_send_failure_before_delivery_is_not_answered(struct kunit *test)
++{
++	struct xe_guc_relay *relay = test->priv;
++
++	test_requires_pci_iov(test);
++	test_requires_relay_testloop(test);
++	fake_ct_start(test, -ECOMM, false);
++
++	queue_and_process(test, GUC_HXG_TYPE_REQUEST, VFXPF_TESTLOOP_OPCODE_NOP);
++
++	KUNIT_EXPECT_EQ(test, 1, fake_ct.attempts);
++	KUNIT_EXPECT_EQ(test, 0, fake_ct.delivered);
++	KUNIT_EXPECT_TRUE(test, list_empty(&relay->incoming_actions));
++}
++
++static void pf_send_timeout_after_delivery_is_not_answered_again(struct kunit *test)
++{
++	struct xe_guc_relay *relay = test->priv;
++
++	test_requires_pci_iov(test);
++	test_requires_relay_testloop(test);
++	fake_ct_start(test, -ETIME, true);
++
++	queue_and_process(test, GUC_HXG_TYPE_REQUEST, VFXPF_TESTLOOP_OPCODE_NOP);
++
++	/* the VF has got its response, the only message that it gets */
++	KUNIT_EXPECT_EQ(test, 1, fake_ct.attempts);
++	KUNIT_EXPECT_EQ(test, 1, fake_ct.delivered);
++	KUNIT_EXPECT_EQ(test, GUC_HXG_TYPE_RESPONSE_SUCCESS, fake_ct.last_type);
++	KUNIT_EXPECT_TRUE(test, list_empty(&relay->incoming_actions));
++}
++
++static void pf_failed_busy_send_is_not_queued_again(struct kunit *test)
++{
++	struct xe_guc_relay *relay = test->priv;
++	unsigned int n;
++
++	test_requires_pci_iov(test);
++	test_requires_relay_testloop(test);
++
++	/* see pf_limit_counts_busy_action() */
++	for (n = 0; n < 2; n++) {
++		fake_ct_start(test, -ECOMM, false);
++		queue_and_process(test, GUC_HXG_TYPE_REQUEST, VFXPF_TESTLOOP_OPCODE_BUSY);
++		if (fake_ct.busy_sent)
++			break;
++	}
++	KUNIT_ASSERT_TRUE(test, fake_ct.busy_sent);
++
++	KUNIT_EXPECT_EQ(test, 1, fake_ct.attempts);
++	KUNIT_EXPECT_TRUE(test, list_empty(&relay->incoming_actions));
++}
++
++static void pf_does_not_reply_to_failed_event(struct kunit *test)
++{
++	test_requires_pci_iov(test);
++	fake_ct_start(test, 0, true);
++
++	/* ECHO is not supported as an event, the handler fails it */
++	queue_and_process(test, GUC_HXG_TYPE_EVENT, VFXPF_TESTLOOP_OPCODE_ECHO);
++
++	KUNIT_EXPECT_EQ(test, 0, fake_ct.attempts);
++}
++
++/* don't leak what the unfixed code left behind */
++static void free_leftover_incoming(struct xe_guc_relay *relay)
++{
++	struct relay_transaction *txn;
++
++	while ((txn = list_first_entry_or_null(&relay->incoming_actions,
++					       struct relay_transaction, link))) {
++		list_del_init(&txn->link);
++		kfree(txn);
++	}
++}
++
++static void pf_fini_releases_incoming(struct kunit *test)
++{
++	struct xe_guc_relay *relay = test->priv;
++	struct xe_device *xe = relay_to_xe(relay);
++
++	test_requires_pci_iov(test);
++	fake_ct_start(test, 0, true);
++	use_test_pool(test, relay);
++
++	KUNIT_ASSERT_EQ(test, 0, guc2pf_testloop(relay, TEST_VFID, GUC_HXG_TYPE_REQUEST,
++						 VFXPF_TESTLOOP_OPCODE_NOP));
++	KUNIT_ASSERT_EQ(test, 0, guc2pf_testloop(relay, 1, GUC_HXG_TYPE_REQUEST,
++						 VFXPF_TESTLOOP_OPCODE_NOP));
++	KUNIT_ASSERT_EQ(test, 1, count_incoming(relay, TEST_VFID));
++	KUNIT_ASSERT_EQ(test, 1, count_incoming(relay, 1));
++
++	drmm_release_action(&xe->drm, __fini_relay, relay);
++
++	/* nothing may be left for a worker that could run after the pool is gone */
++	KUNIT_EXPECT_TRUE(test, list_empty(&relay->incoming_actions));
++	/* and both actions went back to the pool, with the element that it kept in reserve */
++	KUNIT_EXPECT_EQ(test, test_pool.allocated, test_pool.freed);
++
++	free_leftover_incoming(relay);
++}
++
++struct relay_test_wq {
++	struct xe_guc_relay *relay;
++	struct workqueue_struct *wq;
++	struct workqueue_struct *orig_wq;
++	struct work_struct blocker;
++	struct completion blocker_started;
++	struct completion blocker_release;
++};
++
++static void relay_test_blocker_fn(struct work_struct *work)
++{
++	struct relay_test_wq *ctx = container_of(work, struct relay_test_wq, blocker);
++
++	complete(&ctx->blocker_started);
++	wait_for_completion(&ctx->blocker_release);
++}
++
++static void relay_test_wq_cleanup(void *arg)
++{
++	struct relay_test_wq *ctx = arg;
++
++	/* the worker must not run on the half torn down device */
++	cancel_work_sync(&ctx->relay->worker);
++	complete_all(&ctx->blocker_release);
++	destroy_workqueue(ctx->wq);
++	relay_to_xe(ctx->relay)->sriov.wq = ctx->orig_wq;
++}
++
++static void pf_fini_cancels_worker(struct kunit *test)
++{
++	struct xe_guc_relay *relay = test->priv;
++	struct xe_device *xe = relay_to_xe(relay);
++	struct relay_test_wq *ctx;
++
++	test_requires_pci_iov(test);
++
++	ctx = kunit_kzalloc(test, sizeof(*ctx), GFP_KERNEL);
++	KUNIT_ASSERT_NOT_NULL(test, ctx);
++	ctx->relay = relay;
++	ctx->orig_wq = xe->sriov.wq;
++	ctx->wq = alloc_ordered_workqueue("relay-test", 0);
++	KUNIT_ASSERT_NOT_NULL(test, ctx->wq);
++	INIT_WORK(&ctx->blocker, relay_test_blocker_fn);
++	init_completion(&ctx->blocker_started);
++	init_completion(&ctx->blocker_release);
++	xe->sriov.wq = ctx->wq;
++	KUNIT_ASSERT_EQ(test, 0, kunit_add_action_or_reset(test, relay_test_wq_cleanup, ctx));
++
++	use_test_pool(test, relay);
++
++	/* keep the ordered queue busy, so that the worker of the relay can't start */
++	queue_work(ctx->wq, &ctx->blocker);
++	KUNIT_ASSERT_NE(test, 0, wait_for_completion_timeout(&ctx->blocker_started, 5 * HZ));
++
++	KUNIT_ASSERT_EQ(test, 0, guc2pf_testloop(relay, TEST_VFID, GUC_HXG_TYPE_REQUEST,
++						 VFXPF_TESTLOOP_OPCODE_NOP));
++	KUNIT_ASSERT_TRUE(test, work_pending(&relay->worker));
++
++	drmm_release_action(&xe->drm, __fini_relay, relay);
++
++	KUNIT_EXPECT_FALSE(test, work_pending(&relay->worker));
++	KUNIT_EXPECT_TRUE(test, list_empty(&relay->incoming_actions));
++	KUNIT_EXPECT_EQ(test, test_pool.allocated, test_pool.freed);
++
++	free_leftover_incoming(relay);
++}
++
+ static struct kunit_case pf_relay_test_cases[] = {
+ 	KUNIT_CASE(pf_rejects_guc2pf_too_short),
+ 	KUNIT_CASE(pf_rejects_guc2pf_too_long),
+@@ -424,6 +865,17 @@ static struct kunit_case pf_relay_test_cases[] = {
+ 	KUNIT_CASE(pf_loopback_fail),
+ 	KUNIT_CASE_SLOW(pf_loopback_busy),
+ 	KUNIT_CASE_SLOW(pf_loopback_retry),
++	KUNIT_CASE(pf_limits_incoming_per_vf),
++	KUNIT_CASE_SLOW(pf_limit_counts_busy_action),
++	KUNIT_CASE(pf_ignores_guc2pf_bad_vf_messages),
++	KUNIT_CASE(pf_reports_guc2pf_local_failure),
++	KUNIT_CASE(pf_answers_failed_request_once),
++	KUNIT_CASE(pf_send_failure_before_delivery_is_not_answered),
++	KUNIT_CASE(pf_send_timeout_after_delivery_is_not_answered_again),
++	KUNIT_CASE_SLOW(pf_failed_busy_send_is_not_queued_again),
++	KUNIT_CASE(pf_does_not_reply_to_failed_event),
++	KUNIT_CASE(pf_fini_releases_incoming),
++	KUNIT_CASE(pf_fini_cancels_worker),
+ 	{}
+ };
+ 
+-- 
+2.43.0
+

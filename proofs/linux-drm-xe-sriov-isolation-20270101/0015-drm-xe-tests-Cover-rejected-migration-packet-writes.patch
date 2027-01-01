@@ -1,0 +1,380 @@
+From 817e4c7cf1437903fec06b46423bb2b904b4b449 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 13:47:47 +0000
+Subject: [RFC PATCH 15/17] drm/xe/tests: Cover rejected migration packet
+ writes
+
+Add tests for the packets that xe_sriov_packet_write_single() used to
+leave behind in an unusable state: a header with an unsupported version,
+with a GT that doesn't exist, and a header whose storage can't be
+allocated (pkt_init() gets a KUnit static stub for that, so that the
+test does not have to run out of memory) are dropped with the error, an
+empty VRAM packet is rejected before it is queued while the empty
+trailer is still accepted, and a write that faults while copying from
+userspace can be retried, both in the middle of the header and in the
+payload.
+
+Move the fake PF device setup that the control and monitor tests need as
+well into xe_kunit_helper_xe_pf_test_init().
+---
+ drivers/gpu/drm/xe/tests/xe_kunit_helpers.c   |  48 ++++
+ drivers/gpu/drm/xe/tests/xe_kunit_helpers.h   |   1 +
+ .../gpu/drm/xe/tests/xe_sriov_packet_kunit.c  | 214 ++++++++++++++++--
+ drivers/gpu/drm/xe/xe_sriov_packet.c          |   4 +
+ 4 files changed, 252 insertions(+), 15 deletions(-)
+
+diff --git a/drivers/gpu/drm/xe/tests/xe_kunit_helpers.c b/drivers/gpu/drm/xe/tests/xe_kunit_helpers.c
+index 57ea88cce..aa01f4cdc 100644
+--- a/drivers/gpu/drm/xe/tests/xe_kunit_helpers.c
++++ b/drivers/gpu/drm/xe/tests/xe_kunit_helpers.c
+@@ -14,7 +14,10 @@
+ #include "tests/xe_pci_test.h"
+ #include "xe_device.h"
+ #include "xe_device_types.h"
++#include "xe_gt.h"
++#include "xe_gt_sriov_pf.h"
+ #include "xe_pm.h"
++#include "xe_sriov.h"
+ #include "xe_wedge.h"
+ 
+ /**
+@@ -96,6 +99,51 @@ int xe_kunit_helper_xe_device_test_init(struct kunit *test)
+ }
+ EXPORT_SYMBOL_IF_KUNIT(xe_kunit_helper_xe_device_test_init);
+ 
++/**
++ * xe_kunit_helper_xe_pf_test_init - Prepare a fake PF &xe_device for a KUnit test.
++ * @test: the &kunit where this fake PF &xe_device will be used
++ *
++ * This function prepares a fake &xe_device in the PF mode, on a platform with
++ * SR-IOV, that can have one VF, with the PF state of all its GTs initialized.
++ * It stores its pointer as &kunit.priv to allow the test code to access it.
++ *
++ * This function can be directly used as custom implementation of
++ * &kunit_suite.init.
++ *
++ * This function uses KUNIT_ASSERT to detect any failures.
++ *
++ * Return: Always 0.
++ */
++int xe_kunit_helper_xe_pf_test_init(struct kunit *test)
++{
++	struct xe_pci_fake_data fake = {
++		.sriov_mode = XE_SRIOV_MODE_PF,
++		.platform = XE_PANTHERLAKE, /* any platform with SR-IOV and MEMIRQ */
++		.subplatform = XE_SUBPLATFORM_NONE,
++		.graphics_verx100 = 3000,
++		.media_verx100 = 3000,
++	};
++	struct xe_device *xe;
++	struct xe_gt *gt;
++	u8 id;
++
++	test->priv = &fake;
++	xe_kunit_helper_xe_device_test_init(test);
++	xe = test->priv;
++
++	/* pretend we can support at least VF1 */
++	xe->sriov.pf.device_total_vfs = 1;
++	xe->sriov.pf.driver_max_vfs = 1;
++
++	KUNIT_ASSERT_EQ(test, 0, xe_sriov_init(xe));
++
++	for_each_gt(gt, xe, id)
++		KUNIT_ASSERT_EQ(test, 0, xe_gt_sriov_pf_init_early(gt));
++
++	return 0;
++}
++EXPORT_SYMBOL_IF_KUNIT(xe_kunit_helper_xe_pf_test_init);
++
+ KUNIT_DEFINE_ACTION_WRAPPER(put_xe_pm_runtime, xe_pm_runtime_put, struct xe_device *);
+ 
+ /**
+diff --git a/drivers/gpu/drm/xe/tests/xe_kunit_helpers.h b/drivers/gpu/drm/xe/tests/xe_kunit_helpers.h
+index 83665f7b1..cab3cef77 100644
+--- a/drivers/gpu/drm/xe/tests/xe_kunit_helpers.h
++++ b/drivers/gpu/drm/xe/tests/xe_kunit_helpers.h
+@@ -13,6 +13,7 @@ struct xe_device;
+ struct xe_device *xe_kunit_helper_alloc_xe_device(struct kunit *test,
+ 						  struct device *dev);
+ int xe_kunit_helper_xe_device_test_init(struct kunit *test);
++int xe_kunit_helper_xe_pf_test_init(struct kunit *test);
+ 
+ int xe_kunit_helper_xe_device_live_test_init(struct kunit *test);
+ 
+diff --git a/drivers/gpu/drm/xe/tests/xe_sriov_packet_kunit.c b/drivers/gpu/drm/xe/tests/xe_sriov_packet_kunit.c
+index c2720b461..ec22ab52c 100644
+--- a/drivers/gpu/drm/xe/tests/xe_sriov_packet_kunit.c
++++ b/drivers/gpu/drm/xe/tests/xe_sriov_packet_kunit.c
+@@ -3,38 +3,43 @@
+  * Copyright © 2026 Intel Corporation
+  */
+ 
++#include <linux/mman.h>
++
+ #include <kunit/test.h>
+ #include <kunit/test-bug.h>
+ 
+ #include "xe_device.h"
++#include "xe_gt_sriov_pf_migration.h"
+ #include "xe_guc_klv_helpers.h"
+ #include "xe_kunit_helpers.h"
+-#include "xe_pci_test.h"
+ 
+ #define TEST_VF		VFID(1)
+ 
++static void free_ring_packet(void *packet)
++{
++	xe_sriov_packet_free(packet);
++}
++
++static void ring_cleanup(void *ring)
++{
++	ptr_ring_cleanup(ring, free_ring_packet);
++}
++
+ static int sriov_packet_test_init(struct kunit *test)
+ {
+-	struct xe_pci_fake_data fake = {
+-		.sriov_mode = XE_SRIOV_MODE_PF,
+-		.platform = XE_PANTHERLAKE, /* we need MEMIRQ */
+-		.subplatform = XE_SUBPLATFORM_NONE,
+-		.graphics_verx100 = 3000,
+-		.media_verx100 = 3000,
+-	};
++	struct ptr_ring *ring;
+ 	struct xe_device *xe;
+ 
+-	test->priv = &fake;
+-	xe_kunit_helper_xe_device_test_init(test);
++	xe_kunit_helper_xe_pf_test_init(test);
+ 	xe = test->priv;
+ 
+-	/* pretend we can support at least VF1 */
+-	xe->sriov.pf.device_total_vfs = 1;
+-	xe->sriov.pf.driver_max_vfs = 1;
+-
+-	KUNIT_ASSERT_EQ(test, 0, xe_sriov_init(xe));
+ 	KUNIT_ASSERT_TRUE(test, xe_sriov_pf_migration_supported(xe));
+ 
++	/* the migration rings are not set up for the fake GuC, do it here */
++	ring = &xe_root_mmio_gt(xe)->sriov.pf.vfs[TEST_VF].migration.ring;
++	KUNIT_ASSERT_EQ(test, 0, ptr_ring_init(ring, 4, GFP_KERNEL));
++	KUNIT_ASSERT_EQ(test, 0, kunit_add_action_or_reset(test, ring_cleanup, ring));
++
+ 	return 0;
+ }
+ 
+@@ -75,8 +80,187 @@ static void test_descriptor_init(struct kunit *test)
+ 	}
+ }
+ 
++static const char __user *user_buffer(struct kunit *test, const void *data, size_t len)
++{
++	unsigned long addr;
++
++	addr = kunit_vm_mmap(test, NULL, 0, PAGE_SIZE, PROT_READ | PROT_WRITE,
++			     MAP_PRIVATE | MAP_ANONYMOUS, 0);
++	KUNIT_ASSERT_NE(test, addr, 0);
++	KUNIT_ASSERT_EQ(test, 0, copy_to_user((void __user *)addr, data, len));
++
++	return (const char __user *)addr;
++}
++
++/* an address in the user space that a copy from it always faults on */
++static const char __user *faulting_buffer(struct kunit *test)
++{
++	const char __user *addr = user_buffer(test, "", 1);
++
++	KUNIT_ASSERT_EQ(test, 0, vm_munmap((unsigned long)addr, PAGE_SIZE));
++
++	return addr;
++}
++
++static ssize_t write_hdr(struct kunit *test, struct xe_sriov_packet_hdr *hdr)
++{
++	struct xe_device *xe = test->priv;
++	const char __user *buf = user_buffer(test, hdr, sizeof(*hdr));
++
++	guard(mutex)(pf_migration_mutex(xe, TEST_VF));
++
++	return xe_sriov_packet_write_single(xe, TEST_VF, buf, sizeof(*hdr));
++}
++
++static void expect_no_pending_packet(struct kunit *test)
++{
++	struct xe_device *xe = test->priv;
++
++	guard(mutex)(pf_migration_mutex(xe, TEST_VF));
++	KUNIT_EXPECT_NULL(test, *pf_pick_pending(xe, TEST_VF));
++}
++
++static void test_write_drops_unsupported_version(struct kunit *test)
++{
++	struct xe_sriov_packet_hdr hdr = {
++		.version = XE_SRIOV_PACKET_SUPPORTED_VERSION + 1,
++		.type = XE_SRIOV_PACKET_TYPE_DESCRIPTOR,
++		.size = sizeof(u32),
++	};
++
++	KUNIT_EXPECT_EQ(test, -EINVAL, write_hdr(test, &hdr));
++	expect_no_pending_packet(test);
++}
++
++static void test_write_drops_packet_for_invalid_gt(struct kunit *test)
++{
++	struct xe_sriov_packet_hdr hdr = {
++		.version = XE_SRIOV_PACKET_SUPPORTED_VERSION,
++		.type = XE_SRIOV_PACKET_TYPE_MMIO,
++		.gt_id = U8_MAX,
++		.size = SZ_4K,
++	};
++
++	KUNIT_EXPECT_EQ(test, -EINVAL, write_hdr(test, &hdr));
++	expect_no_pending_packet(test);
++}
++
++static int pkt_init_no_memory(struct xe_sriov_packet *data)
++{
++	return -ENOMEM;
++}
++
++static void test_write_drops_packet_on_alloc_failure(struct kunit *test)
++{
++	struct xe_sriov_packet_hdr hdr = {
++		.version = XE_SRIOV_PACKET_SUPPORTED_VERSION,
++		.type = XE_SRIOV_PACKET_TYPE_MMIO,
++		.size = SZ_4K,
++	};
++
++	/* the storage of the packet can't be allocated, without really running out of memory */
++	kunit_activate_static_stub(test, pkt_init, pkt_init_no_memory);
++
++	KUNIT_EXPECT_EQ(test, -ENOMEM, write_hdr(test, &hdr));
++	expect_no_pending_packet(test);
++}
++
++static void test_write_rejects_empty_vram_packet(struct kunit *test)
++{
++	struct xe_device *xe = test->priv;
++	struct xe_gt *gt = xe_root_mmio_gt(xe);
++	struct xe_sriov_packet_hdr hdr = {
++		.version = XE_SRIOV_PACKET_SUPPORTED_VERSION,
++		.type = XE_SRIOV_PACKET_TYPE_VRAM,
++	};
++
++	KUNIT_EXPECT_EQ(test, -EINVAL, write_hdr(test, &hdr));
++	expect_no_pending_packet(test);
++
++	/* it was not queued for restore either */
++	KUNIT_EXPECT_TRUE(test, xe_gt_sriov_pf_migration_ring_empty(gt, TEST_VF));
++}
++
++static void test_write_accepts_empty_trailer(struct kunit *test)
++{
++	struct xe_sriov_packet_hdr hdr = {
++		.version = XE_SRIOV_PACKET_SUPPORTED_VERSION,
++		.type = XE_SRIOV_PACKET_TYPE_TRAILER,
++	};
++
++	KUNIT_EXPECT_EQ(test, sizeof(hdr), write_hdr(test, &hdr));
++	expect_no_pending_packet(test);
++}
++
++static void test_write_retries_after_copy_fault(struct kunit *test)
++{
++	struct xe_device *xe = test->priv;
++	struct xe_sriov_packet **pending;
++	struct xe_sriov_packet *desc, *pkt;
++	const char __user *good, *bad;
++	size_t hdr_len = sizeof(desc->hdr), half = hdr_len / 2, size;
++	char *raw;
++
++	/* a packet that the PF accepts: its own descriptor, written back in pieces */
++	mutex_lock(pf_migration_mutex(xe, TEST_VF));
++	KUNIT_ASSERT_EQ(test, 0, pf_descriptor_init(xe, TEST_VF));
++	desc = *pf_pick_descriptor(xe, TEST_VF);
++	mutex_unlock(pf_migration_mutex(xe, TEST_VF));
++	KUNIT_ASSERT_NOT_ERR_OR_NULL(test, desc);
++	size = desc->hdr.size;
++
++	raw = kunit_kzalloc(test, hdr_len + size, GFP_KERNEL);
++	KUNIT_ASSERT_NOT_NULL(test, raw);
++	memcpy(raw, &desc->hdr, hdr_len);
++	memcpy(raw + hdr_len, desc->vaddr, size);
++	good = user_buffer(test, raw, hdr_len + size);
++	/* only after the other buffer, or it could be mapped again at this address */
++	bad = faulting_buffer(test);
++
++	/* note: with lock held we should avoid KUNIT_ASSERT() */
++	guard(mutex)(pf_migration_mutex(xe, TEST_VF));
++	pending = pf_pick_pending(xe, TEST_VF);
++
++	/* the header in two writes, and the second one faults at first */
++	KUNIT_EXPECT_EQ(test, half, xe_sriov_packet_write_single(xe, TEST_VF, good, half));
++	KUNIT_EXPECT_EQ(test, -EFAULT,
++			xe_sriov_packet_write_single(xe, TEST_VF, bad, hdr_len - half));
++	pkt = *pending;
++	KUNIT_EXPECT_NOT_ERR_OR_NULL(test, pkt);
++	if (!pkt)
++		return;
++	KUNIT_EXPECT_EQ(test, hdr_len - half, pkt->hdr_remaining);
++
++	KUNIT_EXPECT_EQ(test, hdr_len - half,
++			xe_sriov_packet_write_single(xe, TEST_VF, good + half, hdr_len - half));
++	pkt = *pending;
++	KUNIT_EXPECT_NOT_ERR_OR_NULL(test, pkt);
++	if (!pkt)
++		return;
++	KUNIT_EXPECT_EQ(test, 0, pkt->hdr_remaining);
++	KUNIT_EXPECT_EQ(test, size, pkt->remaining);
++
++	/* and so is the payload */
++	KUNIT_EXPECT_EQ(test, -EFAULT, xe_sriov_packet_write_single(xe, TEST_VF, bad, size));
++	pkt = *pending;
++	KUNIT_EXPECT_NOT_ERR_OR_NULL(test, pkt);
++	if (!pkt)
++		return;
++	KUNIT_EXPECT_EQ(test, size, pkt->remaining);
++
++	KUNIT_EXPECT_EQ(test, size, xe_sriov_packet_write_single(xe, TEST_VF, good + hdr_len,
++								 size));
++	KUNIT_EXPECT_NULL(test, *pending);
++}
++
+ static struct kunit_case sriov_packet_test_cases[] = {
+ 	KUNIT_CASE(test_descriptor_init),
++	KUNIT_CASE(test_write_drops_unsupported_version),
++	KUNIT_CASE(test_write_drops_packet_for_invalid_gt),
++	KUNIT_CASE(test_write_drops_packet_on_alloc_failure),
++	KUNIT_CASE(test_write_rejects_empty_vram_packet),
++	KUNIT_CASE(test_write_accepts_empty_trailer),
++	KUNIT_CASE(test_write_retries_after_copy_fault),
+ 	{}
+ };
+ 
+diff --git a/drivers/gpu/drm/xe/xe_sriov_packet.c b/drivers/gpu/drm/xe/xe_sriov_packet.c
+index a4f0a6190..f9ba7f346 100644
+--- a/drivers/gpu/drm/xe/xe_sriov_packet.c
++++ b/drivers/gpu/drm/xe/xe_sriov_packet.c
+@@ -3,6 +3,8 @@
+  * Copyright © 2025 Intel Corporation
+  */
+ 
++#include <kunit/static_stub.h>
++
+ #include "abi/xe_driver_klvs_abi.h"
+ 
+ #include "xe_bo.h"
+@@ -122,6 +124,8 @@ static int pkt_init(struct xe_sriov_packet *data)
+ {
+ 	struct xe_gt *gt = xe_device_get_gt(data->xe, data->hdr.gt_id);
+ 
++	KUNIT_STATIC_STUB_REDIRECT(pkt_init, data);
++
+ 	if (!gt)
+ 		return -EINVAL;
+ 
+-- 
+2.43.0
+

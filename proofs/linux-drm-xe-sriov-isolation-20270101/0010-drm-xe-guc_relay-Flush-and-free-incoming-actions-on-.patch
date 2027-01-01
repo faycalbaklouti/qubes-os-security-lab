@@ -1,0 +1,97 @@
+From 9b77a761fdaccc837e572bc833c747099e1013cb Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 13:47:46 +0000
+Subject: [RFC PATCH 10/17] drm/xe/guc_relay: Flush and free incoming actions
+ on teardown
+
+__fini_relay() only exits the mempool. An incoming action that is still
+queued is never released, and the relay worker can still run and free
+its transaction back to the pool after the pool is gone.
+
+Cancel the worker and release the queued transactions before exiting the
+mempool.
+
+Fixes: 811fe9f556fc ("drm/xe/guc: Introduce Relay Communication for SR-IOV")
+---
+ drivers/gpu/drm/xe/xe_guc_relay.c | 51 ++++++++++++++++++-------------
+ 1 file changed, 29 insertions(+), 22 deletions(-)
+
+diff --git a/drivers/gpu/drm/xe/xe_guc_relay.c b/drivers/gpu/drm/xe/xe_guc_relay.c
+index 848168ce7..7dc94a02a 100644
+--- a/drivers/gpu/drm/xe/xe_guc_relay.c
++++ b/drivers/gpu/drm/xe/xe_guc_relay.c
+@@ -295,6 +295,28 @@ static void relay_release_transaction(struct xe_guc_relay *relay, struct relay_t
+ 	mempool_free(txn, &relay->pool);
+ }
+ 
++/*
++ * The action stays on the list, and is counted against the limit of its VF,
++ * until the worker is done with it and unlinks it.
++ */
++static struct relay_transaction *relay_peek_incoming(struct xe_guc_relay *relay)
++{
++	struct relay_transaction *txn;
++
++	spin_lock(&relay->lock);
++	txn = list_first_entry_or_null(&relay->incoming_actions, struct relay_transaction, link);
++	spin_unlock(&relay->lock);
++
++	return txn;
++}
++
++static void relay_unlink_incoming(struct xe_guc_relay *relay, struct relay_transaction *txn)
++{
++	spin_lock(&relay->lock);
++	list_del_init(&txn->link);
++	spin_unlock(&relay->lock);
++}
++
+ static int relay_send_transaction(struct xe_guc_relay *relay, struct relay_transaction *txn)
+ {
+ 	u32 len = txn->incoming ? txn->response_len : txn->request_len;
+@@ -333,6 +355,13 @@ static int relay_send_transaction(struct xe_guc_relay *relay, struct relay_trans
+ static void __fini_relay(struct drm_device *drm, void *arg)
+ {
+ 	struct xe_guc_relay *relay = arg;
++	struct relay_transaction *txn;
++
++	cancel_work_sync(&relay->worker);
++	while ((txn = relay_peek_incoming(relay))) {
++		relay_unlink_incoming(relay, txn);
++		relay_release_transaction(relay, txn);
++	}
+ 
+ 	mempool_exit(&relay->pool);
+ }
+@@ -713,28 +742,6 @@ static int relay_action_handler(struct xe_guc_relay *relay, u32 origin,
+ 	return ret;
+ }
+ 
+-/*
+- * The action stays on the list, and is counted against the limit of its VF,
+- * until the worker is done with it and unlinks it.
+- */
+-static struct relay_transaction *relay_peek_incoming(struct xe_guc_relay *relay)
+-{
+-	struct relay_transaction *txn;
+-
+-	spin_lock(&relay->lock);
+-	txn = list_first_entry_or_null(&relay->incoming_actions, struct relay_transaction, link);
+-	spin_unlock(&relay->lock);
+-
+-	return txn;
+-}
+-
+-static void relay_unlink_incoming(struct xe_guc_relay *relay, struct relay_transaction *txn)
+-{
+-	spin_lock(&relay->lock);
+-	list_del_init(&txn->link);
+-	spin_unlock(&relay->lock);
+-}
+-
+ static void relay_process_incoming_action(struct xe_guc_relay *relay)
+ {
+ 	struct relay_transaction *txn;
+-- 
+2.43.0
+

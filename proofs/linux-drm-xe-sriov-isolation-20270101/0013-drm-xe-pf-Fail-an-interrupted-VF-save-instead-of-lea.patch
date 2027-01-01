@@ -1,0 +1,332 @@
+From b9df08f853c9e009098b85c7babc6442dcf7326a Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 13:47:47 +0000
+Subject: [RFC PATCH 13/17] drm/xe/pf: Fail an interrupted VF save instead of
+ leaving the reader waiting
+
+If the VF save is interrupted, for example by a VF FLR that completes
+while userspace is waiting for the next migration packet, the control
+code drops all SAVE_* states, and with them the only conditions the
+reader waits for, and never wakes it up. The reader then sleeps forever
+and the save can't be stopped.
+
+A save that is cancelled while it still has data is not always visible
+in the SAVE_* states: the consumer clears WAIT_DATA before it sets
+PROCESS_DATA, so none of them may be set at that moment. The reader also
+looks at the end of the data before it looks at a failure, and another
+transition to READY can clear SAVE_FAILED before a woken reader checks it
+and sends it back to sleep.
+
+Record the abort in a state of its own, SAVE_ABORTED, which is set when
+SAVE_WIP is left without the VF having been saved, before the ring is
+drained and the data states are dropped. It is not cleared by a VF
+reset, only when the next save starts (which also forgets the previous
+SAVED), and xe_gt_sriov_pf_control_check_save_failed() reports it.
+Look for a failure before looking for the end of the data when the ring
+is empty, so that an aborted save is never taken for a complete one, and
+wake up the reader once the abort is recorded.
+
+The abort, the end of the save and the hand over of the ring by the
+consumer must not run in between each other: a consumer that was
+interrupted by the abort could otherwise still queue the worker, a save
+could still be marked as saved after it was aborted, and a reader could
+still get a packet from a ring that the abort did not drain yet. Do them
+under a spinlock of their own, not under the migration mutex that a
+waiting reader holds. The consumer checks for a failed or aborted save
+under it and gives up the packet that it took, and the worker enters the
+next data state only while the save is still running.
+
+Finishing a save records its outcome and leaves SAVE_WIP in the same
+critical section, and only then drains the ring. A transition to READY
+that follows can't clear SAVED and find SAVE_WIP still set, so it can't
+turn a save that finishing reported as saved into an aborted one.
+
+Fixes: 67df4a5cbc58 ("drm/xe/pf: Add data structures and handlers for migration rings")
+---
+ drivers/gpu/drm/xe/xe_gt_sriov_pf_control.c   | 127 +++++++++++++++---
+ .../gpu/drm/xe/xe_gt_sriov_pf_control_types.h |   6 +
+ drivers/gpu/drm/xe/xe_gt_sriov_pf_migration.c |   7 +-
+ 3 files changed, 117 insertions(+), 23 deletions(-)
+
+diff --git a/drivers/gpu/drm/xe/xe_gt_sriov_pf_control.c b/drivers/gpu/drm/xe/xe_gt_sriov_pf_control.c
+index 647493832..5a81be5fc 100644
+--- a/drivers/gpu/drm/xe/xe_gt_sriov_pf_control.c
++++ b/drivers/gpu/drm/xe/xe_gt_sriov_pf_control.c
+@@ -192,6 +192,7 @@ static const char *control_bit_to_string(enum xe_gt_sriov_control_bits bit)
+ 	CASE2STR(SAVE_WAIT_DATA);
+ 	CASE2STR(SAVE_DATA_DONE);
+ 	CASE2STR(SAVE_FAILED);
++	CASE2STR(SAVE_ABORTED);
+ 	CASE2STR(SAVED);
+ 	CASE2STR(RESTORE_WIP);
+ 	CASE2STR(RESTORE_PROCESS_DATA);
+@@ -820,27 +821,100 @@ int xe_gt_sriov_pf_control_resume_vf(struct xe_gt *gt, unsigned int vfid)
+  * For the full state machine view, see `The VF state machine`_.
+  */
+ 
++/*
++ * The end of a save (aborted or saved), the consumer that hands the ring over
++ * to the worker, and the worker that moves to the next data state all change
++ * the SAVE_* states from different contexts. They do that with the save lock
++ * held, so that a save that has ended is never moved on afterwards. It is a
++ * spinlock of its own: the migration mutex is held by a reader that waits for
++ * the save, and must not be taken by these.
++ *
++ * A save ends with SAVE_WIP being left, and how it ended is recorded by the
++ * same critical section: SAVED if all of the data was taken, SAVE_ABORTED
++ * otherwise. Nothing that follows can change the outcome, a transition to
++ * READY in particular, as it finds the save retired already.
++ */
+ static void pf_exit_vf_save_wip(struct xe_gt *gt, unsigned int vfid)
+ {
+-	if (pf_exit_vf_state(gt, vfid, XE_GT_SRIOV_STATE_SAVE_WIP)) {
+-		xe_gt_sriov_pf_migration_ring_free(gt, vfid);
+-
++	struct xe_gt_sriov_pf_control *pfc = &gt->sriov.pf.control;
++	bool exited;
++
++	/*
++	 * A save that is still running when it is left was interrupted, for
++	 * example by FLR, or failed. Latch that together with leaving
++	 * SAVE_WIP, and before the data states are dropped, so that nobody can
++	 * move the save on or save it after that, and a consumer that finds
++	 * the ring empty also finds why.
++	 */
++	spin_lock(&pfc->save_lock);
++	exited = pf_exit_vf_state(gt, vfid, XE_GT_SRIOV_STATE_SAVE_WIP);
++	if (exited) {
++		pf_enter_vf_state(gt, vfid, XE_GT_SRIOV_STATE_SAVE_ABORTED);
+ 		pf_escape_vf_state(gt, vfid, XE_GT_SRIOV_STATE_SAVE_PROCESS_DATA);
+ 		pf_escape_vf_state(gt, vfid, XE_GT_SRIOV_STATE_SAVE_WAIT_DATA);
+ 		pf_escape_vf_state(gt, vfid, XE_GT_SRIOV_STATE_SAVE_DATA_DONE);
+ 	}
++	spin_unlock(&pfc->save_lock);
++
++	if (!exited)
++		return;
++
++	xe_gt_sriov_pf_migration_ring_free(gt, vfid);
++
++	/* a consumer that is waiting must not wait for data that won't come */
++	wake_up_all(xe_sriov_pf_migration_waitqueue(gt_to_xe(gt), vfid));
+ }
+ 
+-static void pf_enter_vf_saved(struct xe_gt *gt, unsigned int vfid)
++/* Enter a state of the running save, but not of one that has ended. */
++static bool pf_enter_vf_save_state(struct xe_gt *gt, unsigned int vfid,
++				   enum xe_gt_sriov_control_bits bit)
+ {
+-	if (!pf_enter_vf_state(gt, vfid, XE_GT_SRIOV_STATE_SAVED))
+-		pf_enter_vf_state_machine_bug(gt, vfid);
++	struct xe_gt_sriov_pf_control *pfc = &gt->sriov.pf.control;
++	bool entered = false;
++
++	spin_lock(&pfc->save_lock);
++	if (pf_check_vf_state(gt, vfid, XE_GT_SRIOV_STATE_SAVE_WIP))
++		entered = pf_enter_vf_state(gt, vfid, bit);
++	spin_unlock(&pfc->save_lock);
++
++	return entered;
++}
++
++/* End a save that produced all of its data: it is saved, and SAVE_WIP is left. */
++static bool pf_commit_vf_saved(struct xe_gt *gt, unsigned int vfid)
++{
++	struct xe_gt_sriov_pf_control *pfc = &gt->sriov.pf.control;
++	bool saved;
++
++	spin_lock(&pfc->save_lock);
++	saved = pf_check_vf_state(gt, vfid, XE_GT_SRIOV_STATE_SAVE_WIP) &&
++		pf_exit_vf_state(gt, vfid, XE_GT_SRIOV_STATE_SAVE_DATA_DONE);
++	if (saved) {
++		if (!pf_enter_vf_state(gt, vfid, XE_GT_SRIOV_STATE_SAVED))
++			pf_enter_vf_state_machine_bug(gt, vfid);
++		pf_exit_vf_state(gt, vfid, XE_GT_SRIOV_STATE_SAVE_WIP);
++		pf_escape_vf_state(gt, vfid, XE_GT_SRIOV_STATE_SAVE_PROCESS_DATA);
++		pf_escape_vf_state(gt, vfid, XE_GT_SRIOV_STATE_SAVE_WAIT_DATA);
++	}
++	spin_unlock(&pfc->save_lock);
++
++	return saved;
++}
++
++/* Return: %false if the save did not produce all its data, or was aborted. */
++static bool pf_enter_vf_saved(struct xe_gt *gt, unsigned int vfid)
++{
++	if (!pf_commit_vf_saved(gt, vfid))
++		return false;
++
++	xe_gt_sriov_pf_migration_ring_free(gt, vfid);
+ 
+ 	xe_gt_sriov_dbg(gt, "VF%u saved!\n", vfid);
+ 
+ 	pf_expect_vf_state(gt, vfid, XE_GT_SRIOV_STATE_PAUSED);
+ 	pf_exit_vf_mismatch(gt, vfid);
+ 	pf_exit_vf_wip(gt, vfid);
++	return true;
+ }
+ 
+ static void pf_enter_vf_save_failed(struct xe_gt *gt, unsigned int vfid)
+@@ -918,23 +992,25 @@ static bool pf_handle_vf_save(struct xe_gt *gt, unsigned int vfid)
+ 		return false;
+ 
+ 	if (xe_gt_sriov_pf_migration_ring_full(gt, vfid)) {
+-		pf_enter_vf_state(gt, vfid, XE_GT_SRIOV_STATE_SAVE_WAIT_DATA);
++		pf_enter_vf_save_state(gt, vfid, XE_GT_SRIOV_STATE_SAVE_WAIT_DATA);
+ 		return true;
+ 	}
+ 
+ 	ret = pf_handle_vf_save_data(gt, vfid);
+ 	if (ret == -EAGAIN)
+-		pf_enter_vf_state(gt, vfid, XE_GT_SRIOV_STATE_SAVE_PROCESS_DATA);
++		pf_enter_vf_save_state(gt, vfid, XE_GT_SRIOV_STATE_SAVE_PROCESS_DATA);
+ 	else if (ret)
+ 		pf_enter_vf_save_failed(gt, vfid);
+ 	else
+-		pf_enter_vf_state(gt, vfid, XE_GT_SRIOV_STATE_SAVE_DATA_DONE);
++		pf_enter_vf_save_state(gt, vfid, XE_GT_SRIOV_STATE_SAVE_DATA_DONE);
+ 
+ 	return true;
+ }
+ 
+ static void pf_exit_vf_save_wait_data(struct xe_gt *gt, unsigned int vfid)
+ {
++	lockdep_assert_held(&gt->sriov.pf.control.save_lock);
++
+ 	if (!pf_exit_vf_state(gt, vfid, XE_GT_SRIOV_STATE_SAVE_WAIT_DATA))
+ 		return;
+ 
+@@ -945,6 +1021,9 @@ static void pf_exit_vf_save_wait_data(struct xe_gt *gt, unsigned int vfid)
+ static bool pf_enter_vf_save_wip(struct xe_gt *gt, unsigned int vfid)
+ {
+ 	if (pf_enter_vf_state(gt, vfid, XE_GT_SRIOV_STATE_SAVE_WIP)) {
++		/* forget how the previous save ended */
++		pf_exit_vf_state(gt, vfid, XE_GT_SRIOV_STATE_SAVE_ABORTED);
++		pf_exit_vf_state(gt, vfid, XE_GT_SRIOV_STATE_SAVED);
+ 		xe_gt_sriov_pf_migration_save_init(gt, vfid);
+ 		pf_enter_vf_wip(gt, vfid);
+ 		pf_enter_vf_state(gt, vfid, XE_GT_SRIOV_STATE_SAVE_PROCESS_DATA);
+@@ -974,13 +1053,18 @@ bool xe_gt_sriov_pf_control_check_save_data_done(struct xe_gt *gt, unsigned int
+  * @gt: the &xe_gt
+  * @vfid: the VF identifier
+  *
++ * A save that was interrupted before it completed counts as failed, until the
++ * next save starts. This does not depend on the VF state being reset in the
++ * meantime.
++ *
+  * This function is for PF only.
+  *
+  * Return: true if save processing failed, false otherwise.
+  */
+ bool xe_gt_sriov_pf_control_check_save_failed(struct xe_gt *gt, unsigned int vfid)
+ {
+-	return pf_check_vf_state(gt, vfid, XE_GT_SRIOV_STATE_SAVE_FAILED);
++	return pf_check_vf_state(gt, vfid, XE_GT_SRIOV_STATE_SAVE_FAILED) ||
++	       pf_check_vf_state(gt, vfid, XE_GT_SRIOV_STATE_SAVE_ABORTED);
+ }
+ 
+ /**
+@@ -994,12 +1078,18 @@ bool xe_gt_sriov_pf_control_check_save_failed(struct xe_gt *gt, unsigned int vfi
+  */
+ int xe_gt_sriov_pf_control_process_save_data(struct xe_gt *gt, unsigned int vfid)
+ {
+-	if (!pf_expect_vf_not_state(gt, vfid, XE_GT_SRIOV_STATE_SAVE_FAILED))
+-		return -EIO;
++	struct xe_gt_sriov_pf_control *pfc = &gt->sriov.pf.control;
++	int ret = 0;
+ 
+-	pf_exit_vf_save_wait_data(gt, vfid);
++	/* a save that has failed or was aborted is not moved on */
++	spin_lock(&pfc->save_lock);
++	if (xe_gt_sriov_pf_control_check_save_failed(gt, vfid))
++		ret = -EIO;
++	else
++		pf_exit_vf_save_wait_data(gt, vfid);
++	spin_unlock(&pfc->save_lock);
+ 
+-	return 0;
++	return ret;
+ }
+ 
+ /**
+@@ -1047,15 +1137,11 @@ int xe_gt_sriov_pf_control_trigger_save_vf(struct xe_gt *gt, unsigned int vfid)
+  */
+ int xe_gt_sriov_pf_control_finish_save_vf(struct xe_gt *gt, unsigned int vfid)
+ {
+-	if (!pf_check_vf_state(gt, vfid, XE_GT_SRIOV_STATE_SAVE_DATA_DONE)) {
+-		xe_gt_sriov_err(gt, "VF%u save is still in progress!\n", vfid);
++	if (!pf_enter_vf_saved(gt, vfid)) {
++		xe_gt_sriov_err(gt, "VF%u save is still in progress or was aborted!\n", vfid);
+ 		return -EIO;
+ 	}
+ 
+-	pf_expect_vf_state(gt, vfid, XE_GT_SRIOV_STATE_PAUSED);
+-	pf_exit_vf_state(gt, vfid, XE_GT_SRIOV_STATE_SAVE_DATA_DONE);
+-	pf_enter_vf_saved(gt, vfid);
+-
+ 	return 0;
+ }
+ 
+@@ -2173,6 +2259,7 @@ int xe_gt_sriov_pf_control_init(struct xe_gt *gt)
+ 	}
+ 
+ 	spin_lock_init(&gt->sriov.pf.control.lock);
++	spin_lock_init(&gt->sriov.pf.control.save_lock);
+ 	INIT_LIST_HEAD(&gt->sriov.pf.control.list);
+ 	INIT_WORK(&gt->sriov.pf.control.worker, control_worker_func);
+ 
+diff --git a/drivers/gpu/drm/xe/xe_gt_sriov_pf_control_types.h b/drivers/gpu/drm/xe/xe_gt_sriov_pf_control_types.h
+index e78c59e08..2cad0290a 100644
+--- a/drivers/gpu/drm/xe/xe_gt_sriov_pf_control_types.h
++++ b/drivers/gpu/drm/xe/xe_gt_sriov_pf_control_types.h
+@@ -36,6 +36,8 @@
+  * @XE_GT_SRIOV_STATE_SAVE_WAIT_DATA: indicates that PF awaits for space in migration data ring.
+  * @XE_GT_SRIOV_STATE_SAVE_DATA_DONE: indicates that all migration data was produced by Xe.
+  * @XE_GT_SRIOV_STATE_SAVE_FAILED: indicates that VF save operation has failed.
++ * @XE_GT_SRIOV_STATE_SAVE_ABORTED: indicates that VF save operation ended without completing,
++ *                                  it stays set until the next save starts.
+  * @XE_GT_SRIOV_STATE_SAVED: indicates that VF data is saved.
+  * @XE_GT_SRIOV_STATE_RESTORE_WIP: indicates that VF restore operation is in progress.
+  * @XE_GT_SRIOV_STATE_RESTORE_PROCESS_DATA: indicates that VF migration data is being consumed.
+@@ -80,6 +82,7 @@ enum xe_gt_sriov_control_bits {
+ 	XE_GT_SRIOV_STATE_SAVE_WAIT_DATA,
+ 	XE_GT_SRIOV_STATE_SAVE_DATA_DONE,
+ 	XE_GT_SRIOV_STATE_SAVE_FAILED,
++	XE_GT_SRIOV_STATE_SAVE_ABORTED,
+ 	XE_GT_SRIOV_STATE_SAVED,
+ 
+ 	XE_GT_SRIOV_STATE_RESTORE_WIP,
+@@ -134,6 +137,9 @@ struct xe_gt_sriov_pf_control {
+ 
+ 	/** @lock: protects VF pending list */
+ 	spinlock_t lock;
++
++	/** @save_lock: serializes the changes of the SAVE_* states of the VFs */
++	spinlock_t save_lock;
+ };
+ 
+ #endif
+diff --git a/drivers/gpu/drm/xe/xe_gt_sriov_pf_migration.c b/drivers/gpu/drm/xe/xe_gt_sriov_pf_migration.c
+index 74bcd7272..86bc030d9 100644
+--- a/drivers/gpu/drm/xe/xe_gt_sriov_pf_migration.c
++++ b/drivers/gpu/drm/xe/xe_gt_sriov_pf_migration.c
+@@ -1009,12 +1009,13 @@ xe_gt_sriov_pf_migration_save_consume(struct xe_gt *gt, unsigned int vfid)
+ 		return data;
+ 	}
+ 
+-	if (xe_gt_sriov_pf_control_check_save_data_done(gt, vfid))
+-		return NULL;
+-
++	/* a failed save is not the end of the data */
+ 	if (xe_gt_sriov_pf_control_check_save_failed(gt, vfid))
+ 		return ERR_PTR(-EIO);
+ 
++	if (xe_gt_sriov_pf_control_check_save_data_done(gt, vfid))
++		return NULL;
++
+ 	return ERR_PTR(-EAGAIN);
+ }
+ 
+-- 
+2.43.0
+

@@ -1,0 +1,757 @@
+SR-IOV drm/xe fixes, revision 4: pre-fix failing -> post-fix passing verification
+generated: 2027-01-01   host: qubes-lab-aws2   writer: claude-sonnet-5-5 (inline, no child tasks, every command run in the foreground)
+reviewed: revisions 1, 2 and 3 by gpt-6.3-astra (REV-SRIOV-XE-ASTRA-20270101, REV-SRIOV-XE-R2-ASTRA-20270101 and
+          REV-SRIOV-XE-R3-ASTRA-20270101, all verdict FAIL); this revision applies only the two items that the third
+          review left (a reset right after finishing a save turned a finished save into an aborted one, and a switch
+          back to automatic provisioning returned 0 after a failed LMTT drop) and has NOT been reviewed again, no
+          cross-family review of this revision is done yet
+base:    4282ca8931bb8199f569bb2bb46752b22b6b31f4  (upstream master, "Merge tag 'drm-fixes-2027-01-01-1' of https://gitlab.freedesktop.org/drm/kernel")
+prefix:  6d78570128766cc8dd2e317c2024b2c13d9a28bd  base + only the 4 test commits (patches 14-17)
+series:  94f28c8abc32089c48872b98964ab88098be5554  base + all 17 commits
+round 3 tip (for the regression checks of this round only): ad4f5185662c9fd2dcb9575a35c614676fdb6c6f
+tree ids (git rev-parse HEAD^{tree}): base e16a1b6455a12051a7994763ddc002afa23e555d  prefix ba09befd36b0c71b5f21d05c9a8de1c25249c39a  series 74ec26f2c7215aee4c461671dc7d4dd000c1f964
+The final UML kernel image (kbuild-uml/linux, "Linux version 7.4.0-g94f28c8abc32") is built at the series tip, not at the
+tests-only prefix; all KUnit results of the series below were run on it.
+
+Revision 4 changes exactly three patches (the other 14 are byte identical to revision 3, apart from the "From <commit>" line
+of the mbox): 0004 (adds xe_sriov_pf_provision.c), 0013 (xe_gt_sriov_pf_control.c) and 0016 (one new test case), plus the
+cover letter and the harness (one new scenario).
+ - 0013: pf_commit_vf_saved() records SAVED and leaves SAVE_WIP, and drops the data states, in one save_lock section.
+   The ring is drained afterwards, outside the lock (no migration->lock is taken anywhere in the new transitions).
+   pf_exit_vf_save_wip() now only ever sees a save that did not finish, so a reset after finishing finds SAVE_WIP
+   already left and changes nothing.
+ - 0004: pf_unprovision_vfs(), pf_unprovision_all_vfs() and pf_reset_provisioning() try every release, return the first
+   error, and pf_change_mode() does not switch to automatic provisioning after a failed drop.
+
+Evidence tiers used (they are different observations, do not merge them):
+  K  in-tree KUnit test on the real driver code, UML kernel built with KASAN, lockdep (PROVE_LOCKING) and
+     CONFIG_DRM_XE_DEBUG_SRIOV=y (drivers/gpu/drm/xe/.kunitconfig). No hardware, fake PF xe device, fake H2G channel.
+  H  userspace harness (-Wall -Wextra -Werror -fsanitize=address,undefined): the functions under test are copied
+     verbatim out of the tree by harness/extract.py; the BO, reservation, GPU, LMTT, TLB, MERT hardware (the request
+     register and its interrupt), ring, copy engine and control worker are models. No hardware. A model that passes
+     shows that the code does what the model says, not that the hardware behaves like the model.
+  Nothing here was run on a real Intel GPU, so no claim is made about physical VRAM, Flat-CCS, TLB or GuC behaviour.
+
+Patch numbers are those of this revision (unchanged from revision 2 and 3). Revision 1 had a patch 7 for xe_mert.c; it is
+dropped (the documented wedge policy for catastrophic errors stays), so the old patches 8-18 are now 7-17.
+   old 1-6  -> 1-6     old 8-10 -> 7-9     old 11 -> 10     old 12-14 -> 11-13     old 15-18 -> 14-17
+
+==============================================================================
+1. Result per finding (pre-fix = tree "prefix", post-fix = tree "series")
+==============================================================================
+
+ patch  finding        tier  pre-fix (prefix)                                        post-fix (series)
+ 1      XE-SRIOV-01    H     FAIL: no clear on provisioning, the VF gets stale data   PASS (clear checked, failed job refused,
+                              (the error fence and late clear scenarios fail with it)   late clear keeps the memory until it is done)
+ 2      XE-SRIOV-05    H     FAIL: ASan heap-use-after-free in lmtt_drop_pages        PASS (tree unwound at once, no UAF, no leak)
+ 3      XE-SRIOV-04b   H     FAIL: MERT not invalidated; timeout frees the tables;    PASS (GuC + MERT invalidated; a timeout keeps the
+                                    a late acknowledgment of an earlier request        tables; a late acknowledgment of an earlier request
+                                    lets a later drop free them                        is not taken for the later one, a request made
+                                                                                       after the PDE change is; the kept tables are freed
+                                                                                       when the LMTT is removed)
+ 4      XE-SRIOV-04a   H     FAIL: VF LMEM freed while the LMTT still maps it         PASS (also with 2 tiles; LMEM that the hardware did
+                                                                                       not confirm as unmapped is taken from the VF, kept
+                                                                                       on the side, reported by the release and the restore
+                                                                                       (also a forced release), not provisioned again until
+                                                                                       freed, and freed by a later release, a provisioning
+                                                                                       or the driver removal; switching the
+                                                                                       provisioning mode back to automatic
+                                                                                       returns the first release error after
+                                                                                       trying every VF and is refused)
+ 5      XE-SRIOV-03    K     FAIL: lockdep "possible circular locking dependency"     PASS (debug_locks stays on, event counted)
+ 6      XE-SRIOV-09    K     FAIL: VF queued again while it waits for PAUSE_DONE      PASS (not queued; G2H handler queues it, VF paused)
+ 7      XE-SRIOV-02    K     FAIL: a second message after a failed send (not          PASS (1 message; 0 for events; a busy reply that
+                                    delivered, timed out after delivery, busy reply),    could not be sent is not queued again; the timeout
+                                    an error reply to a failed event                     is reported as -ETIME, as xe_guc_ct_send_recv() does)
+ 8      XE-SRIOV-02    K     FAIL: more than 8 actions of one VF queued (also when    PASS (exactly 8, per VF, refills as actions are handled,
+                                    the queue refills while a busy action is sent)      busy action counted)
+ 9      XE-SRIOV-02    K     FAIL: returns -EPROTO/-EBADRQC/-ESRCH for messages       PASS (VF errors consumed, -ENOMEM still returned)
+                                    that the VF built
+ 10     XE-SRIOV-06    K     FAIL: queued actions left, worker not cancelled          PASS (drained, all given back to the pool, worker
+                                                                                       cancelled)
+ 11     XE-SRIOV-08A1  K     FAIL: kernel panic, NULL deref in xe_guc_klv_count       PASS (-EINVAL, packet dropped)
+ 11     XE-SRIOV-08A2  K     FAIL: packet without storage left pending (invalid GT,   PASS (dropped, -EINVAL / -ENOMEM; the allocation
+                                    allocation failure)                                 failure is a KUnit static stub of pkt_init(), no
+                                                                                       kernel warning)
+ 11     (review)       K     PASS on base, guards a defect of revision 1: after a    PASS
+                                    -EFAULT the write can be retried in the header
+                                    and in the payload
+ 12     XE-SRIOV-08B   K,H   FAIL: empty VRAM packet queued; the restore worker      PASS (-EINVAL before it is queued; the empty trailer
+                                    dereferences a NULL BO (UBSan)                      and a real VRAM packet still work)
+ 12     XE-SRIOV-08E   H     FAIL: ASan double free after a consumer that failed      PASS (the ring owns a queued packet)
+                                    the restore freed the queued packet
+ 13     XE-SRIOV-08D   K     FAIL: reader not woken / sees -EAGAIN or the end of      PASS (reader woken once, gets -EIO, also for WAIT_DATA,
+                                    data instead of an error; a consumer that           unread data, a second reset; a finished save is
+                                    resumes after the abort gets no error and a          not a failure; the abort, the end of the save and
+                                    packet that turns up after the abort is              the consumer hand over run under one spinlock: a
+                                    returned to the reader                               resumed consumer gets -EIO and queues nothing, no
+                                                                                        packet is returned after the abort, a finish after
+                                                                                        it is refused and the save stays failed; a
+                                                                                        save that finish reported as saved stays
+                                                                                        saved when the VF is reset right after)
+ (XE-SRIOV-07, the MERT catastrophic error policy, has no patch: the documented behaviour stays.
+  XE-SRIOV-08C is already fixed on master and is not touched; XE-SRIOV-10 was not in the requested set.)
+
+ Tests that already pass on the base, and guard behaviour that the series must keep (tests of patches 14-17 may
+ come first, as they do not need the fixes to pass): pf_answers_failed_request_once, pf_reports_guc2pf_local_failure,
+ finished_save_is_not_a_failure, save_reset_right_after_finish_keeps_the_save_saved (the prefix has no abort state),
+ test_write_accepts_empty_trailer, test_write_retries_after_copy_fault, and the
+ harness scenarios provision_rebuild_failure_on_second_tile, empty_trailer and valid_packet.
+
+ summary of raw counters
+  prefix: pf_relay: Ran 25 tests: passed: 16, failed: 9 | pf_control: Ran 12 tests: passed: 2, failed: 10 | pf_monitor: Ran 1 tests: failed: 1 | sriov_packet: Ran 7 tests: passed: 1, crashed: 6, errors: 7
+  series: pf_relay: Ran 25 tests: passed: 25 | pf_control: Ran 12 tests: passed: 12 | pf_monitor: Ran 1 tests: passed: 1 | sriov_packet: Ran 7 tests: passed: 7
+  (the prefix pf_relay, pf_monitor and sriov_packet logs are those of revision 3: the tests of patches 14, 15 and 17 are unchanged; only the
+   pf_control suite was run again on the new prefix, see section 3)
+  harness scenarios that fail / pass (exit status per scenario, see section 7): prefix 19/3  series 0/22  round 3 tip 1/21  (revision 2: 8/13)
+
+==============================================================================
+2. KUnit (UML + KASAN + lockdep): how it was run
+==============================================================================
+
+ build (once per tree, incremental after the first; the same build directory is reused for all three trees):
+   python3 tools/testing/kunit/kunit.py build --build_dir=<kbuild-uml> --kunitconfig=drivers/gpu/drm/xe/.kunitconfig \
+     --jobs=16 --kconfig_add CONFIG_KASAN=y --kconfig_add CONFIG_KASAN_GENERIC=y --kconfig_add CONFIG_KASAN_OUTLINE=y \
+     --kconfig_add CONFIG_DEBUG_KERNEL=y --kconfig_add CONFIG_DRM_XE_DEBUG=n --kconfig_add CONFIG_DRM_XE_DEBUG_SRIOV=y
+   (.kunitconfig already has CONFIG_PROVE_LOCKING=y, CONFIG_LOCKDEP=y, CONFIG_DEBUG_MUTEXES=y, CONFIG_PCI_IOV=y)
+ run (per suite; on the prefix tree sriov_packet is also run test by test, because one of its tests crashes the kernel):
+   python3 tools/testing/kunit/kunit.py exec --build_dir=<kbuild-uml> '<suite[.test]>'
+   python3 tools/testing/kunit/kunit.py exec --build_dir=<kbuild-uml> '*'            (full run, base and series)
+ The new suites were run 5 more times on the series tree: 25/25, 12/12, 1/1 and 7/7 passed every time (logs/repeats/).
+ No kernel warning: every KUnit log of the series tree (focused suites, single tests, the 5 repeats and the full run)
+ was searched for WARNING|WARN_ON|BUG:|Call Trace|circular|KASAN|lockdep|page allocation|vmalloc error|Oops|kernel BUG: 0 lines.
+ The test for a failed packet allocation does not ask for more memory than the machine has any more (the 1 TiB request
+ hit the size > INT_MAX WARN in mm/slub.c): pkt_init() has a KUnit static stub (patch 15) that the test activates to
+ return -ENOMEM.
+ raw logs: logs/{base,prefix,series}-kunit-*.log, logs/r3tip-kunit-pf_control.log
+ The single KUnit case of this round, and what it shows (pf_control.save_reset_right_after_finish_keeps_the_save_saved):
+   finish commits the save (pf_commit_vf_saved() returned true), then the VF is reset before finishing is done with it;
+   expected: no wakeup of the reader, SAVE_WIP left, and xe_gt_sriov_pf_control_check_save_failed() false.
+   round 3 tip (ad4f5185662c, the same test file with the shim of logs/r3tip-test-shims.txt): pf_control Ran 12 tests:
+     passed: 11, failed: 1; the failing case reports wakeups == 1 and check_save_failed true (ABORTED was latched for a
+     save that finish had reported as saved)
+   series tip: pf_control Ran 12 tests: passed: 12.
+ The pass/fail of the existing cases is not changed by this round (they are the same on the round 3 tip and the series).
+
+==============================================================================
+3. KUnit key lines, PRE-FIX (tree "prefix": tests only)
+==============================================================================
+
+-- pf_relay
+  [PASSED] pf_rejects_guc2pf_too_short
+  [PASSED] pf_rejects_guc2pf_too_long
+  [PASSED] pf_rejects_guc2pf_no_payload
+  [PASSED] pf_fails_no_payload
+  [PASSED] pf_fails_bad_origin
+  [PASSED] pf_fails_bad_type
+  [PASSED] pf_txn_reports_error
+  [PASSED] pf_txn_sends_pf2guc
+  [PASSED] pf_sends_pf2guc
+  [PASSED] pf_loopback_nop
+  [PASSED] pf_loopback_echo
+  [PASSED] pf_loopback_fail
+  [PASSED] pf_loopback_busy
+  [PASSED] pf_loopback_retry
+      # pf_limits_incoming_per_vf: EXPECTATION FAILED at drivers/gpu/drm/xe/tests/xe_guc_relay_test.c:573
+      Expected 8 == count_incoming(relay, 5), but
+      # pf_limits_incoming_per_vf: ASSERTION FAILED at drivers/gpu/drm/xe/tests/xe_guc_relay_test.c:582
+      Expected 8 - 1 == count_incoming(relay, 5), but
+  [FAILED] pf_limits_incoming_per_vf
+      # pf_limit_counts_busy_action: EXPECTATION FAILED at drivers/gpu/drm/xe/tests/xe_guc_relay_test.c:610
+      Expected 8 == count_incoming(relay, 5), but
+  [FAILED] pf_limit_counts_busy_action
+      # pf_ignores_guc2pf_bad_vf_messages: EXPECTATION FAILED at drivers/gpu/drm/xe/tests/xe_guc_relay_test.c:631
+      Expected 0 == guc2pf_from_vf(relay, 5, &bad_origin, 1), but
+      # pf_ignores_guc2pf_bad_vf_messages: EXPECTATION FAILED at drivers/gpu/drm/xe/tests/xe_guc_relay_test.c:632
+      Expected 0 == guc2pf_from_vf(relay, 5, &bad_type, 1), but
+      # pf_ignores_guc2pf_bad_vf_messages: EXPECTATION FAILED at drivers/gpu/drm/xe/tests/xe_guc_relay_test.c:633
+      Expected 0 == guc2pf_from_vf(relay, 5, &stray_reply, 1), but
+      # pf_ignores_guc2pf_bad_vf_messages: EXPECTATION FAILED at drivers/gpu/drm/xe/tests/xe_guc_relay_test.c:643
+      Expected 0 == guc2pf_from_vf(relay, 5, long_reply, (sizeof(long_reply) / sizeof((long_reply)[0]) + ((int)sizeof(struct {_Static_assert(!(!(!__builtin_types_compatible_p(typeof((lon
+  [FAILED] pf_ignores_guc2pf_bad_vf_messages
+  [PASSED] pf_reports_guc2pf_local_failure
+  [PASSED] pf_answers_failed_request_once
+      # pf_send_failure_before_delivery_is_not_answered: EXPECTATION FAILED at drivers/gpu/drm/xe/tests/xe_guc_relay_test.c:694
+      Expected 1 == fake_ct.attempts, but
+  [FAILED] pf_send_failure_before_delivery_is_not_answered
+      # pf_send_timeout_after_delivery_is_not_answered_again: EXPECTATION FAILED at drivers/gpu/drm/xe/tests/xe_guc_relay_test.c:710
+      Expected 1 == fake_ct.attempts, but
+      # pf_send_timeout_after_delivery_is_not_answered_again: EXPECTATION FAILED at drivers/gpu/drm/xe/tests/xe_guc_relay_test.c:711
+      Expected 1 == fake_ct.delivered, but
+      # pf_send_timeout_after_delivery_is_not_answered_again: EXPECTATION FAILED at drivers/gpu/drm/xe/tests/xe_guc_relay_test.c:712
+      Expected 7u == fake_ct.last_type, but
+  [FAILED] pf_send_timeout_after_delivery_is_not_answered_again
+      # pf_failed_busy_send_is_not_queued_again: EXPECTATION FAILED at drivers/gpu/drm/xe/tests/xe_guc_relay_test.c:733
+      Expected 1 == fake_ct.attempts, but
+  [FAILED] pf_failed_busy_send_is_not_queued_again
+      # pf_does_not_reply_to_failed_event: EXPECTATION FAILED at drivers/gpu/drm/xe/tests/xe_guc_relay_test.c:745
+      Expected 0 == fake_ct.attempts, but
+  [FAILED] pf_does_not_reply_to_failed_event
+      # pf_fini_releases_incoming: EXPECTATION FAILED at drivers/gpu/drm/xe/tests/xe_guc_relay_test.c:779
+      Expected list_empty(&relay->incoming_actions) to be true, but is false
+      # pf_fini_releases_incoming: EXPECTATION FAILED at drivers/gpu/drm/xe/tests/xe_guc_relay_test.c:781
+      Expected test_pool.allocated == test_pool.freed, but
+  [FAILED] pf_fini_releases_incoming
+      # pf_fini_cancels_worker: EXPECTATION FAILED at drivers/gpu/drm/xe/tests/xe_guc_relay_test.c:846
+      Expected ((__builtin_constant_p(WORK_STRUCT_PENDING_BIT) && __builtin_constant_p((uintptr_t)(((unsigned long *)(&(&relay->worker)->data))) != (uintptr_t)((void *)0)) && (uintptr_t)
+      # pf_fini_cancels_worker: EXPECTATION FAILED at drivers/gpu/drm/xe/tests/xe_guc_relay_test.c:847
+      Expected list_empty(&relay->incoming_actions) to be true, but is false
+      # pf_fini_cancels_worker: EXPECTATION FAILED at drivers/gpu/drm/xe/tests/xe_guc_relay_test.c:848
+      Expected test_pool.allocated == test_pool.freed, but
+  [FAILED] pf_fini_cancels_worker
+  Testing complete. Ran 25 tests: passed: 16, failed: 9
+
+-- pf_control  (12 cases; the new finish-first case needs pf_commit_vf_saved(), which the prefix tree does not have, so the
+   test file of the tip was used with a copy of that function added in front of the test that does what finishing did
+   before (logs/r3tip-test-shims.txt). The prefix has no abort state at all, so this case passes there; the defect that
+   it checks was introduced by the abort latch of revision 3, see the round 3 tip run below)
+      # pause_wait_guc_does_not_requeue: EXPECTATION FAILED at drivers/gpu/drm/xe/tests/xe_gt_sriov_pf_control_kunit.c:110
+  [FAILED] pause_wait_guc_does_not_requeue
+      # save_interrupted_by_flr_fails_reader: EXPECTATION FAILED at drivers/gpu/drm/xe/tests/xe_gt_sriov_pf_control_kunit.c:180
+      # save_interrupted_by_flr_fails_reader: EXPECTATION FAILED at drivers/gpu/drm/xe/tests/xe_gt_sriov_pf_control_kunit.c:160
+      # save_interrupted_by_flr_fails_reader: EXPECTATION FAILED at drivers/gpu/drm/xe/tests/xe_gt_sriov_pf_control_kunit.c:164
+  [FAILED] save_interrupted_by_flr_fails_reader
+      # save_interrupted_while_waiting_for_space_fails_reader: EXPECTATION FAILED at drivers/gpu/drm/xe/tests/xe_gt_sriov_pf_control_kunit.c:197
+      # save_interrupted_while_waiting_for_space_fails_reader: EXPECTATION FAILED at drivers/gpu/drm/xe/tests/xe_gt_sriov_pf_control_kunit.c:160
+      # save_interrupted_while_waiting_for_space_fails_reader: EXPECTATION FAILED at drivers/gpu/drm/xe/tests/xe_gt_sriov_pf_control_kunit.c:164
+  [FAILED] save_interrupted_while_waiting_for_space_fails_reader
+      # save_interrupted_between_data_states_fails_reader: EXPECTATION FAILED at drivers/gpu/drm/xe/tests/xe_gt_sriov_pf_control_kunit.c:215
+      # save_interrupted_between_data_states_fails_reader: EXPECTATION FAILED at drivers/gpu/drm/xe/tests/xe_gt_sriov_pf_control_kunit.c:160
+      # save_interrupted_between_data_states_fails_reader: EXPECTATION FAILED at drivers/gpu/drm/xe/tests/xe_gt_sriov_pf_control_kunit.c:164
+  [FAILED] save_interrupted_between_data_states_fails_reader
+      # save_interrupted_with_unread_data_fails_reader: EXPECTATION FAILED at drivers/gpu/drm/xe/tests/xe_gt_sriov_pf_control_kunit.c:160
+      Expected xe_gt_sriov_pf_control_check_save_failed(gt, (1)) to be true, but is false
+      # save_interrupted_with_unread_data_fails_reader: EXPECTATION FAILED at drivers/gpu/drm/xe/tests/xe_gt_sriov_pf_control_kunit.c:164
+      Expected -5 == PTR_ERR_OR_ZERO(data), but
+  [FAILED] save_interrupted_with_unread_data_fails_reader
+      # save_failure_stays_after_another_reset: EXPECTATION FAILED at drivers/gpu/drm/xe/tests/xe_gt_sriov_pf_control_kunit.c:160
+      # save_failure_stays_after_another_reset: EXPECTATION FAILED at drivers/gpu/drm/xe/tests/xe_gt_sriov_pf_control_kunit.c:164
+  [FAILED] save_failure_stays_after_another_reset
+  [PASSED] finished_save_is_not_a_failure
+      # save_consumer_resumed_after_abort_does_not_requeue: EXPECTATION FAILED at drivers/gpu/drm/xe/tests/xe_gt_sriov_pf_control_kunit.c:297
+      # save_consumer_resumed_after_abort_does_not_requeue: EXPECTATION FAILED at drivers/gpu/drm/xe/tests/xe_gt_sriov_pf_control_kunit.c:302
+  [FAILED] save_consumer_resumed_after_abort_does_not_requeue
+      # save_abort_after_consumer_handoff_drops_the_work: EXPECTATION FAILED at drivers/gpu/drm/xe/tests/xe_gt_sriov_pf_control_kunit.c:323
+  [FAILED] save_abort_after_consumer_handoff_drops_the_work
+      # save_read_after_abort_gets_no_packet: EXPECTATION FAILED at drivers/gpu/drm/xe/tests/xe_gt_sriov_pf_control_kunit.c:340
+  [FAILED] save_read_after_abort_gets_no_packet
+      # save_finished_after_abort_fails: EXPECTATION FAILED at drivers/gpu/drm/xe/tests/xe_gt_sriov_pf_control_kunit.c:356
+      Expected xe_gt_sriov_pf_control_check_save_failed(gt, (1)) to be true, but is false
+  [FAILED] save_finished_after_abort_fails
+  [PASSED] save_reset_right_after_finish_keeps_the_save_saved
+  Testing complete. Ran 12 tests: passed: 2, failed: 10
+
+-- pf_monitor
+  WARNING: possible circular locking dependency detected
+      # adverse_event_is_handled_under_ct_lock: EXPECTATION FAILED at drivers/gpu/drm/xe/tests/xe_gt_sriov_pf_monitor_kunit.c:67
+      Expected debug_locks to be true, but is false
+  [FAILED] adverse_event_is_handled_under_ct_lock
+  Testing complete. Ran 1 tests: failed: 1
+
+-- sriov_packet, each test run alone (the first one panics the kernel, so the suite run is [CRASHED])
+  test_descriptor_init:
+    [PASSED] test_descriptor_init
+  test_write_drops_unsupported_version:
+    Kernel panic - not syncing: Kernel mode fault at addr 0x0, ip 0x60865b7d
+    [CRASHED] 
+  test_write_drops_packet_for_invalid_gt:
+        # test_write_drops_packet_for_invalid_gt: EXPECTATION FAILED at drivers/gpu/drm/xe/tests/xe_sriov_packet_kunit.c:120
+        Expected *pf_pick_pending(xe, (1)) == ((void *)0), but
+    [FAILED] test_write_drops_packet_for_invalid_gt
+  test_write_drops_packet_on_alloc_failure:
+        # test_write_drops_packet_on_alloc_failure: EXPECTATION FAILED at drivers/gpu/drm/xe/tests/xe_sriov_packet_kunit.c:120
+        Expected *pf_pick_pending(xe, (1)) == ((void *)0), but
+    [FAILED] test_write_drops_packet_on_alloc_failure
+  test_write_rejects_empty_vram_packet:
+        # test_write_rejects_empty_vram_packet: EXPECTATION FAILED at drivers/gpu/drm/xe/tests/xe_sriov_packet_kunit.c:177
+        Expected -22 == write_hdr(test, &hdr), but
+        # test_write_rejects_empty_vram_packet: EXPECTATION FAILED at drivers/gpu/drm/xe/tests/xe_sriov_packet_kunit.c:181
+        Expected xe_gt_sriov_pf_migration_ring_empty(gt, (1)) to be true, but is false
+    [FAILED] test_write_rejects_empty_vram_packet
+  test_write_accepts_empty_trailer:
+    [PASSED] test_write_accepts_empty_trailer
+  test_write_retries_after_copy_fault:
+    [PASSED] test_write_retries_after_copy_fault
+
+==============================================================================
+4. KUnit key lines, POST-FIX (tree "series": all 17 commits)
+==============================================================================
+
+-- pf_relay
+  [PASSED] pf_rejects_guc2pf_too_short
+  [PASSED] pf_rejects_guc2pf_too_long
+  [PASSED] pf_ignores_guc2pf_no_payload
+  [PASSED] pf_fails_no_payload
+  [PASSED] pf_fails_bad_origin
+  [PASSED] pf_fails_bad_type
+  [PASSED] pf_txn_reports_error
+  [PASSED] pf_txn_sends_pf2guc
+  [PASSED] pf_sends_pf2guc
+  [PASSED] pf_loopback_nop
+  [PASSED] pf_loopback_echo
+  [PASSED] pf_loopback_fail
+  [PASSED] pf_loopback_busy
+  [PASSED] pf_loopback_retry
+  [PASSED] pf_limits_incoming_per_vf
+  [PASSED] pf_limit_counts_busy_action
+  [PASSED] pf_ignores_guc2pf_bad_vf_messages
+  [PASSED] pf_reports_guc2pf_local_failure
+  [PASSED] pf_answers_failed_request_once
+  [PASSED] pf_send_failure_before_delivery_is_not_answered
+  [PASSED] pf_send_timeout_after_delivery_is_not_answered_again
+  [PASSED] pf_failed_busy_send_is_not_queued_again
+  [PASSED] pf_does_not_reply_to_failed_event
+  [PASSED] pf_fini_releases_incoming
+  [PASSED] pf_fini_cancels_worker
+  Testing complete. Ran 25 tests: passed: 25
+
+-- pf_control
+  [PASSED] pause_wait_guc_does_not_requeue
+  [PASSED] save_interrupted_by_flr_fails_reader
+  [PASSED] save_interrupted_while_waiting_for_space_fails_reader
+  [PASSED] save_interrupted_between_data_states_fails_reader
+  [PASSED] save_interrupted_with_unread_data_fails_reader
+  [PASSED] save_failure_stays_after_another_reset
+  [PASSED] finished_save_is_not_a_failure
+  [PASSED] save_consumer_resumed_after_abort_does_not_requeue
+  [PASSED] save_abort_after_consumer_handoff_drops_the_work
+  [PASSED] save_read_after_abort_gets_no_packet
+  [PASSED] save_finished_after_abort_fails
+  [PASSED] save_reset_right_after_finish_keeps_the_save_saved
+  Testing complete. Ran 12 tests: passed: 12
+
+-- pf_monitor
+  [PASSED] adverse_event_is_handled_under_ct_lock
+  Testing complete. Ran 1 tests: passed: 1
+  [PASSED] test_descriptor_init
+  [PASSED] test_write_drops_unsupported_version
+  [PASSED] test_write_drops_packet_for_invalid_gt
+  [PASSED] test_write_drops_packet_on_alloc_failure
+  [PASSED] test_write_rejects_empty_vram_packet
+  [PASSED] test_write_accepts_empty_trailer
+  [PASSED] test_write_retries_after_copy_fault
+  Testing complete. Ran 7 tests: passed: 7
+
+-- sriov_packet
+
+-- sriov_packet
+  [PASSED] test_descriptor_init
+  [PASSED] test_write_drops_unsupported_version
+  [PASSED] test_write_drops_packet_for_invalid_gt
+  [PASSED] test_write_drops_packet_on_alloc_failure
+  [PASSED] test_write_rejects_empty_vram_packet
+  [PASSED] test_write_accepts_empty_trailer
+  [PASSED] test_write_retries_after_copy_fault
+  Testing complete. Ran 7 tests: passed: 7
+
+==============================================================================
+5. Full KUnit run of the whole xe test set (ARCH=um, same configuration)
+==============================================================================
+
+ base:   Testing complete. Ran 857 tests: passed: 799, failed: 44, skipped: 14
+ series: Testing complete. Ran 887 tests: passed: 829, failed: 44, skipped: 14
+ The series adds 30 test cases (11 in pf_relay, 12 in pf_control, 1 in pf_monitor, 6 in sriov_packet). It renames and
+ changes one existing test: patch 9 renames the outer pf_rejects_guc2pf_no_payload to pf_ignores_guc2pf_no_payload and
+ changes its expectation from -EPROTO to 0, because a message without a payload is now consumed; the inner
+ pf_fails_no_payload still expects the rejection. It changes none of the other existing tests:
+   failing test names: 44 on the base, 44 on the series, identical sets: True
+   skipped test names: 3 on the base, 3 on the series, identical sets: True
+   (compared as the sorted set of the 68 [FAILED]/[SKIPPED] lines of logs/base-kunit-all.log and logs/series-kunit-all.log:
+    identical)
+ All 44 failures are in the xe_log suites (the fake device init returns -ENODEV, KUNIT_ASSERT at
+ tests/xe_kunit_helpers.c:89 on the base and :92 on the series, which only gained three lines of includes),
+ including the three cases outside the parameterised groups: demo_cper, demo_dmesg, test_cper_null_xe.
+ Both runs exit with status 1 because of them. They are not caused by the series.
+
+==============================================================================
+6. Build without PCI_IOV, and W=1
+==============================================================================
+
+ CONFIG_PCI_IOV=n (same build command plus --kconfig_add CONFIG_PCI_IOV=n, separate build directory):
+   base   pf_relay      Ran 14 tests: failed: 14
+   base   pf_control    Ran 0 tests: errors: 1
+   base   pf_monitor    Ran 0 tests: errors: 1
+   base   sriov_packet  Ran 0 tests: errors: 1
+   series pf_relay      Ran 25 tests: failed: 14, skipped: 11
+   series pf_control    Ran 0 tests: errors: 1
+   series pf_monitor    Ran 0 tests: errors: 1
+   series sriov_packet  Ran 0 tests: errors: 1
+ The suites pf_control, pf_monitor and sriov_packet are not built without CONFIG_PCI_IOV (0 tests run).
+ The series numbers were produced again on the revision 4 tip (logs/series-noiov-kunit-*.log): the same as above.
+ pf_relay: the 14 tests that exist on the base fail there without PCI_IOV, on base and series alike (their fixture
+ fails before the test body, tests/xe_guc_relay_test.c:46); the 11 new cases skip themselves ("requires CONFIG_PCI_IOV").
+ The base results are from the unchanged base tree (logs/base-noiov-*.log); the series results are from this tree.
+
+ make ARCH=um W=1 -j16 drivers/gpu/drm/xe/  (CONFIG_KASAN, PROVE_LOCKING as above; gcc 13.3.0), after touching every .c file:
+   base:   make[1]: Leaving directory '/srv/bundles-20270101/fix-sriov-xe/kbuild-uml'  Command exited with code 0
+   series: make[1]: Leaving directory '/srv/bundles-20270101/fix-sriov-xe/kbuild-uml'  Command exited with code 0
+   objects compiled: base 173, series 173, warnings: 0 and 0, errors: 0 and 0 (series: logs/series-w1-build.log, revision 4 tip)
+ and once after checking out each of the 17 commits (logs/per-commit-w1-build.log):
+ base 4282ca893 rc=0 warnings=0 errors=0
+    01 b4929317e rc=0 warnings=0 errors=0  drm/xe/pf: Clear VF LMEM when provisioning it
+    02 429e31d8b rc=0 warnings=0 errors=0  drm/xe/lmtt: Drop the whole page table tree on allocation failure
+    03 a4bf7e78c rc=0 warnings=0 errors=0  drm/xe/lmtt: Also invalidate the MERT TLB when dropping pages
+    04 4111e7865 rc=0 warnings=0 errors=0  drm/xe/pf: Unmap VF LMEM before releasing it
+    05 241df11bb rc=0 warnings=0 errors=0  drm/xe/pf: Don't take the PF master mutex from the adverse event handler
+    06 4db3d7e96 rc=0 warnings=0 errors=0  drm/xe/pf: Don't spin the control worker while waiting for PAUSE_DONE
+    07 d5f55e203 rc=0 warnings=0 errors=0  drm/xe/guc_relay: Fix replies to failed incoming actions
+    08 bc38e908c rc=0 warnings=0 errors=0  drm/xe/guc_relay: Limit incoming requests queued per VF
+    09 ddf695f6c rc=0 warnings=0 errors=0  drm/xe/guc_relay: Don't fail the G2H message for a bad VF message
+    10 9b77a761f rc=0 warnings=0 errors=0  drm/xe/guc_relay: Flush and free incoming actions on teardown
+    11 7d722263a rc=0 warnings=0 errors=0  drm/xe/pf: Drop a migration packet that failed to initialize
+    12 d6f883fe6 rc=0 warnings=0 errors=0  drm/xe/pf: Reject an empty VRAM migration packet
+    13 b9df08f85 rc=0 warnings=0 errors=0  drm/xe/pf: Fail an interrupted VF save instead of leaving the reader waiting
+    14 475ca66ee rc=0 warnings=0 errors=0  drm/xe/tests: Cover the GuC relay limits, replies and teardown
+    15 817e4c7cf rc=0 warnings=0 errors=0  drm/xe/tests: Cover rejected migration packet writes
+    16 56bcf8615 rc=0 warnings=0 errors=0  drm/xe/tests: Add tests for the PF control state machine
+    17 94f28c8ab rc=0 warnings=0 errors=0  drm/xe/tests: Add a lock order test for PF adverse events
+
+==============================================================================
+7. Userspace ASan/UBSan harness
+==============================================================================
+
+ commands: sh harness/run_lmtt.sh TREE OUT; sh harness/run_config.sh TREE OUT; sh harness/run_vram.sh TREE OUT
+           (or harness/run_all.sh TREE OUT), with TREE = a checkout of the tree under test (only
+           TREE/drivers/gpu/drm/xe is used)
+ flags:    gcc -g -O1 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=undefined
+           -fno-omit-frame-pointer -Wno-unused-function -I harness/shim -I TREE/drivers/gpu/drm/xe -I OUT ...
+           -Wno-unused-function is in all three scripts: the unfixed code leaves some model or extracted functions
+           unused (for example pf_sanitize_lmem() and xe_lmtt_invalidate_hw()). Extracted kernel code of the
+           migration harness is built with '#pragma GCC diagnostic ignored "-Wunused-parameter"' for a function that kbuild builds
+           with -Wno-unused-parameter.
+ The lmtt harness now extracts xe_mert_invalidate_lmtt() and xe_mert_irq_handler() from the tree too, and models the
+ hardware register (VALID stays set while a request is pending) and the interrupt, so that the acknowledgment of an
+ earlier request can arrive during a later invalidation. mert_late_ack_keeps_tables: an invalidation after an update
+ times out, and its acknowledgment arrives while the PDE is cleared to roll the update back; the drop must not free
+ the tables and a request must have been made after the PDE was cleared. mert_fresh_request_after_pde_frees_tables:
+ the same, and the hardware answers the request that was made after the PDE change: the tables are freed.
+ Scenarios that need functions that only the fix has (pf_retire_vf_lmem(), pf_release_retained_lmem()) extract them as
+ optional; on the unfixed tree they fail on what they check, not on a build error.
+ Revision 4 adds one scenario to config_harness, reset_provisioning_reports_a_kept_lmem. The harness now also extracts
+ pf_unprovision_vfs(), pf_unprovision_all_vfs(), pf_reprovision_default() and pf_reset_provisioning() from
+ xe_sriov_pf_provision.c (run_config.sh), and models num_vfs == 0, the PF policy calls (they succeed) and for_each_gt
+ over the two tiles. The scenario provisions LMEM on both tiles, makes the LMTT drop of tile 0 time out, and calls
+ pf_reset_provisioning(): the result must be -ETIMEDOUT, every release must have been tried (both LMEM objects moved
+ to the kept pointer, none provisioned), the PF defaults must have been restored anyway, and after the hardware
+ recovers the next call returns 0 and frees everything.
+   round 3 tip (ad4f5185662c): reset provisioning: ret=0 stale=2 active=0       FAIL (err == -ETIMEDOUT)
+   series tip:                reset provisioning: ret=-110 stale=2 active=0     PASS
+   prefix (no fix of patch 4): reset provisioning: ret=0 stale=0 active=0       FAIL (also the LMEM freed while mapped)
+ Harness totals per tree (exit status per scenario, logs/{prefix,series,r3tip}-harness-*.log): prefix 19 fail / 3 pass,
+ series 0 / 22, round 3 tip 1 / 21 (only the new scenario). Revision 3 logs: logs/r3-{prefix,series}-harness-*.log.
+ The excerpts below are cut out of the attached logs (logs/{prefix,series,r2}-harness-*.log), which are the runs
+ of the same harness sources and the same trees that are listed at the top. Repeated lines are counted.
+
+-- PRE-FIX (tree "prefix": base code)
+  ### alloc_failure  exit=1
+    ==1060066==ERROR: AddressSanitizer: heap-use-after-free on address 0x531000014800 at pc 0x55e42d523196 bp 0x7ffcb7dab9d0 sp 0x7ffcb7dab9c0
+    SUMMARY: AddressSanitizer: heap-use-after-free extracted_lmtt.h:139 in lmtt_drop_pages
+  ### mert_invalidate  exit=1
+    FAIL lmtt_harness.c:332: mert_mmio_writes == 1
+    mert_invalidate: FAIL
+  ### mert_invalidation_timeout  exit=1
+    FAIL lmtt_harness.c:234: err != 0
+    FAIL lmtt_harness.c:236: lmtt->pd->entries[2] != NULL
+    FAIL lmtt_harness.c:237: bo_live == live
+    FAIL lmtt_harness.c:238: xe_lmtt_prepare_pages(lmtt, 2, range_of_leaves(1)) == -ENOTEMPTY
+    mert_invalidation_timeout: FAIL
+  ### guc_invalidation_timeout  exit=1
+    FAIL lmtt_harness.c:234: err != 0
+    FAIL lmtt_harness.c:236: lmtt->pd->entries[2] != NULL
+    FAIL lmtt_harness.c:237: bo_live == live
+    FAIL lmtt_harness.c:238: xe_lmtt_prepare_pages(lmtt, 2, range_of_leaves(1)) == -ENOTEMPTY
+    guc_invalidation_timeout: FAIL
+  ### mert_late_ack_keeps_tables  exit=1
+    FAIL lmtt_harness.c:270: invalidate_hw() != 0
+    FAIL lmtt_harness.c:279: mert_mmio_writes_since_pde_clear >= 1
+    FAIL lmtt_harness.c:285: err != 0
+    FAIL lmtt_harness.c:286: lmtt->pd->entries[2] != NULL
+    FAIL lmtt_harness.c:287: bo_live == live
+    mert_late_ack_keeps_tables: FAIL
+  ### mert_fresh_request_after_pde_frees_tables  exit=1
+    FAIL lmtt_harness.c:270: invalidate_hw() != 0
+    FAIL lmtt_harness.c:279: mert_mmio_writes_since_pde_clear >= 1
+    mert_fresh_request_after_pde_frees_tables: FAIL
+  ### fini_frees_kept_tables  exit=1
+    FAIL lmtt_harness.c:342: drop_pages(2) != 0
+    FAIL lmtt_harness.c:343: lmtt->pd->entries[2] != NULL
+    fini_frees_kept_tables: FAIL
+  ### provision_clears_lmem  exit=1
+    VIOLATION: VF LMEM mapped to the VF with stale data (offset 0 = 0xaa)   (x2)
+    provision_clears_lmem: FAIL
+  ### provision_fails_on_error_fence  exit=1
+    VIOLATION: VF LMEM mapped to the VF with stale data (offset 0 = 0xaa)   (x2)
+    FAIL config_harness.c:329: err == -EIO
+    FAIL config_harness.c:330: !gts[0].cfg.lmem_obj
+    FAIL config_harness.c:331: populate_calls == 0
+    FAIL config_harness.c:332: lmtt_mapped[0] == 0 && lmtt_mapped[1] == 0
+    provision_fails_on_error_fence: FAIL
+  ### provision_timeout_keeps_memory_until_clear_done  exit=1
+    VIOLATION: VF LMEM mapped to the VF with stale data (offset 0 = 0xaa)   (x2)
+    FAIL config_harness.c:337: err == -ETIMEDOUT
+    FAIL config_harness.c:338: !gts[0].cfg.lmem_obj
+    FAIL config_harness.c:339: populate_calls == 0
+    FAIL config_harness.c:341: clear_fence.signaled
+    provision_timeout_keeps_memory_until_clear_done: FAIL
+  ### release_unmaps_before_free  exit=1
+    VIOLATION: VF LMEM returned to the allocator while the LMTT of tile 0 maps it   (x2)
+    VIOLATION: VF LMEM returned to the allocator while the LMTT of tile 1 maps it   (x2)
+    release_unmaps_before_free: FAIL
+  ### release_keeps_lmem_if_invalidation_times_out  exit=1
+    VIOLATION: VF LMEM returned to the allocator while the LMTT of tile 0 maps it   (x2)
+    VIOLATION: VF LMEM returned to the allocator while the LMTT of tile 1 maps it   (x2)
+    FAIL config_harness.c:366: release_vf_config(&gts[0], 1) != 0
+    FAIL config_harness.c:369: gts[0].cfg.lmem_stale
+    release_keeps_lmem_if_invalidation_times_out: FAIL
+  ### provision_rebuild_failure_on_second_tile  exit=0
+    provision_rebuild_failure_on_second_tile: PASS
+  ### provision_keeps_lmem_if_unmap_fails  exit=1
+    FAIL config_harness.c:401: gts[1].cfg.lmem_stale
+    provision_keeps_lmem_if_unmap_fails: FAIL
+  ### release_and_provision_report_a_kept_lmem  exit=1
+    VIOLATION: VF LMEM returned to the allocator while the LMTT of tile 0 maps it   (x2)
+    VIOLATION: VF LMEM returned to the allocator while the LMTT of tile 1 maps it   (x2)
+    FAIL config_harness.c:416: xe_gt_sriov_pf_config_release_locked(&gts[0], 1, false) != 0
+    FAIL config_harness.c:417: !gts[0].cfg.lmem_obj && gts[0].cfg.lmem_stale
+    FAIL config_harness.c:418: xe_gt_sriov_pf_config_release_locked(&gts[0], 1, true) != 0
+    FAIL config_harness.c:419: gts[0].cfg.lmem_stale
+    FAIL config_harness.c:422: pf_provision_vf_lmem(&gts[0], 1, SZ_2M) != 0
+    FAIL config_harness.c:423: !gts[0].cfg.lmem_obj && gts[0].cfg.lmem_stale
+    release_and_provision_report_a_kept_lmem: FAIL
+  ### restore_does_not_start_after_a_kept_lmem  exit=1
+    VIOLATION: VF LMEM returned to the allocator while the LMTT of tile 0 maps it
+    VIOLATION: VF LMEM returned to the allocator while the LMTT of tile 1 maps it
+    FAIL config_harness.c:436: xe_gt_sriov_pf_config_restore(&gts[0], 1, klvs, sizeof(klvs)) != 0
+    FAIL config_harness.c:437: restore_calls == 0
+    FAIL config_harness.c:441: restore_calls == 1
+    restore_does_not_start_after_a_kept_lmem: FAIL
+  ### reset_provisioning_reports_a_kept_lmem  exit=1
+    reset provisioning: ret=0 stale=0 active=0
+    FAIL config_harness.c:482: err == -ETIMEDOUT
+    FAIL config_harness.c:485: gts[0].cfg.lmem_stale && gts[1].cfg.lmem_stale
+    FAIL config_harness.c:492: lmtt_mapped[0] == 0 && lmtt_mapped[1] == 0
+    reset_provisioning_reports_a_kept_lmem: FAIL
+  ### fini_releases_a_kept_lmem  exit=1
+    VIOLATION: VF LMEM returned to the allocator while the LMTT of tile 0 maps it
+    VIOLATION: VF LMEM returned to the allocator while the LMTT of tile 1 maps it
+    FAIL config_harness.c:448: release_vf_config(&gts[0], 1) != 0
+    FAIL config_harness.c:449: gts[0].cfg.lmem_stale
+    fini_releases_a_kept_lmem: FAIL
+  ### empty_packet  exit=1
+    extracted_vram.h:19:9: runtime error: member access within null pointer of type 'struct xe_bo'
+  ### empty_trailer  exit=0
+    empty_trailer: PASS
+  ### valid_packet  exit=0
+    valid_packet: PASS
+  ### produce_ownership  exit=1
+    ==1060142==ERROR: AddressSanitizer: heap-use-after-free on address 0x506000000049 at pc 0x5f8346def5b9 bp 0x7fff44e069e0 sp 0x7fff44e069d0
+    SUMMARY: AddressSanitizer: heap-use-after-free extracted_packet.h:3 in pkt_needs_bo
+
+-- POST-FIX (tree "series")
+  ### alloc_failure  exit=0
+    alloc_failure: PASS
+  ### mert_invalidate  exit=0
+    mert_invalidate: PASS
+  ### mert_invalidation_timeout  exit=0
+    mert_invalidation_timeout: PASS
+  ### guc_invalidation_timeout  exit=0
+    guc_invalidation_timeout: PASS
+  ### mert_late_ack_keeps_tables  exit=0
+    mert_late_ack_keeps_tables: PASS
+  ### mert_fresh_request_after_pde_frees_tables  exit=0
+    mert_fresh_request_after_pde_frees_tables: PASS
+  ### fini_frees_kept_tables  exit=0
+    fini_frees_kept_tables: PASS
+  ### provision_clears_lmem  exit=0
+    provision_clears_lmem: PASS
+  ### provision_fails_on_error_fence  exit=0
+    provision_fails_on_error_fence: PASS
+  ### provision_timeout_keeps_memory_until_clear_done  exit=0
+    provision_timeout_keeps_memory_until_clear_done: PASS
+  ### release_unmaps_before_free  exit=0
+    release_unmaps_before_free: PASS
+  ### release_keeps_lmem_if_invalidation_times_out  exit=0
+    release_keeps_lmem_if_invalidation_times_out: PASS
+  ### provision_rebuild_failure_on_second_tile  exit=0
+    provision_rebuild_failure_on_second_tile: PASS
+  ### provision_keeps_lmem_if_unmap_fails  exit=0
+    provision_keeps_lmem_if_unmap_fails: PASS
+  ### release_and_provision_report_a_kept_lmem  exit=0
+    release_and_provision_report_a_kept_lmem: PASS
+  ### restore_does_not_start_after_a_kept_lmem  exit=0
+    restore_does_not_start_after_a_kept_lmem: PASS
+  ### reset_provisioning_reports_a_kept_lmem  exit=0
+    reset provisioning: ret=-110 stale=2 active=0
+    reset_provisioning_reports_a_kept_lmem: PASS
+  ### fini_releases_a_kept_lmem  exit=0
+    fini_releases_a_kept_lmem: PASS
+  ### empty_packet  exit=0
+    empty_packet: PASS
+  ### empty_trailer  exit=0
+    empty_trailer: PASS
+  ### valid_packet  exit=0
+    valid_packet: PASS
+  ### produce_ownership  exit=0
+    produce_ownership: PASS
+
+-- ROUND 3 TIP CHECK: the same harness (revision 4 sources) against the round 3 tip ad4f5185662c; only the new scenario fails
+  ### reset_provisioning_reports_a_kept_lmem  exit=1
+    reset provisioning: ret=0 stale=2 active=0
+    FAIL config_harness.c:482: err == -ETIMEDOUT
+    reset_provisioning_reports_a_kept_lmem: FAIL
+  (the other 21 scenarios: PASS, as on the series tip)
+
+-- MUTATION CHECK: the same harness against revision 2 of the series (git tag series-r2, not part of the bundle).
+   It shows that the new scenarios catch what the second review found: a late acknowledgment that confirms a later
+   drop without a request after the PDE change, a failed release that is not reported (also when forced, and by the
+   restore, which then goes on), LMEM that stays provisioned to the VF and can't be released at driver removal, and
+   LMTT tables that are still linked at removal. The scenarios of revision 2 that it passes are the ones that
+   revision 2 already fixed.
+  ### alloc_failure  exit=0
+    alloc_failure: PASS
+  ### mert_invalidate  exit=0
+    mert_invalidate: PASS
+  ### mert_invalidation_timeout  exit=0
+    mert_invalidation_timeout: PASS
+  ### guc_invalidation_timeout  exit=0
+    guc_invalidation_timeout: PASS
+  ### mert_late_ack_keeps_tables  exit=1
+    FAIL lmtt_harness.c:279: mert_mmio_writes_since_pde_clear >= 1
+    FAIL lmtt_harness.c:285: err != 0
+    FAIL lmtt_harness.c:286: lmtt->pd->entries[2] != NULL
+    FAIL lmtt_harness.c:287: bo_live == live
+    mert_late_ack_keeps_tables: FAIL
+  ### mert_fresh_request_after_pde_frees_tables  exit=1
+    FAIL lmtt_harness.c:279: mert_mmio_writes_since_pde_clear >= 1
+    mert_fresh_request_after_pde_frees_tables: FAIL
+  ### fini_frees_kept_tables  exit=134
+    lmtt_assert failed: !pd->entries[n]
+    Aborted (core dumped)
+  ### provision_clears_lmem  exit=0
+    provision_clears_lmem: PASS
+  ### provision_fails_on_error_fence  exit=0
+    provision_fails_on_error_fence: PASS
+  ### provision_timeout_keeps_memory_until_clear_done  exit=0
+    provision_timeout_keeps_memory_until_clear_done: PASS
+  ### release_unmaps_before_free  exit=0
+    release_unmaps_before_free: PASS
+  ### release_keeps_lmem_if_invalidation_times_out  exit=1
+    FAIL config_harness.c:366: release_vf_config(&gts[0], 1) != 0
+    FAIL config_harness.c:368: !gts[0].cfg.lmem_obj
+    FAIL config_harness.c:369: gts[0].cfg.lmem_stale
+    FAIL config_harness.c:370: pf_get_vf_config_lmem(&gts[0], 1) == 0
+    release_keeps_lmem_if_invalidation_times_out: FAIL
+  ### provision_rebuild_failure_on_second_tile  exit=0
+    provision_rebuild_failure_on_second_tile: PASS
+  ### provision_keeps_lmem_if_unmap_fails  exit=1
+    FAIL config_harness.c:400: !gts[1].cfg.lmem_obj
+    FAIL config_harness.c:401: gts[1].cfg.lmem_stale
+    provision_keeps_lmem_if_unmap_fails: FAIL
+  ### release_and_provision_report_a_kept_lmem  exit=1
+    FAIL config_harness.c:416: xe_gt_sriov_pf_config_release_locked(&gts[0], 1, false) != 0
+    FAIL config_harness.c:417: !gts[0].cfg.lmem_obj && gts[0].cfg.lmem_stale
+    FAIL config_harness.c:418: xe_gt_sriov_pf_config_release_locked(&gts[0], 1, true) != 0
+    FAIL config_harness.c:419: gts[0].cfg.lmem_stale
+    FAIL config_harness.c:423: !gts[0].cfg.lmem_obj && gts[0].cfg.lmem_stale
+    release_and_provision_report_a_kept_lmem: FAIL
+  ### restore_does_not_start_after_a_kept_lmem  exit=1
+    FAIL config_harness.c:436: xe_gt_sriov_pf_config_restore(&gts[0], 1, klvs, sizeof(klvs)) != 0
+    FAIL config_harness.c:437: restore_calls == 0
+    FAIL config_harness.c:441: restore_calls == 1
+    restore_does_not_start_after_a_kept_lmem: FAIL
+  ### fini_releases_a_kept_lmem  exit=1
+    FAIL config_harness.c:448: release_vf_config(&gts[0], 1) != 0
+    FAIL config_harness.c:449: gts[0].cfg.lmem_stale
+    FAIL config_harness.c:453: !gts[0].cfg.lmem_obj && !gts[0].cfg.lmem_stale
+    fini_releases_a_kept_lmem: FAIL
+  ### empty_packet  exit=0
+    empty_packet: PASS
+  ### empty_trailer  exit=0
+    empty_trailer: PASS
+  ### valid_packet  exit=0
+    valid_packet: PASS
+  ### produce_ownership  exit=0
+    produce_ownership: PASS
+
+ What the harness does not show: that a real GPU clear, TLB invalidation, MERT or GuC behaves like the model (fences that
+ signal with an error, a clear that completes after a timeout, a hardware that keeps using a mapping, a MERT that
+ never clears its valid bit); that the VRAM copy engine really moves the bytes (the model copies them, and the restore
+ scenario compares them in the model only); that a full migration stream round trip works; that Flat-CCS data is cleared.
+
+==============================================================================
+8. The patches
+==============================================================================
+
+ checkpatch (scripts/checkpatch.pl --strict --no-signoff --no-tree --ignore UNKNOWN_COMMIT_ID, run from the tree
+ checkout, logs/checkpatch.log): 0 errors, 0 checks, 2 warnings on the 18 files. The only warnings are "added, moved or
+ deleted file(s), does MAINTAINERS need updating?" for the two new test files (patches 16 and 17); MAINTAINERS already
+ has "F: drivers/gpu/drm/xe/" for the Intel XE driver, so none is needed. The tree checkout has no history of the
+ Fixes: commits, so UNKNOWN_COMMIT_ID is ignored here; that check was not repeated in this round. All 14 Fixes: lines
+ (9 distinct commits) are byte identical to revision 3, where they were checked against a history clone and gave no
+ "Unknown commit id" warning. The cover letter has no line longer than 75 columns (checkpatch does not
+ look at a cover letter beyond spelling).
+ No Signed-off-by or Co-authored-by trailer, author and committer are the tracker identity (git log).
+ git diff --check: clean for the whole series and for every commit.
+ Replay: applying the 17 exported patches one after the other with "git apply --cached" on a private index that
+ starts at the base reproduces the tree of every commit and the final tree 74ec26f2c7215aee4c461671dc7d4dd000c1f964:
+   1 514c439e2a3ec4ad72527b8b1f5619be041a83e4 OK
+   2 79ff517c151a4c5363dd4e8fbb9a12b0001dbba1 OK
+   3 09273867ac52b62cf1b997c50cf9614493f630b4 OK
+   4 f780b68c4b4e6dc3558c5609f1f73dc0caaa244b OK
+   5 117e44cbd6160af23c266ed7cee94b8d0d06f939 OK
+   6 ada407c452ab62aebb35fb6ac8f217f3d8c14073 OK
+   7 f80daa87435e51a8b4a07899c69ed78f597f3871 OK
+   8 b6db1024ed4830291147ce0449ba30d0ec6c6587 OK
+   9 e41f903ea652ff3ddf6faf998e25d6b9c9b9ff93 OK
+   10 c8641063337a1474b4114ddd604225ac8c773f40 OK
+   11 7012496b02d6b73ab6f4cf1101168d7507c587bc OK
+   12 466f1ad444a5666f5c703a7362947d493cbba978 OK
+   13 e1533735f82c646eacdbde44be486c87c5178956 OK
+   14 9c0a80f9ecf6942dd46c5569ca2ce6de67de11fa OK
+   15 0705935fb07695b3f4ed53a5a1b3659a4a1c0e18 OK
+   16 04ea36c3da43e99e3e79ac9be5f9824e75753d6b OK
+   17 74ec26f2c7215aee4c461671dc7d4dd000c1f964 OK
+
+==============================================================================
+9. Not verified, and open items
+==============================================================================
+
+  * No hardware run. The LMEM clear, the LMTT and MERT invalidation and the migration path were not run on an Intel
+    GPU; live migration and the Flat-CCS clear were not exercised at all.
+  * No cross-family review of this revision yet (revisions 1, 2 and 3 were reviewed by gpt-6.3-astra and failed). One is
+    owed before anything is sent.
+  * Revision 1 claimed that each fix is independent. That is not claimed any more: patches 7-10 change the same
+    code, patch 10 uses helpers that patch 8 introduces, and the series was built and tested in order; every patch
+    builds on top of the ones before it, and each commit was built alone at W=1 (section 6).
+  * Patch 4 keeps the LMEM of a VF, on the side and not provisioned, when the LMTT drop is not confirmed. If the
+    hardware never confirms, the memory stays until the driver is removed: fini_config() frees it then (SR-IOV is
+    disabled by xe_pci_remove() before, so no VF can use it) and the LMTT frees the tables that still map it. That
+    the hardware is quiet at that point follows from reading xe_pci_remove(), it is not measured. The provisioning
+    code now returns the result too: pf_reset_provisioning() (switch back to automatic mode) returns the first release
+    error after trying every VF and restoring the PF defaults, so pf_change_mode() does not change the mode; the VF
+    disable path (xe_sriov_pf_unprovision_vfs(), called from xe_pci_sriov.c) also returns it, and its two callers there
+    ignore the return value, as before. A mode change that failed leaves the PF defaults restored and the mode unchanged.
+  * Patch 3: xe_mert_invalidate_lmtt() waits up to HZ/4 for a pending request, then up to HZ/4 for its own. If the
+    hardware loses an interrupt and never clears the pending bit from the interrupt handler's view, every later call
+    times out (it did before too: it waited for the same completion).
+  * Patch 7 removes a possibly deliberate fallback (an error response after the normal response could not be sent);
+    the reasoning and a question to the maintainers are in the commit message and the cover letter.
+  * Patch 12 changes what xe_gt_sriov_pf_migration_restore_produce() returns once a packet is in the ring: a failed
+    restore is then reported by the next write (-EIO), not by the write that queued the last packet.
+  * Patch 13 adds a state, XE_GT_SRIOV_STATE_SAVE_ABORTED, and clears SAVED when a new save starts. The abort, the
+    finish and the consumer's hand over, and the worker's own next-state changes, are serialized by save_lock (finishing records SAVED and leaves SAVE_WIP in that one critical section) (a spinlock
+    of its own, the migration mutex is not taken). The unit tests drive these steps one after the other; they can't
+    run two of them at the same instant. The new finish-first case splits finishing at the point where a reset can
+    arrive (pf_commit_vf_saved(), then the reset); it does not run the two on two CPUs. A reader sleeping in the device
+    read path while it holds migration->lock (xe_sriov_pf_migration.c, xe_sriov_packet.c) is not modelled, the
+    counters only count wakeups; none of the new transitions takes migration->lock. The worker-side check (pf_enter_vf_save_state()) has no KUnit case of its own,
+    because the fixture can't pause the worker between its steps, and a test would need that function, which the
+    prefix tree does not have. It was read and is exercised only through the normal save flow and the consumer cases.
+    The consumer that finds the ring full and the worker that then enters WAIT_DATA are not serialized with each
+    other by this patch (unchanged from the base).
+  * Patch 15 adds KUNIT_STATIC_STUB_REDIRECT() to pkt_init() in xe_sriov_packet.c (a test hook, no change in behaviour);
+    it is in the prefix tree too.
+  * XE-SRIOV-08: zero-size GGTT/MMIO/GUC packets (same class as the empty VRAM packet) are not changed.
+  * The KUnit cases that drive a worker or a busy reply (pf_limit_counts_busy_action, pf_failed_busy_send_is_not_
+    queued_again) rely on the test loop in xe_guc_relay.c, which answers a request with busy when another one came
+    within 2 * RELAY_TIMEOUT_MSEC (5 s); the test only needs the second try, each of which takes about 0.3 s.

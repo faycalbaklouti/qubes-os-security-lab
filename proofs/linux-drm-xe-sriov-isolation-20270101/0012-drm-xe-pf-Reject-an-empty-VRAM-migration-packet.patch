@@ -1,0 +1,92 @@
+From d6f883fe67532d2547e7d0a9d4e2de6cedb78777 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 13:47:46 +0000
+Subject: [RFC PATCH 12/17] drm/xe/pf: Reject an empty VRAM migration packet
+
+A VRAM packet with a zero size in its header gets no backing BO, but
+pf_restore_vf_vram_mig_data() only validates the offset and size and then
+passes the missing BO to the copy helper, which dereferences it. The
+packet comes from userspace, so this crashes the PF.
+
+Reject such a packet when its header is complete, before it is queued,
+like any other header that can't be used. The empty trailer packet has a
+different type and is not affected.
+
+While at it, make the ownership of a queued packet definite.
+xe_gt_sriov_pf_migration_restore_produce() returned the error of waking
+the consumer after it had added the packet to the ring. The consumer can
+free the packet by then, and the restore failure handling frees the ring
+content, but the writer frees the packet again when it sees an error. Once
+the packet is in the ring, report success; a failed restore still makes
+the next packet fail with -EIO.
+
+Fixes: 49cf1b9b609f ("drm/xe/pf: Handle VRAM migration data as part of PF control")
+Fixes: 67df4a5cbc58 ("drm/xe/pf: Add data structures and handlers for migration rings")
+---
+ drivers/gpu/drm/xe/xe_gt_sriov_pf_migration.c | 12 ++++++++++--
+ drivers/gpu/drm/xe/xe_sriov_packet.c          |  4 ++++
+ drivers/gpu/drm/xe/xe_sriov_pf_migration.c    |  3 ++-
+ 3 files changed, 16 insertions(+), 3 deletions(-)
+
+diff --git a/drivers/gpu/drm/xe/xe_gt_sriov_pf_migration.c b/drivers/gpu/drm/xe/xe_gt_sriov_pf_migration.c
+index 01fe03b9e..74bcd7272 100644
+--- a/drivers/gpu/drm/xe/xe_gt_sriov_pf_migration.c
++++ b/drivers/gpu/drm/xe/xe_gt_sriov_pf_migration.c
+@@ -942,7 +942,13 @@ static bool pf_restore_data_ready(struct xe_gt *gt, unsigned int vfid)
+  * Queues the restore migration data consumer (PF SR-IOV Control worker), that
+  * is potentially waiting for data when the ring was empty.
+  *
+- * Return: 0 on success or a negative error code on failure.
++ * The packet belongs to the ring once it is added to it, and the consumer may
++ * free it at any time. Failing to queue the consumer is not reported here
++ * for that reason: the restore failed, and the next packet is refused with
++ * -EIO.
++ *
++ * Return: 0 if the packet was added to the ring or a negative error code if it
++ *         was not, and is still owned by the caller.
+  */
+ int xe_gt_sriov_pf_migration_restore_produce(struct xe_gt *gt, unsigned int vfid,
+ 					     struct xe_sriov_packet *data)
+@@ -966,7 +972,9 @@ int xe_gt_sriov_pf_migration_restore_produce(struct xe_gt *gt, unsigned int vfid
+ 			return ret;
+ 	}
+ 
+-	return xe_gt_sriov_pf_control_process_restore_data(gt, vfid);
++	xe_gt_sriov_pf_control_process_restore_data(gt, vfid);
++
++	return 0;
+ }
+ 
+ /**
+diff --git a/drivers/gpu/drm/xe/xe_sriov_packet.c b/drivers/gpu/drm/xe/xe_sriov_packet.c
+index 0bc3a4cc4..a4f0a6190 100644
+--- a/drivers/gpu/drm/xe/xe_sriov_packet.c
++++ b/drivers/gpu/drm/xe/xe_sriov_packet.c
+@@ -194,6 +194,10 @@ int xe_sriov_packet_init_from_hdr(struct xe_sriov_packet *data)
+ 	if (data->hdr.version != XE_SRIOV_PACKET_SUPPORTED_VERSION)
+ 		return -EINVAL;
+ 
++	/* VRAM data is restored from the BO of the packet, which an empty packet doesn't have */
++	if (data->hdr.type == XE_SRIOV_PACKET_TYPE_VRAM && !data->hdr.size)
++		return -EINVAL;
++
+ 	data->remaining = data->hdr.size;
+ 
+ 	return pkt_init(data);
+diff --git a/drivers/gpu/drm/xe/xe_sriov_pf_migration.c b/drivers/gpu/drm/xe/xe_sriov_pf_migration.c
+index 150a24111..e1a7b1b9d 100644
+--- a/drivers/gpu/drm/xe/xe_sriov_pf_migration.c
++++ b/drivers/gpu/drm/xe/xe_sriov_pf_migration.c
+@@ -244,7 +244,8 @@ static int pf_handle_trailer(struct xe_device *xe, unsigned int vfid,
+  * migration data.
+  * If the underlying data structure is full, wait until there is space.
+  *
+- * Return: 0 on success or a negative error code on failure.
++ * Return: 0 on success, the packet is then owned by the device, or a negative
++ *         error code on failure, and the packet is still owned by the caller.
+  */
+ int xe_sriov_pf_migration_restore_produce(struct xe_device *xe, unsigned int vfid,
+ 					  struct xe_sriov_packet *data)
+-- 
+2.43.0
+

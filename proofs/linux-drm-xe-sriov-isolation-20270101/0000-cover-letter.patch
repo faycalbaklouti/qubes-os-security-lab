@@ -1,0 +1,141 @@
+From 94f28c8abc32089c48872b98964ab88098be5554 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 17:15:25 +0000
+Subject: [RFC PATCH 00/17] drm/xe/pf: SR-IOV PF, relay and LMTT fixes
+
+A VF or a failed provisioning step can crash, hang or leak data through
+the PF in a few places in drm/xe. This series fixes them one by one and
+adds KUnit tests for the ones that can be tested without hardware.
+
+Patches 1-13 are the fixes, 14-17 the tests. Each patch builds on top of
+the ones before it. Patches 7-10 are about the same file and go together.
+
+  1  Clear the VF LMEM when it is provisioned. It was cleared only from
+     the FLR path, so stale VRAM and Flat-CCS data could be mapped to a
+     VF. The clear helper now checks how the job ended, and keeps the
+     memory away from the allocator until the GPU is done with it.
+  2  lmtt_alloc_range() freed only the top page table on failure and left
+     a dangling entry, which the caller then freed again (use after free
+     and double free).
+  3  lmtt_drop_pages() did not invalidate the MERT TLB. An invalidation
+     that is not confirmed is now reported, and the tables are kept. A
+     MERT request that is still pending is waited for first, so that its
+     late acknowledgment can't confirm a later change.
+  4  pf_release_vf_config() freed the VF LMEM before it dropped the LMTT
+     mapping of it. If the drop is not confirmed, the LMEM is taken away
+     from the VF and kept on the side, the error reaches the callers of
+     the release and the restore, and the memory is freed by a later
+     release or when the driver is unbound. Switching the provisioning
+     mode back to automatic fails while such memory is kept.
+  5  The adverse event G2H handler took the PF master mutex while the CT
+     lock is held, only to print the threshold in a debug message.
+  6  The control worker queued the VF again and again while it waited for
+     PAUSE_DONE.
+  7-10  GuC relay: one error response per failed incoming action and none
+     for events, a limit on the actions queued per VF, a malformed VF
+     message does not fail the G2H message, and the queue is released on
+     teardown.
+  11-13  Migration: a rejected packet is dropped and a write that faults
+     can be retried, an empty VRAM packet is rejected and a queued packet
+     belongs to the ring, and an interrupted save fails the reader
+     instead of leaving it asleep. The abort, the end of the save and the
+     hand over of the ring are serialized by a spinlock, and a save that
+     was finished stays saved when the VF is reset right after.
+
+Testing: the KUnit tests run in UML (ARCH=um) with KASAN and lockdep
+enabled, using drivers/gpu/drm/xe/.kunitconfig plus
+CONFIG_DRM_XE_DEBUG_SRIOV=y. With only the tests of patches 14-17
+applied to the base, 9 of the 25 pf_relay tests fail, 10 of the 12
+pf_control tests fail, pf_monitor fails with a lockdep report, and the
+sriov_packet test for an unsupported version crashes the kernel with a
+NULL pointer dereference while 3 more of its 7 tests fail. With the
+whole series they all pass, with no kernel warning in the log. The full
+run goes from 857 tests (799 passed, 14 skipped) on the base to 887 (829
+passed, 14 skipped); the 44 failures of the xe_log suite in that
+environment are the same with and without the series. Every patch builds
+with make ARCH=um W=1 without warnings, and checkpatch.pl --strict
+reports no errors. Patch 15 adds a KUnit static stub to pkt_init(), so
+that the test for a failed allocation does not have to run out of
+memory.
+
+Patches 1-4 and the ownership change in 12 need real buffer objects, a
+migration engine or MMIO, which KUnit does not have. For them I ran the
+functions they change, copied unmodified from the tree, in a userspace
+harness with AddressSanitizer and UBSan against a model of VRAM, the
+LMTT, the TLB invalidation, the GPU and the ring. It covers a failed
+clear job, a clear that finishes after the wait timed out, an
+invalidation that times out, a late MERT acknowledgment of an earlier
+request while a later change is invalidated, a release that the
+hardware does not confirm (also at driver removal and when the
+provisioning mode is switched back to automatic), a rebuild that
+fails on the second tile and a consumer that frees a packet right after
+it was queued. It fails 19 of its 22 scenarios on the base and passes
+all of them with the series. The harness is not part of the series.
+
+Not tested on hardware. The model does not show that the hardware
+behaves as assumed, for example when it still uses a mapping after a
+TLB invalidation timed out. Please check the Fixes: tags, I picked the
+commit that added the code in question.
+
+One question on patch 7: the old code sends an error response when the
+regular response could not be sent. I think a failed send says nothing
+about the request, and the VF may already have the response, but I may
+have missed a case where the fallback is wanted.
+
+These patches have no Signed-off-by lines, as I can't certify them
+under the DCO. If a maintainer finds one of them worth taking, please
+take it over or tell me what to change.
+
+Written with AI assistance: the patches and tests were written by
+claude-sonnet-5-5 and checked by building and running the tests described
+above. Earlier revisions were reviewed by gpt-6.3-astra, and this one
+fixes the two points that the last review left; no model has reviewed
+this revision yet.
+
+faycalbaklouti (17):
+  drm/xe/pf: Clear VF LMEM when provisioning it
+  drm/xe/lmtt: Drop the whole page table tree on allocation failure
+  drm/xe/lmtt: Also invalidate the MERT TLB when dropping pages
+  drm/xe/pf: Unmap VF LMEM before releasing it
+  drm/xe/pf: Don't take the PF master mutex from the adverse event
+    handler
+  drm/xe/pf: Don't spin the control worker while waiting for PAUSE_DONE
+  drm/xe/guc_relay: Fix replies to failed incoming actions
+  drm/xe/guc_relay: Limit incoming requests queued per VF
+  drm/xe/guc_relay: Don't fail the G2H message for a bad VF message
+  drm/xe/guc_relay: Flush and free incoming actions on teardown
+  drm/xe/pf: Drop a migration packet that failed to initialize
+  drm/xe/pf: Reject an empty VRAM migration packet
+  drm/xe/pf: Fail an interrupted VF save instead of leaving the reader
+    waiting
+  drm/xe/tests: Cover the GuC relay limits, replies and teardown
+  drm/xe/tests: Cover rejected migration packet writes
+  drm/xe/tests: Add tests for the PF control state machine
+  drm/xe/tests: Add a lock order test for PF adverse events
+
+ .../xe/tests/xe_gt_sriov_pf_control_kunit.c   | 402 +++++++++++++++
+ .../xe/tests/xe_gt_sriov_pf_monitor_kunit.c   |  81 ++++
+ drivers/gpu/drm/xe/tests/xe_guc_relay_test.c  | 458 +++++++++++++++++-
+ drivers/gpu/drm/xe/tests/xe_kunit_helpers.c   |  48 ++
+ drivers/gpu/drm/xe/tests/xe_kunit_helpers.h   |   1 +
+ .../gpu/drm/xe/tests/xe_sriov_packet_kunit.c  | 214 +++++++-
+ drivers/gpu/drm/xe/xe_gt_sriov_pf_config.c    | 244 +++++++---
+ .../gpu/drm/xe/xe_gt_sriov_pf_config_types.h  |   6 +
+ drivers/gpu/drm/xe/xe_gt_sriov_pf_control.c   | 133 ++++-
+ .../gpu/drm/xe/xe_gt_sriov_pf_control_types.h |   6 +
+ drivers/gpu/drm/xe/xe_gt_sriov_pf_migration.c |  19 +-
+ drivers/gpu/drm/xe/xe_gt_sriov_pf_monitor.c   |   9 +-
+ drivers/gpu/drm/xe/xe_guc_relay.c             | 116 +++--
+ drivers/gpu/drm/xe/xe_lmtt.c                  |  78 ++-
+ drivers/gpu/drm/xe/xe_lmtt.h                  |   4 +-
+ drivers/gpu/drm/xe/xe_mert.c                  |  26 +-
+ drivers/gpu/drm/xe/xe_sriov_packet.c          |  34 +-
+ drivers/gpu/drm/xe/xe_sriov_pf_migration.c    |   3 +-
+ drivers/gpu/drm/xe/xe_sriov_pf_provision.c    |  32 +-
+ 19 files changed, 1726 insertions(+), 188 deletions(-)
+ create mode 100644 drivers/gpu/drm/xe/tests/xe_gt_sriov_pf_control_kunit.c
+ create mode 100644 drivers/gpu/drm/xe/tests/xe_gt_sriov_pf_monitor_kunit.c
+
+-- 
+2.43.0
+

@@ -1,0 +1,42 @@
+From 241df11bb2a846c782c8ac535e8190a2501da680 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 13:47:44 +0000
+Subject: [RFC PATCH 05/17] drm/xe/pf: Don't take the PF master mutex from the
+ adverse event handler
+
+pf_handle_vf_threshold_event() runs from the G2H handler with the CT
+lock held, but to print the value of the threshold in a debug message it
+calls xe_gt_sriov_pf_config_get_threshold(), which takes the PF master
+mutex. Code that holds the master mutex and then sends a H2G message
+takes the CT lock, so this is an inverted lock order, and with the master
+mutex held on the same thread, waiting for a CT credit can run the G2H
+handler and deadlock on the mutex. The arguments of the debug message
+are evaluated even when the message is disabled.
+
+The configured value is not needed to count the event, so stop printing
+it.
+
+Fixes: 335d62ade5fe ("drm/xe/pf: Track adverse events notifications from GuC")
+---
+ drivers/gpu/drm/xe/xe_gt_sriov_pf_monitor.c | 5 ++---
+ 1 file changed, 2 insertions(+), 3 deletions(-)
+
+diff --git a/drivers/gpu/drm/xe/xe_gt_sriov_pf_monitor.c b/drivers/gpu/drm/xe/xe_gt_sriov_pf_monitor.c
+index a85ba4435..72e9fa65d 100644
+--- a/drivers/gpu/drm/xe/xe_gt_sriov_pf_monitor.c
++++ b/drivers/gpu/drm/xe/xe_gt_sriov_pf_monitor.c
+@@ -56,9 +56,8 @@ static int pf_handle_vf_threshold_event(struct xe_gt *gt, u32 vfid, u32 threshol
+ 		return -ENOTCONN;
+ 	}
+ 
+-	xe_gt_sriov_dbg(gt, "%s exceeded threshold %u %s\n",
+-			origin, xe_gt_sriov_pf_config_get_threshold(gt, vfid, e),
+-			xe_guc_klv_key_to_string(threshold));
++	xe_gt_sriov_dbg(gt, "%s exceeded threshold %s\n",
++			origin, xe_guc_klv_key_to_string(threshold));
+ 
+ 	pf_update_event_counter(gt, vfid, e);
+ 
+-- 
+2.43.0
+

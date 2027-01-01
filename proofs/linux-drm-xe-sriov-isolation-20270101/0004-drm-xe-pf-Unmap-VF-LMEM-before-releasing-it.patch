@@ -1,0 +1,446 @@
+From 4111e786558974609bad851dfc593dd29d65fa5f Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 13:47:44 +0000
+Subject: [RFC PATCH 04/17] drm/xe/pf: Unmap VF LMEM before releasing it
+
+pf_release_vf_config() frees the LMEM object of the VF first and only
+then rebuilds the LMTT, so for a moment the LMTT of the VF still maps
+VRAM that was already returned to the allocator and can be handed out to
+someone else. pf_provision_vf_lmem() already drops the mappings before
+it releases the object.
+
+Drop the LMTT of the VF before releasing the object and keep updating it
+afterwards, as other tiles can still have LMEM provisioned.
+
+xe_lmtt_drop_pages() can now report that the hardware did not confirm the
+invalidation. Then the object may still be in use. Take it out of the
+configuration of the VF, so that it no longer counts as provisioned and
+can't be handed out, and keep it in a pointer of its own until a later
+release or provisioning drops the LMTT and frees it.
+
+Rebuilding the LMTT after the release no longer cleans up after itself
+on failure, pf_release_vf_config() drops what is left on all tiles. It
+returns the error that kept the LMEM or left the LMTT incomplete, and
+xe_gt_sriov_pf_config_release() and xe_gt_sriov_pf_config_restore()
+return it too, the release even when it is forced. A restore does not
+start after a release that failed.
+
+Switching the provisioning mode back to automatic releases the LMEM of all
+VFs and must fail when one of them was kept, so that the mode does not
+change while a VF still has memory that the hardware may map. The release
+tries every VF and returns the first error to the mode change.
+
+SR-IOV is disabled when the driver is unbound, so no VF can use the LMEM
+that a release had to keep. fini_config() frees it, and the LMTT frees
+the tables that still map it when it is removed.
+
+Fixes: ac6598aed1b3 ("drm/xe/pf: Add support to configure SR-IOV VFs")
+---
+ drivers/gpu/drm/xe/xe_gt_sriov_pf_config.c    | 160 ++++++++++++++----
+ .../gpu/drm/xe/xe_gt_sriov_pf_config_types.h  |   6 +
+ drivers/gpu/drm/xe/xe_sriov_pf_provision.c    |  32 ++--
+ 3 files changed, 151 insertions(+), 47 deletions(-)
+
+diff --git a/drivers/gpu/drm/xe/xe_gt_sriov_pf_config.c b/drivers/gpu/drm/xe/xe_gt_sriov_pf_config.c
+index d157e726f..bac126eee 100644
+--- a/drivers/gpu/drm/xe/xe_gt_sriov_pf_config.c
++++ b/drivers/gpu/drm/xe/xe_gt_sriov_pf_config.c
+@@ -1606,36 +1606,55 @@ static int pf_distribute_config_lmem(struct xe_gt *gt, unsigned int vfid, u64 si
+ 	return 0;
+ }
+ 
+-static void pf_force_lmtt_invalidate(struct xe_device *xe)
++static int pf_force_lmtt_invalidate(struct xe_device *xe)
+ {
+ 	struct xe_lmtt *lmtt;
+ 	struct xe_tile *tile;
+ 	unsigned int tid;
++	int result = 0;
++	int err;
+ 
+ 	xe_assert(xe, xe_device_has_lmtt(xe));
+ 	xe_assert(xe, IS_SRIOV_PF(xe));
+ 
+ 	for_each_tile(tile, xe, tid) {
+ 		lmtt = &tile->sriov.pf.lmtt;
+-		xe_lmtt_invalidate_hw(lmtt);
++		err = xe_lmtt_invalidate_hw(lmtt);
++		result = result ?: err;
+ 	}
++
++	return result;
+ }
+ 
+-static void pf_reset_vf_lmtt(struct xe_device *xe, unsigned int vfid)
++/*
++ * Return: 0 if the LMTT of the VF is gone on all tiles, or the first error if
++ *         the hardware did not confirm it, in which case it can still access
++ *         the memory that was mapped, so the caller must not release it.
++ */
++static int pf_reset_vf_lmtt(struct xe_device *xe, unsigned int vfid)
+ {
+ 	struct xe_lmtt *lmtt;
+ 	struct xe_tile *tile;
+ 	unsigned int tid;
++	int result = 0;
++	int err;
+ 
+ 	xe_assert(xe, xe_device_has_lmtt(xe));
+ 	xe_assert(xe, IS_SRIOV_PF(xe));
+ 
+ 	for_each_tile(tile, xe, tid) {
+ 		lmtt = &tile->sriov.pf.lmtt;
+-		xe_lmtt_drop_pages(lmtt, vfid);
++		err = xe_lmtt_drop_pages(lmtt, vfid);
++		result = result ?: err;
+ 	}
++
++	return result;
+ }
+ 
++/*
++ * On failure the VF can be left with tables on some of the tiles, the caller
++ * has to remove them with pf_reset_vf_lmtt().
++ */
+ static int pf_update_vf_lmtt(struct xe_device *xe, unsigned int vfid)
+ {
+ 	struct xe_gt_sriov_config *config;
+@@ -1658,13 +1677,15 @@ static int pf_update_vf_lmtt(struct xe_device *xe, unsigned int vfid)
+ 	for_each_tile(tile, xe, tid) {
+ 		lmtt = &tile->sriov.pf.lmtt;
+ 
+-		xe_lmtt_drop_pages(lmtt, vfid);
++		err = xe_lmtt_drop_pages(lmtt, vfid);
++		if (err)
++			return err;
+ 		if (!total)
+ 			continue;
+ 
+ 		err  = xe_lmtt_prepare_pages(lmtt, vfid, total);
+ 		if (err)
+-			goto fail;
++			return err;
+ 
+ 		offset = 0;
+ 		for_each_gt_with_type(gt, xe, gtid, BIT(XE_GT_TYPE_MAIN)) {
+@@ -1675,20 +1696,12 @@ static int pf_update_vf_lmtt(struct xe_device *xe, unsigned int vfid)
+ 
+ 			err = xe_lmtt_populate_pages(lmtt, vfid, bo, offset);
+ 			if (err)
+-				goto fail;
++				return err;
+ 			offset += xe_bo_size(bo);
+ 		}
+ 	}
+ 
+-	pf_force_lmtt_invalidate(xe);
+-	return 0;
+-
+-fail:
+-	for_each_tile(tile, xe, tid) {
+-		lmtt = &tile->sriov.pf.lmtt;
+-		xe_lmtt_drop_pages(lmtt, vfid);
+-	}
+-	return err;
++	return pf_force_lmtt_invalidate(xe);
+ }
+ 
+ /* Return: %true if there was an LMEM provisioned, %false otherwise */
+@@ -1706,6 +1719,54 @@ static bool pf_release_vf_config_lmem(struct xe_gt *gt, struct xe_gt_sriov_confi
+ 	return false;
+ }
+ 
++/* The caller must know that nothing can use the memory any more. */
++static void pf_release_retained_lmem(struct xe_gt *gt, struct xe_gt_sriov_config *config)
++{
++	xe_gt_assert(gt, IS_DGFX(gt_to_xe(gt)));
++	xe_gt_assert(gt, xe_gt_is_main_type(gt));
++	lockdep_assert_held(xe_gt_sriov_pf_master_mutex(gt));
++
++	if (config->lmem_stale) {
++		xe_bo_unpin_map_no_vm(config->lmem_stale);
++		config->lmem_stale = NULL;
++	}
++}
++
++/*
++ * Take the LMEM away from the VF and release it once the LMTT no longer maps it.
++ * If the hardware does not confirm that, the memory is kept in @lmem_stale, where
++ * it is not provisioned to the VF any more, and the next call retries.
++ *
++ * Return: 0 if there is no LMEM of the VF left, or the error of the LMTT.
++ */
++static int pf_retire_vf_lmem(struct xe_gt *gt, unsigned int vfid)
++{
++	struct xe_gt_sriov_config *config = pf_pick_vf_config(gt, vfid);
++	struct xe_device *xe = gt_to_xe(gt);
++	int err;
++
++	xe_gt_assert(gt, !config->lmem_obj || !config->lmem_stale);
++
++	if (config->lmem_obj) {
++		config->lmem_stale = config->lmem_obj;
++		config->lmem_obj = NULL;
++	}
++	if (!config->lmem_stale)
++		return 0;
++
++	if (xe_device_has_lmtt(xe)) {
++		err = pf_reset_vf_lmtt(xe, vfid);
++		if (err) {
++			xe_gt_sriov_notice(gt, "VF%u LMEM kept, LMTT not invalidated (%pe)\n",
++					   vfid, ERR_PTR(err));
++			return err;
++		}
++	}
++
++	pf_release_retained_lmem(gt, config);
++	return 0;
++}
++
+ #define PF_LMEM_SANITIZE_TIMEOUT	(5 * HZ)
+ 
+ static int pf_sanitize_lmem(struct xe_tile *tile, struct xe_bo *bo, long timeout)
+@@ -1776,12 +1837,13 @@ static int pf_provision_vf_lmem(struct xe_gt *gt, unsigned int vfid, u64 size)
+ 		err = pf_distribute_config_lmem(gt, vfid, 0);
+ 		if (unlikely(err))
+ 			return err;
+-
+-		if (xe_device_has_lmtt(xe))
+-			pf_reset_vf_lmtt(xe, vfid);
+-		pf_release_vf_config_lmem(gt, config);
+ 	}
+-	xe_gt_assert(gt, !config->lmem_obj);
++
++	/* this also gives back the LMEM that an earlier release had to keep */
++	err = pf_retire_vf_lmem(gt, vfid);
++	if (unlikely(err))
++		return err;
++	xe_gt_assert(gt, !config->lmem_obj && !config->lmem_stale);
+ 
+ 	if (!size)
+ 		return 0;
+@@ -1807,7 +1869,7 @@ static int pf_provision_vf_lmem(struct xe_gt *gt, unsigned int vfid, u64 size)
+ 	if (xe_device_has_lmtt(xe)) {
+ 		err = pf_update_vf_lmtt(xe, vfid);
+ 		if (unlikely(err))
+-			goto release;
++			goto reset_lmtt;
+ 	}
+ 
+ 	err = pf_push_vf_cfg_lmem(gt, vfid, xe_bo_size(bo));
+@@ -1819,8 +1881,9 @@ static int pf_provision_vf_lmem(struct xe_gt *gt, unsigned int vfid, u64 size)
+ 	return 0;
+ 
+ reset_lmtt:
+-	if (xe_device_has_lmtt(xe))
+-		pf_reset_vf_lmtt(xe, vfid);
++	/* the LMTT may map the object, keep it if the hardware does not confirm that it does not */
++	pf_retire_vf_lmem(gt, vfid);
++	return err;
+ release:
+ 	pf_release_vf_config_lmem(gt, config);
+ 	return err;
+@@ -3022,24 +3085,36 @@ static void pf_reset_config_thresholds(struct xe_gt *gt, struct xe_gt_sriov_conf
+ #undef reset_threshold_config
+ }
+ 
+-static void pf_release_vf_config(struct xe_gt *gt, unsigned int vfid)
++/*
++ * Return: 0 if all was released, or the error that kept the LMEM of the VF or
++ *         left its LMTT incomplete. Everything else is released in any case.
++ */
++static int pf_release_vf_config(struct xe_gt *gt, unsigned int vfid)
+ {
+ 	struct xe_gt_sriov_config *config = pf_pick_vf_config(gt, vfid);
+ 	struct xe_device *xe = gt_to_xe(gt);
+-	bool released;
++	int err = 0;
+ 
+ 	if (xe_gt_is_main_type(gt)) {
+ 		pf_release_vf_config_ggtt(gt, config);
+ 		if (IS_DGFX(xe)) {
+-			released = pf_release_vf_config_lmem(gt, config);
+-			if (released && xe_device_has_lmtt(xe))
+-				pf_update_vf_lmtt(xe, vfid);
++			bool had_lmem = config->lmem_obj || config->lmem_stale;
++
++			err = pf_retire_vf_lmem(gt, vfid);
++			if (!err && had_lmem && xe_device_has_lmtt(xe)) {
++				/* the LMEM of the other tiles is still mapped to the VF */
++				err = pf_update_vf_lmtt(xe, vfid);
++				if (err)
++					pf_reset_vf_lmtt(xe, vfid);
++			}
+ 		}
+ 	}
+ 	pf_release_config_ctxs(gt, config);
+ 	pf_release_config_dbs(gt, config);
+ 	pf_reset_config_sched(gt, config);
+ 	pf_reset_config_thresholds(gt, config);
++
++	return err;
+ }
+ 
+ /**
+@@ -3051,10 +3126,14 @@ static void pf_release_vf_config(struct xe_gt *gt, unsigned int vfid)
+  * Note: The caller must hold the master PF mutex.
+  * This function can only be called on PF.
+  *
+- * Return: 0 on success or a negative error code on failure.
++ * Return: 0 on success or a negative error code on failure. The LMEM of the
++ *         VF is kept, and an error returned even if @force is set, when the
++ *         hardware did not confirm that it no longer maps it. The next release
++ *         retries it.
+  */
+ int xe_gt_sriov_pf_config_release_locked(struct xe_gt *gt, unsigned int vfid, bool force)
+ {
++	int release_err = 0;
+ 	int err;
+ 
+ 	xe_gt_assert(gt, vfid);
+@@ -3062,7 +3141,7 @@ int xe_gt_sriov_pf_config_release_locked(struct xe_gt *gt, unsigned int vfid, bo
+ 
+ 	err = pf_send_vf_cfg_reset(gt, vfid);
+ 	if (!err || force)
+-		pf_release_vf_config(gt, vfid);
++		release_err = pf_release_vf_config(gt, vfid);
+ 
+ 	if (unlikely(err)) {
+ 		xe_gt_sriov_notice(gt, "VF%u unprovisioning failed with error (%pe)%s\n",
+@@ -3070,7 +3149,7 @@ int xe_gt_sriov_pf_config_release_locked(struct xe_gt *gt, unsigned int vfid, bo
+ 				   force ? " but all resources were released anyway!" : "");
+ 	}
+ 
+-	return force ? 0 : err;
++	return release_err ?: (force ? 0 : err);
+ }
+ 
+ /**
+@@ -3397,10 +3476,10 @@ int xe_gt_sriov_pf_config_restore(struct xe_gt *gt, unsigned int vfid,
+ 
+ 	mutex_lock(xe_gt_sriov_pf_master_mutex(gt));
+ 	err = pf_send_vf_cfg_reset(gt, vfid);
+-	if (!err) {
+-		pf_release_vf_config(gt, vfid);
++	if (!err)
++		err = pf_release_vf_config(gt, vfid);
++	if (!err)
+ 		err = pf_restore_vf_config(gt, vfid, buf, size / sizeof(u32));
+-	}
+ 	mutex_unlock(xe_gt_sriov_pf_master_mutex(gt));
+ 
+ 	return err;
+@@ -3442,8 +3521,15 @@ static void fini_config(void *arg)
+ 	unsigned int n, total_vfs = xe_sriov_pf_get_totalvfs(xe);
+ 
+ 	mutex_lock(xe_gt_sriov_pf_master_mutex(gt));
+-	for (n = 1; n <= total_vfs; n++)
+-		pf_release_vf_config(gt, n);
++	for (n = 1; n <= total_vfs; n++) {
++		/*
++		 * SR-IOV was disabled when the driver was unbound, so no VF can
++		 * use the LMEM that a failed release kept. The LMTT tables that
++		 * map it are freed when the LMTT is removed.
++		 */
++		if (pf_release_vf_config(gt, n) && xe_gt_is_main_type(gt) && IS_DGFX(xe))
++			pf_release_retained_lmem(gt, pf_pick_vf_config(gt, n));
++	}
+ 	mutex_unlock(xe_gt_sriov_pf_master_mutex(gt));
+ }
+ 
+diff --git a/drivers/gpu/drm/xe/xe_gt_sriov_pf_config_types.h b/drivers/gpu/drm/xe/xe_gt_sriov_pf_config_types.h
+index 75a48d0fa..066a9c9a2 100644
+--- a/drivers/gpu/drm/xe/xe_gt_sriov_pf_config_types.h
++++ b/drivers/gpu/drm/xe/xe_gt_sriov_pf_config_types.h
+@@ -22,6 +22,12 @@ struct xe_gt_sriov_config {
+ 	struct xe_ggtt_node *ggtt_region;
+ 	/** @lmem_obj: LMEM allocation for use by the VF. */
+ 	struct xe_bo *lmem_obj;
++	/**
++	 * @lmem_stale: LMEM taken from the VF that could not be released yet,
++	 * because the hardware did not confirm that the LMTT stopped mapping it.
++	 * It is not provisioned to the VF, and is released by a later release.
++	 */
++	struct xe_bo *lmem_stale;
+ 	/** @num_ctxs: number of GuC contexts IDs.  */
+ 	u16 num_ctxs;
+ 	/** @begin_ctx: start index of GuC context ID range. */
+diff --git a/drivers/gpu/drm/xe/xe_sriov_pf_provision.c b/drivers/gpu/drm/xe/xe_sriov_pf_provision.c
+index 0ad1b5114..ca74633af 100644
+--- a/drivers/gpu/drm/xe/xe_sriov_pf_provision.c
++++ b/drivers/gpu/drm/xe/xe_sriov_pf_provision.c
+@@ -52,22 +52,29 @@ static int pf_provision_vfs(struct xe_device *xe, unsigned int num_vfs)
+ 	return result;
+ }
+ 
+-static void pf_unprovision_vfs(struct xe_device *xe, unsigned int num_vfs)
++static int pf_unprovision_vfs(struct xe_device *xe, unsigned int num_vfs)
+ {
+ 	struct xe_gt *gt;
+ 	unsigned int id;
+ 	unsigned int n;
++	int result = 0;
++	int err;
+ 
+ 	lockdep_assert_held(xe_sriov_pf_master_mutex(xe));
+ 
+-	for_each_gt(gt, xe, id)
+-		for (n = 1; n <= num_vfs; n++)
+-			xe_gt_sriov_pf_config_release_locked(gt, n, true);
++	for_each_gt(gt, xe, id) {
++		for (n = 1; n <= num_vfs; n++) {
++			err = xe_gt_sriov_pf_config_release_locked(gt, n, true);
++			result = result ?: err;
++		}
++	}
++
++	return result;
+ }
+ 
+-static void pf_unprovision_all_vfs(struct xe_device *xe)
++static int pf_unprovision_all_vfs(struct xe_device *xe)
+ {
+-	pf_unprovision_vfs(xe, xe_sriov_pf_get_totalvfs(xe));
++	return pf_unprovision_vfs(xe, xe_sriov_pf_get_totalvfs(xe));
+ }
+ 
+ /**
+@@ -109,8 +116,7 @@ int xe_sriov_pf_unprovision_vfs(struct xe_device *xe, unsigned int num_vfs)
+ 	if (!pf_auto_provisioning_mode(xe))
+ 		return 0;
+ 
+-	pf_unprovision_vfs(xe, num_vfs);
+-	return 0;
++	return pf_unprovision_vfs(xe, num_vfs);
+ }
+ 
+ static int pf_reprovision_default(struct xe_device *xe)
+@@ -156,16 +162,22 @@ int xe_sriov_pf_reprovision_default(struct xe_device *xe)
+ 
+ static int pf_reset_provisioning(struct xe_device *xe)
+ {
++	int release_err;
++	int err;
++
+ 	lockdep_assert_held(xe_sriov_pf_master_mutex(xe));
+ 
+ 	if (xe_sriov_pf_num_vfs(xe)) {
+ 		xe_sriov_dbg(xe, "can't reset provisioning: VFs must be disabled!\n");
+ 		return -EBUSY;
+ 	}
+-	pf_unprovision_all_vfs(xe);
++	release_err = pf_unprovision_all_vfs(xe);
+ 
+ 	/* custom PF EQ/PT/sched_if_idle would block fair VF scheduling */
+-	return pf_reprovision_default(xe);
++	err = pf_reprovision_default(xe);
++
++	/* the mode must not change while a VF still has LMEM that was not released */
++	return release_err ?: err;
+ }
+ 
+ static int pf_change_mode(struct xe_device *xe, enum xe_sriov_provisioning_mode mode, void *who)
+-- 
+2.43.0
+

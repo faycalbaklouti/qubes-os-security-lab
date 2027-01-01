@@ -1,0 +1,57 @@
+From d5f55e2039d71be54cb306ceaee15e218033ba50 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 13:47:45 +0000
+Subject: [RFC PATCH 07/17] drm/xe/guc_relay: Fix replies to failed incoming
+ actions
+
+relay_process_incoming_action() sends the response and then, if the
+send failed, falls through to the error path. That path reports the
+error of the failed send to the VF as if its request had failed, and
+sends a second message for the same transaction. It also replies to
+events, which have no response.
+
+A failed send doesn't mean that the message was not delivered:
+xe_guc_ct_send_block() can time out after the message was submitted, and
+then the VF would get two replies for one request. If the message was
+not delivered, the VF times out the same way as when the GuC drops a
+message, and a second message through a channel that just failed rarely
+gets through.
+
+Send the error response only when the action handler failed, and not for
+events. Don't queue a busy reply again if sending it failed.
+
+Fixes: 811fe9f556fc ("drm/xe/guc: Introduce Relay Communication for SR-IOV")
+---
+ drivers/gpu/drm/xe/xe_guc_relay.c | 7 ++-----
+ 1 file changed, 2 insertions(+), 5 deletions(-)
+
+diff --git a/drivers/gpu/drm/xe/xe_guc_relay.c b/drivers/gpu/drm/xe/xe_guc_relay.c
+index e528d95ba..fbd651685 100644
+--- a/drivers/gpu/drm/xe/xe_guc_relay.c
++++ b/drivers/gpu/drm/xe/xe_guc_relay.c
+@@ -745,9 +745,7 @@ static void relay_process_incoming_action(struct xe_guc_relay *relay)
+ 	if (ret > 0) {
+ 		txn->response_len = ret;
+ 		ret = relay_send_transaction(relay, txn);
+-	}
+-
+-	if (ret < 0) {
++	} else if (ret < 0 && type != GUC_HXG_TYPE_EVENT) {
+ 		u32 error = to_relay_error(ret);
+ 
+ 		relay_notice(relay, "Failed to handle %s.%u from %u (%pe) %*ph\n",
+@@ -760,10 +758,9 @@ static void relay_process_incoming_action(struct xe_guc_relay *relay)
+ 							txn->remote ?
+ 							sanitize_relay_error_hint(-ret) : -ret);
+ 		ret = relay_send_transaction(relay, txn);
+-		again = false;
+ 	}
+ 
+-	if (again) {
++	if (again && !ret) {
+ 		spin_lock(&relay->lock);
+ 		list_add(&txn->link, &relay->incoming_actions);
+ 		spin_unlock(&relay->lock);
+-- 
+2.43.0
+

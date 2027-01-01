@@ -1,0 +1,86 @@
+From 7d722263a51e32e3543d9c42ec4d3e1fbd4d2714 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 13:47:46 +0000
+Subject: [RFC PATCH 11/17] drm/xe/pf: Drop a migration packet that failed to
+ initialize
+
+xe_sriov_packet_write_single() ignores a negative return from the header
+or data write. If the header of a packet is rejected, for example because
+of an unsupported version, or the backing storage can't be allocated,
+the packet is left without storage but with no header and no data
+remaining, so the same function then treats it as complete and passes it
+on. The descriptor handler dereferences the missing data and crashes the
+PF.
+
+Initialize the packet from its header in xe_sriov_packet_write_single()
+instead of in pkt_hdr_write(), so that a rejected header can be told
+apart from a failed copy. Free the packet and return the error when the
+header is rejected. The userspace that feeds the migration stream has to
+start over after that.
+
+A fault while copying from userspace changes nothing, as neither helper
+advances its cursor on -EFAULT, so leave the packet as it is and return
+the error. The same write can then be retried and continues where the
+packet stopped, instead of being taken as the start of a new header.
+
+Fixes: 1ed30397c0b9 ("drm/xe/pf: Add support for encap/decap of bitstream to/from packet")
+---
+ drivers/gpu/drm/xe/xe_sriov_packet.c | 26 +++++++++++++++++---------
+ 1 file changed, 17 insertions(+), 9 deletions(-)
+
+diff --git a/drivers/gpu/drm/xe/xe_sriov_packet.c b/drivers/gpu/drm/xe/xe_sriov_packet.c
+index f50dc4e3a..0bc3a4cc4 100644
+--- a/drivers/gpu/drm/xe/xe_sriov_packet.c
++++ b/drivers/gpu/drm/xe/xe_sriov_packet.c
+@@ -278,7 +278,6 @@ static ssize_t pkt_hdr_write(struct xe_sriov_packet *data,
+ 			     const char __user *buf, size_t len)
+ {
+ 	loff_t offset = sizeof(data->hdr) - data->hdr_remaining;
+-	int ret;
+ 
+ 	if (len > data->hdr_remaining)
+ 		len = data->hdr_remaining;
+@@ -288,12 +287,6 @@ static ssize_t pkt_hdr_write(struct xe_sriov_packet *data,
+ 
+ 	data->hdr_remaining -= len;
+ 
+-	if (!data->hdr_remaining) {
+-		ret = xe_sriov_packet_init_from_hdr(data);
+-		if (ret)
+-			return ret;
+-	}
+-
+ 	return len;
+ }
+ 
+@@ -334,10 +327,25 @@ ssize_t xe_sriov_packet_write_single(struct xe_device *xe, unsigned int vfid,
+ 			return -ENOMEM;
+ 	}
+ 
+-	if ((*data)->hdr_remaining)
++	if ((*data)->hdr_remaining) {
+ 		copied = pkt_hdr_write(*data, buf, len);
+-	else
++		if (copied >= 0 && !(*data)->hdr_remaining) {
++			ret = xe_sriov_packet_init_from_hdr(*data);
++			if (ret) {
++				/* rejected header: the packet has no storage to go on with */
++				xe_sriov_packet_free(*data);
++				*data = NULL;
++
++				return ret;
++			}
++		}
++	} else {
+ 		copied = pkt_data_write(*data, buf, len);
++	}
++
++	/* a copy fault leaves the packet as it was, the write can be retried */
++	if (copied < 0)
++		return copied;
+ 
+ 	if ((*data)->hdr_remaining == 0 && (*data)->remaining == 0) {
+ 		ret = xe_sriov_pf_migration_restore_produce(xe, vfid, *data);
+-- 
+2.43.0
+

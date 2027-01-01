@@ -1,0 +1,255 @@
+From a4bf7e78c39987094beb824eae7f2b7921e11f95 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 13:47:44 +0000
+Subject: [RFC PATCH 03/17] drm/xe/lmtt: Also invalidate the MERT TLB when
+ dropping pages
+
+lmtt_drop_pages() clears the PDE of a VF and then invalidates only the
+GuC-managed LMTT TLBs through the static lmtt_invalidate_hw(). On
+platforms with a standalone MERT the MERT still caches the translations
+and the page tables are freed right after, so the MERT can keep using
+stale entries.
+
+xe_lmtt_invalidate_hw() covers both, so call it instead.
+
+An invalidation can also time out, and then nothing says that the
+hardware stopped using the old translations. The MERT wait returns
+-ETIMEDOUT, and a GuC invalidation that times out signals its fence with
+an error. Report both from xe_lmtt_invalidate_hw() and from
+xe_lmtt_drop_pages(), and in that case keep the page tables linked: they
+are not given back to the allocator, the VF can't get new ones, and
+calling xe_lmtt_drop_pages() again retries the invalidation. The callers
+decide what to do with the memory that the tables map. If the hardware
+never confirms, the tables stay until the LMTT is removed, which frees
+them.
+
+A MERT invalidation that timed out stays pending, and the next request
+used to wait for it instead of starting another one. Its late
+acknowledgment could then confirm a change that was made after it was
+requested, for example the PDE that is cleared to roll back a VF update
+whose last invalidation had timed out. The tables were freed while the
+MERT could still use the translations of the old entry. The caller needs
+an invalidation that was requested after its change, so wait for a
+pending one to end and request a new one.
+
+Fixes: 1fc309601506 ("drm/xe/pf: Add TLB invalidation support for MERT")
+---
+ drivers/gpu/drm/xe/xe_lmtt.c | 72 ++++++++++++++++++++++++++++--------
+ drivers/gpu/drm/xe/xe_lmtt.h |  4 +-
+ drivers/gpu/drm/xe/xe_mert.c | 26 ++++++++++---
+ 3 files changed, 78 insertions(+), 24 deletions(-)
+
+diff --git a/drivers/gpu/drm/xe/xe_lmtt.c b/drivers/gpu/drm/xe/xe_lmtt.c
+index 6f7d1a934..460564698 100644
+--- a/drivers/gpu/drm/xe/xe_lmtt.c
++++ b/drivers/gpu/drm/xe/xe_lmtt.c
+@@ -140,15 +140,26 @@ static int lmtt_init_pd(struct xe_lmtt *lmtt)
+ 	return 0;
+ }
+ 
++static void lmtt_destroy_pt(struct xe_lmtt *lmtt, struct xe_lmtt_pt *pd);
++
+ static void lmtt_fini_pd(struct xe_lmtt *lmtt)
+ {
+ 	struct xe_lmtt_pt *pd = lmtt->pd;
+ 	unsigned int num_entries = lmtt->ops->lmtt_pte_num(pd->level);
+ 	unsigned int n = 0;
+ 
+-	/* make sure we don't leak */
+-	for (n = 0; n < num_entries; n++)
+-		lmtt_assert(lmtt, !pd->entries[n]);
++	/*
++	 * The tables that lmtt_drop_pages() kept because the hardware did not
++	 * confirm the invalidation are still here. Nothing uses the LMTT any
++	 * more when it is removed.
++	 */
++	for (n = 0; n < num_entries; n++) {
++		struct xe_lmtt_pt *pt = pd->entries[n];
++
++		pd->entries[n] = NULL;
++		if (pt)
++			lmtt_destroy_pt(lmtt, pt);
++	}
+ 
+ 	lmtt->pd = NULL;
+ 	lmtt_pt_free(pd);
+@@ -304,8 +315,12 @@ static int lmtt_invalidate_hw(struct xe_lmtt *lmtt)
+ 	 * marked as signaled.
+ 	 */
+ 	fence = fences;
+-	for_each_gt_on_tile(gt, tile, id)
+-		xe_tlb_inval_fence_wait(fence++);
++	for_each_gt_on_tile(gt, tile, id) {
++		xe_tlb_inval_fence_wait(fence);
++		/* an invalidation that timed out still signals its fence, with an error */
++		result = result ?: min(dma_fence_get_status(&fence->base), 0);
++		fence++;
++	}
+ 
+ 	return result;
+ }
+@@ -318,18 +333,22 @@ static int lmtt_invalidate_hw(struct xe_lmtt *lmtt)
+  * If the platform has a standalone MERT, also invalidate MERT's TLB.
+  *
+  * This function should be called only when running as a PF driver.
++ *
++ * Return: 0 on success or the first error of the invalidations that failed.
++ *         The caller must then assume that the old translations can still be
++ *         used by the hardware.
+  */
+-void xe_lmtt_invalidate_hw(struct xe_lmtt *lmtt)
++int xe_lmtt_invalidate_hw(struct xe_lmtt *lmtt)
+ {
+ 	struct xe_tile *tile = lmtt_to_tile(lmtt);
+ 	struct xe_device *xe = lmtt_to_xe(lmtt);
+-	int err;
++	int result, err;
+ 
+ 	lmtt_assert(lmtt, IS_SRIOV_PF(xe));
+ 
+-	err = lmtt_invalidate_hw(lmtt);
+-	if (err)
+-		xe_log_err(tile, LMTT, err, "%s invalidation failed.\n",
++	result = lmtt_invalidate_hw(lmtt);
++	if (result)
++		xe_log_err(tile, LMTT, result, "%s invalidation failed.\n",
+ 			   xe_sriov_printk_prefix(xe));
+ 
+ 	if (xe_device_has_mert(xe) && xe_tile_is_root(tile)) {
+@@ -338,7 +357,10 @@ void xe_lmtt_invalidate_hw(struct xe_lmtt *lmtt)
+ 			xe_log_err(tile, LMTT, err,
+ 				   "%s MERT invalidation failed.\n",
+ 				   xe_sriov_printk_prefix(xe));
++		result = result ?: err;
+ 	}
++
++	return result;
+ }
+ 
+ static void lmtt_write_pte(struct xe_lmtt *lmtt, struct xe_lmtt_pt *pt,
+@@ -384,22 +406,35 @@ static void lmtt_destroy_pt(struct xe_lmtt *lmtt, struct xe_lmtt_pt *pd)
+ 	lmtt_pt_free(pd);
+ }
+ 
+-static void lmtt_drop_pages(struct xe_lmtt *lmtt, unsigned int vfid)
++static int lmtt_drop_pages(struct xe_lmtt *lmtt, unsigned int vfid)
+ {
+ 	struct xe_lmtt_pt *pd = lmtt->pd;
+ 	struct xe_lmtt_pt *pt;
++	int err;
+ 
+ 	pt = pd->entries[vfid];
+-	pd->entries[vfid] = NULL;
+ 	if (!pt)
+-		return;
++		return 0;
+ 
+ 	lmtt_write_pte(lmtt, pd, LMTT_PTE_INVALID, vfid);
+-	lmtt_invalidate_hw(lmtt);
++	err = xe_lmtt_invalidate_hw(lmtt);
++	if (err) {
++		/*
++		 * The hardware may still walk these tables, and we can't tell
++		 * when it stops. Keep them linked, so that they are not given
++		 * back to the allocator and the VF can't get new ones until
++		 * another call to this function succeeds.
++		 */
++		return err;
++	}
++
++	pd->entries[vfid] = NULL;
+ 
+ 	lmtt_assert(lmtt, pd->level > 0);
+ 	lmtt_assert(lmtt, pt->level == pd->level - 1);
+ 	lmtt_destroy_pt(lmtt, pt);
++
++	return 0;
+ }
+ 
+ static int __lmtt_alloc_range(struct xe_lmtt *lmtt, struct xe_lmtt_pt *pd,
+@@ -593,13 +628,18 @@ int xe_lmtt_populate_pages(struct xe_lmtt *lmtt, unsigned int vfid, struct xe_bo
+  *
+  * This function shall be called only after successful LMTT initialization.
+  * See xe_lmtt_init().
++ *
++ * Return: 0 on success or a negative error code if the hardware did not
++ *         confirm that it dropped its cached translations. The page tables
++ *         are then kept, so the VF can't get new ones and this function can
++ *         be called again, and the caller must keep the memory that they map.
+  */
+-void xe_lmtt_drop_pages(struct xe_lmtt *lmtt, unsigned int vfid)
++int xe_lmtt_drop_pages(struct xe_lmtt *lmtt, unsigned int vfid)
+ {
+ 	lmtt_assert(lmtt, lmtt->pd);
+ 	lmtt_assert(lmtt, vfid);
+ 
+-	lmtt_drop_pages(lmtt, vfid);
++	return lmtt_drop_pages(lmtt, vfid);
+ }
+ 
+ /**
+diff --git a/drivers/gpu/drm/xe/xe_lmtt.h b/drivers/gpu/drm/xe/xe_lmtt.h
+index 5ef065dd5..154bf11b2 100644
+--- a/drivers/gpu/drm/xe/xe_lmtt.h
++++ b/drivers/gpu/drm/xe/xe_lmtt.h
+@@ -16,10 +16,10 @@ struct xe_lmtt_ops;
+ #ifdef CONFIG_PCI_IOV
+ int xe_lmtt_init(struct xe_lmtt *lmtt);
+ void xe_lmtt_init_hw(struct xe_gt *gt);
+-void xe_lmtt_invalidate_hw(struct xe_lmtt *lmtt);
++int xe_lmtt_invalidate_hw(struct xe_lmtt *lmtt);
+ int xe_lmtt_prepare_pages(struct xe_lmtt *lmtt, unsigned int vfid, u64 range);
+ int xe_lmtt_populate_pages(struct xe_lmtt *lmtt, unsigned int vfid, struct xe_bo *bo, u64 offset);
+-void xe_lmtt_drop_pages(struct xe_lmtt *lmtt, unsigned int vfid);
++int xe_lmtt_drop_pages(struct xe_lmtt *lmtt, unsigned int vfid);
+ u64 xe_lmtt_estimate_pt_size(struct xe_lmtt *lmtt, u64 size);
+ u64 xe_lmtt_page_size(struct xe_lmtt *lmtt);
+ #else
+diff --git a/drivers/gpu/drm/xe/xe_mert.c b/drivers/gpu/drm/xe/xe_mert.c
+index a2eae6088..e8835b1d3 100644
+--- a/drivers/gpu/drm/xe/xe_mert.c
++++ b/drivers/gpu/drm/xe/xe_mert.c
+@@ -32,6 +32,12 @@ void xe_mert_init_early(struct xe_device *xe)
+  *
+  * Trigger invalidation of the MERT LMTT and wait for completion.
+  *
++ * The caller changes the LMTT before it calls this function, so it needs an
++ * invalidation that was requested after that. An invalidation that is still
++ * pending, for example one that timed out earlier and has not been
++ * acknowledged yet, can't be used for that: its acknowledgment says nothing
++ * about the change. Wait for it to end first, then request another one.
++ *
+  * Return: 0 on success or -ETIMEDOUT in case of a timeout.
+  */
+ int xe_mert_invalidate_lmtt(struct xe_device *xe)
+@@ -43,13 +49,21 @@ int xe_mert_invalidate_lmtt(struct xe_device *xe)
+ 
+ 	xe_assert(xe, xe_device_has_mert(xe));
+ 
+-	spin_lock_irqsave(&mert->lock, flags);
+-	if (!mert->tlb_inv_triggered) {
+-		mert->tlb_inv_triggered = true;
+-		reinit_completion(&mert->tlb_inv_done);
+-		xe_mmio_write32(&tile->mmio, MERT_TLB_INV_DESC_A, MERT_TLB_INV_DESC_A_VALID);
++	for (;;) {
++		spin_lock_irqsave(&mert->lock, flags);
++		if (!mert->tlb_inv_triggered) {
++			mert->tlb_inv_triggered = true;
++			reinit_completion(&mert->tlb_inv_done);
++			xe_mmio_write32(&tile->mmio, MERT_TLB_INV_DESC_A,
++					MERT_TLB_INV_DESC_A_VALID);
++			spin_unlock_irqrestore(&mert->lock, flags);
++			break;
++		}
++		spin_unlock_irqrestore(&mert->lock, flags);
++
++		if (!wait_for_completion_timeout(&mert->tlb_inv_done, timeout))
++			return -ETIMEDOUT;
+ 	}
+-	spin_unlock_irqrestore(&mert->lock, flags);
+ 
+ 	if (!wait_for_completion_timeout(&mert->tlb_inv_done, timeout))
+ 		return -ETIMEDOUT;
+-- 
+2.43.0
+

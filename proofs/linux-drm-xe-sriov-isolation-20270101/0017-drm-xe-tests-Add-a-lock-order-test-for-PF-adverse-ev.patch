@@ -1,0 +1,122 @@
+From 94f28c8abc32089c48872b98964ab88098be5554 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 13:47:48 +0000
+Subject: [RFC PATCH 17/17] drm/xe/tests: Add a lock order test for PF adverse
+ events
+
+Check that a GuC adverse event is handled under the CT lock without
+taking the PF master mutex, as the G2H handler runs with the CT lock
+held while the PF configuration code takes them in the opposite order,
+and that the event is counted. The test teaches lockdep the order of the
+configuration code, and then handles an event under the CT lock, so
+lockdep reports the inversion if the handler takes the master mutex.
+
+The lock that the test initializes is destroyed when it is done.
+---
+ .../xe/tests/xe_gt_sriov_pf_monitor_kunit.c   | 81 +++++++++++++++++++
+ drivers/gpu/drm/xe/xe_gt_sriov_pf_monitor.c   |  4 +
+ 2 files changed, 85 insertions(+)
+ create mode 100644 drivers/gpu/drm/xe/tests/xe_gt_sriov_pf_monitor_kunit.c
+
+diff --git a/drivers/gpu/drm/xe/tests/xe_gt_sriov_pf_monitor_kunit.c b/drivers/gpu/drm/xe/tests/xe_gt_sriov_pf_monitor_kunit.c
+new file mode 100644
+index 000000000..2ce366f1b
+--- /dev/null
++++ b/drivers/gpu/drm/xe/tests/xe_gt_sriov_pf_monitor_kunit.c
+@@ -0,0 +1,81 @@
++// SPDX-License-Identifier: GPL-2.0 AND MIT
++
++#include <linux/debug_locks.h>
++
++#include <kunit/test.h>
++#include <kunit/test-bug.h>
++
++#include "xe_device.h"
++#include "xe_gt_sriov_pf.h"
++#include "xe_kunit_helpers.h"
++
++#define TEST_VF		VFID(1)
++
++static int pf_monitor_test_init(struct kunit *test)
++{
++	struct xe_gt *gt;
++
++	xe_kunit_helper_xe_pf_test_init(test);
++
++	gt = xe_root_mmio_gt(test->priv);
++	KUNIT_ASSERT_NOT_ERR_OR_NULL(test, gt);
++
++	test->priv = gt;
++	return 0;
++}
++
++static void ct_lock_destroy(void *lock)
++{
++	mutex_destroy(lock);
++}
++
++static void adverse_event_is_handled_under_ct_lock(struct kunit *test)
++{
++	struct xe_gt *gt = test->priv;
++	struct xe_guc_ct *ct = &gt->uc.guc.ct;
++	struct mutex *master = xe_gt_sriov_pf_master_mutex(gt);
++	u32 msg[] = {
++		FIELD_PREP(GUC_HXG_MSG_0_ORIGIN, GUC_HXG_ORIGIN_GUC) |
++		FIELD_PREP(GUC_HXG_MSG_0_TYPE, GUC_HXG_TYPE_EVENT) |
++		FIELD_PREP(GUC_HXG_EVENT_MSG_0_ACTION, GUC_ACTION_GUC2PF_ADVERSE_EVENT),
++		FIELD_PREP(GUC2PF_ADVERSE_EVENT_EVENT_MSG_1_VFID, TEST_VF),
++		FIELD_PREP(GUC2PF_ADVERSE_EVENT_EVENT_MSG_2_THRESHOLD,
++			   xe_guc_klv_threshold_index_to_key(0)),
++	};
++
++	if (!IS_ENABLED(CONFIG_PROVE_LOCKING) || !debug_locks)
++		kunit_skip(test, "requires a working lockdep\n");
++
++	mutex_init(&ct->lock);
++	KUNIT_ASSERT_EQ(test, 0, kunit_add_action_or_reset(test, ct_lock_destroy, &ct->lock));
++
++	/* PF config code holds the master mutex while it sends H2G under the CT lock */
++	mutex_lock(master);
++	mutex_lock(&ct->lock);
++	mutex_unlock(&ct->lock);
++	mutex_unlock(master);
++
++	/* G2H messages are handled with the CT lock held */
++	mutex_lock(&ct->lock);
++	KUNIT_EXPECT_EQ(test, 0, xe_gt_sriov_pf_monitor_process_guc2pf(gt, msg, ARRAY_SIZE(msg)));
++	mutex_unlock(&ct->lock);
++
++	/* and the event is counted without the value of the threshold */
++	KUNIT_EXPECT_EQ(test, 1, gt->sriov.pf.vfs[TEST_VF].monitor.guc.events[0]);
++
++	/* lockdep turns itself off after it reports a problem */
++	KUNIT_EXPECT_TRUE(test, debug_locks);
++}
++
++static struct kunit_case pf_monitor_test_cases[] = {
++	KUNIT_CASE(adverse_event_is_handled_under_ct_lock),
++	{}
++};
++
++static struct kunit_suite pf_monitor_suite = {
++	.name = "pf_monitor",
++	.test_cases = pf_monitor_test_cases,
++	.init = pf_monitor_test_init,
++};
++
++kunit_test_suite(pf_monitor_suite);
+diff --git a/drivers/gpu/drm/xe/xe_gt_sriov_pf_monitor.c b/drivers/gpu/drm/xe/xe_gt_sriov_pf_monitor.c
+index 72e9fa65d..a06fd1967 100644
+--- a/drivers/gpu/drm/xe/xe_gt_sriov_pf_monitor.c
++++ b/drivers/gpu/drm/xe/xe_gt_sriov_pf_monitor.c
+@@ -148,3 +148,7 @@ int xe_gt_sriov_pf_monitor_print_events(struct xe_gt *gt, struct drm_printer *p)
+ 
+ 	return 0;
+ }
++
++#if IS_BUILTIN(CONFIG_DRM_XE_KUNIT_TEST)
++#include "tests/xe_gt_sriov_pf_monitor_kunit.c"
++#endif
+-- 
+2.43.0
+

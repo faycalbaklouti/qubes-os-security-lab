@@ -1,0 +1,143 @@
+From b4929317e1d1c38d8459ec237f98e2749502f0c5 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 13:47:43 +0000
+Subject: [RFC PATCH 01/17] drm/xe/pf: Clear VF LMEM when provisioning it
+
+The LMEM object backing a VF is allocated as a kernel BO from the same
+VRAM pool that serves PF and other VF allocations, and TTM does not
+clear such a BO on creation or when it is freed. The PF only scrubbed
+the object from the VF FLR handling, so a VF that starts without going
+through an FLR that completed the scrub, for example after the previous
+FLR timed out or the object was re-provisioned through sysfs, can read
+stale VRAM and Flat-CCS metadata left by earlier users of the range.
+
+Clear the object, including its Flat-CCS metadata, right after it is
+allocated and before it is mapped through the LMTT, reusing the helper
+that the FLR path already uses.
+
+The helper needs two fixes to be used on this path, and the FLR path
+gains them as well. A job that failed still signals its fence, so check
+the fence status after the wait instead of treating "signaled" as
+"cleared". And if the wait times out, the caller releases the object
+while the GPU may still be clearing it, so attach the clear fence to the
+object's reservation as a kernel fence under the object lock, like
+xe_bo_move() does. TTM then keeps the memory away from the allocator
+until the clear has finished.
+
+Fixes: ac6598aed1b3 ("drm/xe/pf: Add support to configure SR-IOV VFs")
+---
+ drivers/gpu/drm/xe/xe_gt_sriov_pf_config.c | 84 ++++++++++++++--------
+ 1 file changed, 54 insertions(+), 30 deletions(-)
+
+diff --git a/drivers/gpu/drm/xe/xe_gt_sriov_pf_config.c b/drivers/gpu/drm/xe/xe_gt_sriov_pf_config.c
+index 2a432e52a..d157e726f 100644
+--- a/drivers/gpu/drm/xe/xe_gt_sriov_pf_config.c
++++ b/drivers/gpu/drm/xe/xe_gt_sriov_pf_config.c
+@@ -1706,6 +1706,56 @@ static bool pf_release_vf_config_lmem(struct xe_gt *gt, struct xe_gt_sriov_confi
+ 	return false;
+ }
+ 
++#define PF_LMEM_SANITIZE_TIMEOUT	(5 * HZ)
++
++static int pf_sanitize_lmem(struct xe_tile *tile, struct xe_bo *bo, long timeout)
++{
++	struct xe_migrate *m = tile->migrate;
++	struct dma_fence *fence;
++	int err;
++
++	if (!bo)
++		return 0;
++
++	xe_bo_lock(bo, false);
++	err = dma_resv_reserve_fences(bo->ttm.base.resv, 1);
++	if (err)
++		goto unlock;
++
++	fence = xe_migrate_clear(m, bo, bo->ttm.resource,
++				 XE_MIGRATE_CLEAR_FLAG_FULL, false);
++	if (IS_ERR(fence)) {
++		err = PTR_ERR(fence);
++	} else if (!fence) {
++		err = -ENOMEM;
++	} else {
++		long ret;
++
++		/*
++		 * Track the clear in the BO, so that the VRAM does not go back
++		 * to the allocator while the GPU can still write to it, even if
++		 * the wait below times out and the caller releases the BO.
++		 */
++		dma_resv_add_fence(bo->ttm.base.resv, fence, DMA_RESV_USAGE_KERNEL);
++
++		ret = dma_fence_wait_timeout(fence, false, timeout);
++		if (ret < 0)
++			err = ret;
++		else if (!ret)
++			err = -ETIMEDOUT;
++		else
++			err = min(dma_fence_get_status(fence), 0); /* a failed job signals too */
++		dma_fence_put(fence);
++		if (!err)
++			xe_gt_sriov_dbg_verbose(tile->primary_gt, "LMEM cleared in %dms\n",
++						jiffies_to_msecs(timeout - ret));
++	}
++unlock:
++	xe_bo_unlock(bo);
++
++	return err;
++}
++
+ static int pf_provision_vf_lmem(struct xe_gt *gt, unsigned int vfid, u64 size)
+ {
+ 	struct xe_gt_sriov_config *config = pf_pick_vf_config(gt, vfid);
+@@ -1750,6 +1800,10 @@ static int pf_provision_vf_lmem(struct xe_gt *gt, unsigned int vfid, u64 size)
+ 
+ 	config->lmem_obj = bo;
+ 
++	err = pf_sanitize_lmem(tile, bo, PF_LMEM_SANITIZE_TIMEOUT);
++	if (unlikely(err))
++		goto release;
++
+ 	if (xe_device_has_lmtt(xe)) {
+ 		err = pf_update_vf_lmtt(xe, vfid);
+ 		if (unlikely(err))
+@@ -3042,36 +3096,6 @@ static void pf_sanitize_ggtt(struct xe_ggtt_node *ggtt_region, unsigned int vfid
+ 		xe_ggtt_assign(ggtt_region, vfid);
+ }
+ 
+-static int pf_sanitize_lmem(struct xe_tile *tile, struct xe_bo *bo, long timeout)
+-{
+-	struct xe_migrate *m = tile->migrate;
+-	struct dma_fence *fence;
+-	int err;
+-
+-	if (!bo)
+-		return 0;
+-
+-	xe_bo_lock(bo, false);
+-	fence = xe_migrate_clear(m, bo, bo->ttm.resource,
+-				 XE_MIGRATE_CLEAR_FLAG_FULL, false);
+-	if (IS_ERR(fence)) {
+-		err = PTR_ERR(fence);
+-	} else if (!fence) {
+-		err = -ENOMEM;
+-	} else {
+-		long ret = dma_fence_wait_timeout(fence, false, timeout);
+-
+-		err = ret > 0 ? 0 : ret < 0 ? ret : -ETIMEDOUT;
+-		dma_fence_put(fence);
+-		if (!err)
+-			xe_gt_sriov_dbg_verbose(tile->primary_gt, "LMEM cleared in %dms\n",
+-						jiffies_to_msecs(timeout - ret));
+-	}
+-	xe_bo_unlock(bo);
+-
+-	return err;
+-}
+-
+ static int pf_sanitize_vf_resources(struct xe_gt *gt, u32 vfid, long timeout)
+ {
+ 	struct xe_gt_sriov_config *config = pf_pick_vf_config(gt, vfid);
+-- 
+2.43.0
+
