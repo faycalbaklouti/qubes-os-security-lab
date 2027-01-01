@@ -112,6 +112,7 @@ machines is published once, and its entry lists the other places it goes. See `o
 ## ops/memory/notes/facts/
 
 - `2026-12.md`: workstation `~/.omo/memory/agents/sec-f89c8a10/repo/notes/facts/2026-12.md`
+- `2027-01.md`: workstation `~/.omo/memory/agents/sec-f89c8a10/repo/notes/facts/2027-01.md`
 - `core-admin-test-recipes.md`: workstation `~/.omo/memory/agents/sec-f89c8a10/repo/notes/facts/core-admin-test-recipes.md`
 - `exp-u27-ver-operational-facts.md`: workstation `~/.omo/memory/agents/sec-f89c8a10/repo/notes/facts/exp-u27-ver-operational-facts.md`
 - `lab-speed-and-shared-lab-recipes.md`: workstation `~/.omo/memory/agents/sec-f89c8a10/repo/notes/facts/lab-speed-and-shared-lab-recipes.md`

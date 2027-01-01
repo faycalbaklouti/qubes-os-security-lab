@@ -1412,3 +1412,7 @@
 - 2026-12-31 17:12 UTC (posted manually by the user, own GitHub client) opened https://github.com/QubesOS/qubes-issues/issues/11529
 - 2026-12-31 17:17 UTC (posted manually by the user, own GitHub client) comment https://github.com/QubesOS/qubes-issues/issues/11529#issuecomment-8260610958
 - 2027-01-01 06:56 UTC COUNCIL-10465-REPRO: posted minimal Python GTK3 popup-above-lock-screen reproducer comment on QubesOS/qubes-issues#10465 (https://github.com/QubesOS/qubes-issues/issues/10465#issuecomment-8275400546): explains why stock notify-send via qubes-notification-agent does not reproduce it while a self-contained Gtk.WindowType.POPUP script does, with before/after frame counts for QubesOS/qubes-gui-daemon#201.
+- 2027-01-01 | `QubesOS/qubes-issues#11531` | Filed `[sec:high]` issue: `A running qube receives keys typed at the dom0 lock screen when a new window gets focus [sec:high]` (GraphQL Bug report template, proof `c0277c4431be`, council clean)
+- 2027-01-01 | `QubesOS/qubes-gui-daemon#213` | Opened PGP-signed ready PR: `xside: do not send held keys on focus during a grab [sec:high]` (commit `954b409b8107`, tree `24e850738ff2`, fixes `QubesOS/qubes-issues#11531`, proof `c0277c4431be`, council + shape clean)
+- 2027-01-01 09:16 UTC (posted manually by the user, own GitHub client) opened https://github.com/QubesOS/qubes-issues/issues/11531
+- 2027-01-01 09:16 UTC (posted manually by the user, own GitHub client) opened https://github.com/QubesOS/qubes-gui-daemon/pull/213

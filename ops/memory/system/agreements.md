@@ -2,7 +2,7 @@
 description: Agreements - standing working agreements with my person, with how often each was broken
 ---
 - [global] Keep the omo goal running until the work is finished. Do not let it pause or become blocked. <!-- id: 02db676de3; by: agent; n: 3; since: 2026-12-14; last: 2026-12-23; status: needs-human -->
-- [global] Disclose all models and steps in issues and PRs, including the PR closing sentence. In the Wave 18 report, credit Sonnet 5.6 for link and count polish and Gemini 4 Carbon for text review in both Models used and the closing disclosure. <!-- id: 09ec23e95a; by: agent; n: 24; since: 2026-12-14; last: 2026-12-29; status: needs-human -->
+- [global] Disclose all models and steps in issues and PRs. In the qubes-guid FocusIn proof, credit Claude Sonnet 5.5 for the patch and all texts and Gemini 4 Neon for the reproducer script, live verification harness and run orchestration. <!-- id: 09ec23e95a; by: agent; n: 25; since: 2026-12-14; last: 2027-01-01; status: needs-human -->
 - [global] No embargo for our findings: treat them as public from the start. Xen security reports may go to security@xenproject.org, but the mail must remind them there is no embargo and the repo is public; never promise private-first reporting. <!-- id: 35da59a2a1; by: agent; n: 2; since: 2026-12-14; last: 2026-12-17; status: active -->
 - [global] Never duplicate submissions. Before queuing, drafting or posting, check our tracker, ACTIONS.md, lore, GitHub timelines, open and closed issues and PRs, and merged fixes by us or others. Reuse or report matches. <!-- id: 789edded14; by: agent; n: 8; since: 2026-12-14; last: 2026-12-28; status: needs-human -->
 - [global] Scaling through remote machines is allowed (use remote for fan-out if necessary), but back up the remote transcripts just like the local ones. <!-- id: d5f7e73ef4; by: agent; n: 3; since: 2026-12-14; last: 2026-12-14; status: needs-human -->
@@ -208,6 +208,7 @@ description: Agreements - standing working agreements with my person, with how o
 <!-- agreement-event: 1d28c0b8cb1f0f976557a78301c8eb510e12374a6b851e0fea5dcc323ad6d81a -->
 <!-- agreement-event: 1d5e659aa94ee51db2364a94dfe4d73b496a50ba2ce0d8822f0d4883d0b71359 -->
 <!-- agreement-event: 1de50b561320d12ff4d4d845804c451abe14e8ed5595bc9b28ca8eb900334eb6 -->
+<!-- agreement-event: 1e0fcf679b8b3f9c8292e46e796ff6fbfc27ae429dd6aae3988b1ee885a36ca6 -->
 <!-- agreement-event: 1e33624d695bf21bf75ff69cbb0f5341108fc594260410343b01048b40d96788 -->
 <!-- agreement-event: 1e372bc855b00fe1ca036fcd31140a6c1fa01e78f0fdb9f5f150c0cea563eae6 -->
 <!-- agreement-event: 1e4644f1aadfb8f128558af58ddaa4912b2514b6a69beb58d1e7e4a915d06271 -->

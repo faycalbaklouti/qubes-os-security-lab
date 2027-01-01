@@ -44,6 +44,7 @@ for the person the agent will work for: it is the agent's card of that person.
 | `reference/self/observations.md` | 5 |
 | `reference/self/ARCHIVE.md` | 0 |
 | `notes/facts/2026-12.md` | 37 |
+| `notes/facts/2027-01.md` | 0 |
 | `notes/facts/core-admin-test-recipes.md` | 0 |
 | `notes/facts/exp-u27-ver-operational-facts.md` | 0 |
 | `notes/facts/lab-speed-and-shared-lab-recipes.md` | 2 |
