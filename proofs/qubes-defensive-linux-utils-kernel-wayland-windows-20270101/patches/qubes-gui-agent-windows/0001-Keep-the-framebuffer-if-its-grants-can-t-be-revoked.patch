@@ -1,0 +1,26 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 11:20:00 +0000
+Subject: [PATCH] Keep the framebuffer if its grants can't be revoked
+
+CaptureTeardown() freed the shared framebuffer even when
+XcGnttabRevokeForeignAccess() failed. The grants stay valid then, so the
+GUI domain could still map the freed pages after Windows reuses them.
+Leave the allocation in place in that case.
+---
+ gui-agent/capture.c | 2 ++
+ 1 file changed, 2 insertions(+)
+
+diff --git a/gui-agent/capture.c b/gui-agent/capture.c
+index b4e8c2010c7d..146e3398cfea 100644
+--- a/gui-agent/capture.c
++++ b/gui-agent/capture.c
+@@ -283,6 +283,8 @@ void CaptureTeardown(IN OUT CAPTURE_CONTEXT* ctx)
+         if (status != ERROR_SUCCESS)
+         {
+             win_perror2(status, "XcGnttabRevokeForeignAccess");
++            // the grants are still valid, so the GUI domain may map the pages: leak them
++            ctx->framebuffer = NULL;
+         }
+     }
+ 

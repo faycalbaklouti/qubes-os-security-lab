@@ -1,0 +1,42 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 10:20:00 +0000
+Subject: [PATCH 3/3] Reject a GPT with a wrong own LBA or an inverted
+ partition
+
+check_gpt_header() only warned when MyLBA differed from the sector the
+header was read from. The later checks rely on MyLBA being right. The
+size comment in read_and_check_gpt() assumes a PartitionEntryLBA below
+the device size, which holds only then.
+
+A partition entry that ends before it starts passed the checks and
+tripped an assert() when gptfix built the new table. Reject both, so
+gptfix falls back to the other copy of the table.
+---
+ gptfixer/gpt.c | 6 ++++++
+ 1 file changed, 6 insertions(+)
+
+diff --git a/gptfixer/gpt.c b/gptfixer/gpt.c
+index dfd6041e7a88..856dd3d95d0e 100644
+--- a/gptfixer/gpt.c
++++ b/gptfixer/gpt.c
+@@ -511,6 +511,7 @@ static uint64_t check_gpt_header(const struct GPTHeader *header, uint64_t sector
+     }
+     if (header->MyLBA != sector_offset) {
+         warnx("Header at wrong offset: %" PRIu64 " != %" PRIu64, header->MyLBA, sector_offset);
++        return 0;
+     }
+ 
+     if (header->HeaderSize < sizeof(*header)) {
+@@ -713,6 +714,11 @@ static struct GPT *read_and_check_gpt(int fd, uint64_t sector_offset, uint32_t s
+                   header->LastUsableLBA);
+             goto fail;
+         }
++        if (entry->EndingLBA < entry->StartingLBA) {
++            warnx("Ending LBA %" PRIu64 " less than starting LBA %" PRIu64, entry->EndingLBA,
++                  entry->StartingLBA);
++            goto fail;
++        }
+         used_entries = i + 1;
+     }
+     if (used_entries == 0) {

@@ -1,0 +1,28 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 11:00:00 +0000
+Subject: [PATCH 1/2] qopen-in-vm: don't crash when reporting an error
+
+FcReportError() called the error callback without checking it.
+qopen-in-vm.exe never sets one, so every error it reported crashed the
+program at address 0 before the message box appeared. That includes a
+missing argument and a failed send. Call the callback only when one is
+set.
+---
+ src/qubes-rpc-services/common/filecopy-error.c | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/src/qubes-rpc-services/common/filecopy-error.c b/src/qubes-rpc-services/common/filecopy-error.c
+index 8164d990899a..d5584f737159 100644
+--- a/src/qubes-rpc-services/common/filecopy-error.c
++++ b/src/qubes-rpc-services/common/filecopy-error.c
+@@ -101,7 +101,8 @@ void FcReportError(IN DWORD errorCode, IN const WCHAR* format, ...)
+ {
+     va_list args;
+ 
+-    g_ErrorCallback(TRUE);
++    if (g_ErrorCallback)
++        g_ErrorCallback(TRUE);
+     va_start(args, format);
+     ProduceMessage(errorCode, MB_ICONERROR, format, args);
+     va_end(args);

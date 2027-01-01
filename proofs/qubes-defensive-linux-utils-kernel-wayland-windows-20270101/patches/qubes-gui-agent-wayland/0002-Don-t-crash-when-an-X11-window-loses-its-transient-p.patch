@@ -1,0 +1,28 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 10:50:00 +0000
+Subject: [PATCH 2/2] Don't crash when an X11 window loses its transient parent
+
+qubes_xwayland_surface_set_parent() read parent->data before it tested
+the parent for NULL. The event also fires when a client clears
+WM_TRANSIENT_FOR, and then the compositor dereferenced a null pointer.
+Read the parent's data only inside the test.
+---
+ cbits/qubes_xwayland.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/cbits/qubes_xwayland.c b/cbits/qubes_xwayland.c
+index 2519ca86947c..28e0e39d8ea0 100644
+--- a/cbits/qubes_xwayland.c
++++ b/cbits/qubes_xwayland.c
+@@ -364,9 +364,9 @@ static void qubes_xwayland_surface_set_parent(struct wl_listener *listener,
+ 	assert(surface);
+ 	assert(surface == view->xwayland_surface);
+ 	parent = surface->parent;
+-	parent_view = parent->data;
+ 
+ 	if (parent) {
++		parent_view = parent->data;
+ 		wlr_log(WLR_DEBUG,
+ 		        "Setting parent of surface %p (%dx%d) to %p (coordinates %dx%d)",
+ 		        view, surface->x, surface->y, parent_view, parent->x, parent->y);

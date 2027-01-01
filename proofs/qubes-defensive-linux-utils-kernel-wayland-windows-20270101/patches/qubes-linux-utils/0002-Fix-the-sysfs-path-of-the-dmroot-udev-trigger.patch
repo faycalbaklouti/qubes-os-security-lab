@@ -1,0 +1,27 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 10:10:00 +0000
+Subject: [PATCH 2/3] Fix the sysfs path of the dmroot udev trigger
+
+qubes-dmroot-udev triggered /sys/block/xvda3 when the root volume is a
+partition. Partitions have no entry directly under /sys/block, so
+udevadm failed and "|| :" hid the error. The running udev got no change
+event for the device, and applied the new rule only at the next event.
+Use /sys/class/block, which lists disks and partitions alike.
+---
+ udev/qubes-dmroot-udev | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/udev/qubes-dmroot-udev b/udev/qubes-dmroot-udev
+index a966f9c514f2..4bd976cc01c2 100755
+--- a/udev/qubes-dmroot-udev
++++ b/udev/qubes-dmroot-udev
+@@ -41,7 +41,7 @@ printf 'KERNEL=="%s", SYMLINK+="mapper/dmroot"\n' "$target" > "$RULEFILE"
+ # Reload if already running
+ if systemctl is-active -q systemd-udevd; then
+     udevadm control --reload-rules || :
+-    udevadm trigger --action=change /sys/block/"$target" || :
++    udevadm trigger --action=change /sys/class/block/"$target" || :
+ fi
+ 
+ exit 0
