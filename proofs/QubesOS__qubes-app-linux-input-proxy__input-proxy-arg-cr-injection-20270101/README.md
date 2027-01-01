@@ -2,7 +2,7 @@
 
 A malicious USB keyboard, mouse or tablet controls its serial number, so it can put a carriage return in it and make dom0 see it on a different physical port. With per-port allow rules, the keystrokes reach dom0 without a prompt. This page holds the proof: the fix, the test, the live run on Qubes OS 4.3.2 and the limits of what was tested.
 
-Issue: QubesOS/qubes-issues#QUBES_ISSUE_NUM. Fix: QubesOS/qubes-app-linux-input-proxy, commit "Allow only safe characters in qrexec argument". Rating: `[sec:mid]`.
+Issue: QubesOS/qubes-issues#11534. Fix: QubesOS/qubes-app-linux-input-proxy, commit "Allow only safe characters in qrexec argument". Rating: `[sec:mid]`.
 
 ## Security grounds
 
