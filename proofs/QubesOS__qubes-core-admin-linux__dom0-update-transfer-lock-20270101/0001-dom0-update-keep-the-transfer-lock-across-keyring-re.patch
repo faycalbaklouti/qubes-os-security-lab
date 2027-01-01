@@ -1,0 +1,138 @@
+From 328249d67553f9ac2aa98f0b6c23a678e9676c47 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 10:58:22 +0000
+Subject: [PATCH 1/2] dom0-update: keep the transfer lock across keyring
+ removal
+
+qubes-receive-updates locked keyring.asc itself. qubes-dom0-update
+unlinks that file without the lock when the UpdateVM download fails or
+it is interrupted. A transfer that had already started then went on
+outside the update, and the next run's transfer locked the new file and
+ran in parallel with it.
+
+Lock /var/lib/qubes/updates instead, for the whole transfer, and open
+the keyring only after taking the lock. qubes-dom0-update removes the
+keyring under the same lock on every path, so it can't disappear during
+a transfer. Import the keys from the descriptor that was opened, and
+write the keyring to a temporary file and rename it, so a transfer never
+reads a partial file or another one than it opened.
+
+The pidof loop never matched the service, which runs as
+/etc/qubes-rpc/qubes.ReceiveUpdates. The lock does the waiting, so drop
+it.
+
+Fixes: 07d3c73
+---
+ dom0-updates/qubes-dom0-update      | 16 ++++++++++------
+ dom0-updates/qubes-export-repo-keys |  7 +++++--
+ dom0-updates/qubes-receive-updates  | 19 ++++++++++---------
+ 3 files changed, 25 insertions(+), 17 deletions(-)
+
+diff --git a/dom0-updates/qubes-dom0-update b/dom0-updates/qubes-dom0-update
+index 54ed7c3..5743c29 100755
+--- a/dom0-updates/qubes-dom0-update
++++ b/dom0-updates/qubes-dom0-update
+@@ -267,8 +267,14 @@ rm -f /var/lib/qubes/updates/errors
+ 
+ # qubes-receive-updates accepts packages only while this file exists, and only
+ # if one of the keys in it signed them
+-UPDATES_KEYRING=/var/lib/qubes/updates/keyring.asc
+-rm -f -- "$UPDATES_KEYRING"
++UPDATES_DIR=/var/lib/qubes/updates
++UPDATES_KEYRING=$UPDATES_DIR/keyring.asc
++# qubes-receive-updates locks UPDATES_DIR during a transfer, so this waits for
++# a running transfer to finish, and none starts after it
++remove_keyring() {
++    flock -- "$UPDATES_DIR" rm -f -- "$UPDATES_KEYRING"
++}
++remove_keyring
+ 
+ # Synopsis: check_mounted MOUNTPOINT
+ check_mounted() {
+@@ -355,7 +361,7 @@ if [ -n "$base_vm" ]; then
+ fi
+ 
+ if [ "$REMOTE_ONLY" != 1 ]; then
+-    trap 'rm -f -- "$UPDATES_KEYRING"' EXIT
++    trap remove_keyring EXIT
+     /usr/lib/qubes/qubes-export-repo-keys "$UPDATES_KEYRING" \
+         "${UPDATEVM_OPTS[@]}" || exit 1
+ fi
+@@ -434,10 +440,8 @@ if [[ "$REMOTE_ONLY" = '1' ]] || [ "${RETCODE-0}" -ne 0 ]; then
+     fi
+     exit "${RETCODE-0}"
+ fi
+-# Wait for download completed
+-while pidof -x qubes-receive-updates >/dev/null; do sleep 0.5; done
+ # Stop accepting packages, after a transfer that is still running
+-flock "$UPDATES_KEYRING" rm -f -- "$UPDATES_KEYRING"
++remove_keyring
+ 
+ if [ -r /var/lib/qubes/updates/errors ]; then
+     echo "*** ERROR while receiving updates:" >&2
+diff --git a/dom0-updates/qubes-export-repo-keys b/dom0-updates/qubes-export-repo-keys
+index d8ed987..9b31a0d 100755
+--- a/dom0-updates/qubes-export-repo-keys
++++ b/dom0-updates/qubes-export-repo-keys
+@@ -46,5 +46,8 @@ if [ "${#keys[@]}" -eq 0 ]; then
+     echo "ERROR: cannot find signing keys of the enabled repositories" >&2
+     exit 1
+ fi
+-# qubes-receive-updates reads it as the user who runs qrexec services
+-cat -- "${keys[@]}" > "$keyring" && chmod 0644 -- "$keyring"
++# qubes-receive-updates reads it as the user who runs qrexec services, and
++# must never see a partial file
++tmp=$(mktemp -- "$keyring.XXXXXX") || exit
++trap 'rm -f -- "$tmp"' EXIT
++cat -- "${keys[@]}" > "$tmp" && chmod 0644 -- "$tmp" && mv -- "$tmp" "$keyring"
+diff --git a/dom0-updates/qubes-receive-updates b/dom0-updates/qubes-receive-updates
+index c1a28df..a19ee25 100755
+--- a/dom0-updates/qubes-receive-updates
++++ b/dom0-updates/qubes-receive-updates
+@@ -35,7 +35,7 @@ updates_rpm_dir = updates_dir + "/rpm"
+ updates_repodata_dir = updates_dir + "/repodata"
+ updates_error_file = updates_dir + "/errors"
+ # Signing keys of the repositories qubes-dom0-update uses; it removes this
+-# file when it no longer expects packages
++# file when it no longer expects packages, holding a lock on updates_dir
+ updates_keyring = updates_dir + "/keyring.asc"
+ 
+ comps_file = None
+@@ -69,17 +69,17 @@ def handle_dom0updates(updatevm):
+         print('Domain ' + str(source) + ' not allowed to send dom0 updates',
+             file=sys.stderr)
+         exit(1)
++    # The lock is held until exit: one transfer at a time, and the keyring
++    # stays while it runs, as qubes-dom0-update removes it under this lock
++    updates_fd = os.open(updates_dir, os.O_RDONLY | os.O_DIRECTORY)
+     try:
+-        keyring_fd = os.open(updates_keyring, os.O_RDONLY)
+-        fcntl.flock(keyring_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+-    except FileNotFoundError:
+-        print('No dom0 update in progress', file=sys.stderr)
+-        exit(1)
++        fcntl.flock(updates_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+     except BlockingIOError:
+         print('Another update transfer is in progress', file=sys.stderr)
+         exit(1)
+-    # qubes-dom0-update removes the keyring under this lock when it is done
+-    if os.fstat(keyring_fd).st_nlink == 0:
++    try:
++        keyring_fd = os.open(updates_keyring, os.O_RDONLY)
++    except FileNotFoundError:
+         print('No dom0 update in progress', file=sys.stderr)
+         exit(1)
+     # Clean old packages
+@@ -102,7 +102,8 @@ def handle_dom0updates(updatevm):
+                 tempfile.TemporaryDirectory() as keys_dir:
+             # rpmkeys -K below trusts only the keys in this database
+             subprocess.check_call(('rpmkeys', '--dbpath', keys_dir,
+-                                   '--import', '--', updates_keyring))
++                                   '--import', '--', '/dev/stdin'),
++                                  stdin=keyring_fd)
+             subprocess.check_call(["/usr/libexec/qubes/qfile-dom0-unpacker",
+                 str(os.getuid()), tmp_dir, '--only-regular-files'])
+             # Verify received files
+-- 
+2.43.0
+

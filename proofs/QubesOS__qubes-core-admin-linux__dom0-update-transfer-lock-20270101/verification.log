@@ -1,0 +1,386 @@
+Finding W53-T2-01 checked against source at 1405ac16d327:
+ 1. confirmed: qubes-receive-updates flocked the unlinkable keyring.asc inode and checked st_nlink once before the transfer (test_no_parallel_transfer_after_keyring_replaced: second transfer ran, exit 0).
+ 2. confirmed: qubes-dom0-update removed keyring.asc without the lock at startup and in the EXIT trap, so an orphaned transfer kept running on the unlinked inode.
+ 3. confirmed: pidof -x qubes-receive-updates never matches the service (cmdline is /usr/bin/python3 /etc/qubes-rpc/qubes.ReceiveUpdates, comm=qubes.ReceiveUp); the wait was done only by the flock on the file.
+ 4. confirmed: rpmkeys imported by pathname (test_keys_from_opened_keyring) and qubes-export-repo-keys rewrote the same inode (test_keyring_replaced_not_rewritten).
+ 5. not done, by design: the st_nlink re-check. The lock on the updates directory is held for the whole transfer and every keyring removal takes it, so the keyring cannot vanish mid-transfer.
+ Not changed: RPMs that a finished transfer left in /var/lib/qubes/updates/rpm stay for the next run unless --clean is used (existing cache behaviour).
+
+===== environment =====
+Fri Jan  1 11:00:06 AM UTC 2027
+base 1405ac16d327
+edb0ac3 faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com> dom0-update: test the transfer lock and keyring export
+328249d faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com> dom0-update: keep the transfer lock across keyring removal
+1405ac1 Marek Marczykowski-Górecki <marmarek@invisiblethingslab.com> dom0-update: Make rpmcanon also use temporary keyringFedora release 45 (Forty Five)
+dnf5 version 5.4.6.0
+Python 3.15.3
+RPM version 6.1.0
+flock from util-linux 2.42.4
+
+===== BEFORE: base tree 1405ac1 + new tests (new test files copied onto the unfixed scripts) =====
+vmupdate/tests/test_receive_updates.py::test_no_transfer_outside_update PASSED [  5%]
+vmupdate/tests/test_receive_updates.py::test_transfer PASSED             [ 10%]
+vmupdate/tests/test_receive_updates.py::test_transfer_locks_updates_dir FAILED [ 15%]
+vmupdate/tests/test_receive_updates.py::test_no_parallel_transfer_after_keyring_replaced FAILED [ 20%]
+vmupdate/tests/test_receive_updates.py::test_keys_from_opened_keyring FAILED [ 25%]
+vmupdate/tests/test_export_repo_keys.py::test_keys_of_enabled_repos[--exclude=qubes-template-* -y-4.3-primary] PASSED [ 30%]
+vmupdate/tests/test_export_repo_keys.py::test_keys_of_enabled_repos[--exclude=qubes-template-* --clean --best --allowerasing -y --action=update --releasever=4.4 qubes-release-4.4-primary] PASSED [ 35%]
+vmupdate/tests/test_export_repo_keys.py::test_keys_of_enabled_repos[--setvar=releasever=4.4-4.4-primary] PASSED [ 40%]
+vmupdate/tests/test_export_repo_keys.py::test_keys_of_enabled_repos[--enablerepo=qubes-dom0-unstable-4.3-primary 4.3-unstable] PASSED [ 45%]
+vmupdate/tests/test_export_repo_keys.py::test_keys_of_enabled_repos[--setopt=qubes-dom0-unstable.enabled=1-4.3-primary 4.3-unstable] PASSED [ 50%]
+vmupdate/tests/test_export_repo_keys.py::test_keys_of_enabled_repos[--repo=qubes-dom0-unstable-4.3-unstable] PASSED [ 55%]
+vmupdate/tests/test_export_repo_keys.py::test_keys_of_enabled_repos[--repoid=qubes-dom0-unstable-4.3-unstable] PASSED [ 60%]
+vmupdate/tests/test_export_repo_keys.py::test_keys_of_enabled_repos[--disablerepo=qubes-dom0-current --enablerepo=qubes-dom0-unstable-4.3-unstable] PASSED [ 65%]
+vmupdate/tests/test_export_repo_keys.py::test_keys_of_enabled_repos[--disable-repo=qubes-dom0-current --enable-repo=qubes-dom0-unstable-4.3-unstable] PASSED [ 70%]
+vmupdate/tests/test_export_repo_keys.py::test_keys_of_enabled_repos[--enablerepo=qubes-dom0-unstable --setopt=qubes-dom0-unstable.enabled=0-4.3-primary] PASSED [ 75%]
+vmupdate/tests/test_export_repo_keys.py::test_unusable_keys PASSED       [ 80%]
+vmupdate/tests/test_export_repo_keys.py::test_no_keys PASSED             [ 85%]
+vmupdate/tests/test_export_repo_keys.py::test_dnf_error PASSED           [ 90%]
+vmupdate/tests/test_export_repo_keys.py::test_keyring_replaced_not_rewritten FAILED [ 95%]
+vmupdate/tests/test_export_repo_keys.py::test_keyring_readable_with_strict_umask PASSED [100%]
+    assert receive() == 0
+    assert second_exit == [1]
+E   AssertionError: assert [0] == [1]
+    assert receive.imported == ["keys\n"]
+E   AssertionError: assert ['other keys\n'] == ['keys\n']
+    assert opened.read() == "old keys\n"
+E   AssertionError: assert '4.3-primary\n' == 'old keys\n'
+FAILED vmupdate/tests/test_receive_updates.py::test_transfer_locks_updates_dir
+FAILED vmupdate/tests/test_receive_updates.py::test_no_parallel_transfer_after_keyring_replaced
+FAILED vmupdate/tests/test_receive_updates.py::test_keys_from_opened_keyring
+FAILED vmupdate/tests/test_export_repo_keys.py::test_keyring_replaced_not_rewritten
+========================= 4 failed, 16 passed in 0.84s =========================
+
+===== AFTER: fixed tree, new tests + existing test_export_repo_keys.py (dnf5 present, none skipped) =====
+vmupdate/tests/test_receive_updates.py::test_no_transfer_outside_update PASSED [  5%]
+vmupdate/tests/test_receive_updates.py::test_transfer PASSED             [ 10%]
+vmupdate/tests/test_receive_updates.py::test_transfer_locks_updates_dir PASSED [ 15%]
+vmupdate/tests/test_receive_updates.py::test_no_parallel_transfer_after_keyring_replaced PASSED [ 20%]
+vmupdate/tests/test_receive_updates.py::test_keys_from_opened_keyring PASSED [ 25%]
+vmupdate/tests/test_export_repo_keys.py::test_keys_of_enabled_repos[--exclude=qubes-template-* -y-4.3-primary] PASSED [ 30%]
+vmupdate/tests/test_export_repo_keys.py::test_keys_of_enabled_repos[--exclude=qubes-template-* --clean --best --allowerasing -y --action=update --releasever=4.4 qubes-release-4.4-primary] PASSED [ 35%]
+vmupdate/tests/test_export_repo_keys.py::test_keys_of_enabled_repos[--setvar=releasever=4.4-4.4-primary] PASSED [ 40%]
+vmupdate/tests/test_export_repo_keys.py::test_keys_of_enabled_repos[--enablerepo=qubes-dom0-unstable-4.3-primary 4.3-unstable] PASSED [ 45%]
+vmupdate/tests/test_export_repo_keys.py::test_keys_of_enabled_repos[--setopt=qubes-dom0-unstable.enabled=1-4.3-primary 4.3-unstable] PASSED [ 50%]
+vmupdate/tests/test_export_repo_keys.py::test_keys_of_enabled_repos[--repo=qubes-dom0-unstable-4.3-unstable] PASSED [ 55%]
+vmupdate/tests/test_export_repo_keys.py::test_keys_of_enabled_repos[--repoid=qubes-dom0-unstable-4.3-unstable] PASSED [ 60%]
+vmupdate/tests/test_export_repo_keys.py::test_keys_of_enabled_repos[--disablerepo=qubes-dom0-current --enablerepo=qubes-dom0-unstable-4.3-unstable] PASSED [ 65%]
+vmupdate/tests/test_export_repo_keys.py::test_keys_of_enabled_repos[--disable-repo=qubes-dom0-current --enable-repo=qubes-dom0-unstable-4.3-unstable] PASSED [ 70%]
+vmupdate/tests/test_export_repo_keys.py::test_keys_of_enabled_repos[--enablerepo=qubes-dom0-unstable --setopt=qubes-dom0-unstable.enabled=0-4.3-primary] PASSED [ 75%]
+vmupdate/tests/test_export_repo_keys.py::test_unusable_keys PASSED       [ 80%]
+vmupdate/tests/test_export_repo_keys.py::test_no_keys PASSED             [ 85%]
+vmupdate/tests/test_export_repo_keys.py::test_dnf_error PASSED           [ 90%]
+vmupdate/tests/test_export_repo_keys.py::test_keyring_replaced_not_rewritten PASSED [ 95%]
+vmupdate/tests/test_export_repo_keys.py::test_keyring_readable_with_strict_umask PASSED [100%]
+============================== 20 passed in 0.79s ==============================
+
+===== AFTER: whole vmupdate/tests on the workstation (dnf5 missing, so export-keys tests skip there) =====
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+50 passed, 15 skipped, 1 warning in 0.48s
+
+===== BASE whole vmupdate/tests on the workstation (existing tests, before any change) =====
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+45 passed, 14 skipped, 1 warning in 0.50s
+
+===== syntax + shellcheck, BEFORE (sh -n is not applicable: these are bash scripts with arrays) =====
+bash -n OK dom0-updates/qubes-dom0-update
+shellcheck -s bash dom0-updates/qubes-dom0-update: 14 findings
+bash -n OK dom0-updates/qubes-export-repo-keys
+shellcheck -s bash dom0-updates/qubes-export-repo-keys: 0 findings
+py_compile OK dom0-updates/qubes-receive-updates
+===== syntax + shellcheck, AFTER =====
+bash -n OK dom0-updates/qubes-dom0-update
+shellcheck -s bash dom0-updates/qubes-dom0-update: 14 findings
+bash -n OK dom0-updates/qubes-export-repo-keys
+shellcheck -s bash dom0-updates/qubes-export-repo-keys: 0 findings
+py_compile OK dom0-updates/qubes-receive-updates
+===== black -l80 / pylint / mypy on vmupdate =====
+46 files would be left unchanged.
+Your code has been rated at 10.00/10 (previous run: 10.00/10, +0.00)
+
+Success: no issues found in 1 source file
+
+===== finding part 3: pidof -x never matches the symlinked service; finding part 4: rpmkeys --import from a descriptor via /dev/stdin works =====
+cmdline: /usr/bin/python3 ./etc/qubes.ReceiveUpdates comm=qubes.ReceiveUp
+PIDOF_NO_MATCH
+IMPORT_STDIN_OK
+gpg-pubkey-92a889621d1861a9f4562b5aea2d2fe4c2542f03-6b378746
+
+===== flock protocol of the fix (real util-linux flock, receiver stand-in holds the updates directory lock) =====
+transfer running (dir locked by receiver stand-in)
+OK: qubes-dom0-update's removal waits (timed out after 1s), keyring still there: keyring.asc
+OK: removed after the transfer ended: []
+OK: removing again (EXIT trap) is a no-op, rc=0
+
+
+===== ROUND 2 (test commit 0002 revised; production commit 0001 328249d unchanged) =====
+base 1405ac16d327; head cbb4cecee26e (tree 280c8ec92d6736f5f455ed1be5c4f4d4ccaac290)
+environment: localhost/w53fix-fedora container (Fedora, Python 3.15.3, dnf5 present, nothing skipped)
+
+===== BEFORE: base tree 1405ac1 + revised test files =====
+platform linux -- Python 3.15.3, pytest-9.1.1, pluggy-1.6.0 -- /usr/sbin/python3
+vmupdate/tests/test_receive_updates.py::test_no_parallel_transfer_after_keyring_replaced FAILED [  5%]
+vmupdate/tests/test_receive_updates.py::test_keys_from_opened_keyring FAILED [ 11%]
+vmupdate/tests/test_receive_updates.py::test_keyring_removal_waits_for_transfer FAILED [ 16%]
+vmupdate/tests/test_export_repo_keys.py::test_unusable_keys PASSED       [ 77%]
+vmupdate/tests/test_export_repo_keys.py::test_no_keys PASSED             [ 83%]
+vmupdate/tests/test_export_repo_keys.py::test_dnf_error PASSED           [ 88%]
+vmupdate/tests/test_export_repo_keys.py::test_keyring_replaced_not_rewritten FAILED [ 94%]
+vmupdate/tests/test_export_repo_keys.py::test_keyring_readable_with_strict_umask PASSED [100%]
+E       assert 0 == 1
+E        +  where 0 = finish()
+E        +    where finish = <test_receive_updates.Transfer object at 0x79c2607a8050>.finish
+E        +      where <test_receive_updates.Transfer object at 0x79c2607a8050> = <function receive.<locals>.start at 0x79c260757060>()
+E       AssertionError: assert 'other keys\n' == 'keys\n'
+E         
+E         - keys
+E         + other keys
+E       assert None
+E           AssertionError: assert '4.3-primary\n' == 'old keys\n'
+E             
+E             - old keys
+E             + 4.3-primary
+FAILED vmupdate/tests/test_receive_updates.py::test_no_parallel_transfer_after_keyring_replaced
+FAILED vmupdate/tests/test_receive_updates.py::test_keys_from_opened_keyring
+FAILED vmupdate/tests/test_receive_updates.py::test_keyring_removal_waits_for_transfer
+FAILED vmupdate/tests/test_export_repo_keys.py::test_keyring_replaced_not_rewritten
+========================= 4 failed, 14 passed in 0.86s =========================
+
+===== AFTER: head cbb4cec =====
+Python 3.15.3
+platform linux -- Python 3.15.3, pytest-9.1.1, pluggy-1.6.0 -- /usr/sbin/python3
+vmupdate/tests/test_receive_updates.py::test_no_parallel_transfer_after_keyring_replaced PASSED [  5%]
+vmupdate/tests/test_receive_updates.py::test_keys_from_opened_keyring PASSED [ 11%]
+vmupdate/tests/test_receive_updates.py::test_keyring_removal_waits_for_transfer PASSED [ 16%]
+vmupdate/tests/test_export_repo_keys.py::test_keys_of_enabled_repos[--exclude=qubes-template-* -y-4.3-primary] PASSED [ 22%]
+vmupdate/tests/test_export_repo_keys.py::test_keys_of_enabled_repos[--exclude=qubes-template-* --clean --best --allowerasing -y --action=update --releasever=4.4 qubes-release-4.4-primary] PASSED [ 27%]
+vmupdate/tests/test_export_repo_keys.py::test_keys_of_enabled_repos[--setvar=releasever=4.4-4.4-primary] PASSED [ 33%]
+vmupdate/tests/test_export_repo_keys.py::test_keys_of_enabled_repos[--enablerepo=qubes-dom0-unstable-4.3-primary 4.3-unstable] PASSED [ 38%]
+vmupdate/tests/test_export_repo_keys.py::test_keys_of_enabled_repos[--setopt=qubes-dom0-unstable.enabled=1-4.3-primary 4.3-unstable] PASSED [ 44%]
+vmupdate/tests/test_export_repo_keys.py::test_keys_of_enabled_repos[--repo=qubes-dom0-unstable-4.3-unstable] PASSED [ 50%]
+vmupdate/tests/test_export_repo_keys.py::test_keys_of_enabled_repos[--repoid=qubes-dom0-unstable-4.3-unstable] PASSED [ 55%]
+vmupdate/tests/test_export_repo_keys.py::test_keys_of_enabled_repos[--disablerepo=qubes-dom0-current --enablerepo=qubes-dom0-unstable-4.3-unstable] PASSED [ 61%]
+vmupdate/tests/test_export_repo_keys.py::test_keys_of_enabled_repos[--disable-repo=qubes-dom0-current --enable-repo=qubes-dom0-unstable-4.3-unstable] PASSED [ 66%]
+vmupdate/tests/test_export_repo_keys.py::test_keys_of_enabled_repos[--enablerepo=qubes-dom0-unstable --setopt=qubes-dom0-unstable.enabled=0-4.3-primary] PASSED [ 72%]
+vmupdate/tests/test_export_repo_keys.py::test_unusable_keys PASSED       [ 77%]
+vmupdate/tests/test_export_repo_keys.py::test_no_keys PASSED             [ 83%]
+vmupdate/tests/test_export_repo_keys.py::test_dnf_error PASSED           [ 88%]
+vmupdate/tests/test_export_repo_keys.py::test_keyring_replaced_not_rewritten PASSED [ 94%]
+vmupdate/tests/test_export_repo_keys.py::test_keyring_readable_with_strict_umask PASSED [100%]
+============================== 18 passed in 1.34s ==============================
+0022
+
+===== AFTER: 8 repeated runs of test_receive_updates.py (no flakiness) =====
+3 passed in 0.55s
+3 passed in 0.55s
+3 passed in 0.55s
+3 passed in 0.57s
+3 passed in 0.55s
+3 passed in 0.56s
+3 passed in 0.56s
+3 passed in 0.55s
+
+===== AFTER: whole vmupdate/tests on the workstation (dnf5 missing, export-keys tests skip there) =====
+48 passed, 15 skipped, 1 warning in 1.02s
+
+
+===== black -l80 / pylint / mypy =====
+46 files would be left unchanged.
+Your code has been rated at 10.00/10 (previous run: 10.00/10, +0.00)
+
+Success: no issues found in 2 source files
+
+===== style-check =====
+== commit-msg 0001 (328249d)
+WARN issue-ref: 'Fixes: 07d3c73': the builder's issue notifier counts only 'Fixes ' or 'Closes ' followed by a space
+INFO subject: 58 characters; QubesOS/qubes-core-admin-linux subjects: median 40, p90 60
+INFO S3 agentless_passive: [low] line 5: "is interrupted" -> name the actor as subject: `qubesd removes the rule`
+INFO S3 agentless_passive: [low] line 12: "was opened" -> name the actor as subject: `qubesd removes the rule`
+result: 0 failures, 1 warnings
+
+== commit-msg 0002 (cbb4cec)
+INFO subject: 54 characters; QubesOS/qubes-core-admin-linux subjects: median 40, p90 60
+result: 0 failures, 0 warnings
+
+== shape
+INFO tree: 280c8ec92d6736f5f455ed1be5c4f4d4ccaac290 (record this hash with the shape review; push only this tree)
+WARN size: 42 changed non-test code lines (above 30 needs a written reason, C3.1)
+WARN test-ratio: 118 test code lines for 16 non-test lines (7.4; WARN above 60, FAIL above 120 lines at ratio > 3.0, C4.3)
+INFO review-gap: no review to wait for (pass --last-review or --pr for a revision)
+result: 0 failures, 2 warnings
+
+
+
+===== ROUND 3 input (round-2 critique: removal test dropped, unused `started` attribute removed; production commit 0001 328249d unchanged) =====
+base 1405ac16d327; head 156fd0243497 (tree 9159eb0b08e3ebe10fdff72a6a0866e90332d424)
+environment: localhost/w53fix-fedora container (Fedora, Python 3.15.3, dnf5 present, nothing skipped)
+
+===== BEFORE: base tree 1405ac1 + revised test files =====
+platform linux -- Python 3.15.3, pytest-9.1.1, pluggy-1.6.0 -- /usr/sbin/python3
+vmupdate/tests/test_receive_updates.py::test_no_parallel_transfer_after_keyring_replaced FAILED [  5%]
+vmupdate/tests/test_receive_updates.py::test_keys_from_opened_keyring FAILED [ 11%]
+vmupdate/tests/test_export_repo_keys.py::test_unusable_keys PASSED       [ 76%]
+vmupdate/tests/test_export_repo_keys.py::test_no_keys PASSED             [ 82%]
+vmupdate/tests/test_export_repo_keys.py::test_dnf_error PASSED           [ 88%]
+vmupdate/tests/test_export_repo_keys.py::test_keyring_replaced_not_rewritten FAILED [ 94%]
+vmupdate/tests/test_export_repo_keys.py::test_keyring_readable_with_strict_umask PASSED [100%]
+E       assert 0 == 1
+E        +  where 0 = finish()
+E        +    where finish = <test_receive_updates.Transfer object at 0x77e04eb0bb10>.finish
+E        +      where <test_receive_updates.Transfer object at 0x77e04eb0bb10> = <function receive.<locals>.start at 0x77e04eb72770>()
+E       AssertionError: assert 'other keys\n' == 'keys\n'
+E         
+E         - keys
+E         + other keys
+E           AssertionError: assert '4.3-primary\n' == 'old keys\n'
+E             
+E             - old keys
+E             + 4.3-primary
+FAILED vmupdate/tests/test_receive_updates.py::test_no_parallel_transfer_after_keyring_replaced
+FAILED vmupdate/tests/test_receive_updates.py::test_keys_from_opened_keyring
+FAILED vmupdate/tests/test_export_repo_keys.py::test_keyring_replaced_not_rewritten
+========================= 3 failed, 14 passed in 0.77s =========================
+
+===== AFTER: head 156fd02 =====
+Python 3.15.3
+platform linux -- Python 3.15.3, pytest-9.1.1, pluggy-1.6.0 -- /usr/sbin/python3
+vmupdate/tests/test_receive_updates.py::test_no_parallel_transfer_after_keyring_replaced PASSED [  5%]
+vmupdate/tests/test_receive_updates.py::test_keys_from_opened_keyring PASSED [ 11%]
+vmupdate/tests/test_export_repo_keys.py::test_unusable_keys PASSED       [ 76%]
+vmupdate/tests/test_export_repo_keys.py::test_no_keys PASSED             [ 82%]
+vmupdate/tests/test_export_repo_keys.py::test_dnf_error PASSED           [ 88%]
+vmupdate/tests/test_export_repo_keys.py::test_keyring_replaced_not_rewritten PASSED [ 94%]
+vmupdate/tests/test_export_repo_keys.py::test_keyring_readable_with_strict_umask PASSED [100%]
+============================== 17 passed in 0.85s ==============================
+0022
+
+===== AFTER: 8 repeated runs of test_receive_updates.py =====
+2 passed in 0.04s
+2 passed in 0.04s
+2 passed in 0.05s
+2 passed in 0.05s
+2 passed in 0.04s
+2 passed in 0.05s
+2 passed in 0.04s
+2 passed in 0.04s
+
+===== AFTER: whole vmupdate/tests on the workstation (dnf5 missing, export-keys tests skip there) =====
+47 passed, 15 skipped, 1 warning in 0.48s
+
+
+===== black -l80 / pylint / mypy =====
+46 files would be left unchanged.
+Your code has been rated at 10.00/10 (previous run: 10.00/10, +0.00)
+
+Success: no issues found in 2 source files
+
+===== style-check =====
+== commit-msg 0001 (328249d)
+WARN issue-ref: 'Fixes: 07d3c73': the builder's issue notifier counts only 'Fixes ' or 'Closes ' followed by a space
+INFO subject: 58 characters; QubesOS/qubes-core-admin-linux subjects: median 40, p90 60
+INFO S3 agentless_passive: [low] line 5: "is interrupted" -> name the actor as subject: `qubesd removes the rule`
+INFO S3 agentless_passive: [low] line 12: "was opened" -> name the actor as subject: `qubesd removes the rule`
+result: 0 failures, 1 warnings
+
+== commit-msg 0002 (156fd02434975c465ecbdedfa8dd1d51a053d4b2)
+INFO subject: 54 characters; QubesOS/qubes-core-admin-linux subjects: median 40, p90 60
+result: 0 failures, 0 warnings
+
+== shape
+INFO tree: 9159eb0b08e3ebe10fdff72a6a0866e90332d424 (record this hash with the shape review; push only this tree)
+WARN size: 42 changed non-test code lines (above 30 needs a written reason, C3.1)
+WARN test-ratio: 99 test code lines for 16 non-test lines (6.2; WARN above 60, FAIL above 120 lines at ratio > 3.0, C4.3)
+INFO review-gap: no review to wait for (pass --last-review or --pr for a revision)
+result: 0 failures, 2 warnings
+
+
+
+===== ROUND 4 input (round-3 critique applied): base 1405ac16d327; head 63563d57d8d3 (tree 65277841f45ca970f7ca8e5117c4d3a6a1ad9e53); production commit 328249d unchanged =====
+environment: localhost/w53fix-fedora container (Fedora, Python 3.15.3, dnf5 present, nothing skipped)
+
+===== BEFORE: base tree 1405ac1 + revised test files =====
+platform linux -- Python 3.15.3, pytest-9.1.1, pluggy-1.6.0 -- /usr/sbin/python3
+vmupdate/tests/test_receive_updates.py::test_no_parallel_transfer_after_keyring_replaced FAILED [  5%]
+vmupdate/tests/test_receive_updates.py::test_keys_from_opened_keyring FAILED [ 11%]
+vmupdate/tests/test_export_repo_keys.py::test_unusable_keys PASSED       [ 76%]
+vmupdate/tests/test_export_repo_keys.py::test_no_keys PASSED             [ 82%]
+vmupdate/tests/test_export_repo_keys.py::test_dnf_error PASSED           [ 88%]
+vmupdate/tests/test_export_repo_keys.py::test_keyring_replaced_not_rewritten FAILED [ 94%]
+vmupdate/tests/test_export_repo_keys.py::test_keyring_readable_with_strict_umask PASSED [100%]
+E       assert 0 == 1
+E        +  where 0 = finish()
+E        +    where finish = <test_receive_updates.Transfer object at 0x7442a5347b10>.finish
+E        +      where <test_receive_updates.Transfer object at 0x7442a5347b10> = <function fixture_receive.<locals>.start at 0x7442a53ae6c0>()
+E       AssertionError: assert 'other keys\n' == 'keys\n'
+E         
+E         - keys
+E         + other keys
+E           AssertionError: assert '4.3-primary\n' == 'old keys\n'
+E             
+E             - old keys
+E             + 4.3-primary
+FAILED vmupdate/tests/test_receive_updates.py::test_no_parallel_transfer_after_keyring_replaced
+FAILED vmupdate/tests/test_receive_updates.py::test_keys_from_opened_keyring
+FAILED vmupdate/tests/test_export_repo_keys.py::test_keyring_replaced_not_rewritten
+========================= 3 failed, 14 passed in 0.80s =========================
+
+===== AFTER: head 63563d5 =====
+Python 3.15.3
+platform linux -- Python 3.15.3, pytest-9.1.1, pluggy-1.6.0 -- /usr/sbin/python3
+vmupdate/tests/test_receive_updates.py::test_no_parallel_transfer_after_keyring_replaced PASSED [  5%]
+vmupdate/tests/test_receive_updates.py::test_keys_from_opened_keyring PASSED [ 11%]
+vmupdate/tests/test_export_repo_keys.py::test_unusable_keys PASSED       [ 76%]
+vmupdate/tests/test_export_repo_keys.py::test_no_keys PASSED             [ 82%]
+vmupdate/tests/test_export_repo_keys.py::test_dnf_error PASSED           [ 88%]
+vmupdate/tests/test_export_repo_keys.py::test_keyring_replaced_not_rewritten PASSED [ 94%]
+vmupdate/tests/test_export_repo_keys.py::test_keyring_readable_with_strict_umask PASSED [100%]
+============================== 17 passed in 0.81s ==============================
+0022
+
+===== AFTER: 8 repeated runs of test_receive_updates.py =====
+2 passed in 0.04s
+2 passed in 0.04s
+2 passed in 0.04s
+2 passed in 0.04s
+2 passed in 0.04s
+2 passed in 0.04s
+2 passed in 0.04s
+2 passed in 0.04s
+
+===== AFTER: whole vmupdate/tests on the workstation (dnf5 missing, export-keys tests skip there) =====
+47 passed, 15 skipped, 1 warning in 0.50s
+
+
+===== black -l80 / pylint / mypy =====
+46 files would be left unchanged.
+Your code has been rated at 10.00/10 (previous run: 10.00/10, +0.00)
+
+Success: no issues found in 2 source files
+
+===== style-check =====
+== commit-msg 0001 (328249d)
+WARN issue-ref: 'Fixes: 07d3c73': the builder's issue notifier counts only 'Fixes ' or 'Closes ' followed by a space
+INFO subject: 58 characters; QubesOS/qubes-core-admin-linux subjects: median 40, p90 60
+INFO S3 agentless_passive: [low] line 5: "is interrupted" -> name the actor as subject: `qubesd removes the rule`
+INFO S3 agentless_passive: [low] line 12: "was opened" -> name the actor as subject: `qubesd removes the rule`
+result: 0 failures, 1 warnings
+
+== commit-msg 0002 (63563d57d8d34c69ea0c70d357115bd8ce10ef5b)
+INFO subject: 54 characters; QubesOS/qubes-core-admin-linux subjects: median 40, p90 60
+result: 0 failures, 0 warnings
+
+== shape
+INFO tree: 65277841f45ca970f7ca8e5117c4d3a6a1ad9e53 (record this hash with the shape review; push only this tree)
+WARN size: 42 changed non-test code lines (above 30 needs a written reason, C3.1)
+WARN test-ratio: 98 test code lines for 16 non-test lines (6.1; WARN above 60, FAIL above 120 lines at ratio > 3.0, C4.3)
+INFO review-gap: no review to wait for (pass --last-review or --pr for a revision)
+result: 0 failures, 2 warnings
+
+
+
+===== FINAL (lint cleanup re-verified on head 63563d5, tree 65277841f45ca970f7ca8e5117c4d3a6a1ad9e53; production commit 328249d unchanged) =====
+The round-3 cleanup (fixture named via @pytest.fixture(name="receive"), no module-wide pylint disable, no missing-file fallback or explicit unlink in the tests) is already in commit 0002.
+w53fix-fedora, PYTHONPATH=qubes-core-admin-client: base dom0-updates + head tests: 3 failed, 14 passed; fixed head: 17 passed in 0.82s
+black -l80: unchanged; pylint test_receive_updates.py: 10.00/10; mypy: no issues
+style-check commit-msg 0001: 0 failures, 1 warning; 0002: 0 failures, 0 warnings; shape: 0 failures, 2 warnings (size, test-ratio)
+out/patches/*.patch and out/combined.patch equal a fresh git format-patch -2 of HEAD
