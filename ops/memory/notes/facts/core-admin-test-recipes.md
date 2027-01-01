@@ -41,11 +41,17 @@ For each tree from the base through each cumulative patch, run `make -C "$kernel
 
 Report source and header versions separately. The 2026-12-29 check used Linux 6.18.71 sources with Qubes OS 4.3.2 `kernel-devel` 6.18.51 and its configured compiler. The `include/xen/*.h` files matched, but this was a compile check only. No modules were loaded or run.
 
+## Field types in standalone C tests
+
+Use the production enum declaration rather than an `int` stand-in. In the 2027-01-01 review of a proposed `qubes-core-libvirt` change, the unknown-value test passed with an `int` field but failed with `virDomainEmulatorType`. GCC on x86-64 treated that enum as unsigned and removed the negative check after assignment. Check a parser’s signed return value before assigning it to the enum, and test rejection with the real field type.
+
 For a standalone driver test, match the kernel field’s width and signedness. The 2026-12-29 review of a proposed Xen change noted that `irq_info.refcnt` is a signed `short`. A wider mock can hide overflow. Check that a rejected increment at `SHRT_MAX` leaves the count unchanged.
 
 ## Xen package patch queues
 
 Check each target branch separately. The 2026-12-29 checks on `main` and `release4.3` used `rpmbuild -bp --fuzz=0` for `qubes-vmm-xen` and `quilt push -a` with `qemu/patches/series` for `qubes-vmm-xen-stubdom-linux`. These check whether the downstream patches apply. Report the upstream Xen `-Werror` build separately. Neither check establishes that the downstream packages built or ran.
+
+For replacement patches, check the spec’s patch tool on the release sources in package order. On 2027-01-01 a proposed Xen 4.19 replacement described as applying cleanly failed with GNU `patch -p1`, the tool used by `%autosetup -p1` in `xen.spec.in`. A check with a different tool doesn’t establish that RPM `%prep` succeeds.
 
 ## Checking a split patch series
 
@@ -62,6 +68,8 @@ For a fix followed by a regression-test commit, check the worktree before each o
 Capture pytest’s own exit status before filtering output. For a passing run, require status 0 and evidence the intended tests ran. Reject collection errors and empty runs. In the 2026-12-31 `qubes-app-u2f` review, `grep '^FAILED'` found nothing after an import error, so both base and patched checks appeared to pass. Check that `VERIFY_PYTHON` can import `fido2` and `pytest_asyncio` before running this suite.
 
 For the unpatched pytest run, require exit status 1 **and** evidence that the named test failed at the intended assertion. Keep import errors visible. On 2026-12-30, running `verify.sh` without the writer’s `EXTRA_PYTHONPATH` exposed a missing `ansible_runner` import in `qubes-desktop-linux-manager`. Pytest exited 4 before collecting any tests, but the harness counted any nonzero status as the expected failure.
+
+For compiled regression tests, require a successful build on both trees before comparing runtime results. The 2026-12-31 Wave 46 review called for bundling the required `qubes-gui-common` and `qubes-linux-utils` headers. Run the build separately from the expected-failure check so a missing header cannot count as a failing assertion on the base.
 
 For packaging changes, check which binary the test actually runs. In `qubes-linux-pvgrub2` (2026-12-29), host `grub2-emu` tested unchanged configuration, never ran the patched Xen code and passed identically on both trees. The reviewer recommended keeping that demonstration in the proof bundle, not shipping it as a regression test. After dropping a test commit, get final review on the reduced tree.
 
