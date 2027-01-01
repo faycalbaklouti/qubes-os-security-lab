@@ -1,0 +1,60 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 08:05:00 +0000
+Subject: [PATCH] Resume an interrupted TPM state migration
+
+trousers_changer_migrate moves /var/lib/tpm to /var/lib/tpm.migrating,
+runs trousers_changer_identify, which makes /var/lib/tpm a symlink, and
+only then moves the state into the new directory. If the script stops
+after the identify step, /var/lib/tpm is already a symlink, so every
+later run prints "already migrated" and exits. The state stays in
+/var/lib/tpm.migrating and tcsd starts with an empty directory.
+
+Run the check for a leftover /var/lib/tpm.migrating first. When it is
+there and /var/lib/tpm is a symlink, move the state and remove it.
+---
+ sbin/trousers_changer_migrate | 26 +++++++++++++++-----------
+ 1 file changed, 15 insertions(+), 11 deletions(-)
+
+diff --git a/sbin/trousers_changer_migrate b/sbin/trousers_changer_migrate
+index f81a704..a0d08b5 100755
+--- a/sbin/trousers_changer_migrate
++++ b/sbin/trousers_changer_migrate
+@@ -8,22 +8,26 @@ log() {
+ }
+ 
+ 
+-if [ -h "$TPM_DIR" ]; then
++if [ -h "$TPM_DIR" ] && [ ! -e "$TPM_MIGRATE_DIR" ]; then
+     log "already migrated"
+     exit 0
+ fi
+ 
+-if [ ! -d "$TPM_DIR" ]; then
+-    log "missing $TPM_DIR/"
+-    exit 1
+-fi
++if [ -h "$TPM_DIR" ]; then
++    log "resuming migration from $TPM_MIGRATE_DIR"
++else
++    if [ ! -d "$TPM_DIR" ]; then
++        log "missing $TPM_DIR/"
++        exit 1
++    fi
+ 
+-if [ -e "$TPM_MIGRATE_DIR" ]; then
+-    log "stale $TPM_MIGRATE_DIR"
+-    exit 1
+-fi
++    if [ -e "$TPM_MIGRATE_DIR" ]; then
++        log "stale $TPM_MIGRATE_DIR"
++        exit 1
++    fi
+ 
+-mv "$TPM_DIR" "$TPM_MIGRATE_DIR"
+-trousers_changer_identify
++    mv "$TPM_DIR" "$TPM_MIGRATE_DIR"
++    trousers_changer_identify
++fi
+ find "$TPM_MIGRATE_DIR" -mindepth 1 -maxdepth 1 -exec mv {} "$TPM_DIR"/ \;
+ rmdir "$TPM_MIGRATE_DIR"

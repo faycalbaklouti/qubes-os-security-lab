@@ -1,0 +1,30 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 08:04:00 +0000
+Subject: [PATCH 3/3] qemu: unparent the ROM region on a failed host ROM read
+
+When the host ROM cannot be read, patch 0016 calls
+memory_region_unref(&dev->rom). That call drops a reference on the owner
+of the region, the passed-through device. Nothing took that reference.
+The region itself stays a child of the device, with its RAM block.
+
+The IGD fallback of patch 0017 then sets up the same embedded region
+again. Call object_unparent() instead, which removes the child and
+frees its RAM.
+---
+ qemu/patches/0016-IGD-fix-undefined-behaviour.patch | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/qemu/patches/0016-IGD-fix-undefined-behaviour.patch b/qemu/patches/0016-IGD-fix-undefined-behaviour.patch
+index 5343feb..a86eb8b 100644
+--- a/qemu/patches/0016-IGD-fix-undefined-behaviour.patch
++++ b/qemu/patches/0016-IGD-fix-undefined-behaviour.patch
+@@ -64,7 +64,7 @@ index 03422a8a71..f71ef54b98 100644
+ -                     "(check dmesg).\nSkip option ROM probe with rombar=0, "
+ -                     "or load from file with romfile=\n");
+ +        warn_report("pci-assign: Cannot read from host %s", rom_file);
+-+        memory_region_unref(&dev->rom);
+++        object_unparent(OBJECT(&dev->rom));
+ +        ptr = NULL;
+          goto close_rom;
+      }

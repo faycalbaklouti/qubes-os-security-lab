@@ -1,0 +1,34 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 08:03:00 +0000
+Subject: [PATCH 2/3] rootfs: stop waiting for PulseAudio forever
+
+init starts pulseaudio in the background and then polls pactl every
+10 ms before it starts QEMU. If pulseaudio exits during startup, or is
+not in the image (rootfs/gen installs it only with qrexec), the loop
+never ends and QEMU is never started.
+
+Give up after 6000 tries, which is at least a minute, print an error
+and end init, as it does when any other startup step fails.
+---
+ rootfs/init | 6 ++++++
+ 1 file changed, 6 insertions(+)
+
+diff --git a/rootfs/init b/rootfs/init
+index 8a14250..5dd444c 100755
+--- a/rootfs/init
++++ b/rootfs/init
+@@ -162,7 +162,13 @@ done < /proc/kmsg
+ 
+ # wait for pulseaudio startup just before starting qemu
+ if [ -n "$audio_model" ]; then
++    pa_wait=6000
+     while ! PULSE_SERVER=unix:/tmp/pa.sock pactl info >/dev/null; do
++        pa_wait=$((pa_wait - 1))
++        if [ "$pa_wait" -le 0 ]; then
++            echo "PulseAudio did not start" >&2
++            exit 1
++        fi
+         sleep 0.01
+     done
+ fi

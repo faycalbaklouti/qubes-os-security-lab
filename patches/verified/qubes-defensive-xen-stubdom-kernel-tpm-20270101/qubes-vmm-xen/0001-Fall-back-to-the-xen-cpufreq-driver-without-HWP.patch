@@ -1,0 +1,54 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 08:01:00 +0000
+Subject: [PATCH] Fall back to the xen cpufreq driver without HWP
+
+Patch 1016 makes HWP the first cpufreq driver to try but leaves
+cpufreq_xen_cnt at 1. The init loop in cpufreq_driver_init() stops after
+that one entry, so it never reaches the xen driver. On an AMD CPU or an
+Intel CPU without HWP, Xen then runs with no cpufreq driver at all, and
+the documentation change in the same patch promises a fallback to
+cpufreq=xen.
+
+Count both entries. The hunk now has as many context lines after the
+change as before it, which GNU patch needs in %autosetup.
+---
+ 1016-cpufreq-enable-HWP-by-default.patch | 10 ++++++----
+ 1 file changed, 6 insertions(+), 4 deletions(-)
+
+diff --git a/1016-cpufreq-enable-HWP-by-default.patch b/1016-cpufreq-enable-HWP-by-default.patch
+index 28d0ef1..cd3a16b 100644
+--- a/1016-cpufreq-enable-HWP-by-default.patch
++++ b/1016-cpufreq-enable-HWP-by-default.patch
+@@ -10,8 +10,8 @@ Content-Transfer-Encoding: 8bit
+ Signed-off-by: Marek Marczykowski-Górecki <marmarek@invisiblethingslab.com>
+ ---
+  docs/misc/xen-command-line.pandoc | 2 +-
+- xen/drivers/cpufreq/cpufreq.c     | 3 ++-
+- 2 files changed, 3 insertions(+), 2 deletions(-)
++ xen/drivers/cpufreq/cpufreq.c     | 5 +++--
++ 2 files changed, 4 insertions(+), 3 deletions(-)
+ 
+ diff --git a/docs/misc/xen-command-line.pandoc b/docs/misc/xen-command-line.pandoc
+ index ef3c7371895b..6fef0b00afd2 100644
+@@ -30,16 +30,18 @@ diff --git a/xen/drivers/cpufreq/cpufreq.c b/xen/drivers/cpufreq/cpufreq.c
+ index 4b74f5590b34..a1c890af5d1f 100644
+ --- a/xen/drivers/cpufreq/cpufreq.c
+ +++ b/xen/drivers/cpufreq/cpufreq.c
+-@@ -65,7 +65,8 @@ LIST_HEAD_READ_MOSTLY(cpufreq_governor_list);
++@@ -65,8 +65,9 @@ LIST_HEAD_READ_MOSTLY(cpufreq_governor_list);
+  /* set xen as default cpufreq */
+  enum cpufreq_controller cpufreq_controller = FREQCTL_xen;
+  
+ -enum cpufreq_xen_opt __initdata cpufreq_xen_opts[3] = { [0] = CPUFREQ_xen };
++-unsigned int __initdata cpufreq_xen_cnt = 1;
+ +enum cpufreq_xen_opt __initdata cpufreq_xen_opts[3] = { CPUFREQ_hwp,
+ +                                                        CPUFREQ_xen };
+- unsigned int __initdata cpufreq_xen_cnt = 1;
+++unsigned int __initdata cpufreq_xen_cnt = 2;
+  
+  static int __init cpufreq_cmdline_parse(const char *s, const char *e);
++
+ -- 
+ 2.54.0
+ 
