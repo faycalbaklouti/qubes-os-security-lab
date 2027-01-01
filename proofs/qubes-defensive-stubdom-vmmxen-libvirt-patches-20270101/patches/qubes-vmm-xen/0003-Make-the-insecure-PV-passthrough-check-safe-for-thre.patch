@@ -1,0 +1,84 @@
+From 11799b5927df91e3ecc90b4c1f44247706971011 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 03:05:00 +0000
+Subject: [PATCH 3/3] Make the insecure PV passthrough check safe for threads
+
+libxl__is_insecure_pv_passthrough_enabled() used strtok(), which keeps
+its position in a static variable, and a plain static flag for its
+cached answer. The libvirt libxl driver calls libxl from many threads,
+so two calls could mix up their tokens or race on the flag. The function
+also opened /proc/cmdline before it looked at the cached answer, so
+every cached call leaked a file.
+
+Use strtok_r() with a local position, read and write the cached answer
+with atomic operations, and open the file only when nothing is cached.
+---
+ ...lly-allow-PCI-passthrough-on-PV-with.patch | 24 ++++++++++---------
+ 1 file changed, 13 insertions(+), 11 deletions(-)
+
+diff --git a/1014-libxl-conditionally-allow-PCI-passthrough-on-PV-with.patch b/1014-libxl-conditionally-allow-PCI-passthrough-on-PV-with.patch
+index 0cdf3fd..9da3f37 100644
+--- a/1014-libxl-conditionally-allow-PCI-passthrough-on-PV-with.patch
++++ b/1014-libxl-conditionally-allow-PCI-passthrough-on-PV-with.patch
+@@ -18,8 +18,8 @@ Signed-off-by: Marek Marczykowski-Górecki <marmarek@invisiblethingslab.com>
+ ---
+  tools/libs/light/libxl_create.c   |  8 +++++-
+  tools/libs/light/libxl_internal.h |  2 ++
+- tools/libs/light/libxl_pci.c      | 41 +++++++++++++++++++++++++++++--
+- 3 files changed, 48 insertions(+), 3 deletions(-)
++ tools/libs/light/libxl_pci.c      | 43 +++++++++++++++++++++++++++++--
++ 3 files changed, 50 insertions(+), 3 deletions(-)
+ 
+ diff --git a/tools/libs/light/libxl_create.c b/tools/libs/light/libxl_create.c
+ index 0ed0d026de2e..d89515b8693e 100644
+@@ -75,20 +75,22 @@ index 6b8d8945b390..3a449d1cc0b7 100644
+          }
+      }
+  
+-@@ -1591,6 +1593,41 @@ static int libxl__device_pci_reset(libxl__gc *gc, unsigned int domain, unsigned
++@@ -1591,6 +1593,43 @@ static int libxl__device_pci_reset(libxl__gc *gc, unsigned int domain, unsigned
+      return -1;
+  }
+  
+ +bool libxl__is_insecure_pv_passthrough_enabled(libxl__gc *gc)
+ +{
+-+    FILE *f = fopen("/proc/cmdline", "r");
+-+    char cmdline[4096], *tok;
+++    FILE *f;
+++    char cmdline[4096], *tok, *saveptr;
+ +    size_t read_s;
+ +    static int is_enabled = -1;
+++    int enabled = __atomic_load_n(&is_enabled, __ATOMIC_ACQUIRE);
+ +
+-+    if (is_enabled != -1)
+-+        return is_enabled;
+++    if (enabled != -1)
+++        return enabled;
+ +
+++    f = fopen("/proc/cmdline", "r");
+ +    if (!f) {
+ +        LOG(WARN, "Failed to open /proc/cmdline: %d", errno);
+ +        return false;
+@@ -102,15 +104,15 @@ index 6b8d8945b390..3a449d1cc0b7 100644
+ +    cmdline[read_s] = 0;
+ +    fclose(f);
+ +
+-+    tok = strtok(cmdline, " \n");
+++    tok = strtok_r(cmdline, " \n", &saveptr);
+ +    while (tok) {
+ +        if (strcmp(tok, "qubes.enable_insecure_pv_passthrough") == 0) {
+-+            is_enabled = 1;
+++            __atomic_store_n(&is_enabled, 1, __ATOMIC_RELEASE);
+ +            return true;
+ +        }
+-+        tok = strtok(NULL, " \n");
+++        tok = strtok_r(NULL, " \n", &saveptr);
+ +    }
+-+    is_enabled = 0;
+++    __atomic_store_n(&is_enabled, 0, __ATOMIC_RELEASE);
+ +    return false;
+ +}
+ +
+-- 
+2.43.0
+

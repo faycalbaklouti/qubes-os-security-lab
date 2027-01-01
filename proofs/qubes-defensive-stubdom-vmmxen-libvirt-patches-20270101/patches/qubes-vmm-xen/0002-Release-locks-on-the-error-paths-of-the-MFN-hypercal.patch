@@ -1,0 +1,90 @@
+From ad468e3dacdea958f69d36dac23157e916414b21 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 03:04:00 +0000
+Subject: [PATCH 2/3] Release locks on the error paths of the MFN hypercall
+
+get_mfn_from_pfn() returned without rcu_unlock_domain() when nr_pfns was
+above 2048 or xmalloc_array() failed, and without put_gfn() when a pfn
+had no MFN. Each of these leaks a lock taken on the target domain. Only
+the hardware domain can call the hypercall.
+
+Check the size before taking the domain, and unlock on every error
+path.
+---
+ 1200-hypercall-XENMEM_get_mfn_from_pfn.patch | 24 +++++++++++---------
+ 1 file changed, 13 insertions(+), 11 deletions(-)
+
+diff --git a/1200-hypercall-XENMEM_get_mfn_from_pfn.patch b/1200-hypercall-XENMEM_get_mfn_from_pfn.patch
+index 5cc860b..3f4ba97 100644
+--- a/1200-hypercall-XENMEM_get_mfn_from_pfn.patch
++++ b/1200-hypercall-XENMEM_get_mfn_from_pfn.patch
+@@ -9,15 +9,15 @@ goal.
+ Signed-off-by: Wei Ye <wei.ye@intel.com>
+ Signed-off-by: Yu Zhang <yu.c.zhang@intel.com>
+ ---
+- xen/arch/x86/mm.c           | 64 +++++++++++++++++++++++++++++++++++++
++ xen/arch/x86/mm.c           | 66 +++++++++++++++++++++++++++++++++++++
+  xen/include/public/memory.h | 23 +++++++++++++
+- 2 files changed, 87 insertions(+)
++ 2 files changed, 89 insertions(+)
+ 
+ diff --git a/xen/arch/x86/mm.c b/xen/arch/x86/mm.c
+ index b30453b9de11..54734371681e 100644
+ --- a/xen/arch/x86/mm.c
+ +++ b/xen/arch/x86/mm.c
+-@@ -4693,6 +4693,61 @@ static int cf_check handle_iomem_range(
++@@ -4693,6 +4693,63 @@ static int cf_check handle_iomem_range(
+      return err || s > e ? err : _handle_iomem_range(s, e, p);
+  }
+  
+@@ -37,17 +37,19 @@ index b30453b9de11..54734371681e 100644
+ +    if ( copy_from_guest(&cmd_info, arg, 1) )
+ +        return -EFAULT;
+ +
+-+    d = rcu_lock_domain_by_any_id(cmd_info.domid);
+-+    if ( d == NULL )
+-+        return -ESRCH;
+-+
+ +    /* sanity check for security */
+ +    if (cmd_info.nr_pfns > 2048 )
+ +        return -ENOMEM;
+ +
+++    d = rcu_lock_domain_by_any_id(cmd_info.domid);
+++    if ( d == NULL )
+++        return -ESRCH;
+++
+ +    pfns = xmalloc_array(xen_pfn_t, cmd_info.nr_pfns);
+-+    if (pfns == NULL)
+-+        return -ENOMEM;
+++    if (pfns == NULL) {
+++        rc = -ENOMEM;
+++        goto out;
+++    }
+ +
+ +    if (copy_from_guest(pfns, cmd_info.pfn_list, cmd_info.nr_pfns)){
+ +        rc = -EFAULT;
+@@ -58,11 +60,11 @@ index b30453b9de11..54734371681e 100644
+ +    for(i=0; i < cmd_info.nr_pfns; i++){
+ +        pfn = pfns[i];
+ +        pfns[i] = mfn_x(get_gfn_query(d, pfn, &t));
+++		put_gfn(d, pfn);
+ +		if(pfns[i] == mfn_x(INVALID_MFN)){
+ +			rc = -EINVAL;
+ +			goto out;
+ +		}
+-+		put_gfn(d, pfn);
+ +    }
+ +
+ +    if (copy_to_guest(cmd_info.pfn_list, pfns, cmd_info.nr_pfns)){
+@@ -79,7 +81,7 @@ index b30453b9de11..54734371681e 100644
+  long arch_memory_op(unsigned long cmd, XEN_GUEST_HANDLE_PARAM(void) arg)
+  {
+      int rc;
+-@@ -4915,6 +4970,15 @@ long arch_memory_op(unsigned long cmd, XEN_GUEST_HANDLE_PARAM(void) arg)
++@@ -4915,6 +4972,15 @@ long arch_memory_op(unsigned long cmd, XEN_GUEST_HANDLE_PARAM(void) arg)
+      }
+  #endif
+  
+-- 
+2.43.0
+

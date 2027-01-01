@@ -1,0 +1,32 @@
+From 188e6e7a3a35682c53b1d24dab12b5a785f4939f Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 03:07:00 +0000
+Subject: [PATCH 2/2] rootfs: stop waiting for QMP when QEMU has died
+
+When QEMU exits before it creates /tmp/qemu.qmp, for example on a bad
+argument, init waited for the socket forever and the stubdomain hung
+without a message. Check on each pass that QEMU still runs. With set -e
+a failed check ends init after kill prints the reason.
+---
+ rootfs/init | 5 ++++-
+ 1 file changed, 4 insertions(+), 1 deletion(-)
+
+diff --git a/rootfs/init b/rootfs/init
+index 8a14250..94f77d2 100755
+--- a/rootfs/init
++++ b/rootfs/init
+@@ -196,7 +196,10 @@ unset IFS
+ qemu_pid=$!
+ 
+ 
+-while [ ! -e /tmp/qemu.qmp ]; do sleep 0.1; done
++while [ ! -e /tmp/qemu.qmp ]; do
++    kill -0 $qemu_pid
++    sleep 0.1
++done
+ if [ -e /proc/self/fd/4 ]; then
+     qmp_hello=$'{"execute":"qmp_capabilities","id":1}\r\n'
+     qmp_addfd=$'{"execute":"add-fd", "arguments": { "fdset-id": 1 }, "id":42 }\r\n'
+-- 
+2.43.0
+

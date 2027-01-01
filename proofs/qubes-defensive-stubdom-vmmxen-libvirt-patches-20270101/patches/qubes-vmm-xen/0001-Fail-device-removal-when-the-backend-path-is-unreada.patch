@@ -1,0 +1,88 @@
+From 5f88178de11d673b5d50de4248c22f1f9aac545f Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 03:03:00 +0000
+Subject: [PATCH 1/3] Fail device removal when the backend path is unreadable
+
+libxl__live_device_backend_path() returns NULL when the xenstore read
+fails. The removal code formatted the state and online paths from that
+NULL, which is undefined behavior in vsnprintf(), and passed it to
+sscanf(), which crashes the toolstack process. The early goto out also
+ran before libxl_dominfo_init(), so the error path freed an
+uninitialized libxl_dominfo.
+
+Initialize the dominfo first, return ERROR_FAIL for a missing path, and
+only then build the state and online paths. The hunks of the patch now
+have as many context lines after a change as before it, which GNU patch
+needs in %autosetup.
+---
+ ...uire-filling-backend_domid-to-remove.patch | 30 +++++++++++++------
+ 1 file changed, 21 insertions(+), 9 deletions(-)
+
+diff --git a/0606-libxl-do-not-require-filling-backend_domid-to-remove.patch b/0606-libxl-do-not-require-filling-backend_domid-to-remove.patch
+index 38fb0d1..45f2ea9 100644
+--- a/0606-libxl-do-not-require-filling-backend_domid-to-remove.patch
++++ b/0606-libxl-do-not-require-filling-backend_domid-to-remove.patch
+@@ -20,9 +20,9 @@ as part of the xendriverdomain service.
+ 
+ Signed-off-by: Marek Marczykowski-Górecki <marmarek@invisiblethingslab.com>
+ ---
+- tools/libs/light/libxl_device.c   | 32 ++++++++++++++++++++++++++++++-
++ tools/libs/light/libxl_device.c   | 44 ++++++++++++++++++++++++++++---
+  tools/libs/light/libxl_internal.h |  1 +
+- 2 files changed, 32 insertions(+), 1 deletion(-)
++ 2 files changed, 42 insertions(+), 3 deletions(-)
+ 
+ diff --git a/tools/libs/light/libxl_device.c b/tools/libs/light/libxl_device.c
+ index 4faa5fa3bd11..36938b16b658 100644
+@@ -54,19 +54,31 @@ index 4faa5fa3bd11..36938b16b658 100644
+  char *libxl__domain_device_libxl_path(libxl__gc *gc,  uint32_t domid, uint32_t devid,
+                                        libxl__device_kind device_kind)
+  {
+-@@ -1017,7 +1036,7 @@ void libxl__initiate_device_generic_remove(libxl__egc *egc,
++@@ -1017,9 +1036,9 @@ void libxl__initiate_device_generic_remove(libxl__egc *egc,
+  {
+      STATE_AO_GC(aodev->ao);
+      xs_transaction_t t = 0;
+ -    char *be_path = libxl__device_backend_path(gc, aodev->dev);
++-    char *state_path = GCSPRINTF("%s/state", be_path);
++-    char *online_path = GCSPRINTF("%s/online", be_path);
+ +    const char *be_path = libxl__live_device_backend_path(gc, aodev->dev);
+-     char *state_path = GCSPRINTF("%s/state", be_path);
+-     char *online_path = GCSPRINTF("%s/online", be_path);
+++    char *state_path;
+++    char *online_path;
+      const char *state;
+-@@ -1025,6 +1044,17 @@ void libxl__initiate_device_generic_remove(libxl__egc *egc,
++     libxl_dominfo info;
+      uint32_t my_domid, domid = aodev->dev->domid;
+-     int rc = 0;
++@@ -1027,6 +1046,25 @@ void libxl__initiate_device_generic_remove(libxl__egc *egc,
+  
++     libxl_dominfo_init(&info);
++
+++    if (!be_path) {
+++        rc = ERROR_FAIL;
+++        goto out;
+++    }
+++
+++    state_path = GCSPRINTF("%s/state", be_path);
+++    online_path = GCSPRINTF("%s/online", be_path);
+++
+ +    if (!aodev->dev->backend_domid) {
+ +        /*
+ +         * Deduce backend_domid if not given explicitly (left as 0), but don't
+@@ -78,9 +90,9 @@ index 4faa5fa3bd11..36938b16b658 100644
+ +        if (rc) goto out;
+ +    }
+ +
+-     libxl_dominfo_init(&info);
+- 
+      rc = libxl__get_domid(gc, &my_domid);
++     if (rc) {
++         LOGD(ERROR, domid, "unable to get my domid");
+ diff --git a/tools/libs/light/libxl_internal.h b/tools/libs/light/libxl_internal.h
+ index 96d14f5746e1..b8646ddad364 100644
+ --- a/tools/libs/light/libxl_internal.h
+-- 
+2.43.0
+
