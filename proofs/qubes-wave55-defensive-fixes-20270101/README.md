@@ -46,7 +46,7 @@ The `RecursionError` in `qubes-core-admin` was reproduced on the unpatched sourc
 
 Not tested: any live dom0 run of the patched packages, real USB hardware, a real `qubes.Gpg2` client, and packaged builds. Tools: Python 3.12.3, pytest 7.4.4, GnuPG 2.4.4 and git 2.43.0. Linting ran on the changed files: pylint and black for `qubes-core-admin`, and pylint and mypy for `qubes-app-linux-split-gpg2`.
 
-An independent code review found two real problems in the first version. The split-gpg2 fix wrote its stamp even after a failed import, and the core-admin fix read 45 parents for an 8-link chain, where 9 are needed. Both are fixed in the patches below. The second review confirmed the fixes, the tests and the exported patches. Its record still opens with `VERDICT: FAIL`, because the review brief also asked for one split-gpg2 test to pass on the base tree, where no lock file exists.
+An independent code review found two real problems in the first version. The split-gpg2 fix wrote its stamp even after a failed import, and the core-admin fix read 45 parents for an 8-link chain, where 9 are needed. Both are fixed in the patches below. Rounds 2 and 3 confirmed the fixes, the tests and the exported patches. Round 2 opened with `VERDICT: FAIL` only because the brief asked split-gpg2 test 016 to pass on the base tree, where no lock file exists. Round 3 confirmed artifact identity under the corrected criterion and returned `VERDICT: PASS`.
 
 ## Commits, trees and checksums
 
@@ -86,7 +86,7 @@ All commits are authored and committed by `faycalbaklouti <133955468+faycalbaklo
 | Finding hunt | Gemini 4 Neon and Gemini 4 Carbon |
 | Verification and downgrade to `[sec:low]` | Gemini 4 Carbon |
 | Fixes and tests | Claude Sonnet 5.5 |
-| Code review of the diffs, tests and exports | GPT-6.3 Astra |
+| Code review of the diffs, tests and exports (Rounds 1 to 3) | GPT-6.3 Astra |
 | Text of this page | Claude Sonnet 5.5 |
 | Review of this text | Gemini 4 Neon |
 
