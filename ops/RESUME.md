@@ -62,7 +62,7 @@ Shared-host rules (locks, memory, cleanup) are in `BRIEF.md`.
 | `~/aws2` | AWS API, second account (own vCPU quotas; used for the extra KVM and build hosts from 12 Dec) |
 | `~/hetzner` | Hetzner Cloud API token (build host `aws2`) |
 | `~/ghub` | GitHub token of the publishing account (API, pushes) |
-| `~/ovh3`, `~/ovh4` | OVH API (`key: ... app_secret=... consumer_key=... realm=...`) |
+| `~/ovh3`, `~/ovh4`, `~/ovh5`, `~/ovh6` | OVH API (`key: ... app_secret=... consumer_key=... realm=...`) |
 | `~/.config/hydroxide/` (auth + `bridge.pass`) | Proton mail bridge for mailing-list sends and the mail watcher |
 | GPG key `C639016166787AC6` | Signing commits on `QubesOS/*` PRs (must stay on GitHub and keyserver.ubuntu.com) |
 | `~/.ssh/qubes-aws-ed25519` and the bare-metal push keys (`~/.ssh/perf3bm-push`, `~/.ssh/amd1bm-ed25519`, ...) | SSH to the lab hosts |

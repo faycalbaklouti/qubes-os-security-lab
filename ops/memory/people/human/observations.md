@@ -1,11 +1,13 @@
 ---
 description: Observations - the user (burazicu / faycalbaklouti); standing instructions distilled from all past sessions
+provenance: "agent suggestion, not a user decision (claimed as the user's, but no matching user words)"
 ---
 ## Explicit
 
 - [2026-12-28] qubes-issues#11505, manual reply 8154170015: an older upstream fix did not prove Qubes had failed. They distinguished a confirmed bug from uncertain impact.
 - [2026-12-28] #11505, 8154170015: “focus on the future and what we can do now”.
 
+- [2027-01-01] Added `~/ovh6` on the workstation ("new ovh6 if you need more baremetal or w/e"); `chmod 600` applied and added alongside `~/ovh5` to `gate_push.py`, `ops_sync.py`, and `ops/RESUME.md`.
 - [2026-12-14] For the commit trailer, title tags, #11352 edit and folded traces (revised 2026-12-15), see the quality guide answers and follow-up in [[reference/human-explicit-full.md]].
 - [2026-12-14] Agent paraphrase: they found Gemini 4 Neon/Carbon silently missed instructions, struggled with long contexts and tasks, and wrote worse prose than Opus.
 - [2026-12-14] Same paraphrase: they saw value mainly in security analysis and described those models’ guardrails as less strict.

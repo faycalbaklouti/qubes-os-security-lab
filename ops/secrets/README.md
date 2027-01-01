@@ -29,6 +29,8 @@ Contents of the current bundle:
 - `home/user/ovh2`
 - `home/user/ovh3`
 - `home/user/ovh4`
+- `home/user/ovh5`
+- `home/user/ovh6`
 - `home/user/matrix-org-tok`
 - `home/user/.proton`
 - `home/user/.gitconfig`
@@ -64,6 +66,7 @@ Contents of the current bundle:
 - `home/user/.ssh/known_hosts.e2e1`
 - `home/user/.ssh/known_hosts.e2e1-dom0`
 - `home/user/.ssh/known_hosts.e2e1-lab3-dom0`
+- `home/user/.ssh/known_hosts.highbw-bm`
 - `home/user/.ssh/known_hosts.intel1`
 - `home/user/.ssh/known_hosts.intel1-qubes`
 - `home/user/.ssh/known_hosts.intel1-rescue`

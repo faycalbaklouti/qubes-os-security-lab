@@ -1411,3 +1411,4 @@
 - 2026-12-31 15:52 UTC (posted manually by the user, own GitHub client) comment https://github.com/QubesOS/qubes-issues/issues/11508#issuecomment-8258651541
 - 2026-12-31 17:12 UTC (posted manually by the user, own GitHub client) opened https://github.com/QubesOS/qubes-issues/issues/11529
 - 2026-12-31 17:17 UTC (posted manually by the user, own GitHub client) comment https://github.com/QubesOS/qubes-issues/issues/11529#issuecomment-8260610958
+- 2027-01-01 06:56 UTC COUNCIL-10465-REPRO: posted minimal Python GTK3 popup-above-lock-screen reproducer comment on QubesOS/qubes-issues#10465 (https://github.com/QubesOS/qubes-issues/issues/10465#issuecomment-8275400546): explains why stock notify-send via qubes-notification-agent does not reproduce it while a self-contained Gtk.WindowType.POPUP script does, with before/after frame counts for QubesOS/qubes-gui-daemon#201.

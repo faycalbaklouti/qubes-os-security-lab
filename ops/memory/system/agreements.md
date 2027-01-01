@@ -7,7 +7,7 @@ description: Agreements - standing working agreements with my person, with how o
 - [global] Never duplicate submissions. Before queuing, drafting or posting, check our tracker, ACTIONS.md, lore, GitHub timelines, open and closed issues and PRs, and merged fixes by us or others. Reuse or report matches. <!-- id: 789edded14; by: agent; n: 8; since: 2026-12-14; last: 2026-12-28; status: needs-human -->
 - [global] Scaling through remote machines is allowed (use remote for fan-out if necessary), but back up the remote transcripts just like the local ones. <!-- id: d5f7e73ef4; by: agent; n: 3; since: 2026-12-14; last: 2026-12-14; status: needs-human -->
 - [global] During this Anthropic outage, remove all hard Claude dependencies, use either Astra or Sol in Claude’s place, and prevent automatic switches or fallbacks from returning work to Claude. <!-- id: 3395637a66; by: agent; n: 3; since: 2026-12-22; last: 2026-12-23; status: needs-human -->
-- [project] File only verified QSB issues with severity and evidence of impact in a common configuration. Hold uncertain cases. Recheck all posts for accuracy and each issue for validity. Opus 5.5 is optional for this review if available. <!-- id: 065c1dcbb4; by: agent; n: 14; since: 2026-12-23; last: 2026-12-28; status: needs-human -->
+- [project] File only verified QSB issues with severity and evidence of impact in a common configuration. Hold uncertain cases. Recheck all posts. Use Opus 5.5 this round to check open issues for false claims, wrong grades and inadequate testing. <!-- id: 065c1dcbb4; by: agent; n: 16; since: 2026-12-23; last: 2026-12-29; status: needs-human -->
 - [project] Keep Qubes reproduction steps and proof READMEs self-contained. Link required helpers directly. Where a helper name is unnecessary, describe its behavior in plain prose instead of exposing an unlinked name or internal run prefix. <!-- id: 0056694721; by: agent; n: 4; since: 2026-12-24; last: 2026-12-29; status: needs-human -->
 - [project] For the independent review of Qubes #11460–#11465, use only the supplied observations. Do not browse, fetch reports, reproduce failures, analyze exploitability, infer impact, draft public prose or post. <!-- id: 0d5a131b20; by: agent; n: 2; since: 2026-12-24; last: 2026-12-24; status: active -->
 - [project] On ovhvm1 remove temp files, USB policies and test qubes immediately. Shut down and remove all `th-*`. For Track A use `ta-`, `qvm-shutdown --wait` and `qvm-remove -f`. Kill and remove `e2e-nf-rc` and `e2e-nb-rc`; verify with `qvm-ls`. <!-- id: 32994e9db2; by: agent; n: 8; since: 2026-12-24; last: 2026-12-25; status: needs-human -->
@@ -306,6 +306,7 @@ description: Agreements - standing working agreements with my person, with how o
 <!-- agreement-event: 331512d86cbe235d76fdbb70e08bf844b8f8424bee1e3bce9fcf4965cd64a8ef -->
 <!-- agreement-event: 333b8c7b29c1739abd0c88e1f8ccf99ad2add340c5f83806e0817a0f42ef44ef -->
 <!-- agreement-event: 336b8ec951e5bf5b119d1635978e3ce0c729a6e11faafd1e80cb79007fe4e604 -->
+<!-- agreement-event: 33762faf351f685e234479b55b49e3f304c0ade1ab882c960ee14c9c37ccaaed -->
 <!-- agreement-event: 339bf8942be87397e196f86e63ba33e9a7fb2b9e7c2094222429d0ac698bc8aa -->
 <!-- agreement-event: 34304187c3141c202953b1b1b985aacc510ef497330f5faca630cf58c0efa800 -->
 <!-- agreement-event: 345ad82de3345d5c305bf3361d75d78a7432bdf7f93452d242be88fd7ee1717e -->
@@ -890,6 +891,7 @@ description: Agreements - standing working agreements with my person, with how o
 <!-- agreement-event: b1937adb065476b04febf9ab3d66c033696a070ac7d922d9a0524e0efdf6c486 -->
 <!-- agreement-event: b19a5693351ddc645919c11a534899ff081e0ebf008c77882eabcfab14afb540 -->
 <!-- agreement-event: b1daa58f777a47eb9fc7bd36d3793ff7381e6ba5c0576a86147dab217b3f3a4f -->
+<!-- agreement-event: b1f640d3d5efac1c603d886e4aa3c8f9ba0f0fd94c65605e775899750c204cb7 -->
 <!-- agreement-event: b2057c96d392047217e03a116bf88c15ce12137d87e759004ffb63110fbc7ea3 -->
 <!-- agreement-event: b21c8134f185c507ed03e704b60bfb8f59588135101b08b5fb26f3d5c8a1de43 -->
 <!-- agreement-event: b26b6130b5eb12cc2c6cfb28eaef1223c882bd19624a236b05afc5a4d962ef05 -->
