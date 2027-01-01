@@ -1426,3 +1426,7 @@
 - 2027-01-01 12:12 UTC (posted manually by the user, own GitHub client) opened https://github.com/Whonix/anon-ws-disable-stacked-tor/issues/12
 - 2027-01-01 12:12 UTC (posted manually by the user, own GitHub client) opened https://github.com/Whonix/anon-gw-anonymizer-config/issues/12
 - 2027-01-01 12:12 UTC (posted manually by the user, own GitHub client) opened https://github.com/rclone/rclone/issues/10855
+- 2027-01-01 | `QubesOS/qubes-issues#11533` | Filed `[sec:low]` Minor bug report (unreleased main): `A compromised UpdateVM can keep a dom0 update transfer running beside the next one [sec:low]` (proof `d02a73dd0dd6`, council clean)
+- 2027-01-01 | `QubesOS/qubes-core-admin-linux#260` | Opened PGP-signed draft PR: `dom0-update: keep the transfer lock across keyring removal [sec:low]` (tree `65277841f45c`, fixes `QubesOS/qubes-issues#11533`, proof `d02a73dd0dd6`, council + shape clean)
+- 2027-01-01 12:37 UTC (posted manually by the user, own GitHub client) opened https://github.com/QubesOS/qubes-issues/issues/11533
+- 2027-01-01 12:37 UTC (posted manually by the user, own GitHub client) opened https://github.com/QubesOS/qubes-core-admin-linux/pull/260
