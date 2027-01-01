@@ -1,0 +1,179 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 04:30:25 +0000
+Subject: [PATCH 5/5] tests: cover umount-kill, debian-quilt and download-file
+ fixes
+
+Use stand-ins for sudo, lsof and curl, so nothing is killed or
+unmounted on the host.
+---
+ tests/test_scripts.py | 155 ++++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 155 insertions(+)
+
+diff --git a/tests/test_scripts.py b/tests/test_scripts.py
+index 020c10c..27f66c4 100644
+--- a/tests/test_scripts.py
++++ b/tests/test_scripts.py
+@@ -1,3 +1,4 @@
++import bz2
+ import importlib
+ import random
+ import shutil
+@@ -718,3 +719,157 @@ def test_repository_shallow_clone(temp_directory):
+         == "true"
+     )
+     assert (temp_directory / "version").exists()
++
++
++def write_stub(bin_dir, name, body):
++    stub = bin_dir / name
++    stub.write_text("#!/bin/bash\n" + body)
++    stub.chmod(0o755)
++
++
++@pytest.fixture
++def umount_kill_env(tmp_path):
++    """
++    Run umount_kill() against a fake /proc/mounts, with `sudo` replaced by a
++    stub that records what would be killed or unmounted.
++    """
++    bin_dir = tmp_path / "bin"
++    bin_dir.mkdir()
++    log = tmp_path / "calls.log"
++    mounts = tmp_path / "mounts"
++    write_stub(
++        bin_dir,
++        "sudo",
++        f"""
++cmd="$1"
++shift
++case "$cmd" in
++    lsof)
++        printf 'COMMAND PID USER FD TYPE DEVICE SIZE/OFF NODE NAME\\n'
++        case "$1" in
++            */chroot) printf 'agent 4242 root cwd DIR 7,0 4096 2 %s\\n' "$1" ;;
++        esac
++        ;;
++    kill|umount) echo "$cmd $*" >> "{log}" ;;
++    mountpoint) exit 0 ;;
++    *)
++        args=()
++        for arg in "$@"; do
++            [ "$arg" = /proc/mounts ] && arg="{mounts}"
++            args+=("$arg")
++        done
++        exec "$cmd" "${{args[@]}}"
++        ;;
++esac
++""",
++    )
++    write_stub(bin_dir, "sync", "")
++
++    def run(mount_points, target):
++        mounts.write_text(
++            "".join(f"/dev/loop0 {m} ext4 rw 0 0\n" for m in mount_points)
++        )
++        log.write_text("")
++        subprocess.run(
++            [
++                "bash",
++                "-c",
++                f'. "$1"; umount_kill "$2"',
++                "bash",
++                str(
++                    PROJECT_PATH
++                    / "qubesbuilder/plugins/template/scripts/umount-kill"
++                ),
++                target,
++            ],
++            check=True,
++            capture_output=True,
++            env={"PATH": f"{bin_dir}:/usr/bin:/bin"},
++        )
++        return log.read_text().splitlines()
++
++    return run
++
++
++def test_umount_kill_kills_single_process(umount_kill_env):
++    calls = umount_kill_env(["/mnt/qb/chroot"], "/mnt/qb/chroot")
++    assert "kill -9 4242" in calls
++
++
++def test_umount_kill_ignores_sibling_mount_points(umount_kill_env):
++    mounts = [
++        "/mnt/qb/chroot",
++        "/mnt/qb/chroot/proc",
++        "/mnt/qb/chroot2",
++        "/mnt/qb/chroot-other/sys",
++    ]
++    calls = umount_kill_env(mounts, "/mnt/qb/chroot")
++    assert any(c.startswith("umount -n /mnt/qb/chroot") for c in calls)
++    assert not [c for c in calls if "chroot2" in c or "chroot-other" in c]
++
++
++def test_umount_kill_trailing_slash_keeps_mount(umount_kill_env):
++    mounts = ["/mnt/qb/chroot", "/mnt/qb/chroot/proc", "/mnt/qb/chroot2"]
++    calls = umount_kill_env(mounts, "/mnt/qb/chroot/")
++    assert "umount -n /mnt/qb/chroot/proc" in calls
++    assert "umount -n /mnt/qb/chroot" not in calls
++
++
++def test_debian_quilt_keeps_last_line_without_newline(tmp_path):
++    source_dir = tmp_path / "src"
++    source_dir.mkdir()
++    for name in ("first.patch", "last.patch"):
++        (source_dir / name).write_text("patch\n")
++    series = source_dir / "series.conf"
++    series.write_text("first.patch\nlast.patch")
++    patch_dir = tmp_path / "debian" / "patches"
++    subprocess.run(
++        [
++            str(
++                PROJECT_PATH
++                / "qubesbuilder/plugins/source_deb/scripts/debian-quilt"
++            ),
++            str(series),
++            str(patch_dir),
++        ],
++        check=True,
++        capture_output=True,
++    )
++    assert (patch_dir / "series").read_text() == "first.patch\nlast.patch\n"
++    assert (patch_dir / "last.patch").exists()
++
++
++def test_download_file_uncompress_bzip2(tmp_path):
++    bin_dir = tmp_path / "bin"
++    bin_dir.mkdir()
++    payload = tmp_path / "payload.tar.bz2"
++    payload.write_bytes(bz2.compress(b"tar contents\n"))
++    # stand-in for curl: the argument after -o is the output file
++    write_stub(
++        bin_dir,
++        "curl",
++        f"""
++while [ "$1" != -o ]; do shift; done
++cp "{payload}" "$2"
++""",
++    )
++    out_dir = tmp_path / "out"
++    subprocess.run(
++        [
++            str(
++                PROJECT_PATH
++                / "qubesbuilder/plugins/fetch/scripts/download-file"
++            ),
++            "--file-name",
++            "payload.tar.bz2",
++            "--file-url",
++            "https://example.invalid/payload.tar.bz2",
++            "--output-dir",
++            str(out_dir),
++            "--uncompress",
++        ],
++        check=True,
++        capture_output=True,
++        env={"PATH": f"{bin_dir}:/usr/bin:/bin"},
++    )
++    assert (out_dir / "untrusted_payload.tar").read_bytes() == b"tar contents\n"

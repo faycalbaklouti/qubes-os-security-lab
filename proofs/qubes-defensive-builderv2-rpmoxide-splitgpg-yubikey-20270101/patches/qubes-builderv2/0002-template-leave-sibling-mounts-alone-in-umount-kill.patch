@@ -1,0 +1,25 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 04:30:25 +0000
+Subject: [PATCH 2/5] template: leave sibling mounts alone in umount-kill
+
+umount-kill matched /proc/mounts with an unanchored prefix. Unmounting
+chroot-a also killed the processes in chroot-a2 and unmounted it. Match
+the mount point and the mounts below it only.
+---
+ qubesbuilder/plugins/template/scripts/umount-kill | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/qubesbuilder/plugins/template/scripts/umount-kill b/qubesbuilder/plugins/template/scripts/umount-kill
+index 5b0ff0f..c94f2fa 100755
+--- a/qubesbuilder/plugins/template/scripts/umount-kill
++++ b/qubesbuilder/plugins/template/scripts/umount-kill
+@@ -61,7 +61,7 @@ mountPoints() {
+     local mount_point
+     mount_point="$(mountPoint "${1}")"
+     # shellcheck disable=SC2005
+-    echo "$(sudo grep "${mount_point}" /proc/mounts | cut -f2 -d" " | sort -r | grep "^${mount_point}" | uniq)"
++    echo "$(sudo awk -v mp="${mount_point}" 'BEGIN { base = mp; sub(/\/+$/, "", base) } $2 == mp || index($2, base "/") == 1 { print $2 }' /proc/mounts | sort -r | uniq)"
+ }
+ 
+ # ${1} = full path to mountpoint;

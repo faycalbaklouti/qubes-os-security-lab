@@ -1,0 +1,44 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 04:30:25 +0000
+Subject: [PATCH] Remove the attachment directory when the host is terminated
+
+qubes-attachment-host waits for qvm-open-in-dvm while the attachment
+is open in the disposable qube. Stopping the host then, for example
+when Thunderbird closes, ends Python at once with SIGTERM, so the
+`finally` block never removes the directory. A decrypted attachment
+stays in /tmp. Turn SIGTERM into a normal exit.
+---
+ native/qubes-attachment-host | 8 ++++++++
+ 1 file changed, 8 insertions(+)
+
+diff --git a/native/qubes-attachment-host b/native/qubes-attachment-host
+index e26e699..df97754 100755
+--- a/native/qubes-attachment-host
++++ b/native/qubes-attachment-host
+@@ -26,6 +26,7 @@ import base64
+ import json
+ import os
+ import shutil
++import signal
+ import struct
+ import subprocess
+ import sys
+@@ -80,10 +81,17 @@ def write_files(directory, files):
+     return paths
+ 
+ 
++def terminate(signum, frame):
++    # SIGTERM would end Python without running the finally block in main().
++    # Exit normally instead, so that the temporary directory is removed.
++    raise SystemExit(1)
++
++
+ def main():
+     message = read_message()
+     if message is None:
+         return
++    signal.signal(signal.SIGTERM, terminate)
+     try:
+         command = COMMANDS[message["action"]]
+         files = message.get("files") or []

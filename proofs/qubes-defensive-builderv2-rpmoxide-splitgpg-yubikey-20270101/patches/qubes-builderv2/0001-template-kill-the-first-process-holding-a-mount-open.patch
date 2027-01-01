@@ -1,0 +1,27 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 04:30:25 +0000
+Subject: [PATCH 1/5] template: kill the first process holding a mount open
+
+umount-kill filtered the lsof output with `grep` and then with
+`tail -n +2`. The grep already drops the header line, so the tail
+dropped the first real process. With one process left in the chroot,
+nothing was killed and the mount went on to a lazy unmount while that
+process still held it open.
+---
+ qubesbuilder/plugins/template/scripts/umount-kill | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/qubesbuilder/plugins/template/scripts/umount-kill b/qubesbuilder/plugins/template/scripts/umount-kill
+index 3b5d242..5b0ff0f 100755
+--- a/qubesbuilder/plugins/template/scripts/umount-kill
++++ b/qubesbuilder/plugins/template/scripts/umount-kill
+@@ -95,7 +95,7 @@ umount_kill() {
+         [[ ${cache["${dir}"]+_} ]] && continue || cache["${dir}"]=1
+ 
+         # Kill of any processes within mountpoint
+-        sudo lsof "${dir}" 2>/dev/null | grep "${dir}" | tail -n +2 | awk '{print $2}' | xargs --no-run-if-empty sudo kill -9
++        sudo lsof "${dir}" 2>/dev/null | grep "${dir}" | awk '{print $2}' | xargs --no-run-if-empty sudo kill -9
+ 
+         # Umount
+         if ! [ "${kill_only}" ]; then
