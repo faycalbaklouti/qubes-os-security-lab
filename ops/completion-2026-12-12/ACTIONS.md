@@ -1416,3 +1416,5 @@
 - 2027-01-01 | `QubesOS/qubes-gui-daemon#213` | Opened PGP-signed ready PR: `xside: do not send held keys on focus during a grab [sec:high]` (commit `954b409b8107`, tree `24e850738ff2`, fixes `QubesOS/qubes-issues#11531`, proof `c0277c4431be`, council + shape clean)
 - 2027-01-01 09:16 UTC (posted manually by the user, own GitHub client) opened https://github.com/QubesOS/qubes-issues/issues/11531
 - 2027-01-01 09:16 UTC (posted manually by the user, own GitHub client) opened https://github.com/QubesOS/qubes-gui-daemon/pull/213
+- 2027-01-01 | `QubesOS/qubes-issues#11514` | Updated `#11517` sentence in place to document earlier GRUB `search -l` boot stage (council `openai/gpt-6.3-astra` clean)
+- 2027-01-01 | `QubesOS/qubes-issues#11517` | Replied to `@ryrona2` (`https://github.com/QubesOS/qubes-issues/issues/11517#issuecomment-8278743634`, council `openai/gpt-6.3-astra` clean, `style-check` 0/0)
