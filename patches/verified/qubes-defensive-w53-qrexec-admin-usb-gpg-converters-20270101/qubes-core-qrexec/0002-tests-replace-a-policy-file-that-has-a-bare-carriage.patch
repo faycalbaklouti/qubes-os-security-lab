@@ -1,0 +1,47 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 12:16:00 +0000
+Subject: [PATCH 2/2] tests: replace a policy file that has a bare carriage
+ return
+
+Check that policy.Replace and policy.include.Replace reject a rule that
+follows a lone carriage return, and that a comment ending in a CR LF
+pair is still accepted.
+---
+ qrexec/tests/policy/admin.py | 23 +++++++++++++++++++++++
+ 1 file changed, 23 insertions(+)
+
+diff --git a/qrexec/tests/policy/admin.py b/qrexec/tests/policy/admin.py
+index f96ce04..19898f0 100644
+--- a/qrexec/tests/policy/admin.py
++++ b/qrexec/tests/policy/admin.py
+@@ -202,6 +202,29 @@ def test_api_replace_validate(api):
+         )
+ 
+ 
++def test_api_replace_validate_bare_carriage_return(policy_dir, api):
++    # A bare CR ends a line when the policy is read back from the disk
++    payload = b"any\n# comment\rxxx\n"
++    with pytest.raises(
++        PolicyAdminSyntaxException, match="wrong number of fields"
++    ):
++        api.handle_request("policy.Replace", "file1", payload)
++    assert not (policy_dir / "file1.policy").exists()
++
++    (policy_dir / "file1.policy").write_text("!include include/inc")
++    (policy_dir / "include/inc").touch()
++    with pytest.raises(
++        PolicyAdminSyntaxException, match="wrong number of fields"
++    ):
++        api.handle_request("policy.include.Replace", "inc", payload)
++    assert (policy_dir / "include/inc").read_text() == ""
++
++
++def test_api_replace_bare_carriage_return_in_comment(policy_dir, api):
++    api.handle_request("policy.Replace", "file1", b"any\n# comment\r\n")
++    assert (policy_dir / "file1.policy").read_bytes() == b"# comment\r\n"
++
++
+ def test_api_remove(policy_dir, api):
+     (policy_dir / "file1.policy").touch()
+     (policy_dir / "include/inc").touch()

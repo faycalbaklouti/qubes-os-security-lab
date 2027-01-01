@@ -1,0 +1,42 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 12:07:00 +0000
+Subject: [PATCH 1/2] core3ext: reject colons in the USB vendor and product ID
+
+The device description from the USB qube is split at a colon before
+the hex escapes are decoded. So an escaped colon (backslash, x, 3, a)
+in the vendor or the product ID came out as a real colon, and the
+device ID got more parts than vendor, product, serial and interfaces.
+Drop the colon from the characters allowed in these two IDs. The serial
+keeps it, because serial numbers may contain colons.
+---
+ qubesusbproxy/core3ext.py | 7 +++++--
+ 1 file changed, 5 insertions(+), 2 deletions(-)
+
+diff --git a/qubesusbproxy/core3ext.py b/qubesusbproxy/core3ext.py
+index 331d520..7600861 100644
+--- a/qubesusbproxy/core3ext.py
++++ b/qubesusbproxy/core3ext.py
+@@ -139,6 +139,9 @@ class USBDevice(DeviceInfo):
+             "DEVICE_ID_SAFE_CHARS",
+             string.ascii_letters + string.digits + "-_.:",
+         )
++        # ":" separates the vendor and the product id in the device id and in
++        # the device description, so neither id may contain it
++        self._usb_id_safe_chars = self._device_id_safe_chars.replace(":", "")
+ 
+         self._qdb_ident = port.port_id.replace(".", "_")
+         self._qdb_path = "/qubes-usb-devices/" + self._qdb_ident
+@@ -303,10 +306,10 @@ class USBDevice(DeviceInfo):
+ 
+         # Data successfully loaded, cache these values
+         self._vendor_id = result["vendor ID"] = self._sanitize(
+-            untrusted_vendor_id, safe_chars=self._device_id_safe_chars
++            untrusted_vendor_id, safe_chars=self._usb_id_safe_chars
+         )
+         self._product_id = result["product ID"] = self._sanitize(
+-            untrusted_product_id, safe_chars=self._device_id_safe_chars
++            untrusted_product_id, safe_chars=self._usb_id_safe_chars
+         )
+         vendor, product = self._get_vendor_and_product_names(
+             self._vendor_id, self._product_id

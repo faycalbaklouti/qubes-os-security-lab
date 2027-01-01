@@ -1,0 +1,96 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 12:17:00 +0000
+Subject: [PATCH 1/2] ext/admin: apply the caller checks to a RemoteVM
+
+qubes.ext.handler() hooks a handler to LocalVM unless told otherwise,
+and RemoteVM derives from BaseVM. The admin-permission handlers of
+AdminExtension therefore never ran when the caller was a RemoteVM. It
+could set a prohibited feature, property or tag, attach a denied device,
+and get the unfiltered output of admin.vm.List, admin.Events and
+admin.vm.Stats. Hook these handlers to BaseVM, which every class of qube
+derives from.
+---
+ qubes/ext/admin.py | 13 ++++++++++---
+ 1 file changed, 10 insertions(+), 3 deletions(-)
+
+diff --git a/qubes/ext/admin.py b/qubes/ext/admin.py
+index 08047ca..d6eef4d 100644
+--- a/qubes/ext/admin.py
++++ b/qubes/ext/admin.py
+@@ -22,6 +22,7 @@ import qubes.api
+ import qubes.api.internal
+ import qubes.exc
+ import qubes.ext
++import qubes.vm
+ import qubes.vm.adminvm
+ from qrexec.policy import utils, parser
+ 
+@@ -67,6 +68,7 @@ class AdminExtension(qubes.ext.Extension):
+     @qubes.ext.handler(
+         "admin-permission:admin.vm.property.Set",
+         "admin-permission:admin.vm.property.Reset",
++        vm=qubes.vm.BaseVM,
+     )
+     def on_property_set_or_reset(self, vm, event, arg, **kwargs):
+         """Forbid changing specific properties"""
+@@ -81,6 +83,7 @@ class AdminExtension(qubes.ext.Extension):
+     @qubes.ext.handler(
+         "admin-permission:admin.vm.feature.Set",
+         "admin-permission:admin.vm.feature.Remove",
++        vm=qubes.vm.BaseVM,
+     )
+     def on_feature_set_or_remove(self, vm, event, arg, **kwargs):
+         """Forbid changing specific features"""
+@@ -95,6 +98,7 @@ class AdminExtension(qubes.ext.Extension):
+     @qubes.ext.handler(
+         "admin-permission:admin.vm.property.Set",
+         "admin-permission:admin.vm.property.Reset",
++        vm=qubes.vm.BaseVM,
+     )
+     def on_property_set_or_remove(self, vm, event, arg, **kwargs):
+         """Forbid changing specific properties"""
+@@ -109,6 +113,7 @@ class AdminExtension(qubes.ext.Extension):
+     @qubes.ext.handler(
+         "admin-permission:admin.vm.tag.Set",
+         "admin-permission:admin.vm.tag.Remove",
++        vm=qubes.vm.BaseVM,
+     )
+     def on_tag_set_or_remove(self, vm, event, arg, **kwargs):
+         """Forbid changing specific tags"""
+@@ -127,6 +132,7 @@ class AdminExtension(qubes.ext.Extension):
+     @qubes.ext.handler(
+         "admin-permission:admin.vm.List",
+         "admin-permission:admin.backup.Info",
++        vm=qubes.vm.BaseVM,
+     )
+     def admin_vm_list(self, vm, event, arg, **kwargs):
+         """When called with target 'dom0' (aka "get full list"), exclude domains
+@@ -145,7 +151,7 @@ class AdminExtension(qubes.ext.Extension):
+ 
+         return (filter_vms,)
+ 
+-    @qubes.ext.handler("admin-permission:admin.Events")
++    @qubes.ext.handler("admin-permission:admin.Events", vm=qubes.vm.BaseVM)
+     def admin_events(self, vm, event, arg, **kwargs):
+         """When called with target 'dom0' (aka "get all events"),
+         exclude domains that the caller don't have permission to receive
+@@ -174,7 +180,7 @@ class AdminExtension(qubes.ext.Extension):
+ 
+         return (filter_events,)
+ 
+-    @qubes.ext.handler("admin-permission:admin.vm.Stats")
++    @qubes.ext.handler("admin-permission:admin.vm.Stats", vm=qubes.vm.BaseVM)
+     def admin_vm_stats(self, vm, event, arg, **kwargs):
+         """
+         Send only the stats the policy allows
+@@ -237,7 +243,8 @@ class AdminExtension(qubes.ext.Extension):
+         *(
+             f"admin-permission:admin.vm.device.{ep.name}.Attach"
+             for ep in importlib.metadata.entry_points(group="qubes.devices")
+-        )
++        ),
++        vm=qubes.vm.BaseVM,
+     )
+     def on_device_attach(self, vm, event, dest, arg, device, mode, **kwargs):
+         # pylint: disable=unused-argument,too-many-positional-arguments

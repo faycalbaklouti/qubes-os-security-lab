@@ -1,0 +1,49 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 12:20:00 +0000
+Subject: [PATCH 2/2] tests: copy the agent archive to a qube that cannot write
+ it
+
+Check that a failing write in the qube gives a result with an exit
+code and does not raise.
+---
+ vmupdate/tests/test_qube_connection.py | 26 ++++++++++++++++++++++++++
+ 1 file changed, 26 insertions(+)
+
+diff --git a/vmupdate/tests/test_qube_connection.py b/vmupdate/tests/test_qube_connection.py
+index 5513214..da759e1 100644
+--- a/vmupdate/tests/test_qube_connection.py
++++ b/vmupdate/tests/test_qube_connection.py
+@@ -90,6 +90,32 @@ def test_do_not_shutdown_if_vm_was_already_running():
+     vm.shutdown.assert_not_called()
+ 
+ 
++def test_copy_file_from_dom0_reports_a_failing_write(tmp_path):
++    src = tmp_path / "agent.tar.gz"
++    src.write_bytes(b"archive")
++    vm = Mock()
++    vm.name = "work"
++    vm.run_service.return_value.returncode = 1
++    connection = QubeConnection(
++        vm,
++        "/tmp/qubes-update",
++        cleanup=False,
++        logger=Mock(),
++        show_progress=False,
++        status_notifier=Mock(),
++    )
++
++    with patch.object(
++        QubeConnection, "_communicate_limited", return_value=(b"", b"no space")
++    ):
++        result = connection._copy_file_from_dom0(
++            str(src), "/run/qubes-update/agent.tar.gz"
++        )
++
++    assert result.code == 1
++    assert "returned non-zero exit status 1" in result.out
++
++
+ @patch.object(QubeConnection, "MAX_LINE_BYTES", 4)
+ @patch.object(QubeConnection, "MAX_OUTPUT_LINES", 3)
+ @patch.object(QubeConnection, "MAX_OUTPUT_BYTES", 100)

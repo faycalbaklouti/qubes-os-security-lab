@@ -1,0 +1,90 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 12:22:00 +0000
+Subject: [PATCH 2/4] tests: check the frame size of a rotated video
+
+Check the turned size with a mocked FFprobe for several rotations, and
+with a real FFmpeg when it is installed.
+---
+ qubespdfconverter/tests/test_password.py | 61 ++++++++++++++++++++++++
+ 1 file changed, 61 insertions(+)
+
+diff --git a/qubespdfconverter/tests/test_password.py b/qubespdfconverter/tests/test_password.py
+index daf74aa..00f740d 100644
+--- a/qubespdfconverter/tests/test_password.py
++++ b/qubespdfconverter/tests/test_password.py
+@@ -5,6 +5,7 @@
+ 
+ import asyncio
+ import io
++import shutil
+ import subprocess
+ import tempfile
+ import unittest
+@@ -504,6 +505,66 @@ class TC_ServerPassword(unittest.IsolatedAsyncioTestCase):
+             self.assertEqual(info.fps_den, 1)
+             self.assertEqual(info.frames, 2)
+ 
++    def test_video_renderer_swaps_size_of_rotated_video(self):
++        """A quarter turn in the display matrix swaps width and height."""
++        for rotation, size in (
++            (90, (2, 4)),
++            (-90, (2, 4)),
++            (270.0, (2, 4)),
++            (180, (4, 2)),
++            (0, (4, 2)),
++        ):
++            with self.subTest(rotation=rotation):
++                with tempfile.TemporaryDirectory() as tmpdir:
++                    path = Path(tmpdir, "source.mp4")
++                    output = Path(tmpdir, "trusted.rgb")
++                    path.write_bytes(b"video")
++                    renderer = VideoRenderer(path)
++                    probe = (
++                        b'{"streams":[{"width":4,"height":2,'
++                        b'"r_frame_rate":"1/1","side_data_list":'
++                        b'[{"rotation":%s}]}]}' % str(rotation).encode()
++                    )
++
++                    def fake_run(cmd, capture_output, check):
++                        if cmd[0] == "ffprobe":
++                            return mock.Mock(stdout=probe)
++                        output.write_bytes(b"\x00" * 48)
++                        return mock.Mock(stdout=b"")
++
++                    with mock.patch("subprocess.run", side_effect=fake_run):
++                        info = renderer.convert(output)
++
++                    self.assertEqual((info.width, info.height), size)
++                    self.assertEqual(info.frames, 2)
++
++    @unittest.skipUnless(
++        shutil.which("ffmpeg") and shutil.which("ffprobe"), "needs FFmpeg"
++    )
++    def test_video_renderer_decodes_rotated_video_with_ffmpeg(self):
++        """The frame size matches what FFmpeg writes for a rotated video."""
++        with tempfile.TemporaryDirectory() as tmpdir:
++            plain = Path(tmpdir, "plain.mp4")
++            path = Path(tmpdir, "rotated.mp4")
++            output = Path(tmpdir, "trusted.rgb")
++            subprocess.run(
++                ["ffmpeg", "-v", "error", "-f", "lavfi", "-i",
++                 "testsrc=size=64x32:rate=5", "-t", "1",
++                 "-pix_fmt", "yuv420p", str(plain)],
++                check=True,
++            )
++            subprocess.run(
++                ["ffmpeg", "-v", "error", "-display_rotation", "90",
++                 "-i", str(plain), "-c", "copy", str(path)],
++                check=True,
++            )
++
++            info = VideoRenderer(path).convert(output)
++
++            self.assertEqual((info.width, info.height), (32, 64))
++            self.assertEqual(info.frames, 5)
++            self.assertEqual(output.stat().st_size, 5 * 32 * 64 * 3)
++
+     def test_video_renderer_reports_missing_ffmpeg(self):
+         """Missing FFmpeg is reported as a clear conversion error."""
+         with tempfile.TemporaryDirectory() as tmpdir:

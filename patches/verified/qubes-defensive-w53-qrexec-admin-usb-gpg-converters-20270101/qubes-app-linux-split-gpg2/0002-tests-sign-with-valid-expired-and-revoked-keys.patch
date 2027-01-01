@@ -1,0 +1,144 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 12:26:00 +0000
+Subject: [PATCH 2/2] tests: sign with valid, expired and revoked keys
+
+Ask the server for a signature as a client would, with a valid key, an
+expired key and an expired subkey. Check the validity of each key in a
+sample listing, and that RESET forgets an expired key that was selected.
+---
+ splitgpg2/test_server.py | 121 +++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 121 insertions(+)
+
+diff --git a/splitgpg2/test_server.py b/splitgpg2/test_server.py
+index 7893a9e..3159770 100644
+--- a/splitgpg2/test_server.py
++++ b/splitgpg2/test_server.py
+@@ -600,6 +600,127 @@ Name-Email: {}
+             await writer.wait_closed()
+         self.loop.run_until_complete(go())
+ 
++    def server_key_grips(self, fpr: bytes) -> List[bytes]:
++        out = subprocess.run(
++            ['gpg', '--batch', '--with-colons', '--with-keygrip', '-K',
++             '0x' + fpr.decode('ascii')],
++            check=True, capture_output=True).stdout
++        return [line.split(b':')[9] for line in out.split(b'\n')
++                if line.startswith(b'grp:')]
++
++    def generate_expiring_key(self, subkey_usage: Optional[str]) -> bytes:
++        """Create a key that expired in 2020. Return the grip of the key,
++        or of its signing subkey if ``subkey_usage`` is given."""
++        old = ['--faked-system-time', '20200101T000000']
++        uid = self.key_uid + str(self.counter)
++        self.counter += 1
++        expire = '1d' if subkey_usage is None else 'never'
++        subprocess.run(
++            ['gpg', '--batch', '--passphrase', '', *old, '--quick-gen-key',
++             uid, 'default', 'default', expire],
++            check=True, capture_output=True)
++        out = subprocess.run(
++            ['gpg', '--batch', '--with-colons', '-K', uid],
++            check=True, capture_output=True).stdout
++        fpr = [line.split(b':')[9] for line in out.split(b'\n')
++               if line.startswith(b'fpr:')][0]
++        if subkey_usage is not None:
++            subprocess.run(
++                ['gpg', '--batch', '--passphrase', '', *old, '--quick-add-key',
++                 fpr.decode('ascii'), 'default', subkey_usage, '1d'],
++                check=True, capture_output=True)
++            return self.server_key_grips(fpr)[-1]
++        return self.server_key_grips(fpr)[0]
++
++    def request_signature(self, grip: bytes, select: bytes = b'SIGKEY',
++                          reset: bool = False) -> bytes:
++        """Ask the server to sign a hash like a client would, return the
++        first line of the answer to PKSIGN. ``select`` is the command that
++        selects the key, and ``reset`` sends RESET after it."""
++        async def go() -> bytes:
++            reader, writer = await asyncio.open_unix_connection(
++                self.socket_path)
++            self.assertEqual((await reader.readline())[:2], b'OK')
++            commands = [select + b' ' + grip]
++            if reset:
++                commands.append(b'RESET')
++            commands.append(b'SETHASH 8 ' + b'0' * 64)
++            for command in commands:
++                writer.write(command + b'\n')
++                self.assertEqual(await reader.readline(), b'OK\n')
++            writer.write(b'PKSIGN\n')
++            answer = await reader.readline()
++            writer.close()
++            await writer.wait_closed()
++            return answer
++        return self.loop.run_until_complete(go())
++
++    def test_015_sign_with_valid_key(self) -> None:
++        self.generate_key('eddsa', 'ecdh', 'ed25519', 'cv25519',
++                          client=False)
++        fpr = subprocess.run(
++            ['gpg', '--batch', '--with-colons', '-K'],
++            check=True, capture_output=True).stdout
++        fpr = [line.split(b':')[9] for line in fpr.split(b'\n')
++               if line.startswith(b'fpr:')][0]
++        answer = self.request_signature(self.server_key_grips(fpr)[0])
++        self.assertTrue(answer.startswith(b'D (7:sig-val'), answer)
++
++    def test_016_sign_with_expired_key(self) -> None:
++        grip = self.generate_expiring_key(None)
++        self.assertEqual(
++            self.request_signature(grip),
++            b'ERR 67109888 Command filtered by split-gpg2.\n')
++
++    def test_017_sign_with_expired_subkey(self) -> None:
++        grip = self.generate_expiring_key('sign')
++        self.assertEqual(
++            self.request_signature(grip),
++            b'ERR 67109888 Command filtered by split-gpg2.\n')
++
++    def test_018_validity_from_key_listing(self) -> None:
++        listing = b"""\
++sec:u:255:22:AAAAAAAAAAAAAAAA:1600000000:::u:::scESC:::+::ed25519:::0:
++fpr:::::::::AAAA:
++grp:::::::::1111:
++uid:u::::1600000000::BBBB::Joe Tester <a@localhost>::::::::::0:
++ssb:e:255:18:CCCCCCCCCCCCCCCC:1600000000:1600086400:::::e:::+::cv25519::
++fpr:::::::::CCCC:
++grp:::::::::2222:
++ssb:r:255:22:DDDDDDDDDDDDDDDD:1600000000::::::s:::+::ed25519::
++fpr:::::::::DDDD:
++grp:::::::::3333:
++ssb:u:255:22:EEEEEEEEEEEEEEEE:1600000000::::::sD:::+::ed25519::
++fpr:::::::::EEEE:
++grp:::::::::4444:
++sec:r:255:22:FFFFFFFFFFFFFFFF:1600000000:::u:::scESC:::+::ed25519:::0:
++fpr:::::::::FFFF:
++grp:::::::::5555:
++uid:r::::1600000000::GGGG::Revoked <r@localhost>::::::::::0:
++ssb:u:255:22:HHHHHHHHHHHHHHHH:1600000000::::::s:::+::ed25519::
++fpr:::::::::HHHH:
++grp:::::::::6666:
++"""
++        server = GpgServer(mock.Mock(), mock.Mock(), 'testvm')
++        with mock.patch.object(subprocess, 'check_output',
++                               return_value=listing):
++            server.update_keygrip_map()
++        usable = {grip: info.usable for grip, info in
++                  server.keygrip_map.items()}
++        self.assertEqual(usable, {
++            b'1111': True,   # valid primary key
++            b'2222': False,  # expired subkey
++            b'3333': False,  # revoked subkey
++            b'4444': False,  # disabled subkey
++            b'5555': False,  # revoked primary key
++            b'6666': False,  # valid subkey of a revoked primary key
++        })
++
++    def test_019_reset_forgets_expired_key(self) -> None:
++        grip = self.generate_expiring_key(None)
++        answer = self.request_signature(grip, select=b'SETKEY', reset=True)
++        self.assertTrue(answer.startswith(b'ERR 67108881 '), answer)
++
+ 
+ class TC_Config(TestCase):
+     key_uid = 'user@localhost'

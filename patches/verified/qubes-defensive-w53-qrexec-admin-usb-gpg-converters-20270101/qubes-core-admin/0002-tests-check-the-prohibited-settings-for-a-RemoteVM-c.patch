@@ -1,0 +1,45 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 12:18:00 +0000
+Subject: [PATCH 2/2] tests: check the prohibited settings for a RemoteVM
+ caller
+
+Call admin.vm.feature.Set, admin.vm.property.Set and admin.vm.tag.Set
+as a RemoteVM, with a prohibited feature, property and tag.
+---
+ qubes/tests/api_admin.py | 22 ++++++++++++++++++++++
+ 1 file changed, 22 insertions(+)
+
+diff --git a/qubes/tests/api_admin.py b/qubes/tests/api_admin.py
+index d0313b4..8043dd3 100644
+--- a/qubes/tests/api_admin.py
++++ b/qubes/tests/api_admin.py
+@@ -1994,6 +1994,28 @@ netvm default=True type=vm \n"""
+                 str(prop).encode(),
+             )
+ 
++    def test_305_remotevm_caller_is_restricted(self):
++        self.app.add_new_vm("RemoteVM", name="remote-vm", label="blue")
++        feature = qubes.ext.admin.PROHIBITED_FEATURES[0]
++        prop = qubes.ext.admin.PROHIBITED_PROPERTIES[0]
++        for method, arg, payload in (
++            (b"admin.vm.feature.Set", feature, b"some-value"),
++            (b"admin.vm.property.Set", prop, b"5"),
++            (b"admin.vm.tag.Set", "created-by-remote-vm", b""),
++        ):
++            with self.subTest(method=method):
++                mgmt_obj = qubes.api.admin.QubesAdminAPI(
++                    self.app,
++                    b"remote-vm",
++                    method,
++                    b"test-vm1",
++                    arg.encode(),
++                )
++                with self.assertRaises(qubes.exc.PermissionDenied):
++                    self.loop.run_until_complete(
++                        mgmt_obj.execute(untrusted_payload=payload)
++                    )
++
+     def test_310_feature_checkwithtemplate(self):
+         self.vm.features["test-feature"] = "some-value"
+         value = self.call_mgmt_func(

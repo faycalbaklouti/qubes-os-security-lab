@@ -1,0 +1,128 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 12:25:00 +0000
+Subject: [PATCH 1/2] Refuse to sign with an expired or revoked key
+
+gpg-agent keeps the secret key after the key expired or was revoked,
+and it does not know the expiry or the revocation. gpg checks them
+itself before it signs, but a client of the server talks to the agent
+directly and can ask it for a signature with such a key. Read the
+validity of each key and subkey from the key listing, and filter PKSIGN
+when the selected key, or its primary key, is expired, revoked or
+invalid. RESET forgets the selected key, like the agent does.
+
+A key that is disabled in the source keyring is refused as well, but
+only with "source_keyring_dir = no". The default qubes-auto-keyring
+copy is made by exporting the secret subkeys only, which does not carry
+the disabled flag. Decryption with such a key still works, to read old
+mail.
+---
+ splitgpg2/__init__.py | 31 +++++++++++++++++++++++--------
+ 1 file changed, 23 insertions(+), 8 deletions(-)
+
+diff --git a/splitgpg2/__init__.py b/splitgpg2/__init__.py
+index 034c85e..5cfb28e 100755
+--- a/splitgpg2/__init__.py
++++ b/splitgpg2/__init__.py
+@@ -137,25 +137,30 @@ class BaseKeyInfo:
+     fingerprint: Optional[bytes]
+     keygrip: Optional[bytes]
+     capabilities: bytes
+-    __slots__ = ('fingerprint', 'keygrip', 'capabilities')
+-    def __init__(self, capabilities: bytes) -> None:
++    #: False if the key is expired, revoked, invalid or disabled
++    usable: bool
++    __slots__ = ('fingerprint', 'keygrip', 'capabilities', 'usable')
++    def __init__(self, capabilities: bytes, validity: bytes) -> None:
+         self.fingerprint = None
+         self.keygrip = None
+         self.capabilities = capabilities
++        self.usable = (validity not in (b'e', b'r', b'i', b'd')
++                       and b'D' not in capabilities)
+ 
+ class SubKeyInfo(BaseKeyInfo):
+     key: 'KeyInfo'
+     __slots__ = ('key',)
+-    def __init__(self, capabilities: bytes, key: 'KeyInfo'):
+-        super().__init__(capabilities)
++    def __init__(self, capabilities: bytes, validity: bytes, key: 'KeyInfo'):
++        super().__init__(capabilities, validity)
+         self.key = key
++        self.usable = self.usable and key.usable
+ 
+ class KeyInfo(BaseKeyInfo):
+     subkeys: List[SubKeyInfo]
+     first_uid: Optional[bytes]
+     __slots__ = ('subkeys', 'first_uid')
+-    def __init__(self, capabilities: bytes):
+-        super().__init__(capabilities)
++    def __init__(self, capabilities: bytes, validity: bytes):
++        super().__init__(capabilities, validity)
+         self.first_uid = None
+         self.subkeys = []
+ 
+@@ -220,6 +225,7 @@ class GpgServer:
+     client_domain: str
+     hash_algos: Dict[int, HashAlgo]
+     keygrip_map: Dict[bytes, Union[KeyInfo, SubKeyInfo]]
++    selected_key: Optional[Union[KeyInfo, SubKeyInfo]]
+     inquire_commands: Dict[bytes, Callable[[bytes], Awaitable[bool]]]
+     options: Dict[bytes, Tuple[OptionHandlingType, Optional[bytes]]]
+     commands: Dict[bytes, 'NoneCallback']
+@@ -247,6 +253,7 @@ class GpgServer:
+                  'client_domain',
+                  'hash_algos',
+                  'keygrip_map',
++                 'selected_key',
+                  'inquire_commands',
+                  'options',
+                  'commands',
+@@ -281,6 +288,7 @@ class GpgServer:
+         self.options = self.default_options()
+         self.hash_algos = self.default_hash_algos()
+         self.keygrip_map = {}
++        self.selected_key = None
+ 
+         self.log = logging.getLogger('splitgpg2.Server')
+         self.agent_socket_path = None
+@@ -710,6 +718,7 @@ class GpgServer:
+     async def command_RESET(self, untrusted_args: Optional[bytes]) -> None:
+         if untrusted_args is not None:
+             raise Filtered
++        self.selected_key = None
+         await self.send_agent_command(b'RESET', None)
+ 
+     async def command_OPTION(self, untrusted_args: Optional[bytes]) -> None:
+@@ -824,6 +833,7 @@ class GpgServer:
+         if info is None:
+             self.update_keygrip_map()
+             info = self.keygrip_map.get(keygrip)
++        self.selected_key = info
+ 
+         if info is None:
+             if not self.allow_keygen:
+@@ -906,10 +916,10 @@ class GpgServer:
+             if fields[0] in [b"sec", b""] and primary_key is not None:
+                 keys.append(primary_key)
+             if fields[0] == b"sec":
+-                primary_key = KeyInfo(fields[11])
++                primary_key = KeyInfo(fields[11], fields[1])
+             elif fields[0] == b"ssb":
+                 assert primary_key is not None, 'subkey before primary key?'
+-                subkey = SubKeyInfo(fields[11], primary_key)
++                subkey = SubKeyInfo(fields[11], fields[1], primary_key)
+             elif fields[0] == b"fpr":
+                 assert primary_key is not None, 'bad output from GnuPG'
+                 if subkey is None:
+@@ -986,6 +996,11 @@ class GpgServer:
+                 raise Filtered
+         args = untrusted_args
+ 
++        # An expired or revoked key stays in the agent, but gpg would refuse
++        # to sign with it.
++        if self.selected_key is not None and not self.selected_key.usable:
++            raise Filtered
++
+         self.request_timer('PKSIGN')
+ 
+         # String checked to be '-- ' followed by a cache nonce

@@ -1,0 +1,29 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 12:19:00 +0000
+Subject: [PATCH 1/2] vmupdate: report a failed copy of the agent archive
+
+_copy_file_from_dom0() raises CalledProcessError when writing the
+archive in the qube fails, for example on a full disk, but it catches
+only OSError. The exception left the function, so the caller never
+got the failed result. The update of that qube then ended with an
+unhandled exception after the connection had already reported it as
+done. Catch CalledProcessError together with OSError, as the other
+failures of this function are handled.
+---
+ vmupdate/qube_connection.py | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/vmupdate/qube_connection.py b/vmupdate/qube_connection.py
+index fa8d580..3ce2304 100644
+--- a/vmupdate/qube_connection.py
++++ b/vmupdate/qube_connection.py
+@@ -200,7 +200,7 @@ class QubeConnection:
+                 )
+             if result.code:
+                 raise OSError(f"Command returns code: {result.code}")
+-        except OSError as exc:
++        except (OSError, CalledProcessError) as exc:
+             result = ProcessResult(1, str(exc))
+ 
+         return result

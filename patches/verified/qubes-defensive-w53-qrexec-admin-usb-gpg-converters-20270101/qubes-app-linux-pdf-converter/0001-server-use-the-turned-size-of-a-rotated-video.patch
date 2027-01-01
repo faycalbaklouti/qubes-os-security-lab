@@ -1,0 +1,41 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 12:21:00 +0000
+Subject: [PATCH 1/4] server: use the turned size of a rotated video
+
+A phone video often has a display matrix that turns it by 90 or 270
+degrees. FFmpeg applies it when it decodes, so the raw frames are
+height by width. The server still sent the coded width and height.
+The frame size check passes, because both sizes have the same area.
+The client then cut the frames at the wrong width, and the converted
+video came out sheared. Swap the two values when the rotation is a
+quarter turn.
+---
+ qubespdfconverter/server.py | 7 ++++++-
+ 1 file changed, 6 insertions(+), 1 deletion(-)
+
+diff --git a/qubespdfconverter/server.py b/qubespdfconverter/server.py
+index addea4f..9d92798 100644
+--- a/qubespdfconverter/server.py
++++ b/qubespdfconverter/server.py
+@@ -240,7 +240,8 @@ class VideoRenderer:
+             "-select_streams",
+             "v:0",
+             "-show_entries",
+-            "stream=width,height,r_frame_rate,avg_frame_rate",
++            "stream=width,height,r_frame_rate,avg_frame_rate"
++            ":stream_side_data=rotation",
+             "-of",
+             "json",
+             str(self.path),
+@@ -261,6 +262,10 @@ class VideoRenderer:
+             fps_num, fps_den = map(int, fps_rate.split("/", 1))
+             if not fps_num:
+                 fps_num, fps_den = map(int, stream["r_frame_rate"].split("/", 1))
++            # FFmpeg turns the video by the display matrix when it decodes
++            for side_data in stream.get("side_data_list", []):
++                if int(side_data.get("rotation", 0)) % 180 == 90:
++                    width, height = height, width
+         except (KeyError, IndexError, TypeError, ValueError) as exc:
+             raise ValueError("failed to read video metadata") from exc
+ 

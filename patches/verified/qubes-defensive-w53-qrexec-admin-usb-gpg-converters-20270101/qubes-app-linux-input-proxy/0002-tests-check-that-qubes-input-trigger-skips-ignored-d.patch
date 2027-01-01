@@ -1,0 +1,100 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 12:04:00 +0000
+Subject: [PATCH 2/2] tests: check that qubes-input-trigger skips ignored
+ devices
+
+Load the script with udevadm, systemctl and the device files replaced,
+and check which sender service handle_event() starts.
+---
+ qubesinputproxy/test_trigger.py | 81 +++++++++++++++++++++++++++++++++
+ 1 file changed, 81 insertions(+)
+ create mode 100644 qubesinputproxy/test_trigger.py
+
+diff --git a/qubesinputproxy/test_trigger.py b/qubesinputproxy/test_trigger.py
+new file mode 100644
+index 0000000..ce5c794
+--- /dev/null
++++ b/qubesinputproxy/test_trigger.py
+@@ -0,0 +1,81 @@
++# -*- coding: utf-8 -*-
++#
++# The Qubes OS Project, http://www.qubes-os.org
++#
++# This program is free software; you can redistribute it and/or
++# modify it under the terms of the GNU General Public License
++# as published by the Free Software Foundation; either version 2
++# of the License, or (at your option) any later version.
++#
++# This program is distributed in the hope that it will be useful,
++# but WITHOUT ANY WARRANTY; without even the implied warranty of
++# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++# GNU General Public License for more details.
++#
++
++"""Unit tests of qubes-input-trigger that need neither udev nor systemd."""
++
++import importlib.machinery
++import importlib.util
++import os
++import unittest
++from unittest import mock
++
++TRIGGER = os.path.join(
++    os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
++    "qubes-rpc",
++    "qubes-input-trigger",
++)
++
++
++def load_trigger():
++    loader = importlib.machinery.SourceFileLoader("qubes_input_trigger", TRIGGER)
++    spec = importlib.util.spec_from_loader("qubes_input_trigger", loader)
++    module = importlib.util.module_from_spec(spec)
++    loader.exec_module(module)
++    return module
++
++
++class TC_00_Trigger(unittest.TestCase):
++    def setUp(self):
++        self.trigger = load_trigger()
++        patches = [
++            mock.patch.object(self.trigger.os.path, "exists", return_value=True),
++            mock.patch.object(self.trigger.os, "stat"),
++            mock.patch.object(self.trigger, "S_ISCHR", return_value=True),
++            mock.patch.object(self.trigger, "handle_service"),
++        ]
++        for patch in patches:
++            patch.start()
++            self.addCleanup(patch.stop)
++
++    def handle_add(self, udev_properties):
++        output = "\n".join(
++            f"{key}={value}" for key, value in udev_properties.items()
++        )
++        with mock.patch.object(
++            self.trigger.subprocess, "check_output", return_value=output.encode()
++        ):
++            self.trigger.handle_event("event5", "add", False)
++
++    def test_000_mouse_is_proxied(self):
++        self.handle_add({"ID_INPUT_MOUSE": "1"})
++        self.trigger.handle_service.assert_called_once_with(
++            "qubes-input-sender-mouse@event5.service", "add"
++        )
++
++    def test_010_libinput_ignored_mouse_is_not_proxied(self):
++        self.handle_add({"ID_INPUT_MOUSE": "1", "LIBINPUT_IGNORE_DEVICE": "1"})
++        self.trigger.handle_service.assert_not_called()
++
++    def test_011_libinput_ignored_keyboard_is_not_proxied(self):
++        self.handle_add({"ID_INPUT_KEY": "1", "LIBINPUT_IGNORE_DEVICE": "1"})
++        self.trigger.handle_service.assert_not_called()
++
++    def test_012_libinput_not_ignored_is_proxied(self):
++        self.handle_add({"ID_INPUT_MOUSE": "1", "LIBINPUT_IGNORE_DEVICE": "0"})
++        self.trigger.handle_service.assert_called_once()
++
++
++if __name__ == "__main__":
++    unittest.main()

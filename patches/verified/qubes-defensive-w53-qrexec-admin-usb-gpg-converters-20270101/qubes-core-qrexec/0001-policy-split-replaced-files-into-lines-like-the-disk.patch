@@ -1,0 +1,40 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 12:15:00 +0000
+Subject: [PATCH 1/2] policy: split replaced files into lines like the disk
+ parser
+
+PolicyAdmin checks a replacement with ValidateParser, which wraps the
+text in io.StringIO. That splits lines at a line feed only. The policy
+files on disk are read with open(), which also splits at a lone carriage
+return. A payload such as "# comment\rrule" therefore passed the check
+as a single comment and was then read as a comment and a rule. Read the
+replacement in universal newlines mode as well, so the check and the
+later parse see the same lines.
+---
+ qrexec/policy/parser.py | 5 +++--
+ 1 file changed, 3 insertions(+), 2 deletions(-)
+
+diff --git a/qrexec/policy/parser.py b/qrexec/policy/parser.py
+index 4da47f6..2af9e39 100644
+--- a/qrexec/policy/parser.py
++++ b/qrexec/policy/parser.py
+@@ -2192,7 +2192,8 @@ class ValidateParser(FilePolicy):
+                     self.load_policy_file(file, path)
+         for path, content in self.overrides.items():
+             if path.parent == dirpath and content is not None:
+-                self.load_policy_file(io.StringIO(content), path)
++                # split lines like open() does for the files on disk
++                self.load_policy_file(io.StringIO(content, newline=None), path)
+ 
+     def resolve_filepath(
+         self, included_path: pathlib.PurePosixPath, *, filepath, lineno
+@@ -2205,7 +2206,7 @@ class ValidateParser(FilePolicy):
+                     lineno,
+                     "including a file that will be removed: {}".format(path),
+                 )
+-            return io.StringIO(self.overrides[path]), path
++            return io.StringIO(self.overrides[path], newline=None), path
+         return super().resolve_filepath(
+             included_path, filepath=filepath, lineno=lineno
+         )

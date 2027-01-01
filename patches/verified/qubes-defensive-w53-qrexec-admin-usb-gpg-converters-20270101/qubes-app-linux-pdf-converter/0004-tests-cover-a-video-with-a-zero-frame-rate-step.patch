@@ -1,0 +1,47 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 12:24:00 +0000
+Subject: [PATCH 4/4] tests: cover a video with a zero frame rate step
+
+Check that 0/0 and 30/0 as average frame rate select the real one.
+---
+ qubespdfconverter/tests/test_password.py | 26 ++++++++++++++++++++++++
+ 1 file changed, 26 insertions(+)
+
+diff --git a/qubespdfconverter/tests/test_password.py b/qubespdfconverter/tests/test_password.py
+index 00f740d..27fec10 100644
+--- a/qubespdfconverter/tests/test_password.py
++++ b/qubespdfconverter/tests/test_password.py
+@@ -565,6 +565,32 @@ class TC_ServerPassword(unittest.IsolatedAsyncioTestCase):
+             self.assertEqual(info.frames, 5)
+             self.assertEqual(output.stat().st_size, 5 * 32 * 64 * 3)
+ 
++    def test_video_renderer_falls_back_on_bad_average_frame_rate(self):
++        """A zero in the average frame rate selects the real frame rate."""
++        for average in ("0/0", "30/0"):
++            with self.subTest(average=average):
++                with tempfile.TemporaryDirectory() as tmpdir:
++                    path = Path(tmpdir, "source.mp4")
++                    output = Path(tmpdir, "trusted.rgb")
++                    path.write_bytes(b"video")
++                    renderer = VideoRenderer(path)
++                    probe = (
++                        b'{"streams":[{"width":2,"height":2,'
++                        b'"r_frame_rate":"25/1","avg_frame_rate":"%s"}]}'
++                        % average.encode()
++                    )
++
++                    def fake_run(cmd, capture_output, check):
++                        if cmd[0] == "ffprobe":
++                            return mock.Mock(stdout=probe)
++                        output.write_bytes(b"\x00" * 12)
++                        return mock.Mock(stdout=b"")
++
++                    with mock.patch("subprocess.run", side_effect=fake_run):
++                        info = renderer.convert(output)
++
++                    self.assertEqual((info.fps_num, info.fps_den), (25, 1))
++
+     def test_video_renderer_reports_missing_ffmpeg(self):
+         """Missing FFmpeg is reported as a clear conversion error."""
+         with tempfile.TemporaryDirectory() as tmpdir:

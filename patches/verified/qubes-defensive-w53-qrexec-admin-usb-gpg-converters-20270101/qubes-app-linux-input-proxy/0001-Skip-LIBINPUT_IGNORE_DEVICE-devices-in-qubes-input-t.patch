@@ -1,0 +1,31 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 12:03:00 +0000
+Subject: [PATCH 1/2] Skip LIBINPUT_IGNORE_DEVICE devices in
+ qubes-input-trigger
+
+The udev rules skip a device with LIBINPUT_IGNORE_DEVICE=1 on an add
+event, so the user can keep it out of the input proxy. The autostart
+entry runs qubes-input-trigger for all devices at the start of every
+session, and that path never looked at the property. It started a sender
+service for every such device, and the device was proxied after all.
+Skip it here as well.
+---
+ qubes-rpc/qubes-input-trigger | 4 ++++
+ 1 file changed, 4 insertions(+)
+
+diff --git a/qubes-rpc/qubes-input-trigger b/qubes-rpc/qubes-input-trigger
+index 2537b31..1cd9bc5 100755
+--- a/qubes-rpc/qubes-input-trigger
++++ b/qubes-rpc/qubes-input-trigger
+@@ -177,6 +177,10 @@ def handle_event(input_dev, action, dom0):
+                 )
+                 if udevreturn.get('ID_TYPE') == 'video':
+                     return
++                # udev rules skip these devices on their own, but this script
++                # also runs for every existing device at session start
++                if udevreturn.get('LIBINPUT_IGNORE_DEVICE') == '1':
++                    return
+                 # The ID_SERIAL here corresponds to qemu-emulated tablet
+                 # device for HVM which is static. It allows to attach another
+                 # tablet for example when using KVM for tests. Depending on
