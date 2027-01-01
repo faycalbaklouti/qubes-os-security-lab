@@ -1,0 +1,33 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 10:16:00 +0000
+Subject: [PATCH 3/4] watch-screen-layout-changes: reset signals for the
+ handler
+
+The watcher ignores SIGCHLD and blocks SIGTERM to read it from a
+signalfd. Both settings survive fork() and exec(), so every layout
+handler ran with SIGTERM blocked and with SIGCHLD set to SIG_IGN. A
+handler that is a C or Python program, such as qvm-start-gui, then
+cannot collect its children: os.waitpid() fails with ECHILD and
+subprocess loses their exit statuses. Shell scripts are not affected,
+because dash and bash install their own SIGCHLD handler. Restore both
+signals in the child before the exec.
+---
+ screen-layout-handler/watch-screen-layout-changes.c | 4 ++++
+ 1 file changed, 4 insertions(+)
+
+diff --git a/screen-layout-handler/watch-screen-layout-changes.c b/screen-layout-handler/watch-screen-layout-changes.c
+index 3b96b9e..76619a2 100644
+--- a/screen-layout-handler/watch-screen-layout-changes.c
++++ b/screen-layout-handler/watch-screen-layout-changes.c
+@@ -84,6 +84,10 @@ int main(int argc, char **argv) {
+             switch (fork()) {
+                 case 0:
+                     close(x11_fd);
++                    /* the script must not inherit ignored SIGCHLD and
++                     * blocked SIGTERM */
++                    signal(SIGCHLD, SIG_DFL);
++                    sigprocmask(SIG_UNBLOCK, &sigmask, NULL);
+                     execvp(argv[1], &argv[1]);
+                     err(1, "exec");
+ 

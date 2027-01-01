@@ -1,0 +1,48 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 10:02:00 +0000
+Subject: [PATCH 2/2] Test that cancelling the force shutdown dialog does
+ nothing
+
+---
+ qui/tests/test_domains.py | 23 +++++++++++++++++++++++
+ 1 file changed, 23 insertions(+)
+
+diff --git a/qui/tests/test_domains.py b/qui/tests/test_domains.py
+index 3b82450..8f57fb6 100644
+--- a/qui/tests/test_domains.py
++++ b/qui/tests/test_domains.py
+@@ -2,6 +2,8 @@
+ 
+ # pylint: disable=protected-access,redefined-outer-name
+ 
++import asyncio
++
+ import pytest
+ 
+ import qui.tray.domains as domains_widget
+@@ -176,3 +178,24 @@ def test_disconnect_guivm_reset_handler(widget_factory):
+     assert not widget.dispatcher.handlers.get("property-reset:guivm")
+     # Restore the registrations so fixture cleanup can disconnect them normally.
+     widget.register_events()
++
++
++@pytest.mark.parametrize(
++    "response,shut_down",
++    [
++        (domains_widget.Gtk.ResponseType.OK, True),
++        (domains_widget.Gtk.ResponseType.CANCEL, False),
++        (domains_widget.Gtk.ResponseType.DELETE_EVENT, False),
++    ],
++    ids=["force-shutdown", "cancel", "escape"],
++)
++def test_force_shutdown_only_after_confirmation(response, shut_down):
++    """Cancelling the "qube is in use" dialog must not shut the qube down."""
++    qapp = MockQubes()
++    call = ("sys-net", "admin.vm.Shutdown", "force+wait", None)
++    qapp.expected_calls[call] = b"0\0"
++    item = domains_widget.ShutdownItem(qapp.domains["sys-net"], None)
++    asyncio.run(
++        item.react_to_question_async(domains_widget.Gtk.Dialog(), response, "force")
++    )
++    assert (call in qapp.actual_calls) is shut_down

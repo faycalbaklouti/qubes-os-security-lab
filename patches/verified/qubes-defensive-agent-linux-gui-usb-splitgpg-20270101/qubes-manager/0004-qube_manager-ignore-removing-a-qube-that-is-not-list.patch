@@ -1,0 +1,29 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 10:08:00 +0000
+Subject: [PATCH 4/5] qube_manager: ignore removing a qube that is not listed
+
+on_domain_added() skips a qube that is gone by the time it looks it up,
+for example a short-lived disposable. The later domain-delete event then
+made QubesCache.remove_vm() raise StopIteration in the event handler.
+Skip the missing entry and refresh the menus as before.
+---
+ qubesmanager/qube_manager.py | 5 ++++-
+ 1 file changed, 4 insertions(+), 1 deletion(-)
+
+diff --git a/qubesmanager/qube_manager.py b/qubesmanager/qube_manager.py
+index 24bde47..5483cc2 100644
+--- a/qubesmanager/qube_manager.py
++++ b/qubesmanager/qube_manager.py
+@@ -1335,7 +1335,10 @@ class VmManagerWindow(ui_qubemanager.Ui_VmManagerWindow, QMainWindow):
+             pass
+ 
+     def on_domain_removed(self, _submitter, _event, **kwargs):
+-        self.qubes_cache.remove_vm(name=kwargs['vm'])
++        try:
++            self.qubes_cache.remove_vm(name=kwargs['vm'])
++        except StopIteration:
++            pass  # on_domain_added() skipped it, as it was gone already
+         self.proxy.invalidate()
+         self.init_template_menu()
+         self.init_network_menu()

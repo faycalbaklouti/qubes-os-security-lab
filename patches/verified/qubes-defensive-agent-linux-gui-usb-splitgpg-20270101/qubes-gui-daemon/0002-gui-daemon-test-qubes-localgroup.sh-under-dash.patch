@@ -1,0 +1,81 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 10:15:00 +0000
+Subject: [PATCH 2/4] gui-daemon: test qubes-localgroup.sh under dash
+
+---
+ qubesguidaemon/tests/test_localgroup.py | 65 +++++++++++++++++++++++++
+ 1 file changed, 65 insertions(+)
+ create mode 100644 qubesguidaemon/tests/test_localgroup.py
+
+diff --git a/qubesguidaemon/tests/test_localgroup.py b/qubesguidaemon/tests/test_localgroup.py
+new file mode 100644
+index 0000000..1ac97d7
+--- /dev/null
++++ b/qubesguidaemon/tests/test_localgroup.py
+@@ -0,0 +1,65 @@
++# -*- encoding: utf-8 -*-
++#
++# The Qubes OS Project, http://www.qubes-os.org
++#
++# This program is free software; you can redistribute it and/or modify
++# it under the terms of the GNU General Public License as published by
++# the Free Software Foundation; either version 2 of the License, or
++# (at your option) any later version.
++#
++# This program is distributed in the hope that it will be useful,
++# but WITHOUT ANY WARRANTY; without even the implied warranty of
++# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++# GNU General Public License for more details.
++#
++# You should have received a copy of the GNU General Public License along
++# with this program; if not, see <http://www.gnu.org/licenses/>.
++
++"""Tests for the xinitrc script that lets the qubes group use the X server"""
++
++import pathlib
++import shutil
++import subprocess
++import tempfile
++import unittest
++
++SCRIPT = (
++    pathlib.Path(__file__).resolve().parents[2]
++    / "gui-daemon"
++    / "qubes-localgroup.sh"
++)
++
++# Stand-in for xhost: records its arguments instead of changing access control.
++XHOST = """#!/bin/sh
++echo "$*" >> "$XHOST_LOG"
++"""
++
++
++@unittest.skipUnless(shutil.which("dash"), "dash is not installed")
++class TestLocalgroupScript(unittest.TestCase):
++    def test_grants_qubes_group_under_dash(self):
++        # /bin/sh is dash on Debian GuiVMs, so the script must be POSIX sh.
++        with tempfile.TemporaryDirectory() as tmp:
++            tmp = pathlib.Path(tmp)
++            xhost = tmp / "xhost"
++            xhost.write_text(XHOST)
++            xhost.chmod(0o755)
++            script = tmp / "qubes-localgroup.sh"
++            script.write_text(
++                SCRIPT.read_text().replace("/usr/bin/xhost", str(xhost))
++            )
++            log = tmp / "xhost.log"
++            result = subprocess.run(
++                [shutil.which("dash"), str(script)],
++                env={"PATH": str(tmp), "XHOST_LOG": str(log)},
++                capture_output=True,
++                text=True,
++                check=False,
++            )
++            self.assertEqual(result.returncode, 0, result.stderr)
++            self.assertEqual(result.stderr, "")
++            self.assertEqual(log.read_text(), "+si:localgroup:qubes\n")
++
++
++if __name__ == "__main__":
++    unittest.main()

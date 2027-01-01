@@ -1,0 +1,125 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 10:17:00 +0000
+Subject: [PATCH 4/4] gui-daemon: test the signal state of the layout handler
+
+---
+ .../tests/test_watch_screen_layout.py         | 109 ++++++++++++++++++
+ 1 file changed, 109 insertions(+)
+ create mode 100644 qubesguidaemon/tests/test_watch_screen_layout.py
+
+diff --git a/qubesguidaemon/tests/test_watch_screen_layout.py b/qubesguidaemon/tests/test_watch_screen_layout.py
+new file mode 100644
+index 0000000..b5c3072
+--- /dev/null
++++ b/qubesguidaemon/tests/test_watch_screen_layout.py
+@@ -0,0 +1,109 @@
++# -*- encoding: utf-8 -*-
++#
++# The Qubes OS Project, http://www.qubes-os.org
++#
++# This program is free software; you can redistribute it and/or modify
++# it under the terms of the GNU General Public License as published by
++# the Free Software Foundation; either version 2 of the License, or
++# (at your option) any later version.
++#
++# This program is distributed in the hope that it will be useful,
++# but WITHOUT ANY WARRANTY; without even the implied warranty of
++# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++# GNU General Public License for more details.
++#
++# You should have received a copy of the GNU General Public License along
++# with this program; if not, see <http://www.gnu.org/licenses/>.
++
++"""Tests for watch-screen-layout-changes, run against a private Xvfb"""
++
++import itertools
++import os
++import pathlib
++import select
++import shutil
++import signal
++import subprocess
++import tempfile
++import time
++import unittest
++
++SOURCE = (
++    pathlib.Path(__file__).resolve().parents[2]
++    / "screen-layout-handler"
++    / "watch-screen-layout-changes.c"
++)
++TIMEOUT = 20
++TOOLS = ("gcc", "Xvfb", "xrandr")
++
++
++@unittest.skipIf(
++    [tool for tool in TOOLS if not shutil.which(tool)],
++    "gcc, Xvfb and xrandr are required",
++)
++class TestWatchScreenLayoutChanges(unittest.TestCase):
++    def setUp(self):
++        tmp = tempfile.TemporaryDirectory()
++        self.addCleanup(tmp.cleanup)
++        self.watcher = os.path.join(tmp.name, "watch-screen-layout-changes")
++        subprocess.run(
++            ["gcc", "-Wall", "-Werror", "-o", self.watcher, str(SOURCE)]
++            + ["-lX11", "-lXrandr"],
++            check=True,
++        )
++        read_fd, write_fd = os.pipe()
++        xvfb = subprocess.Popen(
++            ["Xvfb", "-displayfd", str(write_fd), "-nolisten", "tcp"]
++            + ["-screen", "0", "800x600x24"],
++            pass_fds=[write_fd],
++            stderr=subprocess.DEVNULL,
++        )
++        os.close(write_fd)
++        self.addCleanup(xvfb.wait)
++        self.addCleanup(xvfb.terminate)
++        with os.fdopen(read_fd) as displayfd:
++            self.env = dict(
++                os.environ, DISPLAY=":" + displayfd.readline().strip()
++            )
++
++    def _run_handler(self):
++        """Run the watcher with a handler that reports its signal state;
++        return the SigBlk and SigIgn lines of the handler."""
++        handler = ["grep", "-E", "^(SigBlk|SigIgn)", "/proc/self/status"]
++        watcher = subprocess.Popen(
++            [self.watcher] + handler,
++            env=self.env,
++            stdout=subprocess.PIPE,
++            stderr=subprocess.DEVNULL,
++        )
++        self.addCleanup(watcher.wait)
++        self.addCleanup(watcher.stdout.close)
++        self.addCleanup(watcher.kill)
++        # The watcher gives no sign that it is listening, and a change made
++        # earlier is lost, so keep changing the layout until the handler runs.
++        deadline = time.monotonic() + TIMEOUT
++        sizes = itertools.cycle(["700x500", "800x600"])
++        output = ""
++        while output.count("\n") < 2:
++            self.assertLess(time.monotonic(), deadline, "no handler output")
++            subprocess.run(
++                ["xrandr", "--fb", next(sizes)],
++                env=self.env,
++                stderr=subprocess.DEVNULL,
++                check=False,
++                timeout=TIMEOUT,
++            )
++            ready, _, _ = select.select([watcher.stdout], [], [], 0.5)
++            if ready:
++                output += os.read(watcher.stdout.fileno(), 4096).decode()
++        return output.splitlines()
++
++    def test_handler_starts_with_default_signal_state(self):
++        blocked, ignored = self._run_handler()
++        sigterm, sigchld = 1 << (signal.SIGTERM - 1), 1 << (signal.SIGCHLD - 1)
++        self.assertEqual(int(blocked.split()[1], 16) & sigterm, 0, blocked)
++        self.assertEqual(int(ignored.split()[1], 16) & sigchld, 0, ignored)
++
++
++if __name__ == "__main__":
++    unittest.main()
