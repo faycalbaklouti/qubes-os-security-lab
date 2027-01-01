@@ -1,0 +1,122 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 08:41:16 +0000
+Subject: [PATCH 2/2] tests: cover the failure markers of enable-firewall
+
+Run enable-firewall on a copy that writes into a temporary directory
+and check that a good load removes old failure markers and a failed
+load still creates them.
+---
+ tests/test_enable_firewall_failed_markers.sh | 103 +++++++++++++++++++
+ 1 file changed, 103 insertions(+)
+ create mode 100755 tests/test_enable_firewall_failed_markers.sh
+
+diff --git a/tests/test_enable_firewall_failed_markers.sh b/tests/test_enable_firewall_failed_markers.sh
+new file mode 100755
+index 0000000..836f581
+--- /dev/null
++++ b/tests/test_enable_firewall_failed_markers.sh
+@@ -0,0 +1,103 @@
++#!/bin/bash
++
++## Copyright (C) 2026 - 2026 ENCRYPTED SUPPORT LLC <adrelanos@whonix.org>
++## See the file COPYING for copying conditions.
++
++## Regression test: enable-firewall must remove the failure markers after a
++## successful load, and must still create them when the load fails.
++##
++## Non-destructive: enable-firewall is run from a copy whose fixed paths point
++## into a temporary directory, with stand-ins for whonix_firewall and nft.
++
++set -o errexit
++set -o nounset
++set -o pipefail
++set -o errtrace
++shopt -s inherit_errexit
++shopt -s shift_verbose
++
++## Run from the repository root regardless of the caller's working directory.
++script_dir="$(dirname -- "$(readlink --canonicalize -- "$0")")"
++cd -- "${script_dir}/.."
++
++enable_firewall="usr/libexec/whonix-firewall/enable-firewall"
++
++tests_failed=0
++
++pass() {
++  printf '%s\n' "$0: PASS: ${1}"
++}
++
++fail() {
++  tests_failed=$((tests_failed + 1))
++  printf '%s\n' "$0: FAIL: ${1}" >&2
++}
++
++scratch="$(mktemp --directory)"
++trap 'safe-rm --recursive --force -- "${scratch}"' EXIT
++
++mkdir --parents -- \
++  "${scratch}/bin" \
++  "${scratch}/usr/share/anon-gw-base-files"
++touch -- "${scratch}/usr/share/anon-gw-base-files/gateway"
++
++sed \
++  --expression "s#/run/#${scratch}/run/#g" \
++  --expression "s#/usr/share/#${scratch}/usr/share/#g" \
++  --expression "s#/usr/bin/whonix_firewall#${scratch}/bin/whonix_firewall#g" \
++  -- "${enable_firewall}" > "${scratch}/enable-firewall"
++
++printf '%s\n' "#!/bin/bash" "exit 0" > "${scratch}/bin/nft"
++chmod -- +x "${scratch}/bin/nft"
++
++stale_markers=(
++  "${scratch}/run/anon-firewall/failed.status"
++  "${scratch}/run/qubes-service/whonix-firewall-failed"
++)
++
++## check LABEL FIREWALL_EXIT MARKERS_BEFORE EXPECTED_EXIT EXPECTED_MARKERS_AFTER
++check() {
++  local label firewall_exit markers_before expected_exit expected_markers
++  local run_exit marker markers_left
++  label="${1}"
++  firewall_exit="${2}"
++  markers_before="${3}"
++  expected_exit="${4}"
++  expected_markers="${5}"
++
++  safe-rm --recursive --force -- "${scratch}/run"
++  mkdir --parents -- "${scratch}/run/anon-firewall" "${scratch}/run/qubes-service"
++  if [ "${markers_before}" = "yes" ]; then
++    touch -- "${stale_markers[@]}"
++  fi
++  printf '%s\n' "#!/bin/bash" "exit ${firewall_exit}" > "${scratch}/bin/whonix_firewall"
++  chmod -- +x "${scratch}/bin/whonix_firewall"
++
++  run_exit=0
++  nftables_cmd="${scratch}/bin/nft" bash "${scratch}/enable-firewall" \
++    >/dev/null 2>&1 || run_exit="$?"
++  markers_left=0
++  for marker in "${stale_markers[@]}"; do
++    if [ -e "${marker}" ]; then
++      markers_left=$((markers_left + 1))
++    fi
++  done
++
++  if [ "${run_exit}" = "${expected_exit}" ] \
++    && [ "${markers_left}" = "${expected_markers}" ]; then
++    pass "${label}"
++  else
++    fail "${label}: exit ${run_exit} with ${markers_left} markers, expected exit ${expected_exit} with ${expected_markers}"
++  fi
++}
++
++check "good load removes the markers of an earlier failure" 0 yes 0 0
++check "good load without earlier failure creates no markers" 0 no 0 0
++check "failed load creates both markers" 3 no 1 2
++
++if [ "${tests_failed}" -gt 0 ]; then
++  printf '%s\n' "$0: ${tests_failed} test(s) failed" >&2
++  exit 1
++fi
++
++printf '%s\n' "$0: all enable-firewall failure marker tests passed"

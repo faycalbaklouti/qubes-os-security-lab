@@ -1,0 +1,1 @@
+type proto = [ `Tcp | `Udp ]

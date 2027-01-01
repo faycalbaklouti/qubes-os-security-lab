@@ -1,0 +1,55 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 08:42:29 +0000
+Subject: [PATCH] my_dns: free the reserved port when a request is cancelled
+
+send_recv reserves a UDP port in the NAT table and registers a waiter
+for the answer. It gave both back in a map after the request, and a map
+does not run when the request is cancelled. That happens when the
+client waiting for a dsthost= lookup disconnects, and each such client
+left one reserved port and one waiter behind.
+
+Free them in Lwt.finalize so the cleanup also runs on cancellation.
+---
+ my_dns.ml | 28 +++++++++++++++++-----------
+ 1 file changed, 17 insertions(+), 11 deletions(-)
+
+diff --git a/my_dns.ml b/my_dns.ml
+index e3bb267..b9af818 100644
+--- a/my_dns.ml
++++ b/my_dns.ml
+@@ -64,17 +64,23 @@ let send_recv (ctx : context) buf : (string, [> `Msg of string ]) result Lwt.t =
+     My_nat.free_udp_port router.nat ~src:router.config.our_ip ~dst ~dst_port:53
+   in
+   let id = String.get_uint16_be buf 0 in
+-  with_timeout ctx.timeout_ns
+-    (let cond = Lwt_condition.create () in
+-     ctx.requests <- IM.add id cond ctx.requests;
+-     send_udp ~src_port ~dst ~dst_port buf >|= Rresult.R.open_error_msg
+-     >>= function
+-     | Ok () -> Lwt_condition.wait cond >|= fun dns_response -> Ok dns_response
+-     | Error _ as e -> Lwt.return e)
+-  >|= fun result ->
+-  ctx.requests <- IM.remove id ctx.requests;
+-  evict ();
+-  result
++  (* The cleanup must also run when the request is cancelled, for example
++     because the client that asked has gone. Otherwise the reserved port stays
++     taken and the reply waiter stays registered. *)
++  Lwt.finalize
++    (fun () ->
++      with_timeout ctx.timeout_ns
++        (let cond = Lwt_condition.create () in
++         ctx.requests <- IM.add id cond ctx.requests;
++         send_udp ~src_port ~dst ~dst_port buf >|= Rresult.R.open_error_msg
++         >>= function
++         | Ok () ->
++             Lwt_condition.wait cond >|= fun dns_response -> Ok dns_response
++         | Error _ as e -> Lwt.return e))
++    (fun () ->
++      ctx.requests <- IM.remove id ctx.requests;
++      evict ();
++      Lwt.return_unit)
+ 
+ let close _ = Lwt.return_unit
+ let bind = Lwt.bind

@@ -1,0 +1,35 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 08:36:31 +0000
+Subject: [PATCH] network-proxy-setup: cope with missing or empty gateway keys
+
+The script runs with errexit. If QubesDB had no /qubes-netvm-gateway
+key, reading it ended the script before its own check for an empty
+value. If /qubes-netvm-gateway6 existed but was empty, the address
+became "/128". Adding it made ifconfig fail before eth1 came up, so Tor
+could not bind to it.
+
+Treat a failed read as an empty value, and add the /128 suffix only to
+a non-empty IPv6 address.
+---
+ usr/lib/qubes-whonix/init/network-proxy-setup | 7 +++++--
+ 1 file changed, 5 insertions(+), 2 deletions(-)
+
+diff --git a/usr/lib/qubes-whonix/init/network-proxy-setup b/usr/lib/qubes-whonix/init/network-proxy-setup
+index f06690e..7d2a55e 100755
+--- a/usr/lib/qubes-whonix/init/network-proxy-setup
++++ b/usr/lib/qubes-whonix/init/network-proxy-setup
+@@ -65,8 +65,11 @@ if ip link show "${INTERFACE}" ; then
+ fi
+ 
+ ## Now, assign it the netvm-gateway IP address
+-ip="$(qubesdb-read /qubes-netvm-gateway)"
+-ip6="$(qubesdb-read /qubes-netvm-gateway6)/128" || ip6=''
++ip="$(qubesdb-read /qubes-netvm-gateway)" || ip=''
++ip6="$(qubesdb-read /qubes-netvm-gateway6)" || ip6=''
++if [ -n "${ip6}" ]; then
++   ip6="${ip6}/128"
++fi
+ 
+ if [ ! "${ip}" = "" ]; then
+    ## Create a dummy eth1 interface so Tor can bind to it if there

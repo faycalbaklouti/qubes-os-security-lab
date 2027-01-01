@@ -1,0 +1,30 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 08:40:10 +0000
+Subject: [PATCH] remount-secure: judge an overmounted folder by its top mount
+
+findmnt prints the options of every mount stacked on a folder.
+remount-secure tested the whole output, so a hardened mount underneath
+hid a top mount without nosuid, nodev or noexec, and the folder was
+never remounted.
+
+Use the last line, the mount in effect, as audit_mount_options already
+does.
+---
+ usr/bin/remount-secure#security-misc-shared | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/usr/bin/remount-secure#security-misc-shared b/usr/bin/remount-secure#security-misc-shared
+index 70703102..f9a8ffb1 100755
+--- a/usr/bin/remount-secure#security-misc-shared
++++ b/usr/bin/remount-secure#security-misc-shared
+@@ -234,7 +234,8 @@ remount_secure() {
+    ## example status_file_full_path:
+    ## /run/remount-secure/_home
+ 
+-   old_mount_options="$(findmnt --noheadings --output options -- "${mount_folder}")" || true
++   ## Overmounted folders list every mount. The last line is the one in effect.
++   old_mount_options="$(findmnt --noheadings --output options -- "${mount_folder}" | tail -n 1)" || true
+    ## example old_mount_options:
+    ## rw,nosuid,nodev,relatime,discard
+ 

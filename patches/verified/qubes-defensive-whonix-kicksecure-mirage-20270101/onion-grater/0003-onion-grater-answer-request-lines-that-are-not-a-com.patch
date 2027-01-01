@@ -1,0 +1,30 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 08:10:54 +0000
+Subject: [PATCH 3/3] onion-grater: answer request lines that are not a command
+
+A line that does not parse as a command, for example one that starts
+with a space, was logged and dropped without a reply. A client that
+waits for the answer hung, and a client that pipelined requests was
+from then on one reply behind.
+
+Send the same 510 reply as for a filtered command.
+---
+ usr/lib/onion-grater | 4 +++-
+ 1 file changed, 3 insertions(+), 1 deletion(-)
+
+diff --git a/usr/lib/onion-grater b/usr/lib/onion-grater
+index aca4eb8..42cfca0 100755
+--- a/usr/lib/onion-grater
++++ b/usr/lib/onion-grater
+@@ -599,7 +599,9 @@ class FilteredControlPortProxySession:
+                 self.debug_log(
+                     "received bad line (escapes made explicit): " + repr(line)
+                 )
+-                # Hopefully the next line is ok...
++                # Answer it like a filtered command, so that a client that
++                # waits for a reply does not hang and stays in step.
++                self.filter_line(line)
+                 continue
+             self.debug_log_recv(line)
+             cmd = match.group("cmd")

@@ -1,0 +1,51 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 08:10:37 +0000
+Subject: [PATCH 1/3] onion-grater: close the tor controller a reconnect
+ replaces
+
+When tor restarts, the session opens a new control connection but never
+closed the old one. On disconnect the handler closed only its first
+controller, so the new connection, its two stem threads and any onion
+service added on it stayed open until onion-grater was restarted.
+
+Close the old controller before replacing it, and close the session's
+current controller when the client goes away.
+---
+ usr/lib/onion-grater | 9 +++++++--
+ 1 file changed, 7 insertions(+), 2 deletions(-)
+
+diff --git a/usr/lib/onion-grater b/usr/lib/onion-grater
+index 1f79142..87a4829 100755
+--- a/usr/lib/onion-grater
++++ b/usr/lib/onion-grater
+@@ -537,6 +537,7 @@ class FilteredControlPortProxySession:
+ 
+     def recover_controller(self):
+         self.debug_log("lost connection to tor, reconnecting...")
++        self.controller.close()
+         self.controller = self.reconnect_controller()
+         self.debug_log("successfully recovered a tor connection!")
+         # The only state we carry is about event subscriptions, so we
+@@ -966,6 +967,7 @@ class FilteredControlPortProxyHandler(socketserver.StreamRequestHandler):
+                 )
+             )
+         disconnect_reason = "client quit"
++        session = None
+         try:
+             self.controller = self.connect_to_real_control_port()
+             session = FilteredControlPortProxySession(self)
+@@ -974,8 +976,11 @@ class FilteredControlPortProxyHandler(socketserver.StreamRequestHandler):
+             # Handle clients disconnecting abruptly
+             disconnect_reason = str(err)
+         finally:
+-            if self.controller:
+-                self.controller.close()
++            # The session replaces its controller when it reconnects to tor,
++            # so the one to close is the session's, not the first one.
++            controller = session.controller if session else self.controller
++            if controller:
++                controller.close()
+             log(f"{self.client_desc} disconnected: {disconnect_reason}")
+ 
+ 

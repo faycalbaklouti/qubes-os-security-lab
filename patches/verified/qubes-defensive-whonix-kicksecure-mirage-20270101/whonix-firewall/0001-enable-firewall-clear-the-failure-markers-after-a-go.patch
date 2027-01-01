@@ -1,0 +1,41 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 08:36:08 +0000
+Subject: [PATCH 1/2] enable-firewall: clear the failure markers after a good
+ load
+
+When the firewall failed once, enable-firewall created
+/run/anon-firewall/failed.status and
+/run/qubes-service/whonix-firewall-failed. Nothing removed them. A later
+successful load, for example after the configuration was fixed and the
+service restarted, still looked failed until the next boot.
+
+Remove both files after whonix_firewall succeeds.
+---
+ usr/libexec/whonix-firewall/enable-firewall | 6 ++++++
+ 1 file changed, 6 insertions(+)
+
+diff --git a/usr/libexec/whonix-firewall/enable-firewall b/usr/libexec/whonix-firewall/enable-firewall
+index ccd5a78..24cb889 100755
+--- a/usr/libexec/whonix-firewall/enable-firewall
++++ b/usr/libexec/whonix-firewall/enable-firewall
+@@ -50,6 +50,10 @@ failed_status_file_create() {
+   touch /run/qubes-service/whonix-firewall-failed || true
+ }
+ 
++failed_status_file_remove() {
++  rm -f -- /run/anon-firewall/failed.status /run/qubes-service/whonix-firewall-failed
++}
++
+ firewall_lockdown() {
+   ## Flush old rules.
+ 
+@@ -80,6 +84,8 @@ on_failure() {
+ ## loading the host firewall.
+ if [ -e /usr/share/anon-gw-base-files/gateway ] || [ -e /usr/share/anon-ws-base-files/workstation ] || [ -e /usr/share/libvirt-dist/marker ]; then
+   /usr/bin/whonix_firewall || on_failure
++  ## A failure of an earlier run must not stay reported after a good load.
++  failed_status_file_remove
+ else
+   on_failure
+ fi
