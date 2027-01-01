@@ -1,0 +1,381 @@
+From 6cc075ebdb7506f9764fd980d4ddb72b18fbf160 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 15:16:52 +0000
+Subject: [RFC PATCH 10/10] drm/xe/pf: wait for the VF FLR sanitization in the
+ PF
+
+When a VF is reset, pcie_flr() returns after about 100 ms, but the PF
+then spends up to several seconds clearing the GGTT, the LMEM and the
+scratch registers of that VF, and a failure is only recorded in the
+FLR_FAILED state.  Only xe-vfio-pci waits for that, in its
+reset_prepare() and reset_done() handlers.  Anybody else who resets a VF
+through the PCI core, such as the sysfs "reset" attribute that libxl uses
+for a device bound to xen-pciback, gets told that the VF is clean while
+the PF is still working on it, and is never told if it failed.
+
+Implement the sriov_vf_reset_prepare() and sriov_vf_reset_done() driver
+callbacks.  The former marks the FLR pending on every GT, as xe-vfio-pci
+does, accepts a notification of that FLR that xe-vfio-pci made already,
+and returns the error when a GT has a FLR of the VF in progress, which
+is not the one that is about to run, after taking back what it did on
+the GTs before it.  The latter waits for the FLR on all GTs and returns
+the timeout or the error, including -EUCLEAN when the GTs disagree, or,
+when the PCI core says that the FLR did not happen, withdraws the pending
+notification without waiting, with a new
+xe_gt_sriov_pf_control_cancel_flr().
+
+The cancel takes back only the pending notification and leaves the
+state alone when the GuC consumed it in the meantime: the FLR it
+reported is in progress and finishes.  The GuC report, the announcement
+and the cancel change the FLR_WIP and FLR_PREPARE bits in two steps, and
+a report that came between the steps was refused as "in progress" and
+dropped, or wiped by the cancel.  A new per-GT flr_lock makes each of
+them one step.  A reset that failed after the FLR was issued is then
+handled like a FLR that nobody announced when the GuC reports it.  The callbacks run for a reset of a VF that xe-vfio-pci does
+itself as well, including the one of its close, which does not call its
+reset_prepare().
+---
+ drivers/gpu/drm/xe/xe_gt_sriov_pf_control.c   | 85 ++++++++++++++++---
+ drivers/gpu/drm/xe/xe_gt_sriov_pf_control.h   |  2 +
+ .../gpu/drm/xe/xe_gt_sriov_pf_control_types.h |  3 +
+ drivers/gpu/drm/xe/xe_pci.c                   |  2 +
+ drivers/gpu/drm/xe/xe_pci_sriov.c             | 50 +++++++++++
+ drivers/gpu/drm/xe/xe_pci_sriov.h             | 15 ++++
+ drivers/gpu/drm/xe/xe_sriov_pf_control.c      | 61 +++++++++++++
+ drivers/gpu/drm/xe/xe_sriov_pf_control.h      |  2 +
+ 8 files changed, 208 insertions(+), 12 deletions(-)
+
+diff --git a/drivers/gpu/drm/xe/xe_gt_sriov_pf_control.c b/drivers/gpu/drm/xe/xe_gt_sriov_pf_control.c
+index 058585f06..29bde7df2 100644
+--- a/drivers/gpu/drm/xe/xe_gt_sriov_pf_control.c
++++ b/drivers/gpu/drm/xe/xe_gt_sriov_pf_control.c
+@@ -1786,25 +1786,85 @@ static void pf_enter_vf_flr_guc_done(struct xe_gt *gt, unsigned int vfid)
+  */
+ int xe_gt_sriov_pf_control_prepare_flr(struct xe_gt *gt, unsigned int vfid)
+ {
+-	if (!pf_enter_vf_flr_wip(gt, vfid))
+-		return -EALREADY;
++	struct xe_gt_sriov_pf_control *pfc = &gt->sriov.pf.control;
++	int err = 0;
+ 
+-	pf_enter_vf_state(gt, vfid, XE_GT_SRIOV_STATE_FLR_PREPARE);
+-	return 0;
++	spin_lock(&pfc->flr_lock);
++	if (pf_enter_vf_flr_wip(gt, vfid))
++		pf_enter_vf_state(gt, vfid, XE_GT_SRIOV_STATE_FLR_PREPARE);
++	else
++		err = -EALREADY;
++	spin_unlock(&pfc->flr_lock);
++
++	return err;
+ }
+ 
+-static int pf_begin_vf_flr(struct xe_gt *gt, unsigned int vfid)
++/**
++ * xe_gt_sriov_pf_control_try_prepare_flr() - Notify PF of a VF FLR that is about to run.
++ * @gt: the &xe_gt
++ * @vfid: the VF identifier
++ *
++ * Like xe_gt_sriov_pf_control_prepare_flr(), but a FLR that is announced
++ * already and that the GuC did not report yet is accepted: the driver of the
++ * VF did it in its reset_prepare(), as xe-vfio-pci does, for the reset that is
++ * about to run.  A FLR that is in progress is not, and gives -EALREADY.
++ *
++ * This function is for PF only.
++ *
++ * Return: 0 on success or a negative error code on failure.
++ */
++int xe_gt_sriov_pf_control_try_prepare_flr(struct xe_gt *gt, unsigned int vfid)
+ {
+-	if (pf_enter_vf_flr_wip(gt, vfid)) {
+-		pf_enter_vf_flr_send_start(gt, vfid);
+-		return 0;
+-	}
++	int err = xe_gt_sriov_pf_control_prepare_flr(gt, vfid);
+ 
+-	if (pf_exit_vf_flr_prepare(gt, vfid))
++	if (err == -EALREADY &&
++	    pf_check_vf_state(gt, vfid, XE_GT_SRIOV_STATE_FLR_PREPARE))
+ 		return 0;
+ 
+-	xe_gt_sriov_dbg(gt, "VF%u FLR is already in progress\n", vfid);
+-	return -EALREADY;
++	return err;
++}
++
++/**
++ * xe_gt_sriov_pf_control_cancel_flr() - Withdraw the early VF FLR notification.
++ * @gt: the &xe_gt
++ * @vfid: the VF identifier
++ *
++ * Takes back the notification of a FLR that did not happen, if the GuC did not
++ * consume it.  Only the pending notification is taken: what is in progress
++ * after the GuC reported the FLR is left to finish.  The GuC report and the
++ * notification changes of xe_gt_sriov_pf_control_prepare_flr() and of this
++ * function are serialized, so that a report that comes while the notification
++ * is taken back is either consumed by the notification or starts a new FLR,
++ * and is never dropped.  A FLR that was issued although the reset failed and
++ * that the GuC reports later is handled as one that nobody announced.
++ *
++ * This function is for PF only.
++ */
++void xe_gt_sriov_pf_control_cancel_flr(struct xe_gt *gt, unsigned int vfid)
++{
++	struct xe_gt_sriov_pf_control *pfc = &gt->sriov.pf.control;
++
++	spin_lock(&pfc->flr_lock);
++	if (pf_exit_vf_state(gt, vfid, XE_GT_SRIOV_STATE_FLR_PREPARE))
++		pf_exit_vf_wip(gt, vfid);
++	spin_unlock(&pfc->flr_lock);
++}
++
++static int pf_begin_vf_flr(struct xe_gt *gt, unsigned int vfid)
++{
++	struct xe_gt_sriov_pf_control *pfc = &gt->sriov.pf.control;
++	int err = 0;
++
++	spin_lock(&pfc->flr_lock);
++	if (pf_enter_vf_flr_wip(gt, vfid))
++		pf_enter_vf_flr_send_start(gt, vfid);
++	else if (!pf_exit_vf_flr_prepare(gt, vfid))
++		err = -EALREADY;
++	spin_unlock(&pfc->flr_lock);
++
++	if (err)
++		xe_gt_sriov_dbg(gt, "VF%u FLR is already in progress\n", vfid);
++	return err;
+ }
+ 
+ /**
+@@ -2173,6 +2233,7 @@ int xe_gt_sriov_pf_control_init(struct xe_gt *gt)
+ 	}
+ 
+ 	spin_lock_init(&gt->sriov.pf.control.lock);
++	spin_lock_init(&gt->sriov.pf.control.flr_lock);
+ 	INIT_LIST_HEAD(&gt->sriov.pf.control.list);
+ 	INIT_WORK(&gt->sriov.pf.control.worker, control_worker_func);
+ 
+diff --git a/drivers/gpu/drm/xe/xe_gt_sriov_pf_control.h b/drivers/gpu/drm/xe/xe_gt_sriov_pf_control.h
+index 23182a5c5..53ed905ac 100644
+--- a/drivers/gpu/drm/xe/xe_gt_sriov_pf_control.h
++++ b/drivers/gpu/drm/xe/xe_gt_sriov_pf_control.h
+@@ -28,6 +28,8 @@ int xe_gt_sriov_pf_control_trigger_restore_vf(struct xe_gt *gt, unsigned int vfi
+ int xe_gt_sriov_pf_control_finish_restore_vf(struct xe_gt *gt, unsigned int vfid);
+ int xe_gt_sriov_pf_control_stop_vf(struct xe_gt *gt, unsigned int vfid);
+ int xe_gt_sriov_pf_control_prepare_flr(struct xe_gt *gt, unsigned int vfid);
++int xe_gt_sriov_pf_control_try_prepare_flr(struct xe_gt *gt, unsigned int vfid);
++void xe_gt_sriov_pf_control_cancel_flr(struct xe_gt *gt, unsigned int vfid);
+ int xe_gt_sriov_pf_control_trigger_flr(struct xe_gt *gt, unsigned int vfid);
+ int xe_gt_sriov_pf_control_sync_flr(struct xe_gt *gt, unsigned int vfid, bool sync);
+ int xe_gt_sriov_pf_control_wait_flr(struct xe_gt *gt, unsigned int vfid);
+diff --git a/drivers/gpu/drm/xe/xe_gt_sriov_pf_control_types.h b/drivers/gpu/drm/xe/xe_gt_sriov_pf_control_types.h
+index e78c59e08..0ab53976f 100644
+--- a/drivers/gpu/drm/xe/xe_gt_sriov_pf_control_types.h
++++ b/drivers/gpu/drm/xe/xe_gt_sriov_pf_control_types.h
+@@ -134,6 +134,9 @@ struct xe_gt_sriov_pf_control {
+ 
+ 	/** @lock: protects VF pending list */
+ 	spinlock_t lock;
++
++	/** @flr_lock: serializes the FLR notification bits against the GuC FLR report */
++	spinlock_t flr_lock;
+ };
+ 
+ #endif
+diff --git a/drivers/gpu/drm/xe/xe_pci.c b/drivers/gpu/drm/xe/xe_pci.c
+index 80f1cd0c5..4184e0683 100644
+--- a/drivers/gpu/drm/xe/xe_pci.c
++++ b/drivers/gpu/drm/xe/xe_pci.c
+@@ -1447,6 +1447,8 @@ static struct pci_driver xe_pci_driver = {
+ 	.remove = xe_pci_remove,
+ 	.shutdown = xe_pci_shutdown,
+ 	.sriov_configure = xe_pci_sriov_configure,
++	.sriov_vf_reset_prepare = xe_pci_sriov_vf_reset_prepare,
++	.sriov_vf_reset_done = xe_pci_sriov_vf_reset_done,
+ 	.err_handler = &xe_pci_error_handlers,
+ #ifdef CONFIG_PM_SLEEP
+ 	.driver.pm = &xe_pm_ops,
+diff --git a/drivers/gpu/drm/xe/xe_pci_sriov.c b/drivers/gpu/drm/xe/xe_pci_sriov.c
+index b1d43bee0..8426e7c16 100644
+--- a/drivers/gpu/drm/xe/xe_pci_sriov.c
++++ b/drivers/gpu/drm/xe/xe_pci_sriov.c
+@@ -287,6 +287,56 @@ void xe_pci_sriov_disable(struct pci_dev *pdev)
+ 	pf_disable_vfs(xe);
+ }
+ 
++/**
++ * xe_pci_sriov_vf_reset_prepare - Note that a VF is about to be reset.
++ * @pdev: the PF's &pci_dev
++ * @vf_id: the VF number as returned by pci_iov_vf_id(), 0-based
++ *
++ * This is the Xe implementation of struct pci_driver.sriov_vf_reset_prepare
++ * callback, called by the PCI subsystem before it resets a VF.  The GuC tells
++ * the PF about the FLR only after it happened, so mark it as pending already
++ * to make xe_pci_sriov_vf_reset_done() wait for it.
++ *
++ * Return: 0 on success, or a negative error code, in which case nothing is
++ *         left pending by this call: -EALREADY if a FLR of the VF is already
++ *         in progress, which is not the one that is about to run.  A FLR that
++ *         the VF driver announced in its reset_prepare() is the one that is
++ *         about to run.
++ */
++int xe_pci_sriov_vf_reset_prepare(struct pci_dev *pdev, int vf_id)
++{
++	struct xe_device *xe = pdev_to_xe_device(pdev);
++
++	return xe_sriov_pf_control_try_prepare_flr(xe, vf_id + 1);
++}
++
++/**
++ * xe_pci_sriov_vf_reset_done - Finish what the prepare of a VF reset started.
++ * @pdev: the PF's &pci_dev
++ * @vf_id: the VF number as returned by pci_iov_vf_id(), 0-based
++ * @completed: whether the PCI subsystem reset the VF successfully
++ *
++ * This is the Xe implementation of struct pci_driver.sriov_vf_reset_done
++ * callback, called by the PCI subsystem after it tried to reset a VF.  The FLR
++ * of a VF is not complete before the PF has sanitized everything that belongs
++ * to it, which can take seconds.  If the FLR did not happen, there is nothing
++ * to wait for and the pending notification is withdrawn.
++ *
++ * Return: 0 on success or a negative error code if the sanitization failed
++ *         or did not finish in time.
++ */
++int xe_pci_sriov_vf_reset_done(struct pci_dev *pdev, int vf_id, bool completed)
++{
++	struct xe_device *xe = pdev_to_xe_device(pdev);
++
++	if (!completed) {
++		xe_sriov_pf_control_cancel_flr(xe, vf_id + 1);
++		return 0;
++	}
++
++	return xe_sriov_pf_control_wait_flr(xe, vf_id + 1);
++}
++
+ /**
+  * xe_pci_sriov_get_vf_pdev() - Lookup the VF's PCI device using the VF identifier.
+  * @pdev: the PF's &pci_dev
+diff --git a/drivers/gpu/drm/xe/xe_pci_sriov.h b/drivers/gpu/drm/xe/xe_pci_sriov.h
+index 2a89ee145..b6dec3329 100644
+--- a/drivers/gpu/drm/xe/xe_pci_sriov.h
++++ b/drivers/gpu/drm/xe/xe_pci_sriov.h
+@@ -6,11 +6,15 @@
+ #ifndef _XE_PCI_SRIOV_H_
+ #define _XE_PCI_SRIOV_H_
+ 
++#include <linux/types.h>
++
+ struct pci_dev;
+ 
+ #ifdef CONFIG_PCI_IOV
+ int xe_pci_sriov_configure(struct pci_dev *pdev, int num_vfs);
+ void xe_pci_sriov_disable(struct pci_dev *pdev);
++int xe_pci_sriov_vf_reset_prepare(struct pci_dev *pdev, int vf_id);
++int xe_pci_sriov_vf_reset_done(struct pci_dev *pdev, int vf_id, bool completed);
+ struct pci_dev *xe_pci_sriov_get_vf_pdev(struct pci_dev *pdev, unsigned int vfid);
+ #else
+ static inline int xe_pci_sriov_configure(struct pci_dev *pdev, int num_vfs)
+@@ -21,6 +25,17 @@ static inline int xe_pci_sriov_configure(struct pci_dev *pdev, int num_vfs)
+ static inline void xe_pci_sriov_disable(struct pci_dev *pdev)
+ {
+ }
++
++static inline int xe_pci_sriov_vf_reset_prepare(struct pci_dev *pdev, int vf_id)
++{
++	return 0;
++}
++
++static inline int xe_pci_sriov_vf_reset_done(struct pci_dev *pdev, int vf_id,
++					     bool completed)
++{
++	return 0;
++}
+ #endif
+ 
+ #endif
+diff --git a/drivers/gpu/drm/xe/xe_sriov_pf_control.c b/drivers/gpu/drm/xe/xe_sriov_pf_control.c
+index 15b4341d7..0260a70ad 100644
+--- a/drivers/gpu/drm/xe/xe_sriov_pf_control.c
++++ b/drivers/gpu/drm/xe/xe_sriov_pf_control.c
+@@ -147,6 +147,67 @@ int xe_sriov_pf_control_prepare_flr(struct xe_device *xe, unsigned int vfid)
+ 	return result;
+ }
+ 
++/**
++ * xe_sriov_pf_control_try_prepare_flr() - Notify PF of a VF FLR on all GTs, or none.
++ * @xe: the &xe_device
++ * @vfid: the VF identifier
++ *
++ * Like xe_sriov_pf_control_prepare_flr(), but nothing is left prepared if it
++ * fails: a GT that has a FLR of the VF in progress, which is not the FLR that
++ * this is for, makes it fail and the GTs that were prepared before it are put
++ * back, so that nothing waits for a FLR that will not come.  The state of the
++ * GT that failed is not touched.  A FLR that the driver of the VF announced
++ * already is the one that this is for, see
++ * xe_gt_sriov_pf_control_try_prepare_flr().
++ *
++ * This function is for PF only.
++ *
++ * Return: 0 on success, or the error of the first GT that failed, for example
++ *         -EALREADY.
++ */
++int xe_sriov_pf_control_try_prepare_flr(struct xe_device *xe, unsigned int vfid)
++{
++	struct xe_gt *gt, *prepared;
++	unsigned int id, prepared_id;
++	int err;
++
++	for_each_gt(gt, xe, id) {
++		err = xe_gt_sriov_pf_control_try_prepare_flr(gt, vfid);
++		if (err)
++			goto undo;
++	}
++
++	return 0;
++
++undo:
++	for_each_gt(prepared, xe, prepared_id) {
++		if (prepared_id >= id)
++			break;
++		xe_gt_sriov_pf_control_cancel_flr(prepared, vfid);
++	}
++
++	return err;
++}
++
++/**
++ * xe_sriov_pf_control_cancel_flr() - Withdraw the VF FLR notification on all GTs.
++ * @xe: the &xe_device
++ * @vfid: the VF identifier
++ *
++ * For a FLR that was announced and did not happen.  A FLR that the GuC already
++ * reported is left to finish.
++ *
++ * This function is for PF only.
++ */
++void xe_sriov_pf_control_cancel_flr(struct xe_device *xe, unsigned int vfid)
++{
++	struct xe_gt *gt;
++	unsigned int id;
++
++	for_each_gt(gt, xe, id)
++		xe_gt_sriov_pf_control_cancel_flr(gt, vfid);
++}
++
+ /**
+  * xe_sriov_pf_control_wait_flr() - Wait for a VF reset (FLR) to complete.
+  * @xe: the &xe_device
+diff --git a/drivers/gpu/drm/xe/xe_sriov_pf_control.h b/drivers/gpu/drm/xe/xe_sriov_pf_control.h
+index 74981a67d..2150b17ec 100644
+--- a/drivers/gpu/drm/xe/xe_sriov_pf_control.h
++++ b/drivers/gpu/drm/xe/xe_sriov_pf_control.h
+@@ -13,6 +13,8 @@ int xe_sriov_pf_control_resume_vf(struct xe_device *xe, unsigned int vfid);
+ int xe_sriov_pf_control_stop_vf(struct xe_device *xe, unsigned int vfid);
+ int xe_sriov_pf_control_reset_vf(struct xe_device *xe, unsigned int vfid);
+ int xe_sriov_pf_control_prepare_flr(struct xe_device *xe, unsigned int vfid);
++int xe_sriov_pf_control_try_prepare_flr(struct xe_device *xe, unsigned int vfid);
++void xe_sriov_pf_control_cancel_flr(struct xe_device *xe, unsigned int vfid);
+ int xe_sriov_pf_control_wait_flr(struct xe_device *xe, unsigned int vfid);
+ int xe_sriov_pf_control_sync_flr(struct xe_device *xe, unsigned int vfid);
+ int xe_sriov_pf_control_trigger_save_vf(struct xe_device *xe, unsigned int vfid);

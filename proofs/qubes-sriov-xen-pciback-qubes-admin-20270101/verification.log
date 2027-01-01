@@ -1,0 +1,711 @@
+VERIFICATION LOG  fix-sriov-xen-qubes  (SRIOV-02 .. SRIOV-09; SRIOV-01 skipped: duplicate of #11523 / qubes-vmm-xen#233)   revision 5 (applies the one remaining item of the review VERDICT.md of REV-SRIOV-XEN-QUBES-R4-ASTRA-20270101: xen-sriov 11; the other 24 patches are byte-identical to revision 4)
+date: 2027-01-01   gcc: gcc (Ubuntu 13.3.0-6ubuntu2~24.04.2) 13.3.0   pytest: pytest 7.4.4
+harness build: gcc -std=gnu11 -g -Wall -Wextra -Wno-unused-parameter -Wno-unused-function -Wno-unused-variable -Wno-unused-but-set-variable -Werror -fsanitize=address,undefined -fno-sanitize-recover=all
+method: the harness is compiled against the functions extracted verbatim from the real source file at the given git revision (tests/extract.py),
+        with userspace stand-ins for the kernel/Xen interfaces (tests/kmock.h, tests/xmock.h). Pre-fix = parent commit, post-fix = the fix commit.
+        Cases marked "helper added by this commit, n/a" test code that does not exist before the commit and have no pre-fix run.
+        The Xe case (xe-vf-reset-callbacks) runs the real per-GT VF FLR state machine of xe_gt_sriov_pf_control.c, extracted, with the
+        GuC played by its real transitions; only the bit operations, the completion, the worker queue and logging are stand-ins.
+        The GuC FLR report is pf_begin_vf_flr() "run by another CPU" at four points of the announcement and of the cancel (case 8);
+        a report that arrives while flr_lock is held waits and runs when the lock is released, as on a second CPU.
+        The libxl case (libxl-add-unwind) drives the two stages of an attach of a guest with a stubdomain (stage 1 for the
+        stubdomain, stage 2 for the guest, then device_pci_add_done()) with grants and IRQ maps counted per domain ID.
+        It also fails the Xenstore write of stage 1 (PIRQ and GSI models), an IRQ permission grant and the 2nd of the memory grants, and
+        requires one revoke for each grant that succeeded (2 grants -> 2 revokes, 3 -> 3), the IRQ permission balance never negative, and
+        every unmap matched: the counts of a partial failure are exact, for the guest and for the stubdomain.
+        The late-completion cases (vtd-qi-wait-timeout, amd-iotlb-wait-timeout) model the hardware with two IOMMUs: a queued wait
+        descriptor stores its status when the harness executes it, and the late store of a wait that gave up lands before the store of
+        the wait that is polling, or right after it, on the same IOMMU and on another one, and across the wrap of the numbers.
+NOT done: no kernel, Xen or libxl build (the trees are sparse checkouts), no live hardware/Qubes run, no concurrency run: the locking and lifetime
+        changes are exercised by scripted orderings (hooks at the points where the other side would run), not by racing threads.
+        These are unit-level proofs only.
+
+===== 1. C harnesses: pre-fix must FAIL (exit 1 = harness assertion / ASAN / hang guard), post-fix must PASS =====
+=== pciback-permissive-reset  [SRIOV-04]  linux-xe 5007d85b01a4
+    xen/pciback: reset permissive mode when a device is released
+--- pre-fix (5007d85b01a4^): exit 1
+    FAIL /srv/bundles-20270101/fix-sriov-xen-qubes/tests/cases/pciback_permissive.c:46: data.permissive == 0 -- permissive mode survives release to the next domain
+      FAIL /srv/bundles-20270101/fix-sriov-xen-qubes/tests/cases/pciback_permissive.c:47: data.warned_on_write == 0 -- warned_on_write survives release
+    RESULT: FAIL (2 check(s) failed)
+--- post-fix (5007d85b01a4): exit 0
+    RESULT: PASS
+    verdict: OK
+
+=== pciback-reset-error  [SRIOV-06]  linux-xe dcff9cda5444
+    xen/pciback: propagate function reset errors
+--- pre-fix (dcff9cda5444^): exit 1
+    FAIL /srv/bundles-20270101/fix-sriov-xen-qubes/tests/cases/pciback_reset.c:18: r == -EIO -- PV dom0: reset failure returned 0
+      FAIL /srv/bundles-20270101/fix-sriov-xen-qubes/tests/cases/pciback_reset.c:22: r == -ETIMEDOUT -- PV dom0: reset timeout returned 0
+      FAIL /srv/bundles-20270101/fix-sriov-xen-qubes/tests/cases/pciback_reset.c:39: r == -EIO -- non-PV: function reset failure returned 0
+    RESULT: FAIL (3 check(s) failed)
+--- post-fix (dcff9cda5444): exit 0
+    RESULT: PASS
+    verdict: OK
+
+=== pciback-init-saved-state  [SRIOV-06]  linux-xe dcff9cda5444
+    xen/pciback: propagate function reset errors
+--- pre-fix (dcff9cda5444^): exit 1
+    
+    Indirect leak of 32 byte(s) in 1 object(s) allocated from:
+        #0 0x714eca4fd340 in calloc ../../../../src/libsanitizer/asan/asan_malloc_linux.cpp:77
+        #1 0x627bd0c234b3 in km_alloc /srv/bundles-20270101/fix-sriov-xen-qubes/tests/kmock.h:33
+        #2 0x627bd0c2425e in xen_pcibk_config_init_dev /srv/bundles-20270101/fix-sriov-xen-qubes/tests/cases/pciback_init_device.c:63
+        #3 0x627bd0c248dc in pcistub_init_device /tmp/sriov-jwkqca9x/extracted.h:64
+        #4 0x627bd0c267a7 in main /srv/bundles-20270101/fix-sriov-xen-qubes/tests/cases/pciback_init_device.c:120
+        #5 0x714ec982a1c9  (/lib/x86_64-linux-gnu/libc.so.6+0x2a1c9) (BuildId: f4b9688e06e5cbd9a4d6ce8cb3c53d639fc8db42)
+        #6 0x714ec982a28a in __libc_start_main (/lib/x86_64-linux-gnu/libc.so.6+0x2a28a) (BuildId: f4b9688e06e5cbd9a4d6ce8cb3c53d639fc8db42)
+        #7 0x627bd0c233c4 in _start (/tmp/sriov-jwkqca9x/h+0x73c4) (BuildId: f152309b5f487f0ae6963f88cd96c1c7a0f8eea9)
+    
+    SUMMARY: AddressSanitizer: 90 byte(s) leaked in 2 allocation(s).
+--- post-fix (dcff9cda5444): exit 0
+    RESULT: PASS
+    verdict: OK
+
+=== pciback-init-save-error  [SRIOV-06]  linux-xe dcff9cda5444
+    xen/pciback: propagate function reset errors
+--- pre-fix (dcff9cda5444^): exit 1
+    
+    Indirect leak of 32 byte(s) in 1 object(s) allocated from:
+        #0 0x7f42a72fd340 in calloc ../../../../src/libsanitizer/asan/asan_malloc_linux.cpp:77
+        #1 0x5910b43814b3 in km_alloc /srv/bundles-20270101/fix-sriov-xen-qubes/tests/kmock.h:33
+        #2 0x5910b438225e in xen_pcibk_config_init_dev /srv/bundles-20270101/fix-sriov-xen-qubes/tests/cases/pciback_init_device.c:63
+        #3 0x5910b43828dc in pcistub_init_device /tmp/sriov-xka2beso/extracted.h:64
+        #4 0x5910b43847a7 in main /srv/bundles-20270101/fix-sriov-xen-qubes/tests/cases/pciback_init_device.c:112
+        #5 0x7f42a662a1c9  (/lib/x86_64-linux-gnu/libc.so.6+0x2a1c9) (BuildId: f4b9688e06e5cbd9a4d6ce8cb3c53d639fc8db42)
+        #6 0x7f42a662a28a in __libc_start_main (/lib/x86_64-linux-gnu/libc.so.6+0x2a28a) (BuildId: f4b9688e06e5cbd9a4d6ce8cb3c53d639fc8db42)
+        #7 0x5910b43813c4 in _start (/tmp/sriov-xka2beso/h+0x73c4) (BuildId: 77f931dcfbdbd5517c7445cdd1ee8fc170d5337b)
+    
+    SUMMARY: AddressSanitizer: 90 byte(s) leaked in 2 allocation(s).
+--- post-fix (dcff9cda5444): exit 0
+    RESULT: PASS
+    verdict: OK
+
+=== pciback-vf-header  [SRIOV-09]  linux-xe 4a564171c2a2
+    xen/pciback: show a guest the class and IDs of a VF
+--- pre-fix (4a564171c2a2^): exit 1
+    FAIL /srv/bundles-20270101/fix-sriov-xen-qubes/tests/cases/pciback_vf_header.c:81: xen_pcibk_config_read(&vf, PCI_CLASS_REVISION, 4, &v) == 0 && v == 0x0300002a -- VF class/revision reads 0x2a
+      FAIL /srv/bundles-20270101/fix-sriov-xen-qubes/tests/cases/pciback_vf_header.c:82: xen_pcibk_config_read(&vf, PCI_SUBSYSTEM_VENDOR_ID, 2, &v) == 0 && v == 0x8086 -- VF subsystem vendor reads 0
+      FAIL /srv/bundles-20270101/fix-sriov-xen-qubes/tests/cases/pciback_vf_header.c:85: xen_pcibk_config_read(&vf, PCI_SUBSYSTEM_VENDOR_ID, 4, &v) == 0 && v == 0x12348086 -- subsystem dword reads 0x12340000
+      FAIL /srv/bundles-20270101/fix-sriov-xen-qubes/tests/cases/pciback_vf_header.c:86: xen_pcibk_config_read(&vf, PCI_CLASS_REVISION + 2, 2, &v) == 0 && v == 0x0300 -- class word reads 0
+      FAIL /srv/bundles-20270101/fix-sriov-xen-qubes/tests/cases/pciback_vf_header.c:87: xen_pcibk_config_read(&vf, PCI_CLASS_REVISION + 3, 1, &v) == 0 && v == 0x03 -- base class byte reads 0
+    RESULT: FAIL (5 check(s) failed)
+--- post-fix (4a564171c2a2): exit 0
+    RESULT: PASS
+    verdict: OK
+
+=== pciback-release-flush-passthrough  [SRIOV-08]  linux-xe 1db4bd9b8f72
+    xen/pciback: wait for pending ops when releasing a device
+--- pre-fix (1db4bd9b8f72^): exit 1
+    FAIL /srv/bundles-20270101/fix-sriov-xen-qubes/tests/cases/pciback_release_flush.c:50: !put_saw_op_in_flight -- pcistub_put_pci_dev() ran while op_work could still use the device
+    RESULT: FAIL (1 check(s) failed)
+--- post-fix (1db4bd9b8f72): exit 0
+    RESULT: PASS
+    verdict: OK
+
+=== pciback-release-flush-vpci  [SRIOV-08]  linux-xe 1db4bd9b8f72
+    xen/pciback: wait for pending ops when releasing a device
+--- pre-fix (1db4bd9b8f72^): exit 1
+    FAIL /srv/bundles-20270101/fix-sriov-xen-qubes/tests/cases/pciback_release_flush.c:50: !put_saw_op_in_flight -- pcistub_put_pci_dev() ran while op_work could still use the device
+    RESULT: FAIL (1 check(s) failed)
+--- post-fix (1db4bd9b8f72): exit 0
+    RESULT: PASS
+    verdict: OK
+
+=== pciback-release-race-passthrough  [SRIOV-08]  linux-xe 1db4bd9b8f72
+    xen/pciback: wait for pending ops when releasing a device
+--- pre-fix (1db4bd9b8f72^): exit 1 (helper added by this commit, n/a)
+    n/a
+--- post-fix (1db4bd9b8f72): exit 0
+    RESULT: PASS
+    verdict: OK
+
+=== pciback-release-race-vpci  [SRIOV-08]  linux-xe 1db4bd9b8f72
+    xen/pciback: wait for pending ops when releasing a device
+--- pre-fix (1db4bd9b8f72^): exit 1 (helper added by this commit, n/a)
+    n/a
+--- post-fix (1db4bd9b8f72): exit 0
+    RESULT: PASS
+    verdict: OK
+
+=== pciback-find-vfs-ref  [SRIOV-08]  linux-xe cc10a4af4b9a
+    xen/pciback: keep a VF alive while its PF unbinds it
+--- pre-fix (cc10a4af4b9a^): exit 1
+    FAIL /srv/bundles-20270101/fix-sriov-xen-qubes/tests/cases/pciback_find_vfs.c:72: min_refs_seen >= 2 -- VF had no extra reference while being unbound (refs=1)
+      FAIL /srv/bundles-20270101/fix-sriov-xen-qubes/tests/cases/pciback_find_vfs.c:73: assigned_while_unbinding == 0 -- a VF that is being unbound was assigned
+    RESULT: FAIL (2 check(s) failed)
+--- post-fix (cc10a4af4b9a): exit 0
+    RESULT: PASS
+    verdict: OK
+
+=== pciback-quirk-release  [SRIOV-08]  linux-xe c3124ac2c4fe
+    xen/pciback: release the quirk of the device removed
+--- pre-fix (c3124ac2c4fe^): exit 1
+    FAIL /srv/bundles-20270101/fix-sriov-xen-qubes/tests/cases/pciback_quirks.c:57: q->pdev == &vf[0] -- a quirk of the still bound VF was dropped; left over: devfn 0x11
+    /tmp/sriov-g754k2a4/extracted.h:103:3: runtime error: member access within null pointer of type 'struct xen_pcibk_dev_data'
+--- post-fix (c3124ac2c4fe): exit 0
+    RESULT: PASS
+    verdict: OK
+
+=== pciback-init-failure-quirk  [SRIOV-08]  linux-xe c3124ac2c4fe
+    xen/pciback: release the quirk of the device removed
+--- pre-fix (c3124ac2c4fe^): exit 1
+    FAIL /srv/bundles-20270101/fix-sriov-xen-qubes/tests/cases/pciback_init_device.c:142: list_empty(&xen_pcibk_quirks) -- a quirk for the failed device is still registered
+    RESULT: FAIL (1 check(s) failed)
+--- post-fix (c3124ac2c4fe): exit 0
+    RESULT: PASS
+    verdict: OK
+
+=== pciback-release-leak  [SRIOV-08]  linux-xe 42106f601689
+    xen/pciback: free what the device init and unbind took
+--- pre-fix (42106f601689^): exit 1
+        #4 0x74bdec22a28a in __libc_start_main (/lib/x86_64-linux-gnu/libc.so.6+0x2a28a) (BuildId: f4b9688e06e5cbd9a4d6ce8cb3c53d639fc8db42)
+        #5 0x5ffd9bd51344 in _start (/tmp/sriov-eu__4qq1/h+0x5344) (BuildId: 93f634412ef1030cb84c0cce9bd01a4184116886)
+    
+    Indirect leak of 12 byte(s) in 3 object(s) allocated from:
+        #0 0x74bdecefd340 in calloc ../../../../src/libsanitizer/asan/asan_malloc_linux.cpp:77
+        #1 0x5ffd9bd51433 in km_alloc /srv/bundles-20270101/fix-sriov-xen-qubes/tests/kmock.h:33
+        #2 0x5ffd9bd53061 in main /srv/bundles-20270101/fix-sriov-xen-qubes/tests/cases/pciback_device_release.c:50
+        #3 0x74bdec22a1c9  (/lib/x86_64-linux-gnu/libc.so.6+0x2a1c9) (BuildId: f4b9688e06e5cbd9a4d6ce8cb3c53d639fc8db42)
+        #4 0x74bdec22a28a in __libc_start_main (/lib/x86_64-linux-gnu/libc.so.6+0x2a28a) (BuildId: f4b9688e06e5cbd9a4d6ce8cb3c53d639fc8db42)
+        #5 0x5ffd9bd51344 in _start (/tmp/sriov-eu__4qq1/h+0x5344) (BuildId: 93f634412ef1030cb84c0cce9bd01a4184116886)
+    
+    SUMMARY: AddressSanitizer: 132 byte(s) leaked in 6 allocation(s).
+--- post-fix (42106f601689): exit 0
+    RESULT: PASS
+    verdict: OK
+
+=== pciback-init-failure-leak  [SRIOV-08]  linux-xe 42106f601689
+    xen/pciback: free what the device init and unbind took
+--- pre-fix (42106f601689^): exit 1
+    
+    Direct leak of 32 byte(s) in 1 object(s) allocated from:
+        #0 0x7b250ccfd340 in calloc ../../../../src/libsanitizer/asan/asan_malloc_linux.cpp:77
+        #1 0x5716149cc4b3 in km_alloc /srv/bundles-20270101/fix-sriov-xen-qubes/tests/kmock.h:33
+        #2 0x5716149cd06a in pci_store_saved_state /srv/bundles-20270101/fix-sriov-xen-qubes/tests/cases/pciback_init_device.c:52
+        #3 0x5716149cdc46 in pcistub_init_device /tmp/sriov-4eqbihfq/extracted.h:100
+        #4 0x5716149cf471 in main /srv/bundles-20270101/fix-sriov-xen-qubes/tests/cases/pciback_init_device.c:140
+        #5 0x7b250c02a1c9  (/lib/x86_64-linux-gnu/libc.so.6+0x2a1c9) (BuildId: f4b9688e06e5cbd9a4d6ce8cb3c53d639fc8db42)
+        #6 0x7b250c02a28a in __libc_start_main (/lib/x86_64-linux-gnu/libc.so.6+0x2a28a) (BuildId: f4b9688e06e5cbd9a4d6ce8cb3c53d639fc8db42)
+        #7 0x5716149cc3c4 in _start (/tmp/sriov-4eqbihfq/h+0x73c4) (BuildId: 1b1a4abcb3b0f4abe52b33f2bb7520fd7eb803fd)
+    
+    SUMMARY: AddressSanitizer: 96 byte(s) leaked in 3 allocation(s).
+--- post-fix (42106f601689): exit 0
+    RESULT: PASS
+    verdict: OK
+
+=== xe-disable-vfs-assigned  [SRIOV-03]  linux-xe dd8aa81b54b4
+    drm/xe/pf: do not disable assigned VFs through sysfs
+--- pre-fix (dd8aa81b54b4^): exit 1
+    FAIL /srv/bundles-20270101/fix-sriov-xen-qubes/tests/cases/xe_disable_vfs.c:50: r == -EPERM -- disabling with assigned VFs returned 0
+      FAIL /srv/bundles-20270101/fix-sriov-xen-qubes/tests/cases/xe_disable_vfs.c:51: disabled == 0 -- VFs were disabled while assigned to a guest
+      FAIL /srv/bundles-20270101/fix-sriov-xen-qubes/tests/cases/xe_disable_vfs.c:52: runtime_put == 0 -- PM reference dropped although VFs stay enabled
+      FAIL /srv/bundles-20270101/fix-sriov-xen-qubes/tests/cases/xe_disable_vfs.c:53: num_vfs_now == 2 -- VFs vanished
+    RESULT: FAIL (4 check(s) failed)
+--- post-fix (dd8aa81b54b4): exit 0
+    RESULT: PASS
+    verdict: OK
+
+=== xe-disable-vfs-removal  [SRIOV-03]  linux-xe dd8aa81b54b4
+    drm/xe/pf: do not disable assigned VFs through sysfs
+--- pre-fix (dd8aa81b54b4^): exit 1 (helper added by this commit, n/a)
+    n/a
+--- post-fix (dd8aa81b54b4): exit 0
+    RESULT: PASS
+    verdict: OK
+
+=== pci-iov-vf-id  [SRIOV-02]  linux-xe eb2c33b1f8a2
+    PCI: let the PF driver take part in the FLR of its VFs
+--- pre-fix (eb2c33b1f8a2^): exit 1
+    /tmp/sriov-i80ltr4a/extracted.h:9:66: runtime error: division by zero
+--- post-fix (eb2c33b1f8a2): exit 0
+    RESULT: PASS
+    verdict: OK
+
+=== pci-vf-reset-hook  [SRIOV-02]  linux-xe eb2c33b1f8a2
+    PCI: let the PF driver take part in the FLR of its VFs
+--- pre-fix (eb2c33b1f8a2^): exit 1
+      FAIL /srv/bundles-20270101/fix-sriov-xen-qubes/tests/cases/pci_vf_reset.c:53: last_vf_id == 2 && done_completed == 1 -- vf id -99 passed to PF driver, completed -1
+      FAIL /srv/bundles-20270101/fix-sriov-xen-qubes/tests/cases/pci_vf_reset.c:58: rc == -ETIMEDOUT -- PF cleanup timeout not reported, rc=0
+      FAIL /srv/bundles-20270101/fix-sriov-xen-qubes/tests/cases/pci_vf_reset.c:62: rc == -EIO -- PF cleanup failure not reported, rc=0
+      FAIL /srv/bundles-20270101/fix-sriov-xen-qubes/tests/cases/pci_vf_reset.c:67: rc == -EIO && !strchr(trace, 'M') -- -ENOTTY from done: rc=0 trace 'F'
+      FAIL /srv/bundles-20270101/fix-sriov-xen-qubes/tests/cases/pci_vf_reset.c:72: rc == -EBUSY -- prepare failure not reported, rc=0
+      FAIL /srv/bundles-20270101/fix-sriov-xen-qubes/tests/cases/pci_vf_reset.c:73: !strcmp(trace, "P") -- a VF whose prepare failed: 'F'
+      FAIL /srv/bundles-20270101/fix-sriov-xen-qubes/tests/cases/pci_vf_reset.c:76: rc == -EUCLEAN -- -EUCLEAN of prepare not reported, rc=0
+      FAIL /srv/bundles-20270101/fix-sriov-xen-qubes/tests/cases/pci_vf_reset.c:79: rc == -EIO -- -ENOTTY of prepare returned as 0
+      FAIL /srv/bundles-20270101/fix-sriov-xen-qubes/tests/cases/pci_vf_reset.c:85: !strcmp(trace, "PFC") && done_completed == 0 -- failed FLR: 'F' completed -1
+      FAIL /srv/bundles-20270101/fix-sriov-xen-qubes/tests/cases/pci_vf_reset.c:90: rc == 0 && !strcmp(trace, "PFCM") -- unsupported FLR: rc=0 trace 'FM'
+      FAIL /srv/bundles-20270101/fix-sriov-xen-qubes/tests/cases/pci_vf_reset.c:102: rc == 0 && !strcmp(trace, "PFW") -- VF with its own reset_prepare: rc=0 trace 'F'
+    RESULT: FAIL (12 check(s) failed)
+--- post-fix (eb2c33b1f8a2): exit 0
+    RESULT: PASS
+    verdict: OK
+
+=== xe-vf-reset-callbacks  [SRIOV-02]  linux-xe 6cc075ebdb75
+    drm/xe/pf: wait for the VF FLR sanitization in the PF
+--- pre-fix (6cc075ebdb75^): exit 2 (helper added by this commit, n/a)
+    n/a
+--- post-fix (6cc075ebdb75): exit 0
+    RESULT: PASS
+    verdict: OK
+
+=== xen-remove-assigned  [SRIOV-03]  xen-sriov 61e748e6031d
+    xen/pci: refuse to remove a device assigned to a guest
+--- pre-fix (61e748e6031d^): exit 1
+    FAIL /srv/bundles-20270101/fix-sriov-xen-qubes/tests/cases/xen_remove_device.c:43: rc == -EBUSY -- removal of a guest's device returned 0
+      FAIL /srv/bundles-20270101/fix-sriov-xen-qubes/tests/cases/xen_remove_device.c:44: freed == 0 && msi_cleaned == 0 && iommu_removed == 0 -- guest's pdev torn down: freed=1 msi=1 iommu=1
+      FAIL /srv/bundles-20270101/fix-sriov-xen-qubes/tests/cases/xen_remove_device.c:46: g->broken -- device not marked broken after the refused removal
+      FAIL /srv/bundles-20270101/fix-sriov-xen-qubes/tests/cases/xen_remove_device.c:47: g->domain == &guest && !list_empty(&guest.pdev_list) -- device unlinked from the guest
+      FAIL /srv/bundles-20270101/fix-sriov-xen-qubes/tests/cases/xen_remove_device.c:51: rc == 0 && freed == 1 -- dom0 device removal rc=0 freed=2
+      FAIL /srv/bundles-20270101/fix-sriov-xen-qubes/tests/cases/xen_remove_device.c:53: rc == 0 && freed == 2 -- quarantined device removal rc=0 freed=3
+    RESULT: FAIL (6 check(s) failed)
+--- post-fix (61e748e6031d): exit 0
+    RESULT: PASS
+    verdict: OK
+
+=== xen-assign-split-owner  [SRIOV-03]  xen-sriov 454c5274922b
+    xen/pci: do not split an SR-IOV PF and VFs between guests
+--- pre-fix (454c5274922b^): exit 1
+    FAIL /srv/bundles-20270101/fix-sriov-xen-qubes/tests/cases/xen_assign_device.c:75: rc == -EBUSY -- PF to A although one VF is in B: 0
+      FAIL /srv/bundles-20270101/fix-sriov-xen-qubes/tests/cases/xen_assign_device.c:86: rc == -EBUSY -- VF to B although its PF is in A: 0
+      FAIL /srv/bundles-20270101/fix-sriov-xen-qubes/tests/cases/xen_assign_device.c:104: rc == -EBUSY -- VF to B after the PF went to A: 0
+    RESULT: FAIL (3 check(s) failed)
+--- post-fix (454c5274922b): exit 0
+    RESULT: PASS
+    verdict: OK
+
+=== xen-assign-preflight  [SRIOV-03]  xen-sriov 454c5274922b
+    xen/pci: do not split an SR-IOV PF and VFs between guests
+--- pre-fix (454c5274922b^): exit 1 (helper added by this commit, n/a)
+    n/a
+--- post-fix (454c5274922b): exit 0
+    RESULT: PASS
+    verdict: OK
+
+=== vtd-reassign-dev-iotlb  [SRIOV-05]  xen-sriov f1d38484777e
+    VT-d: flush the device-IOTLB of a moved device
+--- pre-fix (f1d38484777e^): exit 1
+    FAIL /srv/bundles-20270101/fix-sriov-xen-qubes/tests/cases/vtd_context_mapping.c:100: strchr(trace, 'V') != NULL -- no device-IOTLB flush for the reassigned device (trace 'CD')
+      FAIL /srv/bundles-20270101/fix-sriov-xen-qubes/tests/cases/vtd_context_mapping.c:101: strchr(trace, 'V') && strchr(trace, 'V') > strchr(trace, 'D') -- device-IOTLB flush did not follow the IOTLB flush (trace 'CD')
+      FAIL /srv/bundles-20270101/fix-sriov-xen-qubes/tests/cases/vtd_context_mapping.c:102: dev_flush_bus == 3 && dev_flush_devfn == 0x10 && dev_flush_did == 2 -- flushed -1:0xffffffff did 0
+      FAIL /srv/bundles-20270101/fix-sriov-xen-qubes/tests/cases/vtd_context_mapping.c:104: did_at_dev_flush == 5 -- device-IOTLB flushed while the context still named the old domain (did 0)
+      FAIL /srv/bundles-20270101/fix-sriov-xen-qubes/tests/cases/vtd_context_mapping.c:111: rc == -ETIMEDOUT -- device-IOTLB flush timeout not reported: 1
+      FAIL /srv/bundles-20270101/fix-sriov-xen-qubes/tests/cases/vtd_context_mapping.c:118: rc == -ETIMEDOUT -- device-IOTLB flush timeout not reported: 1
+      FAIL /srv/bundles-20270101/fix-sriov-xen-qubes/tests/cases/vtd_context_mapping.c:119: context_domain_id(ctx_table[0x10]) == 2 -- context entry not restored: did 5
+    RESULT: FAIL (7 check(s) failed)
+--- post-fix (f1d38484777e): exit 0
+    RESULT: PASS
+    verdict: OK
+
+=== vtd-qinval-flush-helper  [SRIOV-05]  xen-sriov f1d38484777e
+    VT-d: flush the device-IOTLB of a moved device
+--- pre-fix (f1d38484777e^): exit 1 (helper added by this commit, n/a)
+    n/a
+--- post-fix (f1d38484777e): exit 0
+    RESULT: PASS
+    verdict: OK
+
+=== vtd-qi-wait-timeout  [SRIOV-05]  xen-sriov 3dc0c6808d4e
+    VT-d: do not wait forever for a device-IOTLB invalidation
+--- pre-fix (3dc0c6808d4e^): exit 1
+    FAIL: still spinning after 1000001 iterations, 1020 ms
+    RESULT: FAIL (hang)
+--- post-fix (3dc0c6808d4e): exit 0
+    RESULT: PASS
+    verdict: OK
+
+=== ats-timeout-disable  [SRIOV-05]  xen-sriov 3dc0c6808d4e
+    VT-d: do not wait forever for a device-IOTLB invalidation
+--- pre-fix (3dc0c6808d4e^): exit 1
+    FAIL /srv/bundles-20270101/fix-sriov-xen-qubes/tests/cases/ats_timeout.c:33: ctl == ATS_ENABLE && !list_empty(&ats_list) && pdev.ats.cap_pos == 0x100 -- ATS of the new owner was disabled (ctl 0)
+    /srv/bundles-20270101/fix-sriov-xen-qubes/tests/kmock.h:49:17: runtime error: member access within null pointer of type 'struct list_head'
+--- post-fix (3dc0c6808d4e): exit 0
+    RESULT: PASS
+    verdict: OK
+
+=== amd-reassign-atc-flush  [SRIOV-05]  xen-sriov d2a03593aa2b
+    AMD/IOMMU: flush the ATC when a moved device has ATS enabled
+--- pre-fix (d2a03593aa2b^): exit 1
+    FAIL /srv/bundles-20270101/fix-sriov-xen-qubes/tests/cases/amd_setup_device.c:84: atc_flushes == 1 -- ATC of the already enabled device not flushed on reassignment (0 flushes)
+      FAIL /srv/bundles-20270101/fix-sriov-xen-qubes/tests/cases/amd_setup_device.c:85: !strcmp(trace, "FA") -- the ATC was not flushed after the DTE (order 'F')
+      FAIL /srv/bundles-20270101/fix-sriov-xen-qubes/tests/cases/amd_setup_device.c:93: rc == 0 && enabled_ats == 1 && pdev.ats.cap_pos -- device with ATS on in the hardware was not registered: rc 0
+      FAIL /srv/bundles-20270101/fix-sriov-xen-qubes/tests/cases/amd_setup_device.c:100: rc == 0 && enabled_ats == 0 && atc_flushes == 0 -- ATS enabled or flushed for a broken device
+    RESULT: FAIL (4 check(s) failed)
+--- post-fix (d2a03593aa2b): exit 0
+    RESULT: PASS
+    verdict: OK
+
+=== amd-setup-timeout  [SRIOV-05]  xen-sriov bad458e25500
+    AMD/IOMMU: do not wait forever for an ATC invalidation
+--- pre-fix (bad458e25500^): exit 1
+    FAIL /srv/bundles-20270101/fix-sriov-xen-qubes/tests/cases/amd_setup_device.c:108: rc == -ETIMEDOUT -- timeout of the ATC flush not returned: 0
+      FAIL /srv/bundles-20270101/fix-sriov-xen-qubes/tests/cases/amd_setup_device.c:110: !dtes[0x310].tv && dtes[0x310].v -- DTE still translates with the tables of the new domain
+      FAIL /srv/bundles-20270101/fix-sriov-xen-qubes/tests/cases/amd_setup_device.c:122: rc == -ETIMEDOUT -- quarantine owner: timeout of the ATC flush not returned: 0
+      FAIL /srv/bundles-20270101/fix-sriov-xen-qubes/tests/cases/amd_setup_device.c:124: !dtes[0x310].tv && dtes[0x310].v -- quarantine owner: DTE still translates with the tables of the new domain
+    RESULT: FAIL (4 check(s) failed)
+--- post-fix (bad458e25500): exit 0
+    RESULT: PASS
+    verdict: OK
+
+=== amd-iotlb-wait-timeout  [SRIOV-05]  xen-sriov bad458e25500
+    AMD/IOMMU: do not wait forever for an ATC invalidation
+--- pre-fix (bad458e25500^): exit 1
+    FAIL: still spinning after 1000001 iterations
+    RESULT: FAIL (hang)
+--- post-fix (bad458e25500): exit 0
+    RESULT: PASS
+    verdict: OK
+
+=== ats-vf-queue-depth  [SRIOV-05]  xen-sriov d69a0476e498
+    x86/ATS: do not use the invalidate queue depth of a VF
+--- pre-fix (d69a0476e498^): exit 1
+    FAIL /srv/bundles-20270101/fix-sriov-xen-qubes/tests/cases/ats_queue_depth.c:28: vf.ats.queue_depth == 0 -- VF ATS queue depth 7, expected 0
+    RESULT: FAIL (1 check(s) failed)
+--- post-fix (d69a0476e498): exit 0
+    RESULT: PASS
+    verdict: OK
+
+=== libxl-reset-result  [SRIOV-06]  xen-sriov 8b8eda37adef
+    libxl: fail the PCI device attach when the reset failed
+--- pre-fix (8b8eda37adef^): exit 1
+    FAIL /srv/bundles-20270101/fix-sriov-xen-qubes/tests/cases/libxl_reset.c:58: rc == ERROR_NI -- device without a reset method returned -1
+      FAIL /srv/bundles-20270101/fix-sriov-xen-qubes/tests/cases/libxl_reset.c:64: rc == ERROR_FAIL -- failed reset returned -1
+      FAIL /srv/bundles-20270101/fix-sriov-xen-qubes/tests/cases/libxl_reset.c:76: rc == ERROR_FAIL -- generic reset that wrote nothing returned 0
+      FAIL /srv/bundles-20270101/fix-sriov-xen-qubes/tests/cases/libxl_reset.c:79: rc == ERROR_FAIL -- generic reset that failed to write returned -1
+      FAIL /srv/bundles-20270101/fix-sriov-xen-qubes/tests/cases/libxl_reset.c:86: rc == ERROR_FAIL -- do_flr that can't be opened, without a generic reset, returned -1
+      FAIL /srv/bundles-20270101/fix-sriov-xen-qubes/tests/cases/libxl_reset.c:95: rc == ERROR_FAIL -- short write to do_flr returned 0
+      FAIL /srv/bundles-20270101/fix-sriov-xen-qubes/tests/cases/libxl_reset.c:98: rc == ERROR_FAIL -- failed write to do_flr returned -1
+    RESULT: FAIL (7 check(s) failed)
+--- post-fix (8b8eda37adef): exit 0
+    RESULT: PASS
+    verdict: OK
+
+=== libxl-add-reset-failure  [SRIOV-06]  xen-sriov 8b8eda37adef
+    libxl: fail the PCI device attach when the reset failed
+--- pre-fix (8b8eda37adef^): exit 1
+    FAIL /srv/bundles-20270101/fix-sriov-xen-qubes/tests/cases/libxl_pci_add.c:67: done_calls == 1 && done_rc == ERROR_FAIL && handover_calls == 0 -- failed reset did not stop the attach (done_calls=0 rc=99 handovers=1)
+      FAIL /srv/bundles-20270101/fix-sriov-xen-qubes/tests/cases/libxl_pci_add.c:79: reset_funcs == 0x81 -- functions reset: 0x1, wanted 0x81
+      FAIL /srv/bundles-20270101/fix-sriov-xen-qubes/tests/cases/libxl_pci_add.c:80: done_calls == 1 && done_rc == ERROR_FAIL && handover_calls == 0 -- failed reset of function 7 did not stop the attach
+      FAIL /srv/bundles-20270101/fix-sriov-xen-qubes/tests/cases/libxl_pci_add.c:92: reset_funcs == 0x81 && handover_func == 7 -- stable slot: reset 0x1, handed over function 7
+      FAIL /srv/bundles-20270101/fix-sriov-xen-qubes/tests/cases/libxl_pci_add.c:96: seized && seize_calls == 1 && done_rc == ERROR_FAIL -- first attempt: seized 1, 1 seizures, rc 99
+    RESULT: FAIL (5 check(s) failed)
+--- post-fix (8b8eda37adef): exit 0
+    RESULT: PASS
+    verdict: OK
+
+=== libxl-add-unwind  [SRIOV-03]  xen-sriov ee3fb1b41074
+    libxl: take back the access of an unassigned PCI device
+--- pre-fix (ee3fb1b41074^): exit 1
+      FAIL /srv/bundles-20270101/fix-sriov-xen-qubes/tests/cases/libxl_add_unwind.c:241: nactive_of(STUB) == 0 -- the stubdomain keeps access to 3 range(s) of a device that the guest was refused
+      FAIL /srv/bundles-20270101/fix-sriov-xen-qubes/tests/cases/libxl_add_unwind.c:242: revokes[STUB] == 3 && revokes[GUEST] == 3 && unmaps[STUB] == 1 && unmaps[GUEST] == 1 -- refused guest: 0 stubdomain and 0 guest revokes, 0 and 0 unmaps
+      FAIL /srv/bundles-20270101/fix-sriov-xen-qubes/tests/cases/libxl_add_unwind.c:244: pirqs[STUB] == 0 && irq_perms[STUB] == 0 -- the stubdomain keeps the IRQ mapped (1) or permitted (1)
+      FAIL /srv/bundles-20270101/fix-sriov-xen-qubes/tests/cases/libxl_add_unwind.c:249: done_rc == ERROR_FAIL && nactive_of(STUB) == 0 && nactive_of(GUEST) == 0 && gsi_mapped == 0 -- refused with a stubdomain, GSI: rc -3, 3 stubdomain, 3 guest ranges, 2 GSI
+      FAIL /srv/bundles-20270101/fix-sriov-xen-qubes/tests/cases/libxl_add_unwind.c:255: done_rc == ERROR_FAIL && nactive_of(STUB) == 0 && pirqs[STUB] == 0 && irq_perms[STUB] == 0 && grants[GUEST] == 0 -- the stubdomain did not connect: rc -3, 3 ranges, 1 pirqs, 0 guest grants
+      FAIL /srv/bundles-20270101/fix-sriov-xen-qubes/tests/cases/libxl_add_unwind.c:261: done_rc == ERROR_FAIL && nactive_of(STUB) == 0 && grants[GUEST] == 0 && grants[STUB] == 2 && revokes[STUB] == 2 -- stage 1 failed: rc -3, 2 ranges, 2 grants, 0 revokes
+      FAIL /srv/bundles-20270101/fix-sriov-xen-qubes/tests/cases/libxl_add_unwind.c:267: done_rc == ERROR_FAIL && nactive_of(STUB) == 0 && grants[STUB] == 3 && revokes[STUB] == 3 && grants[GUEST] == 0 -- stage 1, IRQ permission failed: rc -3, 3 ranges, 3 grants, 0 revokes
+      FAIL /srv/bundles-20270101/fix-sriov-xen-qubes/tests/cases/libxl_add_unwind.c:269: pirqs[STUB] == 0 && unmaps[STUB] == 1 && irq_perms[STUB] == 0 -- stage 1, IRQ permission failed: 1 pirqs, 0 unmaps, permission balance 0
+      FAIL /srv/bundles-20270101/fix-sriov-xen-qubes/tests/cases/libxl_add_unwind.c:277: grants[STUB] == 3 && revokes[STUB] == 3 && nactive_of(STUB) == 0 -- stage 1, Xenstore failed: 3 grants, 0 revokes, 3 ranges left
+      FAIL /srv/bundles-20270101/fix-sriov-xen-qubes/tests/cases/libxl_add_unwind.c:279: pirqs[STUB] == 0 && unmaps[STUB] == 1 && irq_perms[STUB] == 0 -- stage 1, Xenstore failed: 1 pirqs, 0 unmaps, permission balance 1
+      FAIL /srv/bundles-20270101/fix-sriov-xen-qubes/tests/cases/libxl_add_unwind.c:285: done_calls == 1 && done_rc == ERROR_FAIL && grants[GUEST] == 0 && grants[STUB] == 3 && revokes[STUB] == 3 && nactive_of(STUB) == 0 && gsi_mapped == 0 -- stage 1, Xenstore failed, GSI: rc -3, 3 stubdomain grants, 0 revokes, 3 ranges, 1 GSI
+    RESULT: FAIL (21 check(s) failed)
+--- post-fix (ee3fb1b41074): exit 0
+    RESULT: PASS
+    verdict: OK
+
+=== xen-memory-decoded-vf  [SRIOV-07]  xen-sriov bedac5a7c9af
+    x86/MSI: use SR-IOV control of the PF for VF memory decode
+--- pre-fix (bedac5a7c9af^): exit 1
+    FAIL /srv/bundles-20270101/fix-sriov-xen-qubes/tests/cases/xen_memory_decoded.c:27: memory_decoded(&vf) -- VF memory reported as not decoded with VFE and MSE set
+      FAIL /srv/bundles-20270101/fix-sriov-xen-qubes/tests/cases/xen_memory_decoded.c:31: !memory_decoded(&vf) -- VF memory reported as decoded without VF MSE
+      FAIL /srv/bundles-20270101/fix-sriov-xen-qubes/tests/cases/xen_memory_decoded.c:33: !memory_decoded(&vf) -- VF memory reported as decoded without VF Enable
+    RESULT: FAIL (3 check(s) failed)
+--- post-fix (bedac5a7c9af): exit 0
+    RESULT: PASS
+    verdict: OK
+
+=== xen-vf-rlen-refresh  [SRIOV-07]  xen-sriov 8df91f82b3c0
+    xen/pci: refresh the VF BAR sizes when a VF is added
+--- pre-fix (8df91f82b3c0^): exit 1
+    FAIL /srv/bundles-20270101/fix-sriov-xen-qubes/tests/cases/xen_pci_add_vf.c:95: pf_s.physfn.vf_rlen[2] == 2048ULL << 20 -- BAR2 VF size is 256 MiB, VF Resizable BAR says 2048
+      FAIL /srv/bundles-20270101/fix-sriov-xen-qubes/tests/cases/xen_pci_add_vf.c:97: pf_s.physfn.vf_rlen[4] == 128ULL << 20 -- BAR4 VF size is 0 MiB, VF Resizable BAR says 128
+      FAIL /srv/bundles-20270101/fix-sriov-xen-qubes/tests/cases/xen_pci_add_vf.c:101: pf_s.physfn.vf_rlen[3] == 1ULL << 63 -- largest size is 0
+      FAIL /srv/bundles-20270101/fix-sriov-xen-qubes/tests/cases/xen_pci_add_vf.c:102: max_entry_read == 5 -- read entry 0, there are 6 at most
+    RESULT: FAIL (4 check(s) failed)
+--- post-fix (8df91f82b3c0): exit 0
+    RESULT: PASS
+    verdict: OK
+summary: pciback-permissive-reset:OK, pciback-reset-error:OK, pciback-init-saved-state:OK, pciback-init-save-error:OK, pciback-vf-header:OK, pciback-release-flush-passthrough:OK, pciback-release-flush-vpci:OK, pciback-release-race-passthrough:OK, pciback-release-race-vpci:OK, pciback-find-vfs-ref:OK, pciback-quirk-release:OK, pciback-init-failure-quirk:OK, pciback-release-leak:OK, pciback-init-failure-leak:OK, xe-disable-vfs-assigned:OK, xe-disable-vfs-removal:OK, pci-iov-vf-id:OK, pci-vf-reset-hook:OK, xe-vf-reset-callbacks:OK, xen-remove-assigned:OK, xen-assign-split-owner:OK, xen-assign-preflight:OK, vtd-reassign-dev-iotlb:OK, vtd-qinval-flush-helper:OK, vtd-qi-wait-timeout:OK, ats-timeout-disable:OK, amd-reassign-atc-flush:OK, amd-setup-timeout:OK, amd-iotlb-wait-timeout:OK, ats-vf-queue-depth:OK, libxl-reset-result:OK, libxl-add-reset-failure:OK, libxl-add-unwind:OK, xen-memory-decoded-vf:OK, xen-vf-rlen-refresh:OK
+
+===== 2. Final tree (all commits applied): all harnesses pass (pciback-init-failure-quirk is a single-commit harness and is excluded) =====
+pciback-permissive-reset  exit 0
+pciback-reset-error  exit 0
+pciback-vf-header  exit 0
+pciback-release-flush-passthrough  exit 0
+pciback-release-flush-vpci  exit 0
+pciback-release-race-passthrough  exit 0
+pciback-release-race-vpci  exit 0
+pciback-find-vfs-ref  exit 0
+pciback-quirk-release  exit 0
+pciback-init-saved-state  exit 0
+pciback-init-save-error  exit 0
+pciback-init-failure-leak  exit 0
+pciback-release-leak  exit 0
+xe-disable-vfs-assigned  exit 0
+xe-disable-vfs-removal  exit 0
+pci-vf-reset-hook  exit 0
+pci-iov-vf-id  exit 0
+xe-vf-reset-callbacks  exit 0
+xen-remove-assigned  exit 0
+xen-assign-split-owner  exit 0
+xen-assign-preflight  exit 0
+vtd-reassign-dev-iotlb  exit 0
+vtd-qinval-flush-helper  exit 0
+vtd-qi-wait-timeout  exit 0
+amd-reassign-atc-flush  exit 0
+amd-setup-timeout  exit 0
+amd-iotlb-wait-timeout  exit 0
+ats-vf-queue-depth  exit 0
+ats-timeout-disable  exit 0
+libxl-reset-result  exit 0
+libxl-add-reset-failure  exit 0
+libxl-add-unwind  exit 0
+xen-memory-decoded-vf  exit 0
+xen-vf-rlen-refresh  exit 0
+
+===== 3. qubes-core-admin pytest: tests commit run against the fix commit's parent (must FAIL) and at the tests commit (must PASS) =====
+(test entry-point metadata from `QUBES_TEST=1 python3 setup.py egg_info --egg-base <dir>` is on PYTHONPATH; without it qubes/tests/devices.py fails 54 tests with a missing entry point, on the base as well)
+--- sriov-exclusion pre (tests commit 074d613 with qubes/ext/pci.py of the base)
+/tmp/r3/ca-pre1/qubes/__init__.py
+
+    def test_037_sriov_refused_before_detaching_any_device(self):
+        node = self._sriov_sysfs()
+        self._sriov_qube("test-vf", "00_18.1")
+        vm = self._sriov_qube("test-pf", "00_14.0", "00_18.0")
+>       self._sriov_pre_start(node, vm, refused=True)
+
+qubes/tests/devices_pci.py:685:
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+qubes/tests/devices_pci.py:618: in _sriov_pre_start
+    with self.assertRaisesRegex(
+E   AssertionError: QubesException not raised
+=============================== warnings summary ===============================
+qubes/tests/devices_pci.py::TC_00_helpers::test_000_sbdf_to_path1
+  /tmp/r3/ca-pre1/qubes/tests/__init__.py:520: DeprecationWarning: There is no current event loop
+    self.loop = asyncio.get_event_loop()
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED qubes/tests/devices_pci.py::TC_10_PCI::test_030_sriov_pf_and_vf_in_different_qubes
+FAILED qubes/tests/devices_pci.py::TC_10_PCI::test_031_sriov_vf_attached_to_other_qube
+FAILED qubes/tests/devices_pci.py::TC_10_PCI::test_034_sriov_port_id_with_segment
+FAILED qubes/tests/devices_pci.py::TC_10_PCI::test_035_sriov_wildcard_assignment
+FAILED qubes/tests/devices_pci.py::TC_10_PCI::test_037_sriov_refused_before_detaching_any_device
+5 failed, 27 passed, 1 warning in 1.61s
+
+--- sriov-exclusion post (tests commit 074d613)
+/tmp/r3/ca-post1/qubes/__init__.py
+................................                                         [100%]
+=============================== warnings summary ===============================
+qubes/tests/devices_pci.py::TC_00_helpers::test_000_sbdf_to_path1
+  /tmp/r3/ca-post1/qubes/tests/__init__.py:520: DeprecationWarning: There is no current event loop
+    self.loop = asyncio.get_event_loop()
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+32 passed, 1 warning in 1.79s
+
+--- cache pre (tests commit d595947 with qubes/ext/pci.py of 074d613)
+/tmp/r3/ca-pre2/qubes/__init__.py
+____________ TC_10_PCI.test_040_device_that_shows_up_later_is_found ____________
+
+    def test_040_device_that_shows_up_later_is_found(self):
+        """A VF created after qubesd started is found once it exists."""
+        self._sriov_sysfs()
+        devices = self.dom0.devices["pci"]
+        self.assertIsInstance(devices["00_18.5"], UnknownDevice)
+        os.symlink(
+            "../../../devices/pci0000:00/0000:00:18.5",
+            f"{qubes.utils.SYSFS_BASE}/bus/pci/devices/0000:00:18.5",
+        )
+        found = devices["00_18.5"]
+>       self.assertNotIsInstance(found, UnknownDevice)
+E       AssertionError: dom0+00_18.5:0000:0000::?****** is an instance of <class 'qubes.device_protocol.UnknownDevice'>
+
+qubes/tests/devices_pci.py:697: AssertionError
+=============================== warnings summary ===============================
+qubes/tests/devices_pci.py::TC_00_helpers::test_000_sbdf_to_path1
+  /tmp/r3/ca-pre2/qubes/tests/__init__.py:520: DeprecationWarning: There is no current event loop
+    self.loop = asyncio.get_event_loop()
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED qubes/tests/devices_pci.py::TC_10_PCI::test_040_device_that_shows_up_later_is_found
+1 failed, 32 passed, 1 warning in 1.49s
+
+--- cache post (tests commit d595947)
+/tmp/r3/ca-post2/qubes/__init__.py
+.................................                                        [100%]
+=============================== warnings summary ===============================
+qubes/tests/devices_pci.py::TC_00_helpers::test_000_sbdf_to_path1
+  /tmp/r3/ca-post2/qubes/tests/__init__.py:520: DeprecationWarning: There is no current event loop
+    self.loop = asyncio.get_event_loop()
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+33 passed, 1 warning in 1.43s
+
+--- final tree: devices_pci.py
+/tmp/r3/ca-post2/qubes/__init__.py
+.................................                                        [100%]
+=============================== warnings summary ===============================
+qubes/tests/devices_pci.py::TC_00_helpers::test_000_sbdf_to_path1
+  /tmp/r3/ca-post2/qubes/tests/__init__.py:520: DeprecationWarning: There is no current event loop
+    self.loop = asyncio.get_event_loop()
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+33 passed, 1 warning in 1.46s
+
+--- final tree: devices.py (test entry-point metadata of QUBES_TEST=1 setup.py egg_info on the path)
+/tmp/r3/ca-post2/qubes/__init__.py
+......................................................                   [100%]
+=============================== warnings summary ===============================
+qubes/tests/devices.py::TC_00_DeviceCollection::test_000_init
+  /tmp/r3/ca-post2/qubes/tests/__init__.py:520: DeprecationWarning: There is no current event loop
+    self.loop = asyncio.get_event_loop()
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+54 passed, 1 warning in 3.98s
+
+--- base 8e45f31: devices.py, same metadata
+/tmp/r3/ca-base/qubes/__init__.py
+......................................................                   [100%]
+=============================== warnings summary ===============================
+qubes/tests/devices.py::TC_00_DeviceCollection::test_000_init
+  /tmp/r3/ca-base/qubes/tests/__init__.py:520: DeprecationWarning: There is no current event loop
+    self.loop = asyncio.get_event_loop()
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+54 passed, 1 warning in 2.19s
+
+===== 4. Style checks (~/.omo/agent/skills/qubes-description-quality/tools/style-check) =====
+black -l80 --check and pylint on qubes/ext/pci.py and qubes/tests/devices_pci.py: unchanged files since revision 2 (clean there)
+--kind commit-msg on every commit message: 0 failures on all 25 (warnings about the verb-first subject form and long sentences remain, information only)
+linux-xe 5007d85b0 subject 60 chars: result: 0 failures, 1 warnings
+linux-xe dcff9cda5 subject 44 chars: result: 0 failures, 4 warnings
+linux-xe 4a564171c subject 51 chars: result: 0 failures, 2 warnings
+linux-xe 1db4bd9b8 subject 57 chars: result: 0 failures, 5 warnings
+linux-xe cc10a4af4 subject 52 chars: result: 0 failures, 4 warnings
+linux-xe c3124ac2c subject 52 chars: result: 0 failures, 3 warnings
+linux-xe 42106f601 subject 54 chars: result: 0 failures, 4 warnings
+linux-xe dd8aa81b5 subject 52 chars: result: 0 failures, 3 warnings
+linux-xe eb2c33b1f subject 54 chars: result: 0 failures, 8 warnings
+linux-xe 6cc075ebd subject 53 chars: result: 0 failures, 8 warnings
+xen-sriov 61e748e60 subject 54 chars: result: 0 failures, 2 warnings
+xen-sriov 454c52749 subject 57 chars: result: 0 failures, 3 warnings
+xen-sriov f1d384847 subject 46 chars: result: 0 failures, 5 warnings
+xen-sriov 3dc0c6808 subject 57 chars: result: 0 failures, 6 warnings
+xen-sriov d2a03593a subject 60 chars: result: 0 failures, 1 warnings
+xen-sriov bad458e25 subject 54 chars: result: 0 failures, 6 warnings
+xen-sriov d69a0476e subject 54 chars: result: 0 failures, 1 warnings
+xen-sriov 8b8eda37a subject 55 chars: result: 0 failures, 3 warnings
+xen-sriov bedac5a7c subject 58 chars: result: 0 failures, 4 warnings
+xen-sriov 8df91f82b subject 52 chars: result: 0 failures, 4 warnings
+xen-sriov ee3fb1b41 subject 55 chars: result: 0 failures, 0 warnings
+qubes-core-admin 3007d63a9 subject 52 chars: result: 0 failures, 1 warnings
+qubes-core-admin 074d613b1 subject 55 chars: result: 0 failures, 2 warnings
+qubes-core-admin 61b869dcf subject 52 chars: result: 0 failures, 1 warnings
+qubes-core-admin d59594738 subject 47 chars: result: 0 failures, 2 warnings
+--kind shape on each branch: 0 failures
+linux-xe: INFO tree: 53828f3a412957a4ba9dfb24d07716683a5a2254 (record this hash with the shape review; push only this tree) | result: 0 failures, 7 warnings
+xen-sriov: INFO tree: c893197715359d822a1f3e12ce8726b9a2db800f (record this hash with the shape review; push only this tree) | result: 0 failures, 6 warnings
+qubes-core-admin: INFO tree: 1626aa60bbcdd603ada5270e088dfe591bac982c (record this hash with the shape review; push only this tree) | result: 0 failures, 2 warnings
+git diff --check: clean on every commit and on each base-to-head range (section 6)
+
+===== 5. The new and changed tests against the previous heads: each must fail there =====
+(revision 4 head of xen-sriov: ebebd354a; the libxl-add-unwind test of this revision on the code of the previous one. It is the only case that this revision changed; it fails there on 7 checks and passes on the new head ee3fb1b41 (PASS, exit 0).)
+--- libxl-add-unwind at ebebd354a: exit 1
+    FAIL /srv/bundles-20270101/fix-sriov-xen-qubes/tests/cases/libxl_add_unwind.c:208: grants[GUEST] == 2 && revokes[GUEST] == 2 -- the 3rd BAR was not granted: 2 grants, 3 revokes
+    FAIL /srv/bundles-20270101/fix-sriov-xen-qubes/tests/cases/libxl_add_unwind.c:221: irq_perms[GUEST] == 0 && grants[GUEST] == 3 && revokes[GUEST] == 3 -- the IRQ permission that failed was removed: balance -1, 3 grants, 3 revokes
+    FAIL /srv/bundles-20270101/fix-sriov-xen-qubes/tests/cases/libxl_add_unwind.c:261: done_rc == ERROR_FAIL && nactive_of(STUB) == 0 && grants[GUEST] == 0 && grants[STUB] == 2 && revokes[STUB] == 2 -- stage 1 failed: rc -3, 0 ranges, 2 grants, 3 revokes
+    FAIL /srv/bundles-20270101/fix-sriov-xen-qubes/tests/cases/libxl_add_unwind.c:269: pirqs[STUB] == 0 && unmaps[STUB] == 1 && irq_perms[STUB] == 0 -- stage 1, IRQ permission failed: 0 pirqs, 1 unmaps, permission balance -1
+    FAIL /srv/bundles-20270101/fix-sriov-xen-qubes/tests/cases/libxl_add_unwind.c:277: grants[STUB] == 3 && revokes[STUB] == 3 && nactive_of(STUB) == 0 -- stage 1, Xenstore failed: 3 grants, 0 revokes, 3 ranges left
+    FAIL /srv/bundles-20270101/fix-sriov-xen-qubes/tests/cases/libxl_add_unwind.c:279: pirqs[STUB] == 0 && unmaps[STUB] == 1 && irq_perms[STUB] == 0 -- stage 1, Xenstore failed: 1 pirqs, 0 unmaps, permission balance 1
+    FAIL /srv/bundles-20270101/fix-sriov-xen-qubes/tests/cases/libxl_add_unwind.c:285: done_calls == 1 && done_rc == ERROR_FAIL && grants[GUEST] == 0 && grants[STUB] == 3 && revokes[STUB] == 3 && nactive_of(STUB) == 0 && gsi_mapped == 0 -- stage 1, Xenstore failed, GSI: rc -3, 3 stubdomain grants, 0 revokes, 3 ranges, 1 GSI
+RESULT: FAIL (7 check(s) failed)
+--- libxl-add-unwind at ee3fb1b41: exit 0
+    RESULT: PASS
+ The failures are the findings of the review: a Xenstore failure of stage 1 leaves 3 grants, 0 revokes, 3 ranges, the IRQ mapped (PIRQ) or the GSI mapped (GSI);
+ the 2nd memory grant failing gives 2 grants and 3 revokes; a failed IRQ permission grant leaves an IRQ permission balance of -1.
+
+(revisions 4 and earlier: the heads below are those of earlier revisions)
+(linux-xe head e035c638a, xen-sriov head 3b2305c4a, the tests of this revision on the code of the previous one)
+--- pciback-init-failure-leak at e035c638a: exit 1
+        #2 0x64dca8c7825e in xen_pcibk_config_init_dev /srv/bundles-20270101/fix-sriov-xen-qubes/tests/cases/pciback_init_device.c:63
+        #3 0x64dca8c78c1c in pcistub_init_device /tmp/sriov-mymvmmj1/extracted.h:90
+        #4 0x64dca8c7a259 in main /srv/bundles-20270101/fix-sriov-xen-qubes/tests/cases/pciback_init_device.c:129
+        #5 0x7fc44dc2a1c9  (/lib/x86_64-linux-gnu/libc.so.6+0x2a1c9) (BuildId: f4b9688e06e5cbd9a4d6ce8cb3c53d639fc8db42)
+        #6 0x7fc44dc2a28a in __libc_start_main (/lib/x86_64-linux-gnu/libc.so.6+0x2a28a) (BuildId: f4b9688e06e5cbd9a4d6ce8cb3c53d639fc8db42)
+        #7 0x64dca8c773c4 in _start (/tmp/sriov-mymvmmj1/h+0x83c4) (BuildId: e405a14504759e7579a641b756960220544fe207)
+    
+    SUMMARY: AddressSanitizer: 122 byte(s) leaked in 3 allocation(s).
+--- pciback-release-race-passthrough at e035c638a: exit 1
+    FAIL /srv/bundles-20270101/fix-sriov-xen-qubes/tests/cases/pciback_release_race.c:181: put_calls == 1 -- unplug and unbind put the device 0 times, wanted once
+      FAIL /srv/bundles-20270101/fix-sriov-xen-qubes/tests/cases/pciback_release_race.c:182: km_warn == 0 -- the unplug put a device that pciback no longer had (1)
+      FAIL /srv/bundles-20270101/fix-sriov-xen-qubes/tests/cases/pciback_release_race.c:183: psdevs[0]->refs == 0 -- the device keeps 1 reference(s) of pciback, the assignment was not dropped
+    RESULT: FAIL (3 check(s) failed)
+--- pciback-release-race-vpci at e035c638a: exit 1
+    FAIL /srv/bundles-20270101/fix-sriov-xen-qubes/tests/cases/pciback_release_race.c:181: put_calls == 1 -- unplug and unbind put the device 0 times, wanted once
+      FAIL /srv/bundles-20270101/fix-sriov-xen-qubes/tests/cases/pciback_release_race.c:182: km_warn == 0 -- the unplug put a device that pciback no longer had (1)
+      FAIL /srv/bundles-20270101/fix-sriov-xen-qubes/tests/cases/pciback_release_race.c:183: psdevs[0]->refs == 0 -- the device keeps 1 reference(s) of pciback, the assignment was not dropped
+    RESULT: FAIL (3 check(s) failed)
+--- pci-vf-reset-hook at e035c638a: exit 1
+    FAIL /srv/bundles-20270101/fix-sriov-xen-qubes/tests/cases/pci_vf_reset.c:102: rc == 0 && !strcmp(trace, "PFW") -- VF with its own reset_prepare: rc=0 trace 'F'
+      FAIL /srv/bundles-20270101/fix-sriov-xen-qubes/tests/cases/pci_vf_reset.c:108: rc == 0 && !strcmp(trace, "F") -- VF without a driver: rc=0 trace 'PFW'
+    RESULT: FAIL (2 check(s) failed)
+--- xe-vf-reset-callbacks at e035c638a: exit 1
+    FAIL /srv/bundles-20270101/fix-sriov-xen-qubes/tests/cases/xe_vf_reset.c:171: rc == 0 && ST(0, FLR_PREPARE) && ST(1, FLR_PREPARE) -- prepare after the announcement of the VF driver returned -114
+      FAIL /srv/bundles-20270101/fix-sriov-xen-qubes/tests/cases/xe_vf_reset.c:240: ST(0, FLR_WIP) && ST(0, WIP) && ST(0, FLR_SEND_START) && the_xe.gts[0].queued[VFID] == 1 && !the_xe.gts[0].cs[VFID].done.done -- a FLR reported by the GuC before the cancel cleared the announcement was dropped or wiped (state 0x3, 1 queued)
+      FAIL /srv/bundles-20270101/fix-sriov-xen-qubes/tests/cases/xe_vf_reset.c:240: ST(0, FLR_WIP) && ST(0, WIP) && ST(0, FLR_SEND_START) && the_xe.gts[0].queued[VFID] == 1 && !the_xe.gts[0].cs[VFID].done.done -- a FLR reported by the GuC after the cancel cleared the announcement, before it left the work in progress was dropped or wiped (state 0x3, 1 queued)
+      FAIL /srv/bundles-20270101/fix-sriov-xen-qubes/tests/cases/xe_vf_reset.c:240: ST(0, FLR_WIP) && ST(0, WIP) && ST(0, FLR_SEND_START) && the_xe.gts[0].queued[VFID] == 1 && !the_xe.gts[0].cs[VFID].done.done -- a FLR reported by the GuC before the cancel released FLR_WIP was dropped or wiped (state 0, 1 queued)
+      FAIL /srv/bundles-20270101/fix-sriov-xen-qubes/tests/cases/xe_vf_reset.c:240: ST(0, FLR_WIP) && ST(0, WIP) && ST(0, FLR_SEND_START) && the_xe.gts[0].queued[VFID] == 1 && !the_xe.gts[0].cs[VFID].done.done -- a FLR reported by the GuC after the announcement took FLR_WIP, before it marked the FLR pending was dropped or wiped (state 0x7, 0 queued)
+    RESULT: FAIL (5 check(s) failed)
+--- vtd-qi-wait-timeout at 3b2305c4a: exit 1
+    FAIL: still spinning after 1000001 iterations, 3340 ms
+    RESULT: FAIL (hang)
+--- amd-iotlb-wait-timeout at 3b2305c4a: exit 1
+    FAIL: still spinning after 1000001 iterations
+    RESULT: FAIL (hang)
+--- amd-setup-timeout at 3b2305c4a: exit 1
+    FAIL /srv/bundles-20270101/fix-sriov-xen-qubes/tests/cases/amd_setup_device.c:124: !dtes[0x310].tv && dtes[0x310].v -- quarantine owner: DTE still translates with the tables of the new domain
+    RESULT: FAIL (1 check(s) failed)
+--- libxl-add-reset-failure at 3b2305c4a: exit 1
+    FAIL /srv/bundles-20270101/fix-sriov-xen-qubes/tests/cases/libxl_pci_add.c:88: handover_calls == 1 && handover_func >= 0 && (reset_funcs >> handover_func & 1) -- handed over function 7, the functions that were reset are 0x1
+    RESULT: FAIL (1 check(s) failed)
+--- libxl-add-unwind at 3b2305c4a: exit 1
+      FAIL /srv/bundles-20270101/fix-sriov-xen-qubes/tests/cases/libxl_add_unwind.c:217: done_rc == ERROR_FAIL && nactive() == 0 && pirqs[GUEST] == 0 && unmaps[GUEST] == 1 -- failed IRQ permission: rc -3, 3 ranges, 1 pirqs
+      FAIL /srv/bundles-20270101/fix-sriov-xen-qubes/tests/cases/libxl_add_unwind.c:236: nactive_of(GUEST) == 0 && pirqs[GUEST] == 0 && irq_perms[GUEST] == 0 -- the guest keeps access after the refusal: 3 ranges, 1 pirqs
+      FAIL /srv/bundles-20270101/fix-sriov-xen-qubes/tests/cases/libxl_add_unwind.c:237: nactive_of(STUB) == 0 -- the stubdomain keeps access to 3 range(s) of a device that the guest was refused
+      FAIL /srv/bundles-20270101/fix-sriov-xen-qubes/tests/cases/libxl_add_unwind.c:238: pirqs[STUB] == 0 && irq_perms[STUB] == 0 -- the stubdomain keeps the IRQ mapped (1) or permitted (1)
+      FAIL /srv/bundles-20270101/fix-sriov-xen-qubes/tests/cases/libxl_add_unwind.c:243: done_rc == ERROR_FAIL && nactive_of(STUB) == 0 && nactive_of(GUEST) == 0 && gsi_mapped == 0 -- refused with a stubdomain, GSI: rc -3, 3 stubdomain, 3 guest ranges, 2 GSI
+      FAIL /srv/bundles-20270101/fix-sriov-xen-qubes/tests/cases/libxl_add_unwind.c:249: done_rc == ERROR_FAIL && nactive_of(STUB) == 0 && pirqs[STUB] == 0 && irq_perms[STUB] == 0 && grants[GUEST] == 0 -- the stubdomain did not connect: rc -3, 3 ranges, 1 pirqs, 0 guest grants
+      FAIL /srv/bundles-20270101/fix-sriov-xen-qubes/tests/cases/libxl_add_unwind.c:255: done_rc == ERROR_FAIL && nactive_of(STUB) == 0 && grants[GUEST] == 0 && revokes[STUB] == 3 -- stage 1 failed: rc -3, 2 ranges, 0 revokes
+    RESULT: FAIL (12 check(s) failed)
+
+(revision 3 heads: linux-xe 0eafbf9e9, xen-sriov c07ccec5b; only the two cases that this revision changed: the Xe cancel of the GuC report and the stubdomain grants)
+--- xe-vf-reset-callbacks at 0eafbf9e9: exit 1
+    FAIL /srv/bundles-20270101/fix-sriov-xen-qubes/tests/cases/xe_vf_reset.c:240: ST(0, FLR_WIP) && ST(0, WIP) && ST(0, FLR_SEND_START) && the_xe.gts[0].queued[VFID] == 1 && !the_xe.gts[0].cs[VFID].done.done -- a FLR reported by the GuC after the cancel cleared the announcement, before it left the work in progress was dropped or wiped (state 0, 0 queued)
+      FAIL /srv/bundles-20270101/fix-sriov-xen-qubes/tests/cases/xe_vf_reset.c:240: ST(0, FLR_WIP) && ST(0, WIP) && ST(0, FLR_SEND_START) && the_xe.gts[0].queued[VFID] == 1 && !the_xe.gts[0].cs[VFID].done.done -- a FLR reported by the GuC before the cancel released FLR_WIP was dropped or wiped (state 0, 0 queued)
+      FAIL /srv/bundles-20270101/fix-sriov-xen-qubes/tests/cases/xe_vf_reset.c:240: ST(0, FLR_WIP) && ST(0, WIP) && ST(0, FLR_SEND_START) && the_xe.gts[0].queued[VFID] == 1 && !the_xe.gts[0].cs[VFID].done.done -- a FLR reported by the GuC after the announcement took FLR_WIP, before it marked the FLR pending was dropped or wiped (state 0x7, 0 queued)
+    RESULT: FAIL (3 check(s) failed)
+--- libxl-add-unwind at c07ccec5b: exit 1
+    FAIL /srv/bundles-20270101/fix-sriov-xen-qubes/tests/cases/libxl_add_unwind.c:237: nactive_of(STUB) == 0 -- the stubdomain keeps access to 3 range(s) of a device that the guest was refused
+      FAIL /srv/bundles-20270101/fix-sriov-xen-qubes/tests/cases/libxl_add_unwind.c:238: pirqs[STUB] == 0 && irq_perms[STUB] == 0 -- the stubdomain keeps the IRQ mapped (1) or permitted (1)
+      FAIL /srv/bundles-20270101/fix-sriov-xen-qubes/tests/cases/libxl_add_unwind.c:243: done_rc == ERROR_FAIL && nactive_of(STUB) == 0 && nactive_of(GUEST) == 0 && gsi_mapped == 0 -- refused with a stubdomain, GSI: rc -3, 3 stubdomain, 0 guest ranges, 1 GSI
+      FAIL /srv/bundles-20270101/fix-sriov-xen-qubes/tests/cases/libxl_add_unwind.c:249: done_rc == ERROR_FAIL && nactive_of(STUB) == 0 && pirqs[STUB] == 0 && irq_perms[STUB] == 0 && grants[GUEST] == 0 -- the stubdomain did not connect: rc -3, 3 ranges, 1 pirqs, 0 guest grants
+    RESULT: FAIL (4 check(s) failed)
+
+Note on the Xe timings (case 8 of xe_vf_reset.c): "the GuC reports before the cancel clears the announcement" passes on the previous head too, because the clear is
+atomic and the report consumes the announcement; it is kept as a regression guard. The three timings after the clear (before the work in progress is left, before
+FLR_WIP is released, and the announcement itself between taking FLR_WIP and marking the FLR pending) fail on the previous head and pass now.
+
+===== 6. git diff --check =====
+linux-xe: 10 commits clean=True, base..HEAD clean=True
+xen-sriov: 11 commits clean=True, base..HEAD clean=True
+qubes-core-admin: 4 commits clean=True, base..HEAD clean=True

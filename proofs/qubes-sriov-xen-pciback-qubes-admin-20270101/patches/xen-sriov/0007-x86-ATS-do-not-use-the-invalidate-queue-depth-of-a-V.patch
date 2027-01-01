@@ -1,0 +1,42 @@
+From d69a0476e498fc17ee0e8fc15403b30dbc5a0450 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 13:55:13 +0000
+Subject: [RFC PATCH 07/11] x86/ATS: do not use the invalidate queue depth of a
+ VF
+
+enable_ats_device() takes ats.queue_depth from the Invalidate Queue
+Depth field of the ATS capability for every device, including SR-IOV
+VFs.  That field is reserved in a VF: it does not have an invalidate
+queue of its own.  The value, which is then put into the
+max_invs_pend field of every VT-d device-IOTLB invalidation descriptor
+and into the AMD INVALIDATE_IOTLB_PAGES command, is whatever the
+hardware returns there.
+
+Use 0 for VFs, like Linux does.
+
+This only stops the reserved field from being used.  It adds no throttling
+of invalidations for VFs that share the queue of their PF, and does not
+set the source ID of the PF that Linux sets up when DIT is supported.
+---
+ xen/drivers/passthrough/ats.c | 8 ++++++--
+ 1 file changed, 6 insertions(+), 2 deletions(-)
+
+diff --git a/xen/drivers/passthrough/ats.c b/xen/drivers/passthrough/ats.c
+index 472ab46..b5170e5 100644
+--- a/xen/drivers/passthrough/ats.c
++++ b/xen/drivers/passthrough/ats.c
+@@ -53,8 +53,12 @@ int enable_ats_device(struct pci_dev *pdev, struct list_head *ats_list)
+     {
+         pdev->ats.cap_pos = pos;
+         value = pci_conf_read16(pdev->sbdf, pos + ATS_REG_CAP);
+-        pdev->ats.queue_depth = value & ATS_QUEUE_DEPTH_MASK ?:
+-                                ATS_QUEUE_DEPTH_MASK + 1;
++        /* The field is reserved for VFs, as in Linux's pci_ats_queue_depth(). */
++        if ( pdev->info.is_virtfn )
++            pdev->ats.queue_depth = 0;
++        else
++            pdev->ats.queue_depth = value & ATS_QUEUE_DEPTH_MASK ?:
++                                    ATS_QUEUE_DEPTH_MASK + 1;
+         list_add(&pdev->ats.list, ats_list);
+     }
+ 

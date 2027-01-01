@@ -1,0 +1,191 @@
+From 074d613b101d203195b0d1f68cdf07cba35db163 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 14:42:54 +0000
+Subject: [PATCH 2/4] tests: a PF and its VFs must not be split between qubes
+
+Start qubes with PCI devices on a copy of the test sysfs where a PF has
+two VFs, using the real DeviceCollection and device lookup.  Cover a PF
+and a VF in different qubes started in either order, a VF that is only
+attached, a port id spelled with the segment, an assignment of any
+device, a RemoteVM among the qubes, and a conflicting device that comes
+after an ordinary one, for which nothing may be detached.  Check that a
+PF with its VFs in one qube and sibling VFs in different qubes still
+start.
+---
+ qubes/tests/devices_pci.py | 134 +++++++++++++++++++++++++++++++++++++
+ 1 file changed, 134 insertions(+)
+
+diff --git a/qubes/tests/devices_pci.py b/qubes/tests/devices_pci.py
+index a8b5fe4..2b25869 100644
+--- a/qubes/tests/devices_pci.py
++++ b/qubes/tests/devices_pci.py
+@@ -20,12 +20,15 @@
+ 
+ import functools
+ import os.path
++import shutil
++import tempfile
+ from unittest import mock
+ 
+ import libvirt
+ 
+ from qubes.vm.adminvm import AdminVM
+ from qubes.vm.appvm import AppVM
++from qubes.vm.remotevm import RemoteVM
+ 
+ import qubes.exc
+ import qubes.tests
+@@ -216,8 +219,11 @@ class TC_10_PCI(qubes.tests.QubesTestCase):
+         self.dom0 = self.app.add_new_vm(AdminVM)
+         self.appvm = self.app.add_new_vm(AppVM, name="test-appvm", label="red")
+         self.ext = qubes.ext.pci.PCIDeviceExtension()
++        # device-list-attached:pci result of a qube, by qube name
++        self.attached = {}
+ 
+     def tearDown(self):
++        self.attached.clear()
+         super().tearDown()
+         self.ext.on_app_close(self.app, "qubes-close")
+         del self.ext
+@@ -444,6 +450,10 @@ class TC_10_PCI(qubes.tests.QubesTestCase):
+     def _mock_fire_event(self, vm, event, pre_event=False, **kwargs):
+         if event == "device-get:pci":
+             return list(self.ext.on_device_get_pci(vm, event, **kwargs))
++        elif event == "device-list:pci":
++            return list(self.ext.on_device_list_pci(vm, event))
++        elif event == "device-list-attached:pci":
++            return self.attached.get(vm.name, [])
+         elif event.startswith("admin-permission:"):
+             pass
+         else:
+@@ -550,6 +560,130 @@ class TC_10_PCI(qubes.tests.QubesTestCase):
+         pci.get_assigned_devices.assert_called_once_with()
+         bind.assert_not_called()
+ 
++    def _sriov_sysfs(self):
++        """Use a sysfs where 00:18.0 is a PF with the VFs 00:18.1 and 00:18.2.
++
++        It is a copy of the test sysfs, plus the virtfn* and physfn links
++        that the kernel creates for them.
++        """
++        root = tempfile.TemporaryDirectory()
++        self.addCleanup(root.cleanup)
++        sysfs = os.path.join(root.name, "sys")
++        shutil.copytree(tests_sysfs_path, sysfs, symlinks=True)
++        bus_dir = os.path.join(sysfs, "devices/pci0000:00")
++        pf_dir = os.path.join(bus_dir, "0000:00:18.0")
++        os.makedirs(pf_dir, exist_ok=True)
++        for num, vf in enumerate(("0000:00:18.1", "0000:00:18.2")):
++            os.makedirs(os.path.join(bus_dir, vf), exist_ok=True)
++            os.symlink(f"../{vf}", os.path.join(pf_dir, f"virtfn{num}"))
++            os.symlink("../0000:00:18.0", os.path.join(bus_dir, vf, "physfn"))
++        patcher = mock.patch("qubes.utils.SYSFS_BASE", sysfs)
++        patcher.start()
++        self.addCleanup(patcher.stop)
++
++        self.app.vmm.offline_mode = False
++        node = self.app.vmm.libvirt_mock.nodeDeviceLookupByName.return_value
++        node.XMLDesc.return_value = PCI_XML.format(address="0000")
++        self.dom0.fire_event = functools.partial(
++            self._mock_fire_event, self.dom0
++        )
++        self.dom0.devices = {
++            "pci": qubes.devices.DeviceCollection(self.dom0, "pci")
++        }
++        return node
++
++    def _sriov_qube(self, name, *port_ids, klass=AppVM):
++        """A qube with the given PCI devices assigned."""
++        vm = self.app.add_new_vm(klass, name=name, label="red")
++        self.addCleanup(vm.close)
++        vm.events_enabled = False
++        vm.fire_event = functools.partial(self._mock_fire_event, vm)
++        vm.devices = {"pci": qubes.devices.DeviceCollection(vm, "pci")}
++        for port_id in port_ids:
++            vm.devices["pci"].load_assignment(
++                DeviceAssignment(
++                    VirtualDevice(
++                        qubes.device_protocol.Port(self.dom0, port_id, "pci")
++                    ),
++                    frontend_domain=vm,
++                    mode=qubes.device_protocol.AssignmentMode.REQUIRED,
++                )
++            )
++        return vm
++
++    def _sriov_pre_start(self, node, vm, refused):
++        """Start the qube, if it is refused no device must be detached."""
++        node.dettach.reset_mock()
++        if refused:
++            with self.assertRaisesRegex(
++                qubes.exc.QubesException, "PF and its VFs"
++            ):
++                self.ext.on_domain_pre_start(vm, "domain-pre-start")
++            node.dettach.assert_not_called()
++        else:
++            self.ext.on_domain_pre_start(vm, "domain-pre-start")
++            node.dettach.assert_called()
++
++    def test_030_sriov_pf_and_vf_in_different_qubes(self):
++        node = self._sriov_sysfs()
++        pf_qube = self._sriov_qube("test-pf", "00_18.0")
++        vf_qube = self._sriov_qube("test-vf", "00_18.1")
++        with self.subTest(start="PF"):
++            self._sriov_pre_start(node, pf_qube, refused=True)
++        with self.subTest(start="VF"):
++            self._sriov_pre_start(node, vf_qube, refused=True)
++
++    def test_031_sriov_vf_attached_to_other_qube(self):
++        node = self._sriov_sysfs()
++        pf_qube = self._sriov_qube("test-pf", "00_18.0")
++        self._sriov_qube("test-vf")
++        vf = self.dom0.devices["pci"]["00_18.1"]
++        self.attached["test-vf"] = [(vf, {})]
++        self._sriov_pre_start(node, pf_qube, refused=True)
++
++    def test_032_sriov_pf_and_vf_in_the_same_qube(self):
++        node = self._sriov_sysfs()
++        same = self._sriov_qube("test-same", "00_18.0", "00_18.1")
++        self._sriov_pre_start(node, same, refused=False)
++
++    def test_033_sriov_sibling_vfs_in_different_qubes(self):
++        node = self._sriov_sysfs()
++        first = self._sriov_qube("test-vf1", "00_18.1")
++        self._sriov_qube("test-vf2", "00_18.2")
++        self._sriov_pre_start(node, first, refused=False)
++
++    def test_034_sriov_port_id_with_segment(self):
++        node = self._sriov_sysfs()
++        pf_qube = self._sriov_qube("test-pf", "00_18.0")
++        self._sriov_qube("test-vf", "0000_00_18.1")
++        self._sriov_pre_start(node, pf_qube, refused=True)
++
++    def test_035_sriov_wildcard_assignment(self):
++        node = self._sriov_sysfs()
++        self.app.vmm.libvirt_mock.listDevices.return_value = [
++            "pci_0000_00_18_1"
++        ]
++        pf_qube = self._sriov_qube("test-pf", "00_18.0")
++        self._sriov_qube("test-any", "*")
++        self._sriov_pre_start(node, pf_qube, refused=True)
++
++    def test_036_sriov_remote_qube(self):
++        """A RemoteVM has no devices and does not stop a qube from starting."""
++        node = self._sriov_sysfs()
++        self.app.add_new_vm(RemoteVM, name="test-remote")
++        with self.subTest(device="VF"):
++            vf_qube = self._sriov_qube("test-vf", "00_18.1")
++            self._sriov_pre_start(node, vf_qube, refused=False)
++        with self.subTest(device="unrelated"):
++            usb_qube = self._sriov_qube("test-usb", "00_14.0")
++            self._sriov_pre_start(node, usb_qube, refused=False)
++
++    def test_037_sriov_refused_before_detaching_any_device(self):
++        node = self._sriov_sysfs()
++        self._sriov_qube("test-vf", "00_18.1")
++        vm = self._sriov_qube("test-pf", "00_14.0", "00_18.0")
++        self._sriov_pre_start(node, vm, refused=True)
++
+     @mock.patch("subprocess.Popen")
+     def test_020_pre_detach_pci_executes_service(self, mock_popen):
+         vm = self.appvm

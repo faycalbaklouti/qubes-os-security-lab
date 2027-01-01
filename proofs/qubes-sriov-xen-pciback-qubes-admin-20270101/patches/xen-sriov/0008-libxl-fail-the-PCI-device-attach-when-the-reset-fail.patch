@@ -1,0 +1,166 @@
+From 8b8eda37adef19b9e239b114eadb457bf76e83c6 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 14:57:51 +0000
+Subject: [RFC PATCH 08/11] libxl: fail the PCI device attach when the reset
+ failed
+
+libxl__device_pci_add() resets the device before handing it to the
+guest, so that nothing of the previous user is left in it.  It ignores
+the result of libxl__device_pci_reset(), even though that function logs
+an error and returns a failure when the reset could not be done, and
+goes on to assign the device.  A reset that failed, for example because
+the driver could not clean up the device, is then not noticed.
+
+Stop the attach with the error.  A device that has no reset method at
+all is still assigned as before.  libxl__device_pci_reset() returns
+ERROR_NI only for that case, when neither pciback's do_flr nor the sysfs
+reset attribute exists.  Every other failure returns ERROR_FAIL: a
+do_flr that exists but can't be opened when there is no other way, a
+failing write, and a write that did not take the whole string.
+
+With a wildcard function the function that is handed over is chosen only
+after the reset, so reset every function of the slot that is bound to
+pciback instead of function 0 only, and hand over only functions of that
+set: the slot is not scanned a second time, which could find a function
+that was not reset.
+
+The attach leaves the device where it was when the reset fails: a device
+that was seized stays bound to pciback and can be attached again, which
+tries the reset again, and the Xenstore marker of the attach is removed
+as for any other failure.  The reset after a detach is still best
+effort, the next attach resets the device again and now fails if that
+does not work.
+---
+ tools/libs/light/libxl_pci.c | 77 +++++++++++++++++++++++++++++-------
+ 1 file changed, 62 insertions(+), 15 deletions(-)
+
+diff --git a/tools/libs/light/libxl_pci.c b/tools/libs/light/libxl_pci.c
+index 49d272d..507b623 100644
+--- a/tools/libs/light/libxl_pci.c
++++ b/tools/libs/light/libxl_pci.c
+@@ -1041,6 +1041,9 @@ typedef struct pci_add_state {
+     libxl_device_pci pci;
+     libxl_domid pci_domid;
+     int retries;
++
++    /* private to libxl__device_pci_add and device_pci_add_stubdom_done */
++    unsigned int reset_mask;
+ } pci_add_state;
+ 
+ static void pci_add_qmp_device_add(libxl__egc *, pci_add_state *);
+@@ -1451,37 +1454,79 @@ static int libxl__device_pci_reset(libxl__gc *gc, unsigned int domain, unsigned
+                                    unsigned int dev, unsigned int func)
+ {
+     char *reset;
+-    int fd, rc;
++    int fd;
++    bool hard_error, failed;
++    ssize_t rc;
+ 
+     reset = GCSPRINTF("%s/do_flr", SYSFS_PCIBACK_DRIVER);
+     fd = open(reset, O_WRONLY);
+     if (fd >= 0) {
+         char *buf = GCSPRINTF(PCI_BDF, domain, bus, dev, func);
+-        rc = write(fd, buf, strlen(buf));
+-        if (rc < 0)
++        size_t len = strlen(buf);
++
++        rc = write(fd, buf, len);
++        failed = rc < 0 || (size_t)rc != len;
++        if (failed)
+             LOGE(ERROR, "write '%s' to %s failed", buf, reset);
+         close(fd);
+-        return rc < 0 ? rc : 0;
++        return failed ? ERROR_FAIL : 0;
+     }
+-    if (errno != ENOENT)
++    hard_error = errno != ENOENT;
++    if (hard_error)
+         LOGE(ERROR, "Failed to access pciback path %s", reset);
+     reset = GCSPRINTF("%s/"PCI_BDF"/reset", SYSFS_PCI_DEV, domain, bus, dev, func);
+     fd = open(reset, O_WRONLY);
+     if (fd >= 0) {
+         rc = write(fd, "1", 1);
+-        if (rc < 0)
++        failed = rc != 1;
++        if (failed)
+             LOGE(ERROR, "write to %s failed", reset);
+         close(fd);
+-        return rc < 0 ? rc : 0;
++        return failed ? ERROR_FAIL : 0;
+     }
+-    if (errno == ENOENT) {
++    if (errno == ENOENT && !hard_error) {
+         LOG(ERROR,
+             "The kernel doesn't support reset from sysfs for PCI device "PCI_BDF,
+             domain, bus, dev, func);
+-    } else {
++        return ERROR_NI;
++    }
++    if (errno == ENOENT)
++        LOG(ERROR, "No other way to reset PCI device "PCI_BDF, domain, bus, dev, func);
++    else
+         LOGE(ERROR, "Failed to access reset path %s", reset);
++    return ERROR_FAIL;
++}
++
++/*
++ * Reset what is going to be handed to the guest: the function itself, or with
++ * a wildcard function every function of the slot, because that is chosen after
++ * this point.  A device without any reset method is fine, a reset that failed
++ * is not, as the device may have kept the state of its previous user.
++ * The functions that are reset are returned in @reset_mask: the ones that are
++ * handed over must be among them.
++ */
++static int libxl__device_pci_reset_functions(libxl__gc *gc,
++                                             libxl_device_pci *pci,
++                                             unsigned int *reset_mask)
++{
++    unsigned int func_mask = 1U << pci->func, func;
++    int rc;
++
++    if (pci->vfunc_mask == LIBXL_PCI_FUNC_ALL &&
++        pci_multifunction_check(gc, pci, &func_mask))
++        return ERROR_FAIL;
++
++    *reset_mask = func_mask;
++    for (func = 0; func < 8; func++) {
++        if (!(func_mask & (1U << func)))
++            continue;
++        rc = libxl__device_pci_reset(gc, pci->domain, pci->bus, pci->dev,
++                                     func);
++        if (rc && rc != ERROR_NI)
++            return rc;
+     }
+-    return -1;
++
++    return 0;
+ }
+ 
+ int libxl__device_pci_setdefault(libxl__gc *gc, uint32_t domid,
+@@ -1588,7 +1633,8 @@ void libxl__device_pci_add(libxl__egc *egc, uint32_t domid,
+     rc = pci_info_xs_write(gc, pci, "domid", GCSPRINTF("%u", domid));
+     if (rc) goto out;
+ 
+-    libxl__device_pci_reset(gc, pci->domain, pci->bus, pci->dev, pci->func);
++    rc = libxl__device_pci_reset_functions(gc, pci, &pas->reset_mask);
++    if (rc) goto out;
+ 
+     stubdomid = libxl_get_stubdom_id(ctx, domid);
+     if (stubdomid != 0) {
+@@ -1662,10 +1708,11 @@ static void device_pci_add_stubdom_done(libxl__egc *egc,
+             rc = ERROR_INVAL;
+             goto out;
+         }
+-        if ( pci_multifunction_check(gc, pci, &pfunc_mask) ) {
+-            rc = ERROR_FAIL;
+-            goto out;
+-        }
++        /*
++         * Not a new scan of the slot: a function that was not there when the
++         * device was reset would be handed over without it.
++         */
++        pfunc_mask = pas->reset_mask;
+         pci->vfunc_mask &= pfunc_mask;
+         /* so now vfunc_mask == pfunc_mask */
+     }else{

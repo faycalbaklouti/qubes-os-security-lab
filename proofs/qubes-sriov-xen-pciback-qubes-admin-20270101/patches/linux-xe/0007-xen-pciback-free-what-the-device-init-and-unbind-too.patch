@@ -1,0 +1,193 @@
+From 42106f6016898e98c2c10b85f19f6e39a62ddfdf Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 15:14:36 +0000
+Subject: [RFC PATCH 07/10] xen/pciback: free what the device init and unbind
+ took
+
+pcistub_device_release() frees dev_data and clears the drvdata before it
+calls xen_pcibk_config_free_dyn_fields() and xen_pcibk_config_free_dev().
+Both of them find the fields through the drvdata and return right away
+when it is NULL, so every unbind leaks all config_field_entry objects of
+the device and whatever their init callbacks allocated.  Free the fields
+first.
+
+pcistub_init_device() has the same kind of problem on its failure paths,
+and the two callers handled a failure differently.  It left the device
+enabled, MSI-X prepared in Xen and the saved PCI state allocated, and a
+failure of xen_pcibk_config_init_dev() skipped the cleanup of the fields
+that were already added.  The deferred caller then freed the
+pcistub_device without the reference it holds on the pci_dev, while the
+immediate one dropped its kref and ran the release of an exported device,
+which resets the device a second time.
+
+Make pcistub_init_device() undo everything it did, each step once, and
+let both callers do nothing but drop the reference on the pci_dev and
+free the pcistub_device.  The deferred init also runs the reset without
+the device lock that it asserts, so take it.
+---
+ drivers/xen/xen-pciback/pci_stub.c | 78 +++++++++++++++++++-----------
+ 1 file changed, 51 insertions(+), 27 deletions(-)
+
+diff --git a/drivers/xen/xen-pciback/pci_stub.c b/drivers/xen/xen-pciback/pci_stub.c
+index f071c6731..cccd80844 100644
+--- a/drivers/xen/xen-pciback/pci_stub.c
++++ b/drivers/xen/xen-pciback/pci_stub.c
+@@ -113,6 +113,25 @@ static int pcistub_reset_device_state(struct pci_dev *dev)
+ 		return 0;
+ }
+ 
++static int pcistub_msix_op(struct pci_dev *dev, int cmd)
++{
++	struct physdev_pci_device ppdev = {
++		.seg = pci_domain_nr(dev->bus),
++		.bus = dev->bus->number,
++		.devfn = dev->devfn
++	};
++
++	return HYPERVISOR_physdev_op(cmd, &ppdev);
++}
++
++static void pcistub_release_msix(struct pci_dev *dev)
++{
++	int err = pcistub_msix_op(dev, PHYSDEVOP_release_msix);
++
++	if (err && err != -ENOSYS)
++		dev_warn(&dev->dev, "MSI-X release failed (%d)\n", err);
++}
++
+ /* Don't call this directly as it's called by pcistub_device_put */
+ static void pcistub_device_release(struct kref *kref)
+ {
+@@ -142,30 +161,19 @@ static void pcistub_device_release(struct kref *kref)
+ 	else
+ 		pci_restore_state(dev);
+ 
+-	if (dev->msix_cap) {
+-		struct physdev_pci_device ppdev = {
+-			.seg = pci_domain_nr(dev->bus),
+-			.bus = dev->bus->number,
+-			.devfn = dev->devfn
+-		};
+-		int err = HYPERVISOR_physdev_op(PHYSDEVOP_release_msix,
+-						&ppdev);
+-
+-		if (err && err != -ENOSYS)
+-			dev_warn(&dev->dev, "MSI-X release failed (%d)\n",
+-				 err);
+-	}
++	if (dev->msix_cap)
++		pcistub_release_msix(dev);
+ 
+ 	/* Disable the device */
+ 	xen_pcibk_reset_device(dev);
+ 
+-	kfree(dev_data);
+-	pci_set_drvdata(dev, NULL);
+-
+-	/* Clean-up the device */
++	/* Clean-up the device, these need dev_data to find the fields */
+ 	xen_pcibk_config_free_dyn_fields(dev);
+ 	xen_pcibk_config_free_dev(dev);
+ 
++	kfree(dev_data);
++	pci_set_drvdata(dev, NULL);
++
+ 	pci_clear_dev_assigned(dev);
+ 	pci_dev_put(dev);
+ 
+@@ -182,6 +190,16 @@ static inline void pcistub_device_put(struct pcistub_device *psdev)
+ 	kref_put(&psdev->kref, pcistub_device_release);
+ }
+ 
++/*
++ * Free a device that was never exported: pcistub_init_device() has undone what
++ * it did to it, so the release of an exported device does not apply.
++ */
++static void pcistub_device_free(struct pcistub_device *psdev)
++{
++	pci_dev_put(psdev->dev);
++	kfree(psdev);
++}
++
+ static struct pcistub_device *pcistub_device_find_locked(int domain, int bus,
+ 							 int slot, int func)
+ {
+@@ -395,6 +413,7 @@ static int pcistub_init_device(struct pcistub_device *psdev)
+ #ifdef CONFIG_XEN_ACPI
+ 	int gsi, trigger, polarity;
+ #endif
++	bool enabled = false, msix_prepared = false;
+ 	int err = 0;
+ 
+ 	if (!psdev)
+@@ -428,7 +447,7 @@ static int pcistub_init_device(struct pcistub_device *psdev)
+ 	init_waitqueue_head(&xen_pcibk_aer_wait_queue);
+ 	err = xen_pcibk_config_init_dev(dev);
+ 	if (err)
+-		goto out;
++		goto config_release;
+ 
+ 	/* HACK: Force device (& ACPI) to determine what IRQ it's on - we
+ 	 * must do this here because pcibios_enable_device may specify
+@@ -441,18 +460,14 @@ static int pcistub_init_device(struct pcistub_device *psdev)
+ 	err = pci_enable_device(dev);
+ 	if (err)
+ 		goto config_release;
++	enabled = true;
+ 
+ 	if (dev->msix_cap) {
+-		struct physdev_pci_device ppdev = {
+-			.seg = pci_domain_nr(dev->bus),
+-			.bus = dev->bus->number,
+-			.devfn = dev->devfn
+-		};
+-
+-		err = HYPERVISOR_physdev_op(PHYSDEVOP_prepare_msix, &ppdev);
++		err = pcistub_msix_op(dev, PHYSDEVOP_prepare_msix);
+ 		if (err && err != -ENOSYS)
+ 			dev_err(&dev->dev, "MSI-X preparation failed (%d)\n",
+ 				err);
++		msix_prepared = !err;
+ 	}
+ 
+ 	/* We need the device active to save the state. */
+@@ -499,8 +514,14 @@ static int pcistub_init_device(struct pcistub_device *psdev)
+ 	return 0;
+ 
+ config_release:
++	/* Undo what was done above, exactly once: nobody releases this device. */
++	if (msix_prepared)
++		pcistub_release_msix(dev);
++	if (enabled)
++		pci_disable_device(dev);
+ 	xen_pcibk_config_quirk_release(dev);
+ 	xen_pcibk_config_free_dev(dev);
++	kfree(dev_data->pci_saved_state);
+ 
+ out:
+ 	pci_set_drvdata(dev, NULL);
+@@ -529,11 +550,14 @@ static int __init pcistub_init_devices_late(void)
+ 
+ 		spin_unlock_irqrestore(&pcistub_devices_lock, flags);
+ 
++		/* The reset asserts that the caller holds the device lock. */
++		device_lock(&psdev->dev->dev);
+ 		err = pcistub_init_device(psdev);
++		device_unlock(&psdev->dev->dev);
+ 		if (err) {
+ 			dev_err(&psdev->dev->dev,
+ 				"error %d initializing device\n", err);
+-			kfree(psdev);
++			pcistub_device_free(psdev);
+ 			psdev = NULL;
+ 		}
+ 
+@@ -614,7 +638,7 @@ static int pcistub_seize(struct pci_dev *dev,
+ 
+ 	if (err) {
+ 		kfree(pci_dev_id);
+-		pcistub_device_put(psdev);
++		pcistub_device_free(psdev);
+ 	} else if (pci_dev_id)
+ 		pcistub_device_id_add_list(pci_dev_id, pci_domain_nr(dev->bus),
+ 					   dev->bus->number, dev->devfn);

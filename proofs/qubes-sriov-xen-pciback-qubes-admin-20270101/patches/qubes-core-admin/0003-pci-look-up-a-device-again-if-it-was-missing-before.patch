@@ -1,0 +1,51 @@
+From 61b869dcfb48ed3dfb78b632e340071cf994021a Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 14:43:08 +0000
+Subject: [PATCH 3/4] pci: look up a device again if it was missing before
+
+_cache_get() is an lru_cache over a function that returns an
+UnknownDevice for a device that sysfs does not have, so the answer "not
+there" stays for the life of qubesd.  A VF that is created after qubesd
+started, by writing to sriov_numvfs, is therefore reported as not
+available when a qube that has it assigned starts, and as missing when
+it is detached, until qubesd is restarted.
+
+Cache only the devices that were found.  A missing one is looked up
+again the next time.  Listing the devices does not use the cache.
+---
+ qubes/ext/pci.py | 18 +++++++++++++-----
+ 1 file changed, 13 insertions(+), 5 deletions(-)
+
+diff --git a/qubes/ext/pci.py b/qubes/ext/pci.py
+index 1d9702b..af0237f 100644
+--- a/qubes/ext/pci.py
++++ b/qubes/ext/pci.py
+@@ -632,15 +632,23 @@ class PCIDeviceExtension(qubes.ext.Extension):
+     @qubes.ext.handler("qubes-close", system=True)
+     def on_app_close(self, app, event):
+         # pylint: disable=unused-argument
+-        _cache_get.cache_clear()
++        _cache_found.cache_clear()
+ 
+ 
+ # FIXME: needs to be smarter when pci-hotplug arrives
+ @functools.lru_cache(maxsize=None)
++def _cache_found(vm, port_id):
++    """Cache of `PCIDevice(vm, port_id)`, failed lookups are not cached."""
++    return PCIDevice(Port(vm, port_id, "pci"))
++
++
+ def _cache_get(vm, port_id):
+-    """Caching wrapper around `PCIDevice(vm, port_id)`."""
++    """Caching wrapper around `PCIDevice(vm, port_id)`.
++
++    A device that isn't there now can show up later, like a VF created after
++    qubesd started, so it is looked up again next time.
++    """
+     try:
+-        dev = PCIDevice(Port(vm, port_id, "pci"))
++        return _cache_found(vm, port_id)
+     except DeviceNotFound:
+-        dev = UnknownDevice(Port(vm, port_id, "pci"))
+-    return dev
++        return UnknownDevice(Port(vm, port_id, "pci"))

@@ -1,0 +1,110 @@
+From dd8aa81b54b4df882740c38d9c4cb64e0d0b68ca Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 15:14:57 +0000
+Subject: [RFC PATCH 08/10] drm/xe/pf: do not disable assigned VFs through
+ sysfs
+
+Writing 0 to sriov_numvfs on an xe PF calls pf_disable_vfs(), which
+removes all VFs and unprovisions them without asking whether any of
+them is in use.  The generic pci_sriov_configure_simple() refuses with
+-EPERM when pci_vfs_assigned() is true, and so should xe: a VF that was
+handed to a guest, which VFIO and xen-pciback both mark with
+PCI_DEV_FLAGS_ASSIGNED, would otherwise lose its function, its
+resources and its GuC state while the guest is still running.
+
+Return -EPERM from xe_pci_sriov_configure() before anything is torn
+down.  The flag is set when a VF is bound to pciback or vfio and
+cleared when it is unbound, not when a guest lets go of it, so an idle
+VF that is bound blocks the request too, as with the generic code.
+
+The removal of the driver also called xe_pci_sriov_configure(pdev, 0)
+and ignored the result.  With the refusal that skipped
+pci_disable_sriov(), the unprovisioning and the put of the runtime PM
+reference taken by pf_enable_vfs(), while the removal went on.  That
+cannot be refused, so give it its own function, which disables the VFs
+unconditionally; pci_disable_sriov() unbinds the VF drivers.
+---
+ drivers/gpu/drm/xe/xe_pci.c       |  2 +-
+ drivers/gpu/drm/xe/xe_pci_sriov.c | 33 +++++++++++++++++++++++++++++--
+ drivers/gpu/drm/xe/xe_pci_sriov.h |  5 +++++
+ 3 files changed, 37 insertions(+), 3 deletions(-)
+
+diff --git a/drivers/gpu/drm/xe/xe_pci.c b/drivers/gpu/drm/xe/xe_pci.c
+index 93438a670..80f1cd0c5 100644
+--- a/drivers/gpu/drm/xe/xe_pci.c
++++ b/drivers/gpu/drm/xe/xe_pci.c
+@@ -1115,7 +1115,7 @@ static void xe_pci_remove(struct pci_dev *pdev)
+ 	struct xe_device *xe = pdev_to_xe_device(pdev);
+ 
+ 	if (IS_SRIOV_PF(xe))
+-		xe_pci_sriov_configure(pdev, 0);
++		xe_pci_sriov_disable(pdev);
+ 
+ 	if (xe_survivability_mode_is_boot_enabled(xe))
+ 		return;
+diff --git a/drivers/gpu/drm/xe/xe_pci_sriov.c b/drivers/gpu/drm/xe/xe_pci_sriov.c
+index 3bf995736..b1d43bee0 100644
+--- a/drivers/gpu/drm/xe/xe_pci_sriov.c
++++ b/drivers/gpu/drm/xe/xe_pci_sriov.c
+@@ -254,8 +254,37 @@ int xe_pci_sriov_configure(struct pci_dev *pdev, int num_vfs)
+ 	guard(xe_pm_runtime)(xe);
+ 	if (num_vfs > 0)
+ 		return pf_enable_vfs(xe, num_vfs);
+-	else
+-		return pf_disable_vfs(xe);
++
++	/*
++	 * Like pci_sriov_configure_simple(): the VFs of a guest are not taken
++	 * away by a write to sysfs.  The flag is set while a VF is bound to
++	 * pciback or vfio, used or not, so that is not possible then either.
++	 */
++	if (pci_vfs_assigned(pdev)) {
++		xe_sriov_warn(xe, "Can't disable %u VF%s: some are still assigned\n",
++			      pci_num_vf(pdev), str_plural(pci_num_vf(pdev)));
++		return -EPERM;
++	}
++
++	return pf_disable_vfs(xe);
++}
++
++/**
++ * xe_pci_sriov_disable - Disable all VFs when the driver goes away.
++ * @pdev: the PF's &pci_dev
++ *
++ * Unlike the request through sysfs this can't be refused: the driver is being
++ * removed, pci_disable_sriov() must be called before its data is destroyed
++ * even for a VF that was handed to a guest, and the reference that
++ * pf_enable_vfs() took on the runtime PM must be dropped.  The VF drivers
++ * are unbound by pci_disable_sriov().
++ */
++void xe_pci_sriov_disable(struct pci_dev *pdev)
++{
++	struct xe_device *xe = pdev_to_xe_device(pdev);
++
++	guard(xe_pm_runtime)(xe);
++	pf_disable_vfs(xe);
+ }
+ 
+ /**
+diff --git a/drivers/gpu/drm/xe/xe_pci_sriov.h b/drivers/gpu/drm/xe/xe_pci_sriov.h
+index b9105d71d..2a89ee145 100644
+--- a/drivers/gpu/drm/xe/xe_pci_sriov.h
++++ b/drivers/gpu/drm/xe/xe_pci_sriov.h
+@@ -10,12 +10,17 @@ struct pci_dev;
+ 
+ #ifdef CONFIG_PCI_IOV
+ int xe_pci_sriov_configure(struct pci_dev *pdev, int num_vfs);
++void xe_pci_sriov_disable(struct pci_dev *pdev);
+ struct pci_dev *xe_pci_sriov_get_vf_pdev(struct pci_dev *pdev, unsigned int vfid);
+ #else
+ static inline int xe_pci_sriov_configure(struct pci_dev *pdev, int num_vfs)
+ {
+ 	return 0;
+ }
++
++static inline void xe_pci_sriov_disable(struct pci_dev *pdev)
++{
++}
+ #endif
+ 
+ #endif

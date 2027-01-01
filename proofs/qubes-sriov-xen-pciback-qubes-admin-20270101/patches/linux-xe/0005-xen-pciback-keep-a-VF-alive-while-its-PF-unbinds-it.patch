@@ -1,0 +1,125 @@
+From cc10a4af4b9aee47b0b3e66117496bf32764c9f2 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 15:13:11 +0000
+Subject: [RFC PATCH 05/10] xen/pciback: keep a VF alive while its PF unbinds
+ it
+
+pci_stub_notifier() unbinds all idle VFs of a PF that is being unbound.
+find_vfs() drops pcistub_devices_lock before returning the
+struct pcistub_device it found, and the caller then dereferences it to
+reach the struct pci_dev.  Nothing stops a concurrent unbind of the same
+VF from removing and freeing the pcistub_device in between.  The VF
+was also idle only when it was picked: an assignment to a guest could
+take it before the unbind, and the unbind then ran on a VF that is in
+use, or on another driver that got bound meanwhile.
+
+Return the struct pci_dev instead, with a reference taken under the
+lock, and drop the reference after the unbind.  Taking a reference on
+the pcistub_device would not do: the final put of it runs the device
+release, which must happen in pcistub_remove() with the device lock held.
+
+Mark the VF as being unbound under the same locks that the check for an
+idle VF uses, and refuse to assign a marked VF, so an idle VF stays idle
+until it is unbound and is not picked a second time.
+
+The unbind is still device_release_driver(), which detaches the driver
+that is bound when it gets the device lock.  The driver core has no
+exported call that detaches one given driver: its internal
+device_release_driver_internal() and device_driver_detach() are not
+exported, and the sysfs unbind has the same gap between looking at the
+driver and detaching it.  So a VF that somebody unbound from pciback and
+gave to another driver after it was picked still loses that driver.
+That needs a change in the driver core.
+---
+ drivers/xen/xen-pciback/pci_stub.c | 48 +++++++++++++++++++++---------
+ 1 file changed, 34 insertions(+), 14 deletions(-)
+
+diff --git a/drivers/xen/xen-pciback/pci_stub.c b/drivers/xen/xen-pciback/pci_stub.c
+index 816ccba0a..a74435a5a 100644
+--- a/drivers/xen/xen-pciback/pci_stub.c
++++ b/drivers/xen/xen-pciback/pci_stub.c
+@@ -56,6 +56,7 @@ struct pcistub_device {
+ 
+ 	struct pci_dev *dev;
+ 	struct xen_pcibk_device *pdev;/* non-NULL if struct pci_dev is in use */
++	bool unbinding;	/* being unbound with its PF, not for a new pdev */
+ #ifdef CONFIG_XEN_ACPI
+ 	int gsi;
+ #endif
+@@ -222,7 +223,7 @@ static struct pci_dev *pcistub_device_get_pci_dev(struct xen_pcibk_device *pdev,
+ 	unsigned long flags;
+ 
+ 	spin_lock_irqsave(&psdev->lock, flags);
+-	if (!psdev->pdev) {
++	if (!psdev->pdev && !psdev->unbinding) {
+ 		psdev->pdev = pdev;
+ 		pci_dev = psdev->dev;
+ 	}
+@@ -1708,24 +1709,34 @@ fs_initcall(pcistub_init);
+ #endif
+ 
+ #ifdef CONFIG_PCI_IOV
+-static struct pcistub_device *find_vfs(const struct pci_dev *pdev)
++/*
++ * An idle VF of the PF, with a reference, which no pdev gets from now on: once
++ * this returns it, it is not returned again and it cannot be assigned.
++ */
++static struct pci_dev *find_vfs(const struct pci_dev *pdev)
+ {
+-	struct pcistub_device *psdev = NULL;
++	struct pcistub_device *psdev;
++	struct pci_dev *vf = NULL;
+ 	unsigned long flags;
+-	bool found = false;
+ 
+ 	spin_lock_irqsave(&pcistub_devices_lock, flags);
+ 	list_for_each_entry(psdev, &pcistub_devices, dev_list) {
+-		if (!psdev->pdev && psdev->dev != pdev
+-		    && pci_physfn(psdev->dev) == pdev) {
+-			found = true;
+-			break;
++		if (psdev->dev == pdev || pci_physfn(psdev->dev) != pdev)
++			continue;
++
++		spin_lock(&psdev->lock);
++		if (!psdev->pdev && !psdev->unbinding) {
++			psdev->unbinding = true;
++			/* psdev may go away as soon as the lock is dropped */
++			vf = pci_dev_get(psdev->dev);
+ 		}
++		spin_unlock(&psdev->lock);
++		if (vf)
++			break;
+ 	}
+ 	spin_unlock_irqrestore(&pcistub_devices_lock, flags);
+-	if (found)
+-		return psdev;
+-	return NULL;
++
++	return vf;
+ }
+ 
+ static int pci_stub_notifier(struct notifier_block *nb,
+@@ -1741,10 +1752,19 @@ static int pci_stub_notifier(struct notifier_block *nb,
+ 		return NOTIFY_DONE;
+ 
+ 	for (;;) {
+-		struct pcistub_device *psdev = find_vfs(pdev);
+-		if (!psdev)
++		struct pci_dev *vf = find_vfs(pdev);
++
++		if (!vf)
+ 			break;
+-		device_release_driver(&psdev->dev->dev);
++
++		/*
++		 * Nothing happens if somebody unbound it already.  The driver
++		 * core has no exported call that detaches one given driver:
++		 * this detaches what is bound now, as the sysfs unbind does
++		 * after it looked at the driver.
++		 */
++		device_release_driver(&vf->dev);
++		pci_dev_put(vf);
+ 	}
+ 	return NOTIFY_DONE;
+ }

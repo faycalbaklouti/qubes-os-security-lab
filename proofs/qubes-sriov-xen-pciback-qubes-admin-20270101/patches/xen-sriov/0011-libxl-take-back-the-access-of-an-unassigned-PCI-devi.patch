@@ -1,0 +1,390 @@
+From ee3fb1b41074905755d712bb53ab55ea9f9a3c19 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 16:14:06 +0000
+Subject: [RFC PATCH 11/11] libxl: take back the access of an unassigned PCI
+ device
+
+pci_add_dm_done() gives the domain access to the I/O ports and memory of
+the BARs and maps the IRQ of the device before it calls
+xc_assign_device().  The hypervisor can still refuse the assignment.  A
+PV guest, which has no pre-check, is refused when a PF and a VF of it
+would go to different guests, and the IOMMU can refuse a device too.
+The attach then fails, and the domain keeps the access to a device it
+does not have.
+
+Take the access back when the attach fails before the device is
+assigned.  The code of pci_remove_detached() that revokes it moves into
+two helpers, one for the BARs and one for the IRQ, which both callers
+use.  Only what was granted is taken back.  That is the BARs that were
+granted, the IRQ if it was mapped, and the permission for the IRQ only
+if it was given.  A failure after the assignment, when the device is
+recorded in Xenstore, is handled as before.
+
+An HVM guest is refused by the XEN_DOMCTL_test_assign_device check
+before anything is granted, so this matters for PV guests and for a
+refusal that only the assignment itself makes.
+
+A guest with a stubdomain goes through pci_add_dm_done() twice, and the
+first run gives the same access to the stubdomain, which the detach
+takes back too.  The stubdomain is never assigned the device, so a
+failure of the first run, in its Xenstore write for one, takes back its
+grants in place.  Once the first run has succeeded, the pci_add_state
+remembers what it granted.  device_pci_add_done() takes that back when
+the attach fails before the guest has the device, whether the guest was
+refused or the stubdomain did not connect.
+---
+ tools/libs/light/libxl_pci.c | 257 +++++++++++++++++++++++------------
+ 1 file changed, 171 insertions(+), 86 deletions(-)
+
+diff --git a/tools/libs/light/libxl_pci.c b/tools/libs/light/libxl_pci.c
+index 507b623..b1b3404 100644
+--- a/tools/libs/light/libxl_pci.c
++++ b/tools/libs/light/libxl_pci.c
+@@ -1044,6 +1044,17 @@ typedef struct pci_add_state {
+ 
+     /* private to libxl__device_pci_add and device_pci_add_stubdom_done */
+     unsigned int reset_mask;
++
++    /*
++     * What the first stage of the attach gave to the stubdomain, for
++     * device_pci_add_done() to take back if the guest does not get the
++     * device: the number of resources of the device whose BARs were
++     * granted, and whether the IRQ was.  stubdom_func is the function of
++     * the first stage.
++     */
++    unsigned int stubdom_nres;
++    bool stubdom_irq_granted;
++    unsigned int stubdom_func;
+ } pci_add_state;
+ 
+ static void pci_add_qmp_device_add(libxl__egc *, pci_add_state *);
+@@ -1302,6 +1313,131 @@ static bool pci_supp_legacy_irq(void)
+ #endif
+ }
+ 
++/*
++ * Take back the access to the BARs that pci_add_dm_done() gave to the
++ * domain.  Only the first nres resources of the device are revoked, as the
++ * others were not granted when pci_add_dm_done() failed.
++ */
++static void pci_revoke_bars(libxl__gc *gc, libxl_domid domid,
++                            libxl_device_pci *pci, unsigned int nres)
++{
++    libxl_ctx *ctx = libxl__gc_owner(gc);
++    uint64_t start = 0, end = 0, flags = 0, size = 0;
++    const char *sysfs_path;
++    FILE *f;
++    unsigned int i;
++    int rc;
++
++    sysfs_path = GCSPRINTF(SYSFS_PCI_DEV"/"PCI_BDF"/resource",
++                           pci->domain, pci->bus, pci->dev, pci->func);
++
++    f = fopen(sysfs_path, "r");
++    if (f == NULL) {
++        LOGED(ERROR, domid, "Couldn't open %s", sysfs_path);
++        return;
++    }
++
++    for (i = 0; i < nres; i++) {
++        if (fscanf(f, "0x%"SCNx64" 0x%"SCNx64" 0x%"SCNx64"\n",
++                   &start, &end, &flags) != 3)
++            continue;
++        size = end - start + 1;
++        if (start) {
++            if (flags & PCI_BAR_IO) {
++                rc = xc_domain_ioport_permission(ctx->xch, domid, start,
++                                                 size, 0);
++                if (rc < 0)
++                    LOGED(ERROR, domid,
++                          "xc_domain_ioport_permission error %#"PRIx64"/%#"PRIx64,
++                          start,
++                          size);
++            } else {
++                rc = xc_domain_iomem_permission(ctx->xch, domid,
++                                                start >> XC_PAGE_SHIFT,
++                                                (size + (XC_PAGE_SIZE - 1)) >> XC_PAGE_SHIFT,
++                                                0);
++                if (rc < 0)
++                    LOGED(ERROR, domid,
++                          "xc_domain_iomem_permission error %#"PRIx64"/%#"PRIx64,
++                          start,
++                          size);
++            }
++        }
++    }
++    fclose(f);
++}
++
++/*
++ * Take back the IRQ of the device that pci_add_dm_done() mapped for the
++ * domain.  The access to the IRQ is only removed if it was granted, which
++ * is not the case when the grant itself failed.  Fails only when the GSI of
++ * a PVH Dom0 could not be unmapped.
++ */
++static int pci_revoke_irq(libxl__gc *gc, libxl_domid domid,
++                          libxl_device_pci *pci, bool permitted)
++{
++    libxl_ctx *ctx = libxl__gc_owner(gc);
++    unsigned int irq = 0;
++    const char *sysfs_path;
++    FILE *f;
++    int rc;
++
++    if (!pci_supp_legacy_irq())
++        return 0;
++
++    /* When dom0 is PVH, should use gsi to unmap pirq and deny permission */
++    if (libxl__arch_local_domain_has_pirq_notion(gc) == false) {
++        rc = libxl__arch_hvm_unmap_gsi(gc, pci_encode_bdf(pci), domid);
++        if (rc)
++            LOGD(ERROR, domid, "libxl__arch_hvm_unmap_gsi failed");
++        return rc;
++    }
++
++    sysfs_path = GCSPRINTF(SYSFS_PCI_DEV"/"PCI_BDF"/irq", pci->domain,
++                           pci->bus, pci->dev, pci->func);
++
++    f = fopen(sysfs_path, "r");
++    if (f == NULL) {
++        LOGED(ERROR, domid, "Couldn't open %s", sysfs_path);
++        return 0;
++    }
++
++    if (fscanf(f, "%u", &irq) == 1 && irq > 0 && irq < PCI_IRQ_LINE_LIMIT) {
++        rc = xc_physdev_unmap_pirq(ctx->xch, domid, irq);
++        if (rc < 0) {
++            /*
++             * QEMU may have already unmapped the IRQ. So the error
++             * may be spurious. For now, still print an error message as
++             * it is not easy to distinguished between valid and
++             * spurious error.
++             */
++            LOGED(ERROR, domid, "xc_physdev_unmap_pirq irq=%d", irq);
++        }
++        if (permitted) {
++            rc = xc_domain_irq_permission(ctx->xch, domid, irq, 0);
++            if (rc < 0) {
++                LOGED(ERROR, domid, "xc_domain_irq_permission irq=%d", irq);
++            }
++        }
++    }
++
++    fclose(f);
++    return 0;
++}
++
++/* Take back what the first stage of the attach gave to the stubdomain. */
++static void pci_add_revoke_stubdom(libxl__gc *gc, pci_add_state *pas)
++{
++    libxl_domid stubdomid = libxl_get_stubdom_id(CTX, pas->domid);
++    libxl_device_pci pci = pas->pci; /* only the BDF is read */
++
++    pci.func = pas->stubdom_func;
++    if (pas->stubdom_irq_granted)
++        pci_revoke_irq(gc, stubdomid, &pci, true);
++    if (pas->stubdom_nres)
++        pci_revoke_bars(gc, stubdomid, &pci, pas->stubdom_nres);
++}
++
+ static void pci_add_dm_done(libxl__egc *egc,
+                             pci_add_state *pas,
+                             int rc)
+@@ -1317,6 +1453,8 @@ static void pci_add_dm_done(libxl__egc *egc,
+     uint32_t flag = XEN_DOMCTL_DEV_RDM_RELAXED;
+     uint32_t domainid = domid;
+     bool isstubdom = libxl_is_stubdom(ctx, domid, &domainid);
++    unsigned int bars_granted = 0;
++    bool irq_mapped = false, irq_permitted = false, assign_done = false;
+ 
+     /* Convenience aliases */
+     bool starting = pas->starting;
+@@ -1343,6 +1481,7 @@ static void pci_add_dm_done(libxl__egc *egc,
+         goto out;
+     }
+     for (i = 0; i < PROC_PCI_NUM_RESOURCES; i++) {
++        bars_granted = i; /* the resources before this one are granted */
+         if (fscanf(f, "0x%llx 0x%llx 0x%llx\n", &start, &end, &flags) != 3)
+             continue;
+         size = end - start + 1;
+@@ -1372,6 +1511,7 @@ static void pci_add_dm_done(libxl__egc *egc,
+         }
+     }
+     fclose(f);
++    bars_granted = PROC_PCI_NUM_RESOURCES;
+     if (!pci_supp_legacy_irq())
+         goto out_no_irq;
+ 
+@@ -1382,6 +1522,7 @@ static void pci_add_dm_done(libxl__egc *egc,
+             LOGD(ERROR, domainid, "libxl__arch_hvm_map_gsi failed");
+             goto out;
+         }
++        irq_mapped = irq_permitted = true;
+     } else {
+         sysfs_path = GCSPRINTF(SYSFS_PCI_DEV"/"PCI_BDF"/irq", pci->domain,
+                                     pci->bus, pci->dev, pci->func);
+@@ -1401,6 +1542,7 @@ static void pci_add_dm_done(libxl__egc *egc,
+                 rc = ERROR_FAIL;
+                 goto out;
+             }
++            irq_mapped = true;
+             r = xc_domain_irq_permission(ctx->xch, domid, pirq, 1);
+             if (r < 0) {
+                 LOGED(ERROR, domainid,
+@@ -1409,6 +1551,7 @@ static void pci_add_dm_done(libxl__egc *egc,
+                 rc = ERROR_FAIL;
+                 goto out;
+             }
++            irq_permitted = true;
+         }
+         fclose(f);
+     }
+@@ -1438,6 +1581,7 @@ out_no_irq:
+             rc = ERROR_FAIL;
+             goto out;
+         }
++        assign_done = true;
+     }
+ 
+     if (!libxl_get_stubdom_id(CTX, domid))
+@@ -1445,6 +1589,27 @@ out_no_irq:
+     else
+         rc = 0;
+ out:
++    /*
++     * Until the device is assigned the domain must not keep access to it.  A
++     * stubdomain is never assigned the device: it hands what it was given to
++     * device_pci_add_done() once this stage has succeeded.
++     */
++    if (rc && !assign_done) {
++        if (irq_mapped)
++            pci_revoke_irq(gc, domid, pci, irq_permitted);
++        if (bars_granted)
++            pci_revoke_bars(gc, domid, pci, bars_granted);
++    }
++    if (isstubdom) {
++        /* first stage: device_pci_add_done() takes it back if the attach fails */
++        pas->stubdom_nres = rc ? 0 : bars_granted;
++        pas->stubdom_irq_granted = !rc && irq_mapped;
++        pas->stubdom_func = pci->func;
++    } else if (assign_done) {
++        /* the guest has the device: the stubdomain keeps its access, as an attached device does */
++        pas->stubdom_nres = 0;
++        pas->stubdom_irq_granted = false;
++    }
+     libxl__ev_time_deregister(gc, &pas->timeout);
+     libxl__ev_time_deregister(gc, &pas->timeout_retries);
+     pas->callback(egc, pas, rc);
+@@ -1765,6 +1930,7 @@ static void device_pci_add_done(libxl__egc *egc,
+                  rc);
+         }
+         pci_info_xs_remove(gc, pci, "domid");
++        pci_add_revoke_stubdom(gc, pas);
+     }
+     libxl_device_pci_dispose(pci);
+     aodev->rc = rc;
+@@ -2047,12 +2213,7 @@ static void pci_remove_detached(libxl__egc *egc,
+                                 int rc)
+ {
+     STATE_AO_GC(prs->aodev->ao);
+-    libxl_ctx *ctx = libxl__gc_owner(gc);
+-    uint64_t start = 0, end = 0, flags = 0, size = 0;
+-    unsigned int irq = 0;
+-    int i, stubdomid = 0;
+-    const char *sysfs_path;
+-    FILE *f;
++    int stubdomid = 0;
+     uint32_t domainid = prs->domid;
+     bool isstubdom;
+ 
+@@ -2069,86 +2230,10 @@ static void pci_remove_detached(libxl__egc *egc,
+         goto out;
+ 
+     /* Revoke the permissions */
+-    sysfs_path = GCSPRINTF(SYSFS_PCI_DEV"/"PCI_BDF"/resource",
+-                           pci->domain, pci->bus, pci->dev, pci->func);
+-
+-    f = fopen(sysfs_path, "r");
+-    if (f == NULL) {
+-        LOGED(ERROR, domid, "Couldn't open %s", sysfs_path);
+-        goto skip_bar;
+-    }
+-
+-    for (i = 0; i < PROC_PCI_NUM_RESOURCES; i++) {
+-        if (fscanf(f, "0x%"SCNx64" 0x%"SCNx64" 0x%"SCNx64"\n",
+-                   &start, &end, &flags) != 3)
+-            continue;
+-        size = end - start + 1;
+-        if (start) {
+-            if (flags & PCI_BAR_IO) {
+-                rc = xc_domain_ioport_permission(ctx->xch, domid, start,
+-                                                 size, 0);
+-                if (rc < 0)
+-                    LOGED(ERROR, domid,
+-                          "xc_domain_ioport_permission error %#"PRIx64"/%#"PRIx64,
+-                          start,
+-                          size);
+-            } else {
+-                rc = xc_domain_iomem_permission(ctx->xch, domid,
+-                                                start >> XC_PAGE_SHIFT,
+-                                                (size + (XC_PAGE_SIZE - 1)) >> XC_PAGE_SHIFT,
+-                                                0);
+-                if (rc < 0)
+-                    LOGED(ERROR, domid,
+-                          "xc_domain_iomem_permission error %#"PRIx64"/%#"PRIx64,
+-                          start,
+-                          size);
+-            }
+-        }
+-    }
+-    fclose(f);
+-
+-skip_bar:
+-    if (!pci_supp_legacy_irq())
+-        goto skip_legacy_irq;
+-
+-    /* When dom0 is PVH, should use gsi to unmap pirq and deny permission */
+-    if (libxl__arch_local_domain_has_pirq_notion(gc) == false) {
+-        rc = libxl__arch_hvm_unmap_gsi(gc, pci_encode_bdf(pci), domid);
+-        if (rc) {
+-            LOGD(ERROR, domid, "libxl__arch_hvm_unmap_gsi failed");
+-            goto out;
+-        }
+-    } else {
+-        sysfs_path = GCSPRINTF(SYSFS_PCI_DEV"/"PCI_BDF"/irq", pci->domain,
+-                            pci->bus, pci->dev, pci->func);
+-
+-        f = fopen(sysfs_path, "r");
+-        if (f == NULL) {
+-            LOGED(ERROR, domid, "Couldn't open %s", sysfs_path);
+-            goto skip_legacy_irq;
+-        }
+-
+-        if (fscanf(f, "%u", &irq) == 1 && irq > 0 && irq < PCI_IRQ_LINE_LIMIT) {
+-            rc = xc_physdev_unmap_pirq(ctx->xch, domid, irq);
+-            if (rc < 0) {
+-                /*
+-                 * QEMU may have already unmapped the IRQ. So the error
+-                 * may be spurious. For now, still print an error message as
+-                 * it is not easy to distinguished between valid and
+-                 * spurious error.
+-                 */
+-                LOGED(ERROR, domid, "xc_physdev_unmap_pirq irq=%d", irq);
+-            }
+-            rc = xc_domain_irq_permission(ctx->xch, domid, irq, 0);
+-            if (rc < 0) {
+-                LOGED(ERROR, domid, "xc_domain_irq_permission irq=%d", irq);
+-            }
+-        }
+-
+-        fclose(f);
+-    }
+-
+-skip_legacy_irq:
++    pci_revoke_bars(gc, domid, pci, PROC_PCI_NUM_RESOURCES);
++    rc = pci_revoke_irq(gc, domid, pci, true);
++    if (rc)
++        goto out;
+ 
+     isstubdom = libxl_is_stubdom(CTX, domid, &domainid);
+ 

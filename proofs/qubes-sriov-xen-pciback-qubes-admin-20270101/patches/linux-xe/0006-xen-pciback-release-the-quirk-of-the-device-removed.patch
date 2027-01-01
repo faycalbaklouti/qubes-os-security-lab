@@ -1,0 +1,208 @@
+From c3124ac2c4fe533d8d28455c3dc1a25394a1102e Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 15:13:57 +0000
+Subject: [RFC PATCH 06/10] xen/pciback: release the quirk of the device
+ removed
+
+xen_pcibk_config_quirk_release() finds the quirk to free by comparing
+PCI IDs, but every bound device has one quirk that is registered with
+the IDs of that device.  With two devices that have the same IDs, which
+is the normal case for the VFs of a PF, unbinding the second one frees
+the quirk of the first and leaves its own quirk in xen_pcibk_quirks.
+That one still points at a device whose drvdata is gone, and reading the
+world readable "quirks" driver attribute then dereferences it.  The same
+happens when pcistub_init_device() fails after the quirk was registered.
+
+Match the quirk by the struct pci_dev it was created for, and release it
+on the failure path of pcistub_init_device().  The list was protected by
+device_ids_lock in quirks_show() and by nothing elsewhere, so give it a
+lock of its own.  match_one_device() and xen_pcibk_find_quirk() have no
+user left and are removed.
+
+quirks_show() also walks the config space fields of the device of each
+quirk, which were not protected against being changed either: a guest
+that releases a device frees its dynamic fields, and the fields are added
+while the device is set up.  Take the same lock for the change of that
+list, and unlink a dynamic field before anything of it is freed.
+---
+ drivers/xen/xen-pciback/conf_space.c        | 11 ++++-
+ drivers/xen/xen-pciback/conf_space_quirks.c | 54 +++++++--------------
+ drivers/xen/xen-pciback/conf_space_quirks.h |  3 ++
+ drivers/xen/xen-pciback/pci_stub.c          |  5 +-
+ 4 files changed, 32 insertions(+), 41 deletions(-)
+
+diff --git a/drivers/xen/xen-pciback/conf_space.c b/drivers/xen/xen-pciback/conf_space.c
+index 825f7169c..50156a215 100644
+--- a/drivers/xen/xen-pciback/conf_space.c
++++ b/drivers/xen/xen-pciback/conf_space.c
+@@ -332,6 +332,7 @@ void xen_pcibk_config_free_dyn_fields(struct pci_dev *dev)
+ 	struct xen_pcibk_dev_data *dev_data = pci_get_drvdata(dev);
+ 	struct config_field_entry *cfg_entry, *t;
+ 	const struct config_field *field;
++	unsigned long flags;
+ 
+ 	dev_dbg(&dev->dev, "free-ing dynamically allocated virtual "
+ 			   "configuration space fields\n");
+@@ -342,11 +343,14 @@ void xen_pcibk_config_free_dyn_fields(struct pci_dev *dev)
+ 		field = cfg_entry->field;
+ 
+ 		if (field->clean) {
++			/* quirks_show() walks the fields, unlink before freeing */
++			spin_lock_irqsave(&xen_pcibk_quirks_lock, flags);
++			list_del(&cfg_entry->list);
++			spin_unlock_irqrestore(&xen_pcibk_quirks_lock, flags);
++
+ 			field->clean((struct config_field *)field);
+ 
+ 			kfree(cfg_entry->data);
+-
+-			list_del(&cfg_entry->list);
+ 			kfree(cfg_entry);
+ 		}
+ 
+@@ -400,6 +404,7 @@ int xen_pcibk_config_add_field_offset(struct pci_dev *dev,
+ 	int err = 0;
+ 	struct xen_pcibk_dev_data *dev_data = pci_get_drvdata(dev);
+ 	struct config_field_entry *cfg_entry;
++	unsigned long flags;
+ 	void *tmp;
+ 
+ 	cfg_entry = kmalloc_obj(*cfg_entry);
+@@ -430,7 +435,9 @@ int xen_pcibk_config_add_field_offset(struct pci_dev *dev,
+ 
+ 	dev_dbg(&dev->dev, "added config field at offset 0x%02x\n",
+ 		OFFSET(cfg_entry));
++	spin_lock_irqsave(&xen_pcibk_quirks_lock, flags);
+ 	list_add_tail(&cfg_entry->list, &dev_data->config_fields);
++	spin_unlock_irqrestore(&xen_pcibk_quirks_lock, flags);
+ 
+ out:
+ 	if (err)
+diff --git a/drivers/xen/xen-pciback/conf_space_quirks.c b/drivers/xen/xen-pciback/conf_space_quirks.c
+index 675519b51..a81c74d83 100644
+--- a/drivers/xen/xen-pciback/conf_space_quirks.c
++++ b/drivers/xen/xen-pciback/conf_space_quirks.c
+@@ -15,37 +15,15 @@
+ #include "conf_space_quirks.h"
+ 
+ LIST_HEAD(xen_pcibk_quirks);
+-static inline const struct pci_device_id *
+-match_one_device(const struct pci_device_id *id, const struct pci_dev *dev)
+-{
+-	if ((id->vendor == PCI_ANY_ID || id->vendor == dev->vendor) &&
+-	    (id->device == PCI_ANY_ID || id->device == dev->device) &&
+-	    (id->subvendor == PCI_ANY_ID ||
+-				id->subvendor == dev->subsystem_vendor) &&
+-	    (id->subdevice == PCI_ANY_ID ||
+-				id->subdevice == dev->subsystem_device) &&
+-	    !((id->class ^ dev->class) & id->class_mask))
+-		return id;
+-	return NULL;
+-}
+-
+-static struct xen_pcibk_config_quirk *xen_pcibk_find_quirk(struct pci_dev *dev)
+-{
+-	struct xen_pcibk_config_quirk *tmp_quirk;
+-
+-	list_for_each_entry(tmp_quirk, &xen_pcibk_quirks, quirks_list)
+-		if (match_one_device(&tmp_quirk->devid, dev) != NULL)
+-			goto out;
+-	tmp_quirk = NULL;
+-	dev_printk(KERN_DEBUG, &dev->dev,
+-		   "quirk didn't match any device known\n");
+-out:
+-	return tmp_quirk;
+-}
++DEFINE_SPINLOCK(xen_pcibk_quirks_lock);
+ 
+ static inline void register_quirk(struct xen_pcibk_config_quirk *quirk)
+ {
++	unsigned long flags;
++
++	spin_lock_irqsave(&xen_pcibk_quirks_lock, flags);
+ 	list_add_tail(&quirk->quirks_list, &xen_pcibk_quirks);
++	spin_unlock_irqrestore(&xen_pcibk_quirks_lock, flags);
+ }
+ 
+ int xen_pcibk_field_is_dup(struct pci_dev *dev, unsigned int reg)
+@@ -126,17 +104,19 @@ void xen_pcibk_config_field_free(struct config_field *field)
+ int xen_pcibk_config_quirk_release(struct pci_dev *dev)
+ {
+ 	struct xen_pcibk_config_quirk *quirk;
+-	int ret = 0;
+-
+-	quirk = xen_pcibk_find_quirk(dev);
+-	if (!quirk) {
+-		ret = -ENXIO;
+-		goto out;
++	unsigned long flags;
++	int ret = -ENXIO;
++
++	spin_lock_irqsave(&xen_pcibk_quirks_lock, flags);
++	list_for_each_entry(quirk, &xen_pcibk_quirks, quirks_list) {
++		if (quirk->pdev == dev) {
++			list_del(&quirk->quirks_list);
++			kfree(quirk);
++			ret = 0;
++			break;
++		}
+ 	}
++	spin_unlock_irqrestore(&xen_pcibk_quirks_lock, flags);
+ 
+-	list_del(&quirk->quirks_list);
+-	kfree(quirk);
+-
+-out:
+ 	return ret;
+ }
+diff --git a/drivers/xen/xen-pciback/conf_space_quirks.h b/drivers/xen/xen-pciback/conf_space_quirks.h
+index fc1557dfe..3df5b887a 100644
+--- a/drivers/xen/xen-pciback/conf_space_quirks.h
++++ b/drivers/xen/xen-pciback/conf_space_quirks.h
+@@ -11,6 +11,7 @@
+ 
+ #include <linux/pci.h>
+ #include <linux/list.h>
++#include <linux/spinlock.h>
+ 
+ struct xen_pcibk_config_quirk {
+ 	struct list_head quirks_list;
+@@ -18,6 +19,8 @@ struct xen_pcibk_config_quirk {
+ 	struct pci_dev *pdev;
+ };
+ 
++extern spinlock_t xen_pcibk_quirks_lock;
++
+ int xen_pcibk_config_quirks_add_field(struct pci_dev *dev, struct config_field
+ 				    *field);
+ 
+diff --git a/drivers/xen/xen-pciback/pci_stub.c b/drivers/xen/xen-pciback/pci_stub.c
+index a74435a5a..f071c6731 100644
+--- a/drivers/xen/xen-pciback/pci_stub.c
++++ b/drivers/xen/xen-pciback/pci_stub.c
+@@ -499,6 +499,7 @@ static int pcistub_init_device(struct pcistub_device *psdev)
+ 	return 0;
+ 
+ config_release:
++	xen_pcibk_config_quirk_release(dev);
+ 	xen_pcibk_config_free_dev(dev);
+ 
+ out:
+@@ -1415,7 +1416,7 @@ static ssize_t quirks_show(struct device_driver *drv, char *buf)
+ 	const struct config_field *field;
+ 	const struct config_field_entry *cfg_entry;
+ 
+-	spin_lock_irqsave(&device_ids_lock, flags);
++	spin_lock_irqsave(&xen_pcibk_quirks_lock, flags);
+ 	list_for_each_entry(quirk, &xen_pcibk_quirks, quirks_list) {
+ 		if (count >= PAGE_SIZE)
+ 			goto out;
+@@ -1445,7 +1446,7 @@ static ssize_t quirks_show(struct device_driver *drv, char *buf)
+ 	}
+ 
+ out:
+-	spin_unlock_irqrestore(&device_ids_lock, flags);
++	spin_unlock_irqrestore(&xen_pcibk_quirks_lock, flags);
+ 
+ 	return count;
+ }

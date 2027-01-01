@@ -1,0 +1,219 @@
+From eb2c33b1f8a2851920e527bac1219e9f11a38ae0 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 15:15:53 +0000
+Subject: [RFC PATCH 09/10] PCI: let the PF driver take part in the FLR of its
+ VFs
+
+pcie_flr() of a VF returns after a fixed delay.  On some SR-IOV devices
+the PF has to do much more when a VF is reset, for example clear the
+memory and the other resources behind the VF, and it does so after the
+FLR was already reported as complete.  A caller of
+__pci_reset_function_locked() that hands the VF to somebody else, like
+xen-pciback or a non-VFIO user of the sysfs "reset" attribute, has no way
+to know that the VF still has the previous user's data, or that the PF
+failed to clean it.
+
+Add two optional callbacks to struct pci_driver, called on the driver of
+the PF: sriov_vf_reset_prepare() right before a function level reset of
+a VF, and sriov_vf_reset_done() after it.  The latter may sleep until the
+PF has finished and returns its error, which becomes the result of the
+reset.  Only the FLR is announced, as the PF cannot be told about the
+other methods and would wait for an FLR that never comes.  Every
+successful prepare is paired with one done call, which is told when the
+reset did not happen or failed so that the PF driver can take the
+preparation back instead of waiting, for example when the FLR is not
+supported and the next method is tried.  An error of the PF driver is
+never returned as -ENOTTY, because that means "no reset method" to the
+callers.
+
+The PF driver is read once for both calls, and only for a VF that has
+a driver and whose device lock the caller holds.  The PF driver cannot
+go away then, because pci_disable_sriov() does not return before the VF
+driver completed its remove(), as for pci_iov_get_pf_drvdata().  The
+device lock of the PF is not taken, its driver holds that while it waits
+for the VFs.
+
+The PF driver is told about every FLR of such a VF, including the one
+that vfio-pci does directly with __pci_reset_function_locked() when it
+closes the device, which does not call the reset_prepare() of the VF
+driver.  A VF driver that announces the reset to the PF driver in its own
+reset_prepare(), like xe-vfio-pci, has announced it already when the PF
+driver is told, and the PF driver has to accept that.
+
+pci_iov_vf_id() divided by the VF stride, which is not defined when
+there is only one VF and may read as zero.  That VF is number 0.
+---
+ drivers/pci/iov.c   |  4 +++
+ drivers/pci/pci.c   | 82 ++++++++++++++++++++++++++++++++++++++++++++-
+ include/linux/pci.h | 22 ++++++++++++
+ 3 files changed, 107 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/pci/iov.c b/drivers/pci/iov.c
+index 9185934a9..871ea8ecf 100644
+--- a/drivers/pci/iov.c
++++ b/drivers/pci/iov.c
+@@ -46,6 +46,10 @@ int pci_iov_vf_id(struct pci_dev *dev)
+ 		return -EINVAL;
+ 
+ 	pf = pci_physfn(dev);
++	/* VF Stride is not defined when there is only one VF */
++	if (!pf->sriov->stride)
++		return 0;
++
+ 	return (pci_dev_id(dev) - (pci_dev_id(pf) + pf->sriov->offset)) /
+ 	       pf->sriov->stride;
+ }
+diff --git a/drivers/pci/pci.c b/drivers/pci/pci.c
+index 7c6f2aba8..eab49ffcf 100644
+--- a/drivers/pci/pci.c
++++ b/drivers/pci/pci.c
+@@ -5198,6 +5198,74 @@ const struct pci_reset_fn_method pci_reset_fn_methods[] = {
+ 	{ cxl_reset_bus_function, .name = "cxl_bus" },
+ };
+ 
++/*
++ * A VF has its function level reset done by the PF driver too, which on some
++ * devices has to clear everything behind the VF after the FLR is reported as
++ * complete.  Let the PF driver know before the FLR, and wait for it after.
++ *
++ * The callbacks are those of one and the same pci_driver, which is read once.
++ * It cannot go away while a driver is attached to the VF and the caller holds
++ * the device lock of the VF: pci_disable_sriov() does not return before every
++ * VF driver has completed its remove(), which needs that lock.  This is the
++ * guarantee of pci_iov_get_pf_drvdata(), and a VF without a driver does not
++ * have it, so its PF driver is not told.  The device lock of the PF is not
++ * taken: the remove() of the PF driver holds it while it waits for the VFs.
++ *
++ * A VF driver may have announced the reset to the PF driver in its own
++ * reset_prepare() already, and a caller of __pci_reset_function_locked() that
++ * is not pci_reset_function() does not call that at all, as vfio-pci does
++ * when it closes the device.  So the PF driver is always told, and it has to
++ * accept an announcement that is pending.
++ */
++static int pci_vf_flr_prepare(struct pci_dev *dev,
++			      const struct pci_reset_fn_method *method,
++			      const struct pci_driver **pf_driver)
++{
++	struct pci_dev *pf;
++	const struct pci_driver *drv;
++	int vf_id, rc;
++
++	*pf_driver = NULL;
++
++	if (!dev->is_virtfn || !dev->driver || method->reset_fn != pcie_reset_flr)
++		return 0;
++
++	pf = pci_physfn(dev);
++	drv = pf->driver;
++	if (!drv || !drv->sriov_vf_reset_prepare || !drv->sriov_vf_reset_done)
++		return 0;
++
++	vf_id = pci_iov_vf_id(dev);
++	if (vf_id < 0)
++		return vf_id;
++
++	rc = drv->sriov_vf_reset_prepare(pf, vf_id);
++	if (rc)
++		/* -ENOTTY means "no reset method" to the callers of the reset */
++		return rc == -ENOTTY ? -EIO : rc;
++
++	*pf_driver = drv;
++	return 0;
++}
++
++/* Complete what pci_vf_flr_prepare() started, whether or not the FLR worked. */
++static int pci_vf_flr_done(struct pci_dev *dev, const struct pci_driver *drv,
++			   int reset_rc)
++{
++	int rc;
++
++	if (!drv)
++		return reset_rc;
++
++	rc = drv->sriov_vf_reset_done(pci_physfn(dev), pci_iov_vf_id(dev),
++				      !reset_rc);
++	if (reset_rc)
++		return reset_rc;
++
++	/* -ENOTTY would make the caller try the next method after a FLR */
++	return rc == -ENOTTY ? -EIO : rc;
++}
++
+ /**
+  * __pci_reset_function_locked - reset a PCI device function while holding
+  * the @dev mutex lock.
+@@ -5217,13 +5285,19 @@ const struct pci_reset_fn_method pci_reset_fn_methods[] = {
+  *
+  * Context: The caller must hold the device lock.
+  *
++ * If @dev is a VF that is reset by a function level reset, its PF driver is
++ * notified before the reset and must have finished its part of it before the
++ * reset is reported as successful, see &struct pci_driver.sriov_vf_reset_prepare.
++ *
+  * Return: 0 if the device function was successfully reset or negative if the
+- * device doesn't support resetting a single function.
++ * device doesn't support resetting a single function or the PF driver failed
++ * to complete the reset.
+  */
+ int __pci_reset_function_locked(struct pci_dev *dev)
+ {
+ 	int i, m, rc;
+ 	const struct pci_reset_fn_method *method;
++	const struct pci_driver *pf_driver;
+ 
+ 	might_sleep();
+ 	device_lock_assert(&dev->dev);
+@@ -5243,7 +5317,13 @@ int __pci_reset_function_locked(struct pci_dev *dev)
+ 
+ 		method = &pci_reset_fn_methods[m];
+ 		pci_dbg(dev, "reset via %s\n", method->name);
++
++		rc = pci_vf_flr_prepare(dev, method, &pf_driver);
++		if (rc)
++			return rc;
++
+ 		rc = method->reset_fn(dev, PCI_RESET_DO_RESET);
++		rc = pci_vf_flr_done(dev, pf_driver, rc);
+ 		if (!rc)
+ 			return 0;
+ 
+diff --git a/include/linux/pci.h b/include/linux/pci.h
+index 678f7c2eb..d60d698f0 100644
+--- a/include/linux/pci.h
++++ b/include/linux/pci.h
+@@ -1015,6 +1015,26 @@ struct module;
+  *              registers.
+  * @sriov_get_vf_total_msix: PF driver callback to get the total number of
+  *              MSI-X vectors available for distribution to the VFs.
++ * @sriov_vf_reset_prepare: Optional PF driver callback, called with the device
++ *		lock of a VF of the PF held, and a driver attached to the VF,
++ *		before the VF is reset by a function level reset.  The driver
++ *		of the VF may have announced the reset to the PF driver
++ *		already, or not at all when it does not go through
++ *		pci_reset_function(): accept a notification that is pending.
++ *		@vf_id is the 0-based VF number of pci_iov_vf_id().  It may
++ *		sleep and an error keeps the reset from running.  Every
++ *		successful call is followed by exactly one call of
++ *		sriov_vf_reset_done().  Both are only called together.
++ * @sriov_vf_reset_done: PF driver callback to finish what
++ *		sriov_vf_reset_prepare() started.  @completed is true when the
++ *		function level reset ran successfully: wait until the PF has
++ *		finished its part of it, and return its error, which becomes
++ *		the result of the reset.  When it is false the reset did not
++ *		happen or failed: withdraw the preparation and do not wait,
++ *		the result is ignored.  The PF driver may not free what these
++ *		callbacks use before pci_disable_sriov() returns, because it
++ *		does not return before the VF drivers are unbound and the
++ *		reset of a VF holds its device lock.
+  * @err_handler: See Documentation/PCI/pci-error-recovery.rst
+  * @groups:	Sysfs attribute groups.
+  * @dev_groups: Attributes attached to the device that will be
+@@ -1040,6 +1060,8 @@ struct pci_driver {
+ 	int  (*sriov_configure)(struct pci_dev *dev, int num_vfs); /* On PF */
+ 	int  (*sriov_set_msix_vec_count)(struct pci_dev *vf, int msix_vec_count); /* On PF */
+ 	u32  (*sriov_get_vf_total_msix)(struct pci_dev *pf);
++	int  (*sriov_vf_reset_prepare)(struct pci_dev *pf, int vf_id); /* On PF */
++	int  (*sriov_vf_reset_done)(struct pci_dev *pf, int vf_id, bool completed); /* On PF */
+ 	const struct pci_error_handlers *err_handler;
+ 	const struct attribute_group **groups;
+ 	const struct attribute_group **dev_groups;

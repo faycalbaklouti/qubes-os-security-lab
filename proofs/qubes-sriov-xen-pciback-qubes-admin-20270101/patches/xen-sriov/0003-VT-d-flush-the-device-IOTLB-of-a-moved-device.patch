@@ -1,0 +1,120 @@
+From f1d38484777e0b6c2a75e37fb0ead40933df5f73 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 14:51:05 +0000
+Subject: [RFC PATCH 03/11] VT-d: flush the device-IOTLB of a moved device
+
+With ATS enabled, domain_context_mapping_one() switches the context entry
+of a device that is already mapped to the new domain first and flushes
+the IOTLB of the previous domain id afterwards.  The device-IOTLB part
+of that flush, dev_invalidate_iotlb(), only handles devices for which
+device_in_domain() finds the context entry naming that domain id, and the
+entry has just been changed, so no device-IOTLB invalidation is sent for
+the device.  The ATC of the device keeps translations of the previous
+domain, which the next owner can use.
+
+Flush the device-IOTLB of the moved device explicitly, after the IOTLB
+flush, with a new helper that finds the device by requester ID instead
+of through the context entry.  dev_invalidate_iotlb() uses the same
+invalidate-all helper.
+
+An error of that flush fails the assignment like one of the other
+flushes does, and the context entry is rolled back to the previous
+domain by the existing recovery code.  This covers only the move of a
+device from one domain to another; the unmap path disables ATS in
+domain_context_unmap() instead.
+---
+ xen/drivers/passthrough/vtd/extern.h |  2 ++
+ xen/drivers/passthrough/vtd/iommu.c  | 13 +++++++++++
+ xen/drivers/passthrough/vtd/qinval.c | 35 ++++++++++++++++++++++++----
+ 3 files changed, 46 insertions(+), 4 deletions(-)
+
+diff --git a/xen/drivers/passthrough/vtd/extern.h b/xen/drivers/passthrough/vtd/extern.h
+index 1a9a439..dfe42f8 100644
+--- a/xen/drivers/passthrough/vtd/extern.h
++++ b/xen/drivers/passthrough/vtd/extern.h
+@@ -38,6 +38,8 @@ bool cf_check intel_iommu_supports_eim(void);
+ int cf_check intel_iommu_enable_eim(void);
+ void cf_check intel_iommu_disable_eim(void);
+ 
++int qinval_flush_dev_iotlb(struct vtd_iommu *iommu, uint8_t bus, uint8_t devfn,
++                           uint16_t did);
+ int enable_qinval(struct vtd_iommu *iommu);
+ void disable_qinval(struct vtd_iommu *iommu);
+ int enable_intremap(struct vtd_iommu *iommu, int eim);
+diff --git a/xen/drivers/passthrough/vtd/iommu.c b/xen/drivers/passthrough/vtd/iommu.c
+index b41a1d4..3c961bc 100644
+--- a/xen/drivers/passthrough/vtd/iommu.c
++++ b/xen/drivers/passthrough/vtd/iommu.c
+@@ -1629,6 +1629,19 @@ int domain_context_mapping_one(
+                                     DMA_CCMD_MASK_NOBIT, !prev_dom);
+     ret = iommu_flush_iotlb_dsi(iommu, prev_did, !prev_dom);
+ 
++    /*
++     * The device may still cache translations of the previous domain.  Flush
++     * its device-IOTLB now that the context entry no longer names that domain,
++     * which also stops dev_invalidate_iotlb() from flushing it above.
++     */
++    if ( prev_dom && ret >= 0 )
++    {
++        int dev_ret = qinval_flush_dev_iotlb(iommu, bus, devfn, prev_did);
++
++        if ( dev_ret )
++            ret = dev_ret;
++    }
++
+     /*
+      * The current logic for returns:
+      *   - positive  invoke iommu_flush_write_buffer to flush cache.
+diff --git a/xen/drivers/passthrough/vtd/qinval.c b/xen/drivers/passthrough/vtd/qinval.c
+index 1dde44b..797f834 100644
+--- a/xen/drivers/passthrough/vtd/qinval.c
++++ b/xen/drivers/passthrough/vtd/qinval.c
+@@ -320,6 +320,36 @@ static bool device_in_domain(const struct vtd_iommu *iommu,
+     return found;
+ }
+ 
++/* Invalidate all translations: sbit=1,bit_63=0,bit[62:12]=1 */
++static int dev_invalidate_iotlb_all(struct vtd_iommu *iommu,
++                                    struct pci_dev *pdev, uint16_t did)
++{
++    return qinval_device_iotlb_sync(iommu, pdev, did, 1,
++                                    (~0UL << PAGE_SHIFT_4K) &
++                                    0x7FFFFFFFFFFFFFFFUL);
++}
++
++/*
++ * dev_invalidate_iotlb() only flushes devices whose context entry still names
++ * the domain.  After the entry was switched to another domain that is no
++ * longer the case, so flush the device that uses the given requester ID
++ * explicitly.
++ */
++int qinval_flush_dev_iotlb(struct vtd_iommu *iommu, uint8_t bus, uint8_t devfn,
++                           uint16_t did)
++{
++    struct pci_dev *pdev;
++
++    if ( !ecap_dev_iotlb(iommu->ecap) )
++        return 0;
++
++    list_for_each_entry ( pdev, &iommu->ats_devices, ats.list )
++        if ( pdev->bus == bus && pdev->devfn == devfn )
++            return dev_invalidate_iotlb_all(iommu, pdev, did);
++
++    return 0;
++}
++
+ static int dev_invalidate_iotlb(struct vtd_iommu *iommu, uint16_t did,
+                                 paddr_t addr, unsigned int size_order,
+                                 uint64_t type)
+@@ -342,10 +372,7 @@ static int dev_invalidate_iotlb(struct vtd_iommu *iommu, uint16_t did,
+                 break;
+             /* fall through if DSI condition met */
+         case DMA_TLB_GLOBAL_FLUSH:
+-            /* invalidate all translations: sbit=1,bit_63=0,bit[62:12]=1 */
+-            sbit = 1;
+-            addr = (~0UL << PAGE_SHIFT_4K) & 0x7FFFFFFFFFFFFFFFUL;
+-            rc = qinval_device_iotlb_sync(iommu, pdev, did, sbit, addr);
++            rc = dev_invalidate_iotlb_all(iommu, pdev, did);
+             break;
+ 
+         case DMA_TLB_PSI_FLUSH:

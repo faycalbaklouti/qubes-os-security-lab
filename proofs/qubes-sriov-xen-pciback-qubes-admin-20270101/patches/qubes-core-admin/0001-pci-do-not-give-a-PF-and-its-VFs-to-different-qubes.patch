@@ -1,0 +1,121 @@
+From 3007d63a96aabce2b27fa4a0c20e9293d3dce785 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 14:41:15 +0000
+Subject: [PATCH 1/4] pci: do not give a PF and its VFs to different qubes
+
+The driver of an SR-IOV PF manages its VFs: it can reset them and change
+what backs them.  A PF assigned to one qube and one of its VFs assigned
+to another lets the first qube interfere with the device of the second.
+
+When a qube with PCI devices starts, look at the physfn and virtfn*
+links in sysfs of each of its devices and refuse to start if a PF or VF
+related to it belongs to another qube, assigned or attached.  Devices
+are compared by the SBDF they resolve to, so a port id spelled with the
+segment and an assignment of any device count as well.  Qubes that have
+no local devices, like a RemoteVM, are skipped.  All devices are checked
+before the first one is detached from its host driver.  Giving a PF and
+its VFs to the same qube still works.
+
+This does not refuse the assignment itself, only the start.
+---
+ qubes/ext/pci.py | 66 +++++++++++++++++++++++++++++++++++++++++++-----
+ 1 file changed, 59 insertions(+), 7 deletions(-)
+
+diff --git a/qubes/ext/pci.py b/qubes/ext/pci.py
+index 1186ad2..1d9702b 100644
+--- a/qubes/ext/pci.py
++++ b/qubes/ext/pci.py
+@@ -21,6 +21,7 @@
+ """Qubes PCI Extensions"""
+ 
+ import functools
++import glob
+ import os
+ import re
+ import string
+@@ -34,6 +35,7 @@ import lxml.etree
+ import qubes.device_protocol
+ import qubes.devices
+ import qubes.ext
++import qubes.utils
+ from qubes.device_protocol import AssignmentMode, Port, UnknownDevice
+ from qubes.exc import DeviceNotFound
+ from qubes.utils import sbdf_to_path, path_to_sbdf, is_pci_path
+@@ -147,6 +149,49 @@ def _device_desc(hostdev_xml):
+     )
+ 
+ 
++def _sriov_relatives(sbdf):
++    """SBDFs of the VFs of a PF, or of the PF of a VF."""
++    device_dir = f"{qubes.utils.SYSFS_BASE}/bus/pci/devices/{sbdf}"
++    links = glob.glob(f"{device_dir}/virtfn*") + [f"{device_dir}/physfn"]
++    return {
++        os.path.basename(os.path.realpath(link))
++        for link in links
++        if os.path.islink(link)
++    }
++
++
++def check_sriov_not_split(vm, sbdf):
++    """Refuse to give a PF and one of its VFs to different qubes.
++
++    The driver of a PF controls its VFs. A qube with the PF could reset or
++    reconfigure a VF that belongs to another qube.
++
++    Devices are compared by the SBDF they resolve to, so that every way to
++    name a device in an assignment (port id with or without the segment, a
++    wildcard) and devices that are only attached are covered.
++
++    :param qubes.vm.qubesvm.QubesVM vm: qube that gets the device
++    :param str sbdf: device to give to the qube
++    """
++    relatives = _sriov_relatives(sbdf)
++    if not relatives:
++        return
++
++    for domain in vm.app.domains:
++        # like get_provided_assignments(): a RemoteVM has no local devices
++        if domain is vm or domain.qid == 0 or domain.klass == "RemoteVM":
++            continue
++        for assignment in domain.devices["pci"].get_dedicated_devices():
++            for device in assignment.devices:
++                other = device.data.get("sbdf")
++                if other in relatives:
++                    raise qubes.exc.QubesException(
++                        "PCI device {} can't be used by {}, because {} "
++                        "belongs to {} and a PF and its VFs must stay in "
++                        "one qube".format(sbdf, vm, other, domain)
++                    )
++
++
+ class PCIDevice(qubes.device_protocol.DeviceInfo):
+     # pylint: disable=too-few-public-methods
+     regex = re.compile(
+@@ -540,13 +585,20 @@ class PCIDeviceExtension(qubes.ext.Extension):
+     @qubes.ext.handler("domain-pre-start")
+     def on_domain_pre_start(self, vm, _event, **_kwargs):
+         # Bind pci devices to pciback driver
+-        for assignment in vm.devices["pci"].get_assigned_devices():
+-            for device in assignment.devices:
+-                if isinstance(device, UnknownDevice):
+-                    raise qubes.exc.QubesException(
+-                        "PCI device {!s} is not available".format(device.port)
+-                    )
+-                self.bind_pci_to_pciback(vm.app, device)
++        devices = [
++            device
++            for assignment in vm.devices["pci"].get_assigned_devices()
++            for device in assignment.devices
++        ]
++        # check all of them first, binding detaches a device from its driver
++        for device in devices:
++            if isinstance(device, UnknownDevice):
++                raise qubes.exc.QubesException(
++                    "PCI device {!s} is not available".format(device.port)
++                )
++            check_sriov_not_split(vm, device.data["sbdf"])
++        for device in devices:
++            self.bind_pci_to_pciback(vm.app, device)
+ 
+     @staticmethod
+     def bind_pci_to_pciback(app, device):

@@ -1,0 +1,55 @@
+From 61e748e6031d818007e1661d99075f6113e2baae Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 14:49:45 +0000
+Subject: [RFC PATCH 01/11] xen/pci: refuse to remove a device assigned to a
+ guest
+
+PHYSDEVOP_pci_device_remove from a buggy or racing Dom0, e.g. Linux
+disabling SR-IOV while a VF is in use, makes pci_remove_device() take
+the device away from whatever domain owns it and free the pdev.  For a
+device that belongs to a guest, or that is hidden (owned by dom_xen),
+this drops the pdev from the owner's list and destroys its MSI state and
+IOMMU context while vPCI handlers, MSI-X table intercepts and MMIO
+mappings that refer to it are still registered.
+
+Do what is already done for a PF that still has VFs: mark the device
+broken so that it cannot be assigned again, and return -EBUSY.  This
+check runs under pcidevs_lock before any vPCI, MSI or IOMMU teardown.
+Devices of Dom0 and quarantined ones are removed as before.
+
+The error does not stop a physical removal: Linux only logs the notifier
+failure.  It keeps Xen from freeing state that is still in use.
+---
+ xen/drivers/passthrough/pci.c | 19 +++++++++++++++++++
+ 1 file changed, 19 insertions(+)
+
+diff --git a/xen/drivers/passthrough/pci.c b/xen/drivers/passthrough/pci.c
+index 578472d..f21ba35 100644
+--- a/xen/drivers/passthrough/pci.c
++++ b/xen/drivers/passthrough/pci.c
+@@ -872,6 +872,25 @@ int pci_remove_device(u16 seg, u8 bus, u8 devfn)
+                 break;
+             }
+ 
++            /*
++             * Freeing the pdev of a device that a guest, or dom_xen for a hidden
++             * device, still owns would leave dangling pointers in its vPCI, MSI
++             * and IOMMU state.  As above, Dom0 cannot be relied on to respect
++             * the error code.
++             */
++            if ( pdev->domain && pdev->domain != hardware_domain &&
++                 pdev->domain != dom_io )
++            {
++                pdev->broken = true;
++
++                printk(XENLOG_WARNING
++                       "Attempted to remove PCI device %pp still assigned to %pd\n",
++                       &pdev->sbdf, pdev->domain);
++
++                ret = -EBUSY;
++                break;
++            }
++
+             if ( pdev->domain )
+             {
+                 write_lock(&pdev->domain->pci_lock);

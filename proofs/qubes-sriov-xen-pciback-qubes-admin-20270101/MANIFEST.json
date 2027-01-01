@@ -1,0 +1,764 @@
+{
+ "task": "fix-sriov-xen-qubes",
+ "revision": 5,
+ "skipped": [
+  "SRIOV-01 (duplicate of #11523 / qubes-vmm-xen#233)"
+ ],
+ "author": "faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>",
+ "trailers": "no Signed-off-by, no Co-authored-by",
+ "pushed": false,
+ "export": "Linux and Xen patches are `git format-patch --rfc --no-signature` ([RFC PATCH n/N]); qubes-core-admin patches are `git format-patch --no-signature` ([PATCH n/N]). The Xen series has 11 patches. This revision changes only Xen 11 (libxl: the grants of the stubdomain are taken back when its own Xenstore write fails, and a partial failure revokes exactly what was granted); the other 24 patches are byte-identical to revision 4.",
+ "repos": {
+  "linux-xe": {
+   "branch": "fix/sriov-xen-pciback",
+   "base": "d88db0afbbce4f1e9d73fcd16ec4ed872b6a5bc5",
+   "head": "6cc075ebdb7506f9764fd980d4ddb72b18fbf160",
+   "commits": 10
+  },
+  "xen-sriov": {
+   "branch": "fix/sriov-xen",
+   "base": "c80235986e8efc5a704ed836da6600f0223838a4",
+   "head": "ee3fb1b41074905755d712bb53ab55ea9f9a3c19",
+   "commits": 11
+  },
+  "qubes-core-admin": {
+   "branch": "fix/sriov-pci",
+   "base": "8e45f31d198d5e70a991e77ab38395ea60424ada",
+   "head": "d595947388ddfe3f1be1bde71fed19fb29976cf1",
+   "commits": 4
+  }
+ },
+ "findings": {
+  "SRIOV-02": {
+   "status": "implemented",
+   "commits": [
+    "eb2c33b1f8a2851920e527bac1219e9f11a38ae0",
+    "6cc075ebdb7506f9764fd980d4ddb72b18fbf160"
+   ],
+   "note": "new struct pci_driver callbacks sriov_vf_reset_prepare(pf, vf_id) and sriov_vf_reset_done(pf, vf_id, completed), called from __pci_reset_function_locked() only around the PCIe FLR of a VF that has a driver, with pf->driver read once (the PF driver stays while a driver is attached to the VF and the caller holds its device lock, the guarantee of pci_iov_get_pf_drvdata(); the PF device lock is not taken), paired (done is told when the FLR did not happen or failed), an error of the PF driver never returned as -ENOTTY; the PF driver is told whether or not the VF driver has its own reset_prepare(), so the close of vfio-pci, which calls __pci_reset_function_locked() directly, is covered, and xe accepts a notification that xe-vfio-pci made already; pci_iov_vf_id() no longer divides by a zero stride; xe: all-GTs-or-none prepare, a cancel that clears only the pending FLR_PREPARE bit and leaves a FLR that the GuC took alone, with a per-GT flr_lock that serializes the announcement, the cancel and the GuC report (pf_begin_vf_flr()) so that a report is consumed by the announcement or starts the FLR and is never dropped or wiped, and the existing wait; -EALREADY and -EUCLEAN propagate. Tested on the real per-GT FLR state machine of xe (extracted), with the GuC played by its real transitions; not exercised on Xe hardware. The GuC report at four points (before the clear, after the clear, before FLR_WIP is released, and between the announcement taking FLR_WIP and marking the FLR pending) is tested; the last three fail on the previous head."
+  },
+  "SRIOV-03": {
+   "status": "implemented",
+   "commits": [
+    "dd8aa81b54b4df882740c38d9c4cb64e0d0b68ca",
+    "61e748e6031d818007e1661d99075f6113e2baae",
+    "454c5274922bb11bedaade44e0b9fa22be3e31bc",
+    "3007d63a96aabce2b27fa4a0c20e9293d3dce785",
+    "074d613b101d203195b0d1f68cdf07cba35db163",
+    "ee3fb1b41074905755d712bb53ab55ea9f9a3c19"
+   ],
+   "note": "xe: sysfs disable refused with -EPERM while VFs are assigned (the flag is set by bind, not by guest attach, so an idle bound VF blocks it too), driver removal always disables; Xen: pci_remove_device() -EBUSY+broken for a device of a guest or dom_xen, assign_device() and XEN_DOMCTL_test_assign_device refuse to split a PF and its VFs between guests, in either assignment order (devices of Dom0 and dom_io do not count); qubesd refuses to start a qube with a PF or VF related to a device of another qube, compared by resolved SBDF (aliases, wildcards, attached-only devices), RemoteVM skipped, everything checked before the first device is detached from its driver. Assignment itself is not refused, only the start of the qube. libxl: a failed attach takes back the I/O, memory and IRQ access it gave to the domain when it fails before xc_assign_device() succeeded (the HVM pre-check refuses before anything is granted), and for a guest with a stubdomain also the access that the first stage gave to the stubdomain, whether the guest is refused or the stubdomain does not connect (device_pci_add_done() undoes what pci_add_dm_done() recorded in the pci_add_state once the first stage has succeeded; a first stage that fails, in its Xenstore write for one, takes back its own grants in place, because the stubdomain is never assigned the device); only what was granted is taken back (one revoke for each BAR grant, the IRQ unmapped if it was mapped and its permission removed only if it was given); a failure after the assignment is handled as before."
+  },
+  "SRIOV-04": {
+   "status": "implemented",
+   "commits": [
+    "5007d85b01a472bea86c8078ebbfc38d56158323"
+   ],
+   "note": "pm_suspend untouched"
+  },
+  "SRIOV-05": {
+   "status": "implemented (partly)",
+   "commits": [
+    "f1d38484777e0b6c2a75e37fb0ead40933df5f73",
+    "3dc0c6808d4e68360debeb6da4ad29f6201dd915",
+    "d2a03593aa2b99a927f7a89f85c8273757e48bd4",
+    "bad458e255008264a4bc0b54773a4b9c978dba8c",
+    "d69a0476e498fc17ee0e8fc15403b30dbc5a0450"
+   ],
+   "note": "VT-d device-IOTLB flush after the context entry moved (domain_context_mapping_one() only; the unmap path disables ATS), with the rollback of the existing recovery path tested; device-IOTLB and ATC waits return -ETIMEDOUT, the completion status lives in the IOMMU (VT-d qi_status, AMD cmd_wait_status) and the waits are numbered in queue order under the lock, a wait is done when the status has reached its number, so a late store of an earlier wait does not matter and another IOMMU cannot overwrite it (both completion orders tested, also across the wrap of the numbers), the back-off of the other waits is not raised, a timeout of 0 is a zero duration for both IOMMUs; iommu_dev_iotlb_flush_timeout() checks the owner before touching ATS, disable_ats_device() is idempotent, domain_context_unmap() returns its error; AMD setup registers the device on the ATS list, skips broken devices, returns the timeout and blocks DMA of the DTE instead of leaving it on the new domain, also when the previous owner is dom_io without page tables (basic quarantine, where the helper skipped the DTE); VF invalidate queue depth 0. Not done: PF STU and the PF source ID for DIT. A late store from a wait on another IOMMU can still overwrite the completion value of a later wait on the same CPU, which then misses its own completion (no early completion); not tested."
+  },
+  "SRIOV-06": {
+   "status": "implemented (partly)",
+   "commits": [
+    "dcff9cda54449306f3ebc46387606a028c6287c5",
+    "8b8eda37adef19b9e239b114eadb457bf76e83c6"
+   ],
+   "note": "pciback: reset errors returned by the init, a failure to save or store the PCI state is the error of the init, -ENOTTY stays non-fatal, failures when a device is given back or unbound are logged only; libxl: ERROR_NI only when neither do_flr nor the sysfs reset attribute exists, every other failure (open error without fallback, failed write, short or zero write) is ERROR_FAIL, every function of a wildcard slot is reset and only functions of that set are handed over (the slot is not scanned a second time), a failed attach leaves a seized device assignable for a retry. ACS/ATS enforcement in Xen assign_device() and qubes/ext/pci.py not done. The reset after a detach is still ignored."
+  },
+  "SRIOV-07": {
+   "status": "implemented (Xen part)",
+   "commits": [
+    "bedac5a7c9aff7289fe84c2fdfb4206eba43b5f1",
+    "8df91f82b3c04559ee4d099793b76269e8080734"
+   ],
+   "note": "at most six VF Resizable BAR entries are read and a size field above 43 is skipped before the shift; Linux xen_pcibk_enable_msix() PF PCI_COMMAND check not changed (not in the task list)."
+  },
+  "SRIOV-08": {
+   "status": "implemented",
+   "commits": [
+    "1db4bd9b8f72c669840125748e63390d5f457796",
+    "cc10a4af4b9aee47b0b3e66117496bf32764c9f2",
+    "c3124ac2c4fe533d8d28455c3dc1a25394a1102e",
+    "42106f6016898e98c2c10b85f19f6e39a62ddfdf"
+   ],
+   "note": "flush_work() is in both backends' release method, the backend is reference counted so the unbind, which holds the device lock only, keeps it alive through the flush, releasing all devices takes the entries under the list lock and looks them up again under the device lock, and the unplug from Xenbus takes the device lock before it unlinks the entry, with a reference on the pci_dev, so that the unbind or the unplug puts the device, once; find_vfs() keeps a pci_dev reference, marks an idle VF as being unbound so it cannot be assigned, and the notifier detaches with device_release_driver(), which detaches whatever driver is bound (see open_items); quirks are matched by pci_dev and the quirk lock also covers the config field lists that quirks_show() walks; pcistub_init_device() undoes enable, MSI-X prepare, saved state, fields and quirk for both callers, which only drop the pci_dev reference and free the pcistub_device. Scripted orderings only, no racing threads."
+  },
+  "SRIOV-09": {
+   "status": "implemented (3a + header); 3b dropped as duplicate",
+   "commits": [
+    "4a564171c2a29b2ef0e0143acf2732df94bfae2c",
+    "61b869dcfb48ed3dfb78b632e340071cf994021a",
+    "d595947388ddfe3f1be1bde71fed19fb29976cf1"
+   ],
+   "note": "the guest reads the class, revision and subsystem IDs of the PCI core for a VF (class and subsystem vendor from the PF, revision and subsystem device from the VF); qubesd looks a missing device up again. Xen vPCI VF BAR population (item 2) not done."
+  }
+ },
+ "harness_results": [
+  {
+   "case": "pciback-permissive-reset",
+   "finding": "SRIOV-04",
+   "repo": "linux-xe",
+   "commit": "5007d85b01a472bea86c8078ebbfc38d56158323",
+   "subject": "xen/pciback: reset permissive mode when a device is released",
+   "pre_rc": 1,
+   "post_rc": 0,
+   "new_code": false,
+   "verdict": "OK"
+  },
+  {
+   "case": "pciback-reset-error",
+   "finding": "SRIOV-06",
+   "repo": "linux-xe",
+   "commit": "dcff9cda54449306f3ebc46387606a028c6287c5",
+   "subject": "xen/pciback: propagate function reset errors",
+   "pre_rc": 1,
+   "post_rc": 0,
+   "new_code": false,
+   "verdict": "OK"
+  },
+  {
+   "case": "pciback-init-saved-state",
+   "finding": "SRIOV-06",
+   "repo": "linux-xe",
+   "commit": "dcff9cda54449306f3ebc46387606a028c6287c5",
+   "subject": "xen/pciback: propagate function reset errors",
+   "pre_rc": 1,
+   "post_rc": 0,
+   "new_code": false,
+   "verdict": "OK"
+  },
+  {
+   "case": "pciback-init-save-error",
+   "finding": "SRIOV-06",
+   "repo": "linux-xe",
+   "commit": "dcff9cda54449306f3ebc46387606a028c6287c5",
+   "subject": "xen/pciback: propagate function reset errors",
+   "pre_rc": 1,
+   "post_rc": 0,
+   "new_code": false,
+   "verdict": "OK"
+  },
+  {
+   "case": "pciback-vf-header",
+   "finding": "SRIOV-09",
+   "repo": "linux-xe",
+   "commit": "4a564171c2a29b2ef0e0143acf2732df94bfae2c",
+   "subject": "xen/pciback: show a guest the class and IDs of a VF",
+   "pre_rc": 1,
+   "post_rc": 0,
+   "new_code": false,
+   "verdict": "OK"
+  },
+  {
+   "case": "pciback-release-flush-passthrough",
+   "finding": "SRIOV-08",
+   "repo": "linux-xe",
+   "commit": "1db4bd9b8f72c669840125748e63390d5f457796",
+   "subject": "xen/pciback: wait for pending ops when releasing a device",
+   "pre_rc": 1,
+   "post_rc": 0,
+   "new_code": false,
+   "verdict": "OK"
+  },
+  {
+   "case": "pciback-release-flush-vpci",
+   "finding": "SRIOV-08",
+   "repo": "linux-xe",
+   "commit": "1db4bd9b8f72c669840125748e63390d5f457796",
+   "subject": "xen/pciback: wait for pending ops when releasing a device",
+   "pre_rc": 1,
+   "post_rc": 0,
+   "new_code": false,
+   "verdict": "OK"
+  },
+  {
+   "case": "pciback-release-race-passthrough",
+   "finding": "SRIOV-08",
+   "repo": "linux-xe",
+   "commit": "1db4bd9b8f72c669840125748e63390d5f457796",
+   "subject": "xen/pciback: wait for pending ops when releasing a device",
+   "pre_rc": 1,
+   "post_rc": 0,
+   "new_code": true,
+   "verdict": "OK"
+  },
+  {
+   "case": "pciback-release-race-vpci",
+   "finding": "SRIOV-08",
+   "repo": "linux-xe",
+   "commit": "1db4bd9b8f72c669840125748e63390d5f457796",
+   "subject": "xen/pciback: wait for pending ops when releasing a device",
+   "pre_rc": 1,
+   "post_rc": 0,
+   "new_code": true,
+   "verdict": "OK"
+  },
+  {
+   "case": "pciback-find-vfs-ref",
+   "finding": "SRIOV-08",
+   "repo": "linux-xe",
+   "commit": "cc10a4af4b9aee47b0b3e66117496bf32764c9f2",
+   "subject": "xen/pciback: keep a VF alive while its PF unbinds it",
+   "pre_rc": 1,
+   "post_rc": 0,
+   "new_code": false,
+   "verdict": "OK"
+  },
+  {
+   "case": "pciback-quirk-release",
+   "finding": "SRIOV-08",
+   "repo": "linux-xe",
+   "commit": "c3124ac2c4fe533d8d28455c3dc1a25394a1102e",
+   "subject": "xen/pciback: release the quirk of the device removed",
+   "pre_rc": 1,
+   "post_rc": 0,
+   "new_code": false,
+   "verdict": "OK"
+  },
+  {
+   "case": "pciback-init-failure-quirk",
+   "finding": "SRIOV-08",
+   "repo": "linux-xe",
+   "commit": "c3124ac2c4fe533d8d28455c3dc1a25394a1102e",
+   "subject": "xen/pciback: release the quirk of the device removed",
+   "pre_rc": 1,
+   "post_rc": 0,
+   "new_code": false,
+   "verdict": "OK"
+  },
+  {
+   "case": "pciback-release-leak",
+   "finding": "SRIOV-08",
+   "repo": "linux-xe",
+   "commit": "42106f6016898e98c2c10b85f19f6e39a62ddfdf",
+   "subject": "xen/pciback: free what the device init and unbind took",
+   "pre_rc": 1,
+   "post_rc": 0,
+   "new_code": false,
+   "verdict": "OK"
+  },
+  {
+   "case": "pciback-init-failure-leak",
+   "finding": "SRIOV-08",
+   "repo": "linux-xe",
+   "commit": "42106f6016898e98c2c10b85f19f6e39a62ddfdf",
+   "subject": "xen/pciback: free what the device init and unbind took",
+   "pre_rc": 1,
+   "post_rc": 0,
+   "new_code": false,
+   "verdict": "OK"
+  },
+  {
+   "case": "xe-disable-vfs-assigned",
+   "finding": "SRIOV-03",
+   "repo": "linux-xe",
+   "commit": "dd8aa81b54b4df882740c38d9c4cb64e0d0b68ca",
+   "subject": "drm/xe/pf: do not disable assigned VFs through sysfs",
+   "pre_rc": 1,
+   "post_rc": 0,
+   "new_code": false,
+   "verdict": "OK"
+  },
+  {
+   "case": "xe-disable-vfs-removal",
+   "finding": "SRIOV-03",
+   "repo": "linux-xe",
+   "commit": "dd8aa81b54b4df882740c38d9c4cb64e0d0b68ca",
+   "subject": "drm/xe/pf: do not disable assigned VFs through sysfs",
+   "pre_rc": 1,
+   "post_rc": 0,
+   "new_code": true,
+   "verdict": "OK"
+  },
+  {
+   "case": "pci-iov-vf-id",
+   "finding": "SRIOV-02",
+   "repo": "linux-xe",
+   "commit": "eb2c33b1f8a2851920e527bac1219e9f11a38ae0",
+   "subject": "PCI: let the PF driver take part in the FLR of its VFs",
+   "pre_rc": 1,
+   "post_rc": 0,
+   "new_code": false,
+   "verdict": "OK"
+  },
+  {
+   "case": "pci-vf-reset-hook",
+   "finding": "SRIOV-02",
+   "repo": "linux-xe",
+   "commit": "eb2c33b1f8a2851920e527bac1219e9f11a38ae0",
+   "subject": "PCI: let the PF driver take part in the FLR of its VFs",
+   "pre_rc": 1,
+   "post_rc": 0,
+   "new_code": false,
+   "verdict": "OK"
+  },
+  {
+   "case": "xe-vf-reset-callbacks",
+   "finding": "SRIOV-02",
+   "repo": "linux-xe",
+   "commit": "6cc075ebdb7506f9764fd980d4ddb72b18fbf160",
+   "subject": "drm/xe/pf: wait for the VF FLR sanitization in the PF",
+   "pre_rc": 2,
+   "post_rc": 0,
+   "new_code": true,
+   "verdict": "OK"
+  },
+  {
+   "case": "xen-remove-assigned",
+   "finding": "SRIOV-03",
+   "repo": "xen-sriov",
+   "commit": "61e748e6031d818007e1661d99075f6113e2baae",
+   "subject": "xen/pci: refuse to remove a device assigned to a guest",
+   "pre_rc": 1,
+   "post_rc": 0,
+   "new_code": false,
+   "verdict": "OK"
+  },
+  {
+   "case": "xen-assign-split-owner",
+   "finding": "SRIOV-03",
+   "repo": "xen-sriov",
+   "commit": "454c5274922bb11bedaade44e0b9fa22be3e31bc",
+   "subject": "xen/pci: do not split an SR-IOV PF and VFs between guests",
+   "pre_rc": 1,
+   "post_rc": 0,
+   "new_code": false,
+   "verdict": "OK"
+  },
+  {
+   "case": "xen-assign-preflight",
+   "finding": "SRIOV-03",
+   "repo": "xen-sriov",
+   "commit": "454c5274922bb11bedaade44e0b9fa22be3e31bc",
+   "subject": "xen/pci: do not split an SR-IOV PF and VFs between guests",
+   "pre_rc": 1,
+   "post_rc": 0,
+   "new_code": true,
+   "verdict": "OK"
+  },
+  {
+   "case": "vtd-reassign-dev-iotlb",
+   "finding": "SRIOV-05",
+   "repo": "xen-sriov",
+   "commit": "f1d38484777e0b6c2a75e37fb0ead40933df5f73",
+   "subject": "VT-d: flush the device-IOTLB of a moved device",
+   "pre_rc": 1,
+   "post_rc": 0,
+   "new_code": false,
+   "verdict": "OK"
+  },
+  {
+   "case": "vtd-qinval-flush-helper",
+   "finding": "SRIOV-05",
+   "repo": "xen-sriov",
+   "commit": "f1d38484777e0b6c2a75e37fb0ead40933df5f73",
+   "subject": "VT-d: flush the device-IOTLB of a moved device",
+   "pre_rc": 1,
+   "post_rc": 0,
+   "new_code": true,
+   "verdict": "OK"
+  },
+  {
+   "case": "vtd-qi-wait-timeout",
+   "finding": "SRIOV-05",
+   "repo": "xen-sriov",
+   "commit": "3dc0c6808d4e68360debeb6da4ad29f6201dd915",
+   "subject": "VT-d: do not wait forever for a device-IOTLB invalidation",
+   "pre_rc": 1,
+   "post_rc": 0,
+   "new_code": false,
+   "verdict": "OK"
+  },
+  {
+   "case": "ats-timeout-disable",
+   "finding": "SRIOV-05",
+   "repo": "xen-sriov",
+   "commit": "3dc0c6808d4e68360debeb6da4ad29f6201dd915",
+   "subject": "VT-d: do not wait forever for a device-IOTLB invalidation",
+   "pre_rc": 1,
+   "post_rc": 0,
+   "new_code": false,
+   "verdict": "OK"
+  },
+  {
+   "case": "amd-reassign-atc-flush",
+   "finding": "SRIOV-05",
+   "repo": "xen-sriov",
+   "commit": "d2a03593aa2b99a927f7a89f85c8273757e48bd4",
+   "subject": "AMD/IOMMU: flush the ATC when a moved device has ATS enabled",
+   "pre_rc": 1,
+   "post_rc": 0,
+   "new_code": false,
+   "verdict": "OK"
+  },
+  {
+   "case": "amd-setup-timeout",
+   "finding": "SRIOV-05",
+   "repo": "xen-sriov",
+   "commit": "bad458e255008264a4bc0b54773a4b9c978dba8c",
+   "subject": "AMD/IOMMU: do not wait forever for an ATC invalidation",
+   "pre_rc": 1,
+   "post_rc": 0,
+   "new_code": false,
+   "verdict": "OK"
+  },
+  {
+   "case": "amd-iotlb-wait-timeout",
+   "finding": "SRIOV-05",
+   "repo": "xen-sriov",
+   "commit": "bad458e255008264a4bc0b54773a4b9c978dba8c",
+   "subject": "AMD/IOMMU: do not wait forever for an ATC invalidation",
+   "pre_rc": 1,
+   "post_rc": 0,
+   "new_code": false,
+   "verdict": "OK"
+  },
+  {
+   "case": "ats-vf-queue-depth",
+   "finding": "SRIOV-05",
+   "repo": "xen-sriov",
+   "commit": "d69a0476e498fc17ee0e8fc15403b30dbc5a0450",
+   "subject": "x86/ATS: do not use the invalidate queue depth of a VF",
+   "pre_rc": 1,
+   "post_rc": 0,
+   "new_code": false,
+   "verdict": "OK"
+  },
+  {
+   "case": "libxl-reset-result",
+   "finding": "SRIOV-06",
+   "repo": "xen-sriov",
+   "commit": "8b8eda37adef19b9e239b114eadb457bf76e83c6",
+   "subject": "libxl: fail the PCI device attach when the reset failed",
+   "pre_rc": 1,
+   "post_rc": 0,
+   "new_code": false,
+   "verdict": "OK"
+  },
+  {
+   "case": "libxl-add-reset-failure",
+   "finding": "SRIOV-06",
+   "repo": "xen-sriov",
+   "commit": "8b8eda37adef19b9e239b114eadb457bf76e83c6",
+   "subject": "libxl: fail the PCI device attach when the reset failed",
+   "pre_rc": 1,
+   "post_rc": 0,
+   "new_code": false,
+   "verdict": "OK"
+  },
+  {
+   "case": "libxl-add-unwind",
+   "finding": "SRIOV-03",
+   "repo": "xen-sriov",
+   "commit": "ee3fb1b41074905755d712bb53ab55ea9f9a3c19",
+   "subject": "libxl: take back the access of an unassigned PCI device",
+   "pre_rc": 1,
+   "post_rc": 0,
+   "new_code": false,
+   "verdict": "OK"
+  },
+  {
+   "case": "xen-memory-decoded-vf",
+   "finding": "SRIOV-07",
+   "repo": "xen-sriov",
+   "commit": "bedac5a7c9aff7289fe84c2fdfb4206eba43b5f1",
+   "subject": "x86/MSI: use SR-IOV control of the PF for VF memory decode",
+   "pre_rc": 1,
+   "post_rc": 0,
+   "new_code": false,
+   "verdict": "OK"
+  },
+  {
+   "case": "xen-vf-rlen-refresh",
+   "finding": "SRIOV-07",
+   "repo": "xen-sriov",
+   "commit": "8df91f82b3c04559ee4d099793b76269e8080734",
+   "subject": "xen/pci: refresh the VF BAR sizes when a VF is added",
+   "pre_rc": 1,
+   "post_rc": 0,
+   "new_code": false,
+   "verdict": "OK"
+  }
+ ],
+ "files": [
+  {
+   "path": "bases.json",
+   "sha256": "6a3d10517296010cb560870695573fbda31e390d81e5569ff4a4a249f5bce36d"
+  },
+  {
+   "path": "c-harness-results.json",
+   "sha256": "20cf06e90934ea25247f14fc70bbcab12dae839dbf9b0ca1d6f3ac34d9f5b563"
+  },
+  {
+   "path": "c-harness.log",
+   "sha256": "42427167be94867862882311b8ab655baf24a564201bfe462f4aed14541ed60f"
+  },
+  {
+   "path": "patches/linux-xe/0001-xen-pciback-reset-permissive-mode-when-a-device-is-r.patch",
+   "sha256": "419c8655388c13630008455cc649d10fa6d706c430480d06876f3ba472f12ea8"
+  },
+  {
+   "path": "patches/linux-xe/0002-xen-pciback-propagate-function-reset-errors.patch",
+   "sha256": "0dd258561c71e3e6aea8ae00dd78e5b48b42f07465ffca9f3b520604691353e8"
+  },
+  {
+   "path": "patches/linux-xe/0003-xen-pciback-show-a-guest-the-class-and-IDs-of-a-VF.patch",
+   "sha256": "bb3b66bfa82e2677280a1c27ee130a2d23ff8f4ae81909013ba1e9365a280c6b"
+  },
+  {
+   "path": "patches/linux-xe/0004-xen-pciback-wait-for-pending-ops-when-releasing-a-de.patch",
+   "sha256": "e66c92c971008466bb57034f51a6ac1ca40ec0a8aa456dba9be67fb1f63ed277"
+  },
+  {
+   "path": "patches/linux-xe/0005-xen-pciback-keep-a-VF-alive-while-its-PF-unbinds-it.patch",
+   "sha256": "510c1ad349f6c767b5893c2c4e5a20a3e6637f9344a9e484941e01dfc7ab3f18"
+  },
+  {
+   "path": "patches/linux-xe/0006-xen-pciback-release-the-quirk-of-the-device-removed.patch",
+   "sha256": "0fe5356a241559c1354063ad797cb411b8783d6565fd044915f1b05a0e20b898"
+  },
+  {
+   "path": "patches/linux-xe/0007-xen-pciback-free-what-the-device-init-and-unbind-too.patch",
+   "sha256": "523ae12a225c75ff2baef278c0cb889da56c29d4d28d34910d275737b28ae7db"
+  },
+  {
+   "path": "patches/linux-xe/0008-drm-xe-pf-do-not-disable-assigned-VFs-through-sysfs.patch",
+   "sha256": "3dab198011d602120e35bd89d36de144ea01bced74e0c91fea04071d68df9032"
+  },
+  {
+   "path": "patches/linux-xe/0009-PCI-let-the-PF-driver-take-part-in-the-FLR-of-its-VF.patch",
+   "sha256": "4c377a051313907c8292789d5a97c2a24593a0db230e9f7b58a948d0adf9a24f"
+  },
+  {
+   "path": "patches/linux-xe/0010-drm-xe-pf-wait-for-the-VF-FLR-sanitization-in-the-PF.patch",
+   "sha256": "c514d38d42436d364eacbbf81e362bcabeb786e8bd676dae7ba80c146aada420"
+  },
+  {
+   "path": "patches/qubes-core-admin/0001-pci-do-not-give-a-PF-and-its-VFs-to-different-qubes.patch",
+   "sha256": "4ea443ad51b2aa76d0a9e1c83008c6e5a79d5e0dd54154475fb2cafb3ed08303"
+  },
+  {
+   "path": "patches/qubes-core-admin/0002-tests-a-PF-and-its-VFs-must-not-be-split-between-qub.patch",
+   "sha256": "666b6407d8f35208904d6881ae4714d131270690a175b07090055ff08682a09c"
+  },
+  {
+   "path": "patches/qubes-core-admin/0003-pci-look-up-a-device-again-if-it-was-missing-before.patch",
+   "sha256": "8752a50e06f72d36f69693c76bf1ecbe71382abc41e8d4e98ac1fbafd05f745c"
+  },
+  {
+   "path": "patches/qubes-core-admin/0004-tests-a-PCI-device-that-appears-later-is-found.patch",
+   "sha256": "75bfebc0c438aff0b7b3b2ad074a1f1370af7883fb669d4693d1eab81e77691d"
+  },
+  {
+   "path": "patches/xen-sriov/0001-xen-pci-refuse-to-remove-a-device-assigned-to-a-gues.patch",
+   "sha256": "f154984392147b0532093903d62b9566022950610bb213e4353b8a1ddacf7132"
+  },
+  {
+   "path": "patches/xen-sriov/0002-xen-pci-do-not-split-an-SR-IOV-PF-and-VFs-between-gu.patch",
+   "sha256": "e2e8b95af2bd1f3f7302bae2fde984c897e8824a0de98750e46a8377921c3e7f"
+  },
+  {
+   "path": "patches/xen-sriov/0003-VT-d-flush-the-device-IOTLB-of-a-moved-device.patch",
+   "sha256": "319c255141faae10f0ef86d3e2e9a649e8d2738b2a2f3ce842379a6419003e79"
+  },
+  {
+   "path": "patches/xen-sriov/0004-VT-d-do-not-wait-forever-for-a-device-IOTLB-invalida.patch",
+   "sha256": "1af1ab4cf2234b1f23f0d2420211bf1b46a979e17ef584d81a4230ef656da88a"
+  },
+  {
+   "path": "patches/xen-sriov/0005-AMD-IOMMU-flush-the-ATC-when-a-moved-device-has-ATS-.patch",
+   "sha256": "b9e2d572c97f22bee7c4e32cd169a47193a65be401409f64c567680e29be6b8a"
+  },
+  {
+   "path": "patches/xen-sriov/0006-AMD-IOMMU-do-not-wait-forever-for-an-ATC-invalidatio.patch",
+   "sha256": "8cffb9d91a0b3fa961870b3a68672053362b08ca48e104826c63bf82647118e0"
+  },
+  {
+   "path": "patches/xen-sriov/0007-x86-ATS-do-not-use-the-invalidate-queue-depth-of-a-V.patch",
+   "sha256": "87db2b0cb474f813b05d88a2ae30c169fb7c29d1f29207b6d98b3c4b54a37311"
+  },
+  {
+   "path": "patches/xen-sriov/0008-libxl-fail-the-PCI-device-attach-when-the-reset-fail.patch",
+   "sha256": "e149d5228a6705ba4a5245e607894a3c040522c51b0dace4ff2f85bd75e3cf91"
+  },
+  {
+   "path": "patches/xen-sriov/0009-x86-MSI-use-SR-IOV-control-of-the-PF-for-VF-memory-d.patch",
+   "sha256": "1e53fa383f5884a0c968444504f8cbae35b0a71b37b84f2e2b9267fd52e9fea0"
+  },
+  {
+   "path": "patches/xen-sriov/0010-xen-pci-refresh-the-VF-BAR-sizes-when-a-VF-is-added.patch",
+   "sha256": "e9f9e92de6cfd051717692c28c69cf65cb8be919ae405995b44f9f2ad6d497b1"
+  },
+  {
+   "path": "patches/xen-sriov/0011-libxl-take-back-the-access-of-an-unassigned-PCI-devi.patch",
+   "sha256": "3cf0da40ba5a2c820a50640f1ce74550bf52c453276f52c7ed8406f5fdf29128"
+  },
+  {
+   "path": "tests/cases.py",
+   "sha256": "fc2f29eabfaf4843fdd54ed3cf63162a85b83858f0d1ea71f50c22cddfaa479d"
+  },
+  {
+   "path": "tests/cases/amd_iotlb_timeout.c",
+   "sha256": "a74887ca81b3ae8fcdd744adf9edf0ae77625462116c2748616d65ffd17f6d27"
+  },
+  {
+   "path": "tests/cases/amd_setup_device.c",
+   "sha256": "9ef4319bf01abafabc94209ac9ef3ceef270fc542ba6820573df03ac7df30040"
+  },
+  {
+   "path": "tests/cases/ats_queue_depth.c",
+   "sha256": "d8965e920066784201ca169ded834b1cb296f6ca3112f54746fb2e34fc527048"
+  },
+  {
+   "path": "tests/cases/ats_timeout.c",
+   "sha256": "2030246e2fb3f02daa7e22728c9841722dda95ec2f536c915206651d04115c06"
+  },
+  {
+   "path": "tests/cases/libxl_add_unwind.c",
+   "sha256": "b1558a9eaf96b75d345fa0f7aa1c2e3f31223aabce891296ba553394f74e4208"
+  },
+  {
+   "path": "tests/cases/libxl_pci_add.c",
+   "sha256": "d63771318d0e4849387f74c8388c00dba39832c2a74fc29da297ff06324a18ba"
+  },
+  {
+   "path": "tests/cases/libxl_reset.c",
+   "sha256": "157b2450c26d3fc967d0d7993eb929b0d9ea8d96b1183efa1bd2554f0068842f"
+  },
+  {
+   "path": "tests/cases/pci_iov_vf_id.c",
+   "sha256": "82cafd3f2793d298e5acec15f74ee58f9ac22b15b57f015bf3153a7dc1c92b21"
+  },
+  {
+   "path": "tests/cases/pci_vf_reset.c",
+   "sha256": "3e56a153439a63815f19be15ed39a68aae7f763e12fef2e59b08c3c063ff9b2d"
+  },
+  {
+   "path": "tests/cases/pciback_device_release.c",
+   "sha256": "49c0ff0424db9f8b34165764dd80bdb7d7af1ea73b2e86cf46d2687cda994bb3"
+  },
+  {
+   "path": "tests/cases/pciback_find_vfs.c",
+   "sha256": "65352672690030d834c570d35aadd905ba66b4c32130a12d61b0a670118ad73c"
+  },
+  {
+   "path": "tests/cases/pciback_init_device.c",
+   "sha256": "90000efdd02504fa149334bce1ad25b017b287f9bf0f5ba4422125797455d716"
+  },
+  {
+   "path": "tests/cases/pciback_permissive.c",
+   "sha256": "e5050e1ea61edb08a2274c0283f9e272ae27bc3fadab7468599a7944bd750c95"
+  },
+  {
+   "path": "tests/cases/pciback_quirks.c",
+   "sha256": "e514d343728c38c160cf88be0a40382c31203ad6fd7ff27e566e1a6c375407b3"
+  },
+  {
+   "path": "tests/cases/pciback_release_flush.c",
+   "sha256": "7a2c9b3b43c7c455dbe0688ac89d1bfe8b6fab87c21ee557a072552750caa5be"
+  },
+  {
+   "path": "tests/cases/pciback_release_race.c",
+   "sha256": "42b05794aa574667ef0caba87fc187747fd56b90ed3673e1e01f2e889c8f8ce1"
+  },
+  {
+   "path": "tests/cases/pciback_reset.c",
+   "sha256": "2697ae3ecb433ca252dd99a71f6a07f3e5bd0c1b3df5d3ba75c889800aecb84f"
+  },
+  {
+   "path": "tests/cases/pciback_vf_header.c",
+   "sha256": "0df817e1ab15a07dac3f0a3c5cb71ace515f3b9640b0067601af55fee0642bbe"
+  },
+  {
+   "path": "tests/cases/vtd_context_mapping.c",
+   "sha256": "bbddd5978b8243190f8845cc2ac7783661ab004e19aa6a043d51f8830cc72d02"
+  },
+  {
+   "path": "tests/cases/vtd_qi_timeout.c",
+   "sha256": "0d82b328ef263c064c3070def7c8ebcdc44338f098a26d5e219d1ea1248e9e01"
+  },
+  {
+   "path": "tests/cases/vtd_qinval_helper.c",
+   "sha256": "5d16e04189599ead053832531445963dc69865dee77d4e69beaa936d7387f102"
+  },
+  {
+   "path": "tests/cases/xe_disable_vfs.c",
+   "sha256": "cb3a29d3c4e506d148a9c2f4bf456335adc3e3620ab7ee55b76770325dfb8b94"
+  },
+  {
+   "path": "tests/cases/xe_vf_reset.c",
+   "sha256": "eedcc636541d7af51aa6434e09e810bec6da24d56c5eac33d81b520f6f67789e"
+  },
+  {
+   "path": "tests/cases/xen_assign_device.c",
+   "sha256": "77fa9fdf48e4e61ffb52fe9f0262f009b85ca3af1e85df0d245efb89930ab440"
+  },
+  {
+   "path": "tests/cases/xen_assign_preflight.c",
+   "sha256": "6bbfff717dc9de41c4fce0abd04eee9c173603b6483dd334e80d7c77046ced47"
+  },
+  {
+   "path": "tests/cases/xen_memory_decoded.c",
+   "sha256": "c63b4664e686bee48042a1fd3bff9e85263d60aac371320c8e68fe894ad02d66"
+  },
+  {
+   "path": "tests/cases/xen_pci_add_vf.c",
+   "sha256": "aebea1434a692e7d8c5287133969de03d9696fe6dd79a31a2ae9a4b8e992e231"
+  },
+  {
+   "path": "tests/cases/xen_remove_device.c",
+   "sha256": "c71d1c0a36e7629b7a54a6da724481547448558d7187e82eaade98d4097659d4"
+  },
+  {
+   "path": "tests/extract.py",
+   "sha256": "e58a91ba13216b5dddc1155d7db3d613f735cf7db45a8c1938f0b4b429b53f04"
+  },
+  {
+   "path": "tests/kmock.h",
+   "sha256": "635ed55c38a7dba9a90cd794fb02a215e64c9bfc5585c3449ef5f3a77dec57cf"
+  },
+  {
+   "path": "tests/run_test.py",
+   "sha256": "0c226246775c9024fb90fbbed9adddf2202ff1e2ef429873fc1526ed33e6ae16"
+  },
+  {
+   "path": "tests/verify_all.py",
+   "sha256": "371bd8290af4c67d4f2f1cbd55a81e14b5ec5360d519bc48576612659e84a03b"
+  },
+  {
+   "path": "tests/xmock.h",
+   "sha256": "b2e8f79c6dfba7731e019e0692b85cf4920bc0ca9a138323ec573df4cdf3accf"
+  },
+  {
+   "path": "trees.json",
+   "sha256": "19c7570b0f09e853876765ec6e0159370a536b115bf95f0b7836adf07f878861"
+  },
+  {
+   "path": "verification.log",
+   "sha256": "3c09039c3e8e7dc32a2183795a4546e5cb11bdc01e201099b228a7e5a0969c38"
+  }
+ ],
+ "caveats": [
+  "C harnesses test extracted functions with userspace mocks; no kernel/Xen/libxl build and no hardware run was possible (sparse checkouts).",
+  "The locking and lifetime changes (pciback release and unplug, find_vfs, quirks, PF driver lifetime for the VF reset hooks, VT-d/AMD completion status) are tested by scripted orderings with hooks at the points where the other side would run, not by racing threads.",
+  "VT-d/AMD -ETIMEDOUT returns leave the wait descriptor behind; the completion status of an IOMMU only moves forward, so a late store of an earlier wait does not matter and the status of another IOMMU is not shared. The hardware model of the tests is the documented in-order queue, not a real IOMMU.",
+  "libxl takes back the I/O, memory and IRQ access when the attach fails before the assignment, for the stubdomain too when the first stage had given it access; the attach still does not deassign a device when the Xenstore write after the assignment fails, and the Xenstore entry that the first stage wrote for the stubdomain is not removed when the guest is refused (only access is taken back). The libxl functions were tested extracted with in-memory sysfs files and mocked xc_ calls, with grants, revokes, IRQ maps and permissions counted per domain ID (stage 1 Xenstore failure with the PIRQ and the GSI model, a failed IRQ permission grant and a failed 2nd memory grant require one revoke for each grant), not built.",
+  "The Xe callbacks run on the real per-GT FLR state machine of xe_gt_sriov_pf_control.c (extracted) with the GuC played by its real transitions; they were not run on Xe hardware, and xe-vfio-pci (not in the sparse checkout of the tests) is only reasoned about: its reset_prepare() and the close of vfio-pci are covered by the tolerance of the PF callback for an announcement that is pending. The locking is tested by scripted orderings in which the GuC report waits for flr_lock and runs when it is released; it is not a race of real threads. The report before the clear passes on the previous head too (the clear was already atomic) and is a regression guard.",
+  "qubes-core-admin tests/devices.py needs the test entry-point metadata (QUBES_TEST=1 setup.py egg_info --egg-base <dir>) on PYTHONPATH; with it all 54 tests pass on the base and on the head."
+ ],
+ "open_items": [
+  "linux-xe 05 (xen/pciback: keep a VF alive while its PF unbinds it): the unbind of an idle VF is still device_release_driver(), which detaches whatever driver is bound when it takes the device lock. Detaching one given driver atomically needs device_release_driver_internal(dev, drv, parent), which is in drivers/base/base.h and not exported in Linux 7.3.9 (device_driver_detach() is not exported either, and the sysfs unbind has the same gap between the look at the driver and the detach). So a VF that somebody unbound from pciback and gave to another driver between the pick and the unbind still loses that driver. The racy check of the previous revision is dropped rather than kept as a half-fix; the patch keeps the reference on the pci_dev (which fixes the use of a freed pcistub_device) and the refusal to assign a VF that is being unbound. Closing the gap needs a change in drivers/base/dd.c.",
+  "xen-sriov 06 (AMD): only the wait for a device is bounded; the waits of the DTE and page flushes around it still poll without limit, as upstream, so the timeout alone does not bound the whole setup.",
+  "xen-sriov 04 (VT-d): dev_invalidate_sync() still returns an unresolved-DID timeout without running the handler, and ignores a timeout on a device that is already broken; not changed here."
+ ]
+}

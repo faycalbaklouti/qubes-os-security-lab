@@ -1,0 +1,120 @@
+From dcff9cda54449306f3ebc46387606a028c6287c5 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 15:08:17 +0000
+Subject: [RFC PATCH 02/10] xen/pciback: propagate function reset errors
+
+pcistub_reset_device_state() discards the result of
+__pci_reset_function_locked().  On a PV dom0 it then returns 0 without
+looking at anything else, so pcistub_init_device(), which does check the
+return value, never sees a failed function level reset and exports a
+device whose state was not cleaned.  When the PCI state cannot be
+saved or stored, the init does not reset the device at all and exports
+it as well: pci_save_state() can fail with -ENOMEM after it marked the
+state as saved, and the store that follows can still work.
+
+Return the error instead, and fail the init when the PCI state cannot be
+saved or stored.  -ENOTTY, which means that the device has no reset
+method at all, stays non-fatal: whether such a device may be assigned is
+left to the toolstack, and failing here would make it impossible to bind
+them to pciback.
+
+Only the init can refuse.  When a device is given back to the pool or
+unbound, the reset has to be followed by the rest of the cleanup, so a
+failure there is only logged, and the next user is not guaranteed a
+clean device.  That needs the toolstack to reset the device again and to
+check the result.
+---
+ drivers/xen/xen-pciback/pci_stub.c | 41 +++++++++++++++++++++---------
+ 1 file changed, 29 insertions(+), 12 deletions(-)
+
+diff --git a/drivers/xen/xen-pciback/pci_stub.c b/drivers/xen/xen-pciback/pci_stub.c
+index 221b3a495..6d62e3841 100644
+--- a/drivers/xen/xen-pciback/pci_stub.c
++++ b/drivers/xen/xen-pciback/pci_stub.c
+@@ -100,7 +100,11 @@ static struct pcistub_device *pcistub_device_alloc(struct pci_dev *dev)
+ 
+ static int pcistub_reset_device_state(struct pci_dev *dev)
+ {
+-	__pci_reset_function_locked(dev);
++	int err = __pci_reset_function_locked(dev);
++
++	/* A device without any reset method is left to the toolstack to refuse. */
++	if (err && err != -ENOTTY)
++		return err;
+ 
+ 	if (!xen_pv_domain())
+ 		return xen_reset_device(dev);
+@@ -114,6 +118,7 @@ static void pcistub_device_release(struct kref *kref)
+ 	struct pcistub_device *psdev;
+ 	struct pci_dev *dev;
+ 	struct xen_pcibk_dev_data *dev_data;
++	int reset_err;
+ 
+ 	psdev = container_of(kref, struct pcistub_device, kref);
+ 	dev = psdev->dev;
+@@ -126,7 +131,10 @@ static void pcistub_device_release(struct kref *kref)
+ 	/* Call the reset function which does not take lock as this
+ 	 * is called from "unbind" which takes a device_lock mutex.
+ 	 */
+-	pcistub_reset_device_state(dev);
++	reset_err = pcistub_reset_device_state(dev);
++	if (reset_err)
++		dev_warn(&dev->dev, "reset failed (%d), unbinding anyway\n",
++			 reset_err);
+ 	if (dev_data &&
+ 	    pci_load_and_free_saved_state(dev, &dev_data->pci_saved_state))
+ 		dev_info(&dev->dev, "Could not reload PCI state\n");
+@@ -281,7 +289,7 @@ void pcistub_put_pci_dev(struct pci_dev *dev)
+ 	struct pcistub_device *psdev, *found_psdev = NULL;
+ 	unsigned long flags;
+ 	struct xen_pcibk_dev_data *dev_data;
+-	int ret;
++	int ret, reset_err;
+ 
+ 	spin_lock_irqsave(&pcistub_devices_lock, flags);
+ 
+@@ -304,7 +312,10 @@ void pcistub_put_pci_dev(struct pci_dev *dev)
+ 	 * (so it's ready for the next domain)
+ 	 */
+ 	device_lock_assert(&dev->dev);
+-	pcistub_reset_device_state(dev);
++	reset_err = pcistub_reset_device_state(dev);
++	if (reset_err)
++		dev_warn(&dev->dev, "reset failed (%d), the next user may see the state of this one\n",
++			 reset_err);
+ 
+ 	dev_data = pci_get_drvdata(dev);
+ 	ret = pci_load_saved_state(dev, dev_data->pci_saved_state);
+@@ -445,18 +456,24 @@ static int pcistub_init_device(struct pcistub_device *psdev)
+ 
+ 	/* We need the device active to save the state. */
+ 	dev_dbg(&dev->dev, "save state of device\n");
+-	pci_save_state(dev);
++	err = pci_save_state(dev);
++	if (err) {
++		dev_err(&dev->dev, "Could not save PCI conf state (%d)\n", err);
++		goto config_release;
++	}
+ 	dev_data->pci_saved_state = pci_store_saved_state(dev);
+-	if (!dev_data->pci_saved_state)
++	if (!dev_data->pci_saved_state) {
+ 		dev_err(&dev->dev, "Could not store PCI conf saved state!\n");
+-	else {
+-		dev_dbg(&dev->dev, "resetting (FLR, D3, etc) the device\n");
+-		err = pcistub_reset_device_state(dev);
+-		if (err)
+-			goto config_release;
+-		pci_restore_state(dev);
++		err = -ENOMEM;
++		goto config_release;
+ 	}
+ 
++	dev_dbg(&dev->dev, "resetting (FLR, D3, etc) the device\n");
++	err = pcistub_reset_device_state(dev);
++	if (err)
++		goto config_release;
++	pci_restore_state(dev);
++
+ #ifdef CONFIG_XEN_ACPI
+ 	if (xen_initial_domain() && xen_pvh_domain()) {
+ 		err = xen_acpi_get_gsi_info(dev, &gsi, &trigger, &polarity);

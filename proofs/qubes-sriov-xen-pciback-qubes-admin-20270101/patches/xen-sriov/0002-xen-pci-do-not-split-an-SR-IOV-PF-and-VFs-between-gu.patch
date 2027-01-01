@@ -1,0 +1,105 @@
+From 454c5274922bb11bedaade44e0b9fa22be3e31bc Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 14:50:42 +0000
+Subject: [RFC PATCH 02/11] xen/pci: do not split an SR-IOV PF and VFs between
+ guests
+
+The driver of a PF manages its VFs: it can reset them, change what
+backs them and, for some devices, reach their memory.  Nothing in
+assign_device() stops a PF from going to one guest while a VF of it
+runs in another, which hands that guest control over the other one's
+device.
+
+Refuse to give a guest a PF while a VF of it belongs to another guest, and
+a VF while its PF belongs to another guest.  Devices owned by Dom0 or by
+dom_io are not counted, so the usual setup, a PF in Dom0 and VFs in
+different guests, is not affected, and a PF and its VFs can go to one
+guest in either order.  A hidden device owned by dom_xen does count as
+belonging to somebody else.
+
+The same check runs in XEN_DOMCTL_test_assign_device, which libxl calls
+for an HVM guest before it grants any resource, so the guest is refused
+before anything has to be undone.  The check in assign_device() stays for
+the other callers, and for a PV guest, which has no such pre-check.
+---
+ xen/drivers/passthrough/pci.c | 46 +++++++++++++++++++++++++++++++++++
+ 1 file changed, 46 insertions(+)
+
+diff --git a/xen/drivers/passthrough/pci.c b/xen/drivers/passthrough/pci.c
+index f21ba35..a0fc0ee 100644
+--- a/xen/drivers/passthrough/pci.c
++++ b/xen/drivers/passthrough/pci.c
+@@ -1608,6 +1608,34 @@ static int device_assigned(u16 seg, u8 bus, u8 devfn)
+     return rc;
+ }
+ 
++/*
++ * The driver of a PF manages its VFs, e.g. resets and reprovisions them.  Do
++ * not let a guest get a PF while a VF of it belongs to another guest, or a VF
++ * while its PF belongs to another guest.  Devices of the hardware domain and
++ * dom_io do not count, so that the order in which the devices of one guest are
++ * assigned does not matter.
++ */
++static bool pdev_split_ownership(const struct domain *d,
++                                 const struct pci_dev *pdev)
++{
++    const struct pci_dev *vf;
++
++    if ( d == hardware_domain || d == dom_io )
++        return false;
++
++    if ( pdev->info.is_virtfn )
++        return pdev->pf_pdev->domain != d &&
++               pdev->pf_pdev->domain != hardware_domain &&
++               pdev->pf_pdev->domain != dom_io;
++
++    list_for_each_entry ( vf, &pdev->vf_list, vf_list )
++        if ( vf->domain != d && vf->domain != hardware_domain &&
++             vf->domain != dom_io )
++            return true;
++
++    return false;
++}
++
+ /* Caller should hold the pcidevs_lock */
+ static int assign_device(struct domain *d, u16 seg, u8 bus, u8 devfn, u32 flag)
+ {
+@@ -1632,6 +1660,10 @@ static int assign_device(struct domain *d, u16 seg, u8 bus, u8 devfn, u32 flag)
+     if ( pdev->broken && d != hardware_domain && d != dom_io )
+         goto done;
+ 
++    rc = -EBUSY;
++    if ( pdev_split_ownership(d, pdev) )
++        goto done;
++
+     write_lock(&pdev->domain->pci_lock);
+     vpci_deassign_device(pdev);
+     write_unlock(&pdev->domain->pci_lock);
+@@ -1786,6 +1818,7 @@ int iommu_do_pci_domctl(
+     switch ( domctl->cmd )
+     {
+         unsigned int flags;
++        const struct pci_dev *pdev;
+ 
+     case XEN_DOMCTL_get_device_group:
+     {
+@@ -1856,6 +1889,19 @@ int iommu_do_pci_domctl(
+                        &PCI_SBDF(seg, bus, devfn));
+                 ret = -EINVAL;
+             }
++            else if ( d )
++            {
++                pdev = pci_get_pdev(NULL, PCI_SBDF(seg, bus, devfn));
++
++                /* Let the toolstack find out before it grants anything. */
++                if ( pdev_split_ownership(d, pdev) )
++                {
++                    printk(XENLOG_G_INFO
++                           "%pp would split an SR-IOV PF and its VFs\n",
++                           &PCI_SBDF(seg, bus, devfn));
++                    ret = -EINVAL;
++                }
++            }
+         }
+         else if ( !ret )
+             ret = assign_device(d, seg, bus, devfn, flags);

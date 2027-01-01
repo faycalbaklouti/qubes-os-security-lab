@@ -1,0 +1,283 @@
+From bad458e255008264a4bc0b54773a4b9c978dba8c Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 14:55:20 +0000
+Subject: [RFC PATCH 06/11] AMD/IOMMU: do not wait forever for an ATC
+ invalidation
+
+flush_command_buffer() warns when the completion wait takes too long,
+clears the timeout and keeps polling without limit.  The timeout base
+for ATC invalidations is iommu_dev_iotlb_timeout, but nothing ever acts
+on it, so a device that does not answer keeps the CPU spinning, with
+pcidevs_lock held when it is called for an assignment.  The VT-d code
+marks such a device broken and crashes its domain in
+iommu_dev_iotlb_flush_timeout().
+
+Return -ETIMEDOUT from the wait for ATC invalidations and handle it in
+amd_iommu_flush_iotlb() the same way, without raising the shared back-off
+that is meant for the other waits, which are left alone.  Tell the device
+wait apart by a flag and take its duration from iommu_dev_iotlb_timeout,
+so that a timeout of 0 is a zero duration as for VT-d and not polling
+without limit.
+
+The command of a wait that gave up stays in the buffer and the hardware
+stores its data whenever it gets to it, possibly while a CPU waits for a
+later command.  The slot it stores to was one per CPU, shared by all
+IOMMUs, so a late store of one IOMMU could overwrite the completion of a
+wait on another one, which then spun for ever, or complete a later wait
+before its own command was done.  Keep the status in the IOMMU instead.
+A buffer executes its commands in order, so what the hardware stores is
+the number of the last completion wait it got to.  The numbers are given
+out under the lock of the IOMMU, in the order of the buffer, and a wait
+is done when the status has reached its own.  A late store of an earlier
+wait does not matter, and another IOMMU has a status of its own.
+
+The timeout handler gets the domain that owns the device.  While a device
+is moved, amd_iommu_setup_domain_device() flushes its ATC after the DTE
+names the new domain and the device still has the old owner.  Return the
+error from amd_iommu_flush_iotlb() and from the setup function, so that
+reassign_device() does not move the device on, and block DMA of the
+device in the DTE instead of leaving it switched to the new domain.  The
+helper that blocks it gets the new domain: with the previous owner,
+dom_io without page tables (basic quarantine), it returns without
+touching the DTE.  Waits that are not for a device still have no limit.
+---
+ xen/drivers/passthrough/amd/iommu.h         |  7 +-
+ xen/drivers/passthrough/amd/iommu_cmd.c     | 98 +++++++++++++--------
+ xen/drivers/passthrough/amd/pci_amd_iommu.c | 19 +++-
+ 3 files changed, 84 insertions(+), 40 deletions(-)
+
+diff --git a/xen/drivers/passthrough/amd/iommu.h b/xen/drivers/passthrough/amd/iommu.h
+index 042c6ee..c4626cb 100644
+--- a/xen/drivers/passthrough/amd/iommu.h
++++ b/xen/drivers/passthrough/amd/iommu.h
+@@ -105,6 +105,9 @@ struct amd_iommu {
+     int enabled;
+ 
+     struct list_head ats_devices;
++
++    uint64_t cmd_wait_seq;    /* last completion wait numbered, lock */
++    uint64_t cmd_wait_status; /* number of the last one the hardware executed */
+ };
+ 
+ struct ivrs_unity_map {
+@@ -231,8 +234,8 @@ void iommu_dte_add_device_entry(struct amd_iommu_dte *dte,
+ void amd_iommu_flush_all_pages(struct domain *d);
+ void amd_iommu_flush_pages(struct domain *d, unsigned long dfn,
+                            unsigned int order);
+-void amd_iommu_flush_iotlb(u8 devfn, const struct pci_dev *pdev,
+-                           daddr_t daddr, unsigned int order);
++int amd_iommu_flush_iotlb(u8 devfn, struct pci_dev *pdev,
++                          daddr_t daddr, unsigned int order);
+ void amd_iommu_flush_device(struct amd_iommu *iommu, uint16_t bdf,
+                             domid_t domid);
+ void amd_iommu_flush_intremap(struct amd_iommu *iommu, uint16_t bdf);
+diff --git a/xen/drivers/passthrough/amd/iommu_cmd.c b/xen/drivers/passthrough/amd/iommu_cmd.c
+index abfbdf2..c576950 100644
+--- a/xen/drivers/passthrough/amd/iommu_cmd.c
++++ b/xen/drivers/passthrough/amd/iommu_cmd.c
+@@ -20,16 +20,11 @@
+ #include "iommu.h"
+ #include "../ats.h"
+ 
+-#define CMD_COMPLETION_INIT 0
+-#define CMD_COMPLETION_DONE 1
+-
+-static void send_iommu_command(struct amd_iommu *iommu,
+-                               const uint32_t cmd[4])
++/* The caller holds iommu->lock. */
++static void queue_iommu_command(struct amd_iommu *iommu,
++                                const uint32_t cmd[4])
+ {
+     uint32_t tail;
+-    unsigned long flags;
+-
+-    spin_lock_irqsave(&iommu->lock, flags);
+ 
+     tail = iommu->cmd_buffer.tail + sizeof(cmd_entry_t);
+     if ( tail == iommu->cmd_buffer.size )
+@@ -50,43 +45,65 @@ static void send_iommu_command(struct amd_iommu *iommu,
+     iommu->cmd_buffer.tail = tail;
+ 
+     writel(tail, iommu->mmio_base + IOMMU_CMD_BUFFER_TAIL_OFFSET);
++}
++
++static void send_iommu_command(struct amd_iommu *iommu,
++                               const uint32_t cmd[4])
++{
++    unsigned long flags;
+ 
++    spin_lock_irqsave(&iommu->lock, flags);
++    queue_iommu_command(iommu, cmd);
+     spin_unlock_irqrestore(&iommu->lock, flags);
+ }
+ 
+-static void flush_command_buffer(struct amd_iommu *iommu,
+-                                 unsigned int timeout_base)
++static int flush_command_buffer(struct amd_iommu *iommu, bool dev_iotlb)
+ {
+-    static DEFINE_PER_CPU(uint64_t, poll_slot);
+-    uint64_t *this_poll_slot = &this_cpu(poll_slot);
+-    paddr_t addr = virt_to_maddr(this_poll_slot);
+-    /* send a COMPLETION_WAIT command to flush command buffer */
+-    uint32_t cmd[4] = {
+-        addr | MASK_INSR(IOMMU_CONTROL_ENABLED,
+-                         IOMMU_COMP_WAIT_S_FLAG_MASK),
+-        (addr >> 32) | MASK_INSR(IOMMU_CMD_COMPLETION_WAIT,
+-                                 IOMMU_CMD_OPCODE_MASK),
+-        CMD_COMPLETION_DONE,
+-        0
+-    };
++    paddr_t addr = virt_to_maddr(&iommu->cmd_wait_status);
++    uint32_t cmd[4];
++    uint64_t seq;
++    unsigned long flags;
+     s_time_t start, timeout;
+     static unsigned int __read_mostly threshold = 1;
+ 
+-    ACCESS_ONCE(*this_poll_slot) = CMD_COMPLETION_INIT;
+-
+-    send_iommu_command(iommu, cmd);
++    /*
++     * A wait that gave up leaves its command in the buffer, and the hardware
++     * stores the data when it gets to it, possibly while a CPU waits for a
++     * later command.  The buffer executes its commands in order, so what the
++     * hardware stores to the status of this IOMMU is the number of the last
++     * completion wait it got to, and only moves forward: a wait is done when
++     * the status has reached its number, and a late store of an earlier one
++     * does not matter.  The status belongs to this IOMMU and not to a CPU, as
++     * the buffer of another IOMMU is not ordered with this one.  The numbers
++     * are given out in the order of the buffer.
++     */
++    spin_lock_irqsave(&iommu->lock, flags);
++    seq = ++iommu->cmd_wait_seq;
++    /* send a COMPLETION_WAIT command to flush command buffer */
++    cmd[0] = addr | MASK_INSR(IOMMU_CONTROL_ENABLED,
++                              IOMMU_COMP_WAIT_S_FLAG_MASK);
++    cmd[1] = (addr >> 32) | MASK_INSR(IOMMU_CMD_COMPLETION_WAIT,
++                                      IOMMU_CMD_OPCODE_MASK);
++    cmd[2] = seq;
++    cmd[3] = seq >> 32;
++    queue_iommu_command(iommu, cmd);
++    spin_unlock_irqrestore(&iommu->lock, flags);
+ 
+     start = NOW();
+-    timeout = start + (timeout_base ?: 100) * MILLISECS(threshold);
+-    while ( ACCESS_ONCE(*this_poll_slot) != CMD_COMPLETION_DONE )
++    timeout = start + (dev_iotlb ? iommu_dev_iotlb_timeout * MILLISECS(1)
++                                 : 100 * MILLISECS(threshold));
++    while ( (int64_t)(ACCESS_ONCE(iommu->cmd_wait_status) - seq) < 0 )
+     {
+         if ( timeout && NOW() > timeout )
+         {
+-            threshold |= threshold << 1;
+             printk(XENLOG_WARNING
+                    "AMD IOMMU %pp: %scompletion wait taking too long\n",
+                    &iommu->sbdf,
+-                   timeout_base ? "iotlb " : "");
++                   dev_iotlb ? "iotlb " : "");
++            /* A device that doesn't answer must not keep this CPU spinning. */
++            if ( dev_iotlb )
++                return -ETIMEDOUT;
++            threshold |= threshold << 1;
+             timeout = 0;
+         }
+         cpu_relax();
+@@ -96,8 +113,10 @@ static void flush_command_buffer(struct amd_iommu *iommu,
+         printk(XENLOG_WARNING
+                "AMD IOMMU %pp: %scompletion wait took %lums\n",
+                &iommu->sbdf,
+-               timeout_base ? "iotlb " : "",
++               dev_iotlb ? "iotlb " : "",
+                (NOW() - start) / 10000000);
++
++    return 0;
+ }
+ 
+ /* Build low level iommu command messages */
+@@ -276,17 +295,18 @@ static void invalidate_iommu_all(struct amd_iommu *iommu)
+     send_iommu_command(iommu, cmd);
+ }
+ 
+-void amd_iommu_flush_iotlb(u8 devfn, const struct pci_dev *pdev,
+-                           daddr_t daddr, unsigned int order)
++int amd_iommu_flush_iotlb(u8 devfn, struct pci_dev *pdev,
++                          daddr_t daddr, unsigned int order)
+ {
+     struct amd_iommu *iommu;
+     unsigned int req_id, queueid, maxpend;
++    int rc;
+ 
+     if ( !ats_enabled )
+-        return;
++        return 0;
+ 
+     if ( !pci_ats_enabled(pdev) )
+-        return;
++        return 0;
+ 
+     iommu = find_iommu_for_device(pdev->sbdf);
+ 
+@@ -294,11 +314,11 @@ void amd_iommu_flush_iotlb(u8 devfn, const struct pci_dev *pdev,
+     {
+         AMD_IOMMU_WARN("can't find IOMMU for %pp\n",
+                        &PCI_SBDF(pdev->seg, pdev->bus, devfn));
+-        return;
++        return 0;
+     }
+ 
+     if ( !iommu_has_cap(iommu, PCI_CAP_IOTLB_SHIFT) )
+-        return;
++        return 0;
+ 
+     req_id = get_dma_requestor_id(iommu->sbdf.seg, PCI_BDF(pdev->bus, devfn));
+     queueid = req_id;
+@@ -306,7 +326,11 @@ void amd_iommu_flush_iotlb(u8 devfn, const struct pci_dev *pdev,
+ 
+     /* send INVALIDATE_IOTLB_PAGES command */
+     invalidate_iotlb_pages(iommu, maxpend, 0, queueid, daddr, req_id, order);
+-    flush_command_buffer(iommu, iommu_dev_iotlb_timeout);
++    rc = flush_command_buffer(iommu, true);
++    if ( rc == -ETIMEDOUT )
++        iommu_dev_iotlb_flush_timeout(pdev->domain, pdev);
++
++    return rc;
+ }
+ 
+ static void amd_iommu_flush_all_iotlbs(const struct domain *d, daddr_t daddr,
+diff --git a/xen/drivers/passthrough/amd/pci_amd_iommu.c b/xen/drivers/passthrough/amd/pci_amd_iommu.c
+index e171217..b1a0a72 100644
+--- a/xen/drivers/passthrough/amd/pci_amd_iommu.c
++++ b/xen/drivers/passthrough/amd/pci_amd_iommu.c
+@@ -124,6 +124,10 @@ static bool use_ats(
+            pci_ats_device(pdev);
+ }
+ 
++static void amd_iommu_disable_domain_device(const struct domain *domain,
++                                            struct amd_iommu *iommu,
++                                            uint8_t devfn, struct pci_dev *pdev);
++
+ static int __must_check amd_iommu_setup_domain_device(
+     struct domain *domain, struct amd_iommu *iommu,
+     uint8_t devfn, struct pci_dev *pdev)
+@@ -289,7 +293,20 @@ static int __must_check amd_iommu_setup_domain_device(
+          * An already enabled ATC may hold translations of the previous
+          * owner, which the flush of the DTE above does not reach.
+          */
+-        amd_iommu_flush_iotlb(devfn, pdev, INV_IOMMU_ALL_PAGES_ADDRESS, 0);
++        rc = amd_iommu_flush_iotlb(devfn, pdev,
++                                   INV_IOMMU_ALL_PAGES_ADDRESS, 0);
++        if ( rc )
++        {
++            /*
++             * The device did not answer and has been marked broken, it keeps
++             * its owner.  The DTE already names the new domain, so block DMA
++             * instead of leaving the two out of step.  Name that domain for
++             * the helper: with the previous owner, dom_io without page
++             * tables (basic quarantine), it would leave the DTE alone.
++             */
++            amd_iommu_disable_domain_device(domain, iommu, devfn, pdev);
++            return rc;
++        }
+     }
+ 
+     return 0;

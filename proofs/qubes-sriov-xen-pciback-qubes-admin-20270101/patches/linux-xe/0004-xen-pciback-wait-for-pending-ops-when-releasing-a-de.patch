@@ -1,0 +1,437 @@
+From 1db4bd9b8f72c669840125748e63390d5f457796 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 15:12:20 +0000
+Subject: [RFC PATCH 04/10] xen/pciback: wait for pending ops when releasing a
+ device
+
+xen_pcibk_do_one_op() looks up the struct pci_dev of a request in the
+frontend's device list and then works on it without holding a
+reference or any lock.  Hot-unplugging a device with
+xen_pcibk_remove_device(), or unbinding it from pciback while a guest
+still uses it, removes the device from that list and releases it, but
+does not wait for an op_work that already has the device.  That work
+may then read dev_data, which pcistub_device_release() frees when the
+last reference goes away, or race with the reset done by
+pcistub_put_pci_dev().
+
+Only xen_pcibk_disconnect() flushes op_work today.  Flush it in both
+backends' release method, after the device is unlinked, so that no new
+op can find it, and before the device is put.
+
+The unbind of the device releases it while it holds the device lock
+only, and once it has unlinked the last device, free_pdev() can finish
+and free the backend without ever taking that lock, so the flush could
+run on freed memory.  Make the backend reference counted.  The unbind
+takes a reference under the lock of the pcistub_device that links the two
+and drops it after the release.  The data of the backend goes with the
+last reference instead of with the release of the devices.
+
+Releasing all devices of a backend took the entries off the list without
+the list lock, and while the unbind does the same for one of them.  Take
+the entries one at a time under the list lock, take the device lock with
+no list lock held, and look the entry up again: when the unbind got
+there first, the device has been released already and is left alone.
+
+The unplug that the toolstack asks for through Xenbus unlinked the
+entry before it took the device lock.  An unbind that ran in between
+found no entry and unlinked the device from the list of pciback without
+putting it, and the unplug then did not find the device and never
+dropped the reference of the assignment.  Take the device lock first
+and look the entry up under it, so that the unbind or the unplug puts
+the device, and hold a reference on the pci_dev while waiting for the
+lock.
+---
+ drivers/xen/xen-pciback/passthrough.c |  81 +++++++++++++++++----
+ drivers/xen/xen-pciback/pci_stub.c    |  28 ++++++--
+ drivers/xen/xen-pciback/pciback.h     |   9 +++
+ drivers/xen/xen-pciback/vpci.c        | 100 ++++++++++++++++++++------
+ drivers/xen/xen-pciback/xenbus.c      |  21 +++++-
+ 5 files changed, 201 insertions(+), 38 deletions(-)
+
+diff --git a/drivers/xen/xen-pciback/passthrough.c b/drivers/xen/xen-pciback/passthrough.c
+index 7a6df524c..18eb0d6ed 100644
+--- a/drivers/xen/xen-pciback/passthrough.c
++++ b/drivers/xen/xen-pciback/passthrough.c
+@@ -76,6 +76,32 @@ static void __xen_pcibk_release_pci_dev(struct xen_pcibk_device *pdev,
+ 	struct pci_dev_entry *dev_entry, *t;
+ 	struct pci_dev *found_dev = NULL;
+ 
++	/*
++	 * The unbind of the device releases it through this backend too, with
++	 * the device lock held, and whoever unlinks the entry puts the device.
++	 * Take the device lock before the unlink, not after: an unbind that ran
++	 * in between would find no entry, and this call would later find the
++	 * device gone from the list of pciback and never drop the reference of
++	 * the assignment.  The entry is looked up again under the lock, so one
++	 * of the two releases the device, and the reference keeps the device
++	 * around while this waits for the lock.
++	 */
++	if (lock) {
++		mutex_lock(&dev_data->lock);
++		list_for_each_entry(dev_entry, &dev_data->dev_list, list) {
++			if (dev_entry->dev == dev) {
++				found_dev = pci_dev_get(dev);
++				break;
++			}
++		}
++		mutex_unlock(&dev_data->lock);
++		if (!found_dev)
++			return;
++
++		device_lock(&dev->dev);
++		found_dev = NULL;
++	}
++
+ 	mutex_lock(&dev_data->lock);
+ 
+ 	list_for_each_entry_safe(dev_entry, t, &dev_data->dev_list, list) {
+@@ -89,11 +115,14 @@ static void __xen_pcibk_release_pci_dev(struct xen_pcibk_device *pdev,
+ 	mutex_unlock(&dev_data->lock);
+ 
+ 	if (found_dev) {
+-		if (lock)
+-			device_lock(&found_dev->dev);
++		/* An op on behalf of the frontend may still be using the device. */
++		flush_work(&pdev->op_work);
+ 		pcistub_put_pci_dev(found_dev);
+-		if (lock)
+-			device_unlock(&found_dev->dev);
++	}
++
++	if (lock) {
++		device_unlock(&dev->dev);
++		pci_dev_put(dev);
+ 	}
+ }
+ 
+@@ -159,19 +188,45 @@ static int __xen_pcibk_publish_pci_roots(struct xen_pcibk_device *pdev,
+ static void __xen_pcibk_release_devices(struct xen_pcibk_device *pdev)
+ {
+ 	struct passthrough_dev_data *dev_data = pdev->pci_dev_data;
+-	struct pci_dev_entry *dev_entry, *t;
++	struct pci_dev_entry *dev_entry;
++	struct pci_dev *dev;
++	bool found;
++
++	/*
++	 * The unbind of a device, which holds its device lock, releases it
++	 * through this backend as well.  Take the device lock with no list lock
++	 * held, and look the entry up again once it is taken: the entry, and the
++	 * release of the device, belong to whoever removes it from the list.
++	 */
++	for (;;) {
++		mutex_lock(&dev_data->lock);
++		dev_entry = list_first_entry_or_null(&dev_data->dev_list,
++						     struct pci_dev_entry,
++						     list);
++		dev = dev_entry ? pci_dev_get(dev_entry->dev) : NULL;
++		mutex_unlock(&dev_data->lock);
++		if (!dev)
++			break;
+ 
+-	list_for_each_entry_safe(dev_entry, t, &dev_data->dev_list, list) {
+-		struct pci_dev *dev = dev_entry->dev;
+-		list_del(&dev_entry->list);
+ 		device_lock(&dev->dev);
+-		pcistub_put_pci_dev(dev);
++
++		found = false;
++		mutex_lock(&dev_data->lock);
++		list_for_each_entry(dev_entry, &dev_data->dev_list, list) {
++			if (dev_entry->dev == dev) {
++				list_del(&dev_entry->list);
++				kfree(dev_entry);
++				found = true;
++				break;
++			}
++		}
++		mutex_unlock(&dev_data->lock);
++
++		if (found)
++			pcistub_put_pci_dev(dev);
+ 		device_unlock(&dev->dev);
+-		kfree(dev_entry);
++		pci_dev_put(dev);
+ 	}
+-
+-	kfree(dev_data);
+-	pdev->pci_dev_data = NULL;
+ }
+ 
+ static int __xen_pcibk_get_pcifront_dev(struct pci_dev *pcidev,
+diff --git a/drivers/xen/xen-pciback/pci_stub.c b/drivers/xen/xen-pciback/pci_stub.c
+index 6d62e3841..816ccba0a 100644
+--- a/drivers/xen/xen-pciback/pci_stub.c
++++ b/drivers/xen/xen-pciback/pci_stub.c
+@@ -664,11 +664,30 @@ static int pcistub_probe(struct pci_dev *dev, const struct pci_device_id *id)
+ 	return err;
+ }
+ 
++/*
++ * The backend that a device is exported to, with a reference: it can go away
++ * as soon as the lock of the device is dropped.
++ */
++static struct xen_pcibk_device *pcistub_get_backend(struct pcistub_device *psdev)
++{
++	struct xen_pcibk_device *pdev;
++	unsigned long flags;
++
++	spin_lock_irqsave(&psdev->lock, flags);
++	pdev = psdev->pdev;
++	if (pdev && !xen_pcibk_device_tryget(pdev))
++		pdev = NULL;
++	spin_unlock_irqrestore(&psdev->lock, flags);
++
++	return pdev;
++}
++
+ /* Called when 'unbind'. This means we must _NOT_ call pci_reset_function or
+  * other functions that take the sysfs lock. */
+ static void pcistub_remove(struct pci_dev *dev)
+ {
+ 	struct pcistub_device *psdev, *found_psdev = NULL;
++	struct xen_pcibk_device *pdev;
+ 	unsigned long flags;
+ 
+ 	dev_dbg(&dev->dev, "removing\n");
+@@ -687,10 +706,11 @@ static void pcistub_remove(struct pci_dev *dev)
+ 	spin_unlock_irqrestore(&pcistub_devices_lock, flags);
+ 
+ 	if (found_psdev) {
++		pdev = pcistub_get_backend(found_psdev);
+ 		dev_dbg(&dev->dev, "found device to remove %s\n",
+-			found_psdev->pdev ? "- in-use" : "");
++			pdev ? "- in-use" : "");
+ 
+-		if (found_psdev->pdev) {
++		if (pdev) {
+ 			int domid = xen_find_device_domain_owner(dev);
+ 
+ 			dev_warn(&dev->dev, "****** removing device %s while still in-use by domain %d! ******\n",
+@@ -701,9 +721,9 @@ static void pcistub_remove(struct pci_dev *dev)
+ 
+ 			/* N.B. This ends up calling pcistub_put_pci_dev which ends up
+ 			 * doing the FLR. */
+-			xen_pcibk_release_pci_dev(found_psdev->pdev,
+-						found_psdev->dev,
++			xen_pcibk_release_pci_dev(pdev, found_psdev->dev,
+ 						false /* caller holds the lock. */);
++			xen_pcibk_device_put(pdev);
+ 		}
+ 
+ 		spin_lock_irqsave(&pcistub_devices_lock, flags);
+diff --git a/drivers/xen/xen-pciback/pciback.h b/drivers/xen/xen-pciback/pciback.h
+index b786c1f74..86d814253 100644
+--- a/drivers/xen/xen-pciback/pciback.h
++++ b/drivers/xen/xen-pciback/pciback.h
+@@ -11,6 +11,7 @@
+ #include <linux/interrupt.h>
+ #include <xen/xenbus.h>
+ #include <linux/list.h>
++#include <linux/kref.h>
+ #include <linux/spinlock.h>
+ #include <linux/workqueue.h>
+ #include <linux/atomic.h>
+@@ -32,6 +33,8 @@ struct pci_dev_entry {
+ #define EOI_pending		(1<<(_EOI_pending))
+ 
+ struct xen_pcibk_device {
++	/* Keeps the backend alive for a release that runs in another context. */
++	struct kref kref;
+ 	void *pci_dev_data;
+ 	struct mutex dev_lock;
+ 	struct xenbus_device *xdev;
+@@ -63,6 +66,12 @@ extern wait_queue_head_t xen_pcibk_aer_wait_queue;
+ /* Used by pcistub.c and conf_space_quirks.c */
+ extern struct list_head xen_pcibk_quirks;
+ 
++static inline bool xen_pcibk_device_tryget(struct xen_pcibk_device *pdev)
++{
++	return kref_get_unless_zero(&pdev->kref);
++}
++void xen_pcibk_device_put(struct xen_pcibk_device *pdev);
++
+ /* Get/Put PCI Devices that are hidden from the PCI Backend Domain */
+ struct pci_dev *pcistub_get_pci_dev_by_slot(struct xen_pcibk_device *pdev,
+ 					    int domain, int bus,
+diff --git a/drivers/xen/xen-pciback/vpci.c b/drivers/xen/xen-pciback/vpci.c
+index df292c19e..5d735c302 100644
+--- a/drivers/xen/xen-pciback/vpci.c
++++ b/drivers/xen/xen-pciback/vpci.c
+@@ -152,13 +152,40 @@ static void __xen_pcibk_release_pci_dev(struct xen_pcibk_device *pdev,
+ {
+ 	int slot;
+ 	struct vpci_dev_data *vpci_dev = pdev->pci_dev_data;
++	struct pci_dev_entry *e;
+ 	struct pci_dev *found_dev = NULL;
+ 
++	/*
++	 * The unbind of the device releases it through this backend too, with
++	 * the device lock held, and whoever unlinks the entry puts the device.
++	 * Take the device lock before the unlink, not after: an unbind that ran
++	 * in between would find no entry, and this call would later find the
++	 * device gone from the list of pciback and never drop the reference of
++	 * the assignment.  The entry is looked up again under the lock, so one
++	 * of the two releases the device, and the reference keeps the device
++	 * around while this waits for the lock.
++	 */
++	if (lock) {
++		mutex_lock(&vpci_dev->lock);
++		for (slot = 0; slot < PCI_SLOT_MAX && !found_dev; slot++) {
++			list_for_each_entry(e, &vpci_dev->dev_list[slot], list) {
++				if (e->dev == dev) {
++					found_dev = pci_dev_get(dev);
++					break;
++				}
++			}
++		}
++		mutex_unlock(&vpci_dev->lock);
++		if (!found_dev)
++			return;
++
++		device_lock(&dev->dev);
++		found_dev = NULL;
++	}
++
+ 	mutex_lock(&vpci_dev->lock);
+ 
+ 	for (slot = 0; slot < PCI_SLOT_MAX; slot++) {
+-		struct pci_dev_entry *e;
+-
+ 		list_for_each_entry(e, &vpci_dev->dev_list[slot], list) {
+ 			if (e->dev == dev) {
+ 				list_del(&e->list);
+@@ -173,11 +200,14 @@ static void __xen_pcibk_release_pci_dev(struct xen_pcibk_device *pdev,
+ 	mutex_unlock(&vpci_dev->lock);
+ 
+ 	if (found_dev) {
+-		if (lock)
+-			device_lock(&found_dev->dev);
++		/* An op on behalf of the frontend may still be using the device. */
++		flush_work(&pdev->op_work);
+ 		pcistub_put_pci_dev(found_dev);
+-		if (lock)
+-			device_unlock(&found_dev->dev);
++	}
++
++	if (lock) {
++		device_unlock(&dev->dev);
++		pci_dev_put(dev);
+ 	}
+ }
+ 
+@@ -209,24 +239,54 @@ static int __xen_pcibk_publish_pci_roots(struct xen_pcibk_device *pdev,
+ 
+ static void __xen_pcibk_release_devices(struct xen_pcibk_device *pdev)
+ {
+-	int slot;
+ 	struct vpci_dev_data *vpci_dev = pdev->pci_dev_data;
++	struct pci_dev_entry *e;
++	struct pci_dev *dev;
++	bool found;
++	int slot;
+ 
+-	for (slot = 0; slot < PCI_SLOT_MAX; slot++) {
+-		struct pci_dev_entry *e, *tmp;
+-		list_for_each_entry_safe(e, tmp, &vpci_dev->dev_list[slot],
+-					 list) {
+-			struct pci_dev *dev = e->dev;
+-			list_del(&e->list);
+-			device_lock(&dev->dev);
+-			pcistub_put_pci_dev(dev);
+-			device_unlock(&dev->dev);
+-			kfree(e);
++	/*
++	 * The unbind of a device, which holds its device lock, releases it
++	 * through this backend as well.  Take the device lock with no list lock
++	 * held, and look the entry up again once it is taken: the entry, and the
++	 * release of the device, belong to whoever removes it from the list.
++	 */
++	for (;;) {
++		dev = NULL;
++		mutex_lock(&vpci_dev->lock);
++		for (slot = 0; slot < PCI_SLOT_MAX && !dev; slot++) {
++			e = list_first_entry_or_null(&vpci_dev->dev_list[slot],
++						     struct pci_dev_entry,
++						     list);
++			if (e)
++				dev = pci_dev_get(e->dev);
+ 		}
+-	}
++		mutex_unlock(&vpci_dev->lock);
++		if (!dev)
++			break;
++
++		device_lock(&dev->dev);
+ 
+-	kfree(vpci_dev);
+-	pdev->pci_dev_data = NULL;
++		found = false;
++		mutex_lock(&vpci_dev->lock);
++		for (slot = 0; slot < PCI_SLOT_MAX && !found; slot++) {
++			list_for_each_entry(e, &vpci_dev->dev_list[slot],
++					    list) {
++				if (e->dev == dev) {
++					list_del(&e->list);
++					kfree(e);
++					found = true;
++					break;
++				}
++			}
++		}
++		mutex_unlock(&vpci_dev->lock);
++
++		if (found)
++			pcistub_put_pci_dev(dev);
++		device_unlock(&dev->dev);
++		pci_dev_put(dev);
++	}
+ }
+ 
+ static int __xen_pcibk_get_pcifront_dev(struct pci_dev *pcidev,
+diff --git a/drivers/xen/xen-pciback/xenbus.c b/drivers/xen/xen-pciback/xenbus.c
+index b34785ba7..78a27fe26 100644
+--- a/drivers/xen/xen-pciback/xenbus.c
++++ b/drivers/xen/xen-pciback/xenbus.c
+@@ -45,6 +45,7 @@ static struct xen_pcibk_device *alloc_pdev(struct xenbus_device *xdev)
+ 
+ 	pdev->xdev = xdev;
+ 
++	kref_init(&pdev->kref);
+ 	mutex_init(&pdev->dev_lock);
+ 
+ 	pdev->sh_info = NULL;
+@@ -64,6 +65,20 @@ static struct xen_pcibk_device *alloc_pdev(struct xenbus_device *xdev)
+ 	return pdev;
+ }
+ 
++static void xen_pcibk_device_release(struct kref *kref)
++{
++	struct xen_pcibk_device *pdev =
++		container_of(kref, struct xen_pcibk_device, kref);
++
++	kfree(pdev->pci_dev_data);
++	kfree(pdev);
++}
++
++void xen_pcibk_device_put(struct xen_pcibk_device *pdev)
++{
++	kref_put(&pdev->kref, xen_pcibk_device_release);
++}
++
+ static void xen_pcibk_disconnect(struct xen_pcibk_device *pdev)
+ {
+ 	mutex_lock(&pdev->dev_lock);
+@@ -101,7 +116,11 @@ static void free_pdev(struct xen_pcibk_device *pdev)
+ 	dev_set_drvdata(&pdev->xdev->dev, NULL);
+ 	pdev->xdev = NULL;
+ 
+-	kfree(pdev);
++	/*
++	 * The unbind of a device that still has its guest releases it through
++	 * this backend and may be running: it holds a reference of its own.
++	 */
++	xen_pcibk_device_put(pdev);
+ }
+ 
+ static int xen_pcibk_do_attach(struct xen_pcibk_device *pdev, int gnt_ref,

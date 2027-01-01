@@ -1,0 +1,38 @@
+From d595947388ddfe3f1be1bde71fed19fb29976cf1 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 14:43:28 +0000
+Subject: [PATCH 4/4] tests: a PCI device that appears later is found
+
+Look a device up in the test sysfs before and after its link appears,
+through the device collection of dom0, and check that the second lookup
+finds it and that it is cached from then on.
+---
+ qubes/tests/devices_pci.py | 15 +++++++++++++++
+ 1 file changed, 15 insertions(+)
+
+diff --git a/qubes/tests/devices_pci.py b/qubes/tests/devices_pci.py
+index 2b25869..f263e09 100644
+--- a/qubes/tests/devices_pci.py
++++ b/qubes/tests/devices_pci.py
+@@ -684,6 +684,21 @@ class TC_10_PCI(qubes.tests.QubesTestCase):
+         vm = self._sriov_qube("test-pf", "00_14.0", "00_18.0")
+         self._sriov_pre_start(node, vm, refused=True)
+ 
++    def test_040_device_that_shows_up_later_is_found(self):
++        """A VF created after qubesd started is found once it exists."""
++        self._sriov_sysfs()
++        devices = self.dom0.devices["pci"]
++        self.assertIsInstance(devices["00_18.5"], UnknownDevice)
++        os.symlink(
++            "../../../devices/pci0000:00/0000:00:18.5",
++            f"{qubes.utils.SYSFS_BASE}/bus/pci/devices/0000:00:18.5",
++        )
++        found = devices["00_18.5"]
++        self.assertNotIsInstance(found, UnknownDevice)
++        self.assertEqual(found.data["sbdf"], "0000:00:18.5")
++        # a found device is cached
++        self.assertIs(devices["00_18.5"], found)
++
+     @mock.patch("subprocess.Popen")
+     def test_020_pre_detach_pci_executes_service(self, mock_popen):
+         vm = self.appvm

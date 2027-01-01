@@ -1,0 +1,93 @@
+From 8df91f82b3c04559ee4d099793b76269e8080734 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 14:59:10 +0000
+Subject: [RFC PATCH 10/11] xen/pci: refresh the VF BAR sizes when a VF is
+ added
+
+pdev->physfn.vf_rlen[] is filled in once, when the PF is added, and is
+what read_pci_mem_bar() uses to compute where the MSI-X table and PBA of
+each VF are.  Software can change the size of the VF BARs afterwards
+through the VF Resizable BAR capability, before it enables the VFs, and
+the Intel Xe driver does so.  The cached sizes are then wrong, so are the
+addresses computed from them for every VF but the first one, and Xen
+sets up its MSI-X handling and read-only ranges on the wrong memory.
+
+Read the current sizes from the VF Resizable BAR capability when a VF is
+added and update the cache.  This needs the capability ID, which is
+added to pci_regs.h.
+
+The capability comes from the device.  Read at most one entry for each
+of the six VF BARs, whatever the count field says, and skip an entry
+with a size field above 43, for which the size would not fit into the
+64-bit value.
+---
+ xen/drivers/passthrough/pci.c | 36 +++++++++++++++++++++++++++++++++++
+ xen/include/xen/pci_regs.h    |  1 +
+ 2 files changed, 37 insertions(+)
+
+diff --git a/xen/drivers/passthrough/pci.c b/xen/drivers/passthrough/pci.c
+index a99bb07..c3bca88 100644
+--- a/xen/drivers/passthrough/pci.c
++++ b/xen/drivers/passthrough/pci.c
+@@ -662,6 +662,40 @@ unsigned int pci_size_mem_bar(pci_sbdf_t sbdf, unsigned int pos,
+     return is64bits ? 2 : 1;
+ }
+ 
++/*
++ * Software that enables the VFs of a PF may have resized their BARs through
++ * the VF Resizable BAR capability since the PF was added, so pick up the
++ * current sizes when a VF shows up.
++ */
++static void pf_refresh_vf_rlen(struct pci_dev *pf)
++{
++    unsigned int pos = pci_find_ext_capability(pf, PCI_EXT_CAP_ID_VF_REBAR);
++    unsigned int nbars, i;
++
++    if ( !pos )
++        return;
++
++    nbars = MASK_EXTR(pci_conf_read32(pf->sbdf, pos + PCI_REBAR_CTRL(0)),
++                      PCI_REBAR_CTRL_NBAR_MASK);
++    /* There is one entry for each of the VF BARs at most. */
++    if ( nbars > PCI_SRIOV_NUM_BARS )
++        nbars = PCI_SRIOV_NUM_BARS;
++
++    for ( i = 0; i < nbars; i++ )
++    {
++        uint32_t ctrl = pci_conf_read32(pf->sbdf, pos + PCI_REBAR_CTRL(i));
++        unsigned int idx = ctrl & PCI_REBAR_CTRL_BAR_IDX;
++
++        /*
++         * The size is a shift of 1MiB, which has to stay below the width of
++         * the value it is put into: 43 is 8EiB.
++         */
++        if ( idx < PCI_SRIOV_NUM_BARS &&
++             MASK_EXTR(ctrl, PCI_REBAR_CTRL_BAR_SIZE) <= 43 )
++            pf->physfn.vf_rlen[idx] = PCI_REBAR_CTRL_SIZE(ctrl);
++    }
++}
++
+ int pci_add_device(u16 seg, u8 bus, u8 devfn,
+                    const struct pci_dev_info *info, nodeid_t node)
+ {
+@@ -716,6 +750,8 @@ int pci_add_device(u16 seg, u8 bus, u8 devfn,
+                 goto out;
+             }
+ 
++            pf_refresh_vf_rlen(pf_pdev);
++
+             if ( !pdev->pf_pdev )
+             {
+                 pdev->pf_pdev = pf_pdev;
+diff --git a/xen/include/xen/pci_regs.h b/xen/include/xen/pci_regs.h
+index 395ab49..f14465c 100644
+--- a/xen/include/xen/pci_regs.h
++++ b/xen/include/xen/pci_regs.h
+@@ -463,6 +463,7 @@
+ #define PCI_EXT_CAP_ID_ATS	15
+ #define PCI_EXT_CAP_ID_SRIOV	16
+ #define PCI_EXT_CAP_ID_REBAR	21	/* Resizable BAR */
++#define PCI_EXT_CAP_ID_VF_REBAR	36	/* VF Resizable BAR */
+ 
+ /* Advanced Error Reporting */
+ #define PCI_ERR_UNCOR_STATUS	4	/* Uncorrectable Error Status */

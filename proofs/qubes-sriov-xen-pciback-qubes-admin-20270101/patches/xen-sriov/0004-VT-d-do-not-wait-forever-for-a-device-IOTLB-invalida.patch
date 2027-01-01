@@ -1,0 +1,203 @@
+From 3dc0c6808d4e68360debeb6da4ad29f6201dd915 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 14:52:39 +0000
+Subject: [RFC PATCH 04/11] VT-d: do not wait forever for a device-IOTLB
+ invalidation
+
+queue_invalidate_wait() warns when the wait descriptor takes too long,
+clears its timeout and then keeps polling without limit.  For a device
+that does not answer a device-IOTLB invalidation, the reason the timeout
+exists for those flushes, this keeps the CPU spinning, with pcidevs_lock
+held when it is called for an assignment, and makes the -ETIMEDOUT
+handling in dev_invalidate_sync(), which marks the device broken and
+crashes its domain, unreachable.
+
+Return -ETIMEDOUT after the timeout of a device-IOTLB flush, without
+raising the shared back-off that is meant for the other waits, which are
+left alone as the hardware is expected to complete them.
+
+Returning leaves the wait descriptor in the queue, and the hardware
+writes its status data whenever it gets to it, possibly while a CPU waits
+for a later descriptor.  The slot it writes to was one per CPU, shared by
+all IOMMUs, so a late write of one IOMMU could overwrite the completion
+of a wait on another one, which then spun for ever, or complete a later
+wait before its own invalidation was done.  Keep the status in the IOMMU
+instead.  A queue executes its descriptors in order, so what the hardware
+writes is the number of the last wait descriptor it got to.  The numbers
+are given out under the register lock, in the order of the queue, and a
+wait is done when the status has reached its own.  A late write of an
+earlier wait does not matter, and another IOMMU has a status of its own.
+
+Three things around the timeout are fixed with it.  The handler now
+checks that the device still belongs to the domain that timed out before
+it touches the ATS state, because the device may have moved on.
+disable_ats_device() does nothing when ATS is not enabled through
+enable_ats_device(), which includes a second call after the handler
+disabled it, when the device is unmapped later, where it used to unlink
+the device from the list again.  And domain_context_unmap() returns the
+error of the unmap instead of the DRHD unit in every case.
+---
+ xen/drivers/passthrough/ats.c        |  8 +++++-
+ xen/drivers/passthrough/pci.c        |  5 ++--
+ xen/drivers/passthrough/vtd/iommu.c  |  2 +-
+ xen/drivers/passthrough/vtd/iommu.h  |  2 ++
+ xen/drivers/passthrough/vtd/qinval.c | 38 ++++++++++++++++++----------
+ 5 files changed, 38 insertions(+), 17 deletions(-)
+
+diff --git a/xen/drivers/passthrough/ats.c b/xen/drivers/passthrough/ats.c
+index cb8268a..472ab46 100644
+--- a/xen/drivers/passthrough/ats.c
++++ b/xen/drivers/passthrough/ats.c
+@@ -69,13 +69,19 @@ void disable_ats_device(struct pci_dev *pdev)
+ {
+     uint16_t value;
+ 
+-    BUG_ON(!pdev->ats.cap_pos);
++    /*
++     * Not enabled through enable_ats_device(), or disabled already, e.g. by
++     * iommu_dev_iotlb_flush_timeout() before the device was unmapped.
++     */
++    if ( !pdev->ats.cap_pos )
++        return;
+ 
+     value = pci_conf_read16(pdev->sbdf, pdev->ats.cap_pos + ATS_REG_CTL);
+     value &= ~ATS_ENABLE;
+     pci_conf_write16(pdev->sbdf, pdev->ats.cap_pos + ATS_REG_CTL, value);
+ 
+     list_del(&pdev->ats.list);
++    pdev->ats.cap_pos = 0;
+ 
+     if ( iommu_verbose )
+         dprintk(XENLOG_INFO, "%pp: ATS is disabled\n", &pdev->sbdf);
+diff --git a/xen/drivers/passthrough/pci.c b/xen/drivers/passthrough/pci.c
+index a0fc0ee..a99bb07 100644
+--- a/xen/drivers/passthrough/pci.c
++++ b/xen/drivers/passthrough/pci.c
+@@ -1786,15 +1786,16 @@ void iommu_dev_iotlb_flush_timeout(struct domain *d, struct pci_dev *pdev)
+ {
+     pcidevs_lock();
+ 
+-    disable_ats_device(pdev);
+-
+     ASSERT(pdev->domain);
++    /* The device moved on, its ATS state is not the one that timed out. */
+     if ( d != pdev->domain )
+     {
+         pcidevs_unlock();
+         return;
+     }
+ 
++    disable_ats_device(pdev);
++
+     pdev->broken = true;
+ 
+     if ( !domain_shutting_down(d) && printk_ratelimit() )
+diff --git a/xen/drivers/passthrough/vtd/iommu.c b/xen/drivers/passthrough/vtd/iommu.c
+index 3c961bc..6083193 100644
+--- a/xen/drivers/passthrough/vtd/iommu.c
++++ b/xen/drivers/passthrough/vtd/iommu.c
+@@ -2032,7 +2032,7 @@ static const struct acpi_drhd_unit *domain_context_unmap(
+          !QUARANTINE_SKIP(domain, pdev->arch.vtd.pgd_maddr) )
+         check_cleanup_domid_map(domain, pdev, iommu);
+ 
+-    return drhd;
++    return ret ? ERR_PTR(ret) : drhd;
+ }
+ 
+ static void cf_check iommu_clear_root_pgtable(struct domain *d)
+diff --git a/xen/drivers/passthrough/vtd/iommu.h b/xen/drivers/passthrough/vtd/iommu.h
+index ccb0088..d2d2dc5 100644
+--- a/xen/drivers/passthrough/vtd/iommu.h
++++ b/xen/drivers/passthrough/vtd/iommu.h
+@@ -489,6 +489,8 @@ struct vtd_iommu {
+     struct acpi_drhd_unit *drhd;
+ 
+     uint64_t qinval_maddr;   /* queue invalidation page machine address */
++    uint32_t qi_seq;         /* last wait descriptor numbered, register_lock */
++    uint32_t qi_status;      /* number of the last one the hardware executed */
+ 
+     struct {
+         uint64_t maddr;   /* interrupt remap table machine address */
+diff --git a/xen/drivers/passthrough/vtd/qinval.c b/xen/drivers/passthrough/vtd/qinval.c
+index 797f834..95e925e 100644
+--- a/xen/drivers/passthrough/vtd/qinval.c
++++ b/xen/drivers/passthrough/vtd/qinval.c
+@@ -32,10 +32,6 @@
+ /* Each entry is 16 bytes, and there can be up to 2^7 pages. */
+ #define QINVAL_MAX_ENTRY_NR (1u << (7 + PAGE_SHIFT_4K - 4))
+ 
+-/* Status data flag */
+-#define QINVAL_STAT_INIT  0
+-#define QINVAL_STAT_DONE  1
+-
+ static unsigned int __read_mostly qi_pg_order;
+ static unsigned int __read_mostly qi_entry_nr;
+ 
+@@ -154,14 +150,24 @@ static int __must_check queue_invalidate_wait(struct vtd_iommu *iommu,
+                                               u8 iflag, u8 sw, u8 fn,
+                                               bool flush_dev_iotlb)
+ {
+-    static DEFINE_PER_CPU(uint32_t, poll_slot);
+     unsigned int index;
+     unsigned long flags;
+     struct qinval_entry *qinval_entry;
+-    uint32_t *this_poll_slot = &this_cpu(poll_slot);
++    uint32_t seq;
+ 
+     spin_lock_irqsave(&iommu->register_lock, flags);
+-    ACCESS_ONCE(*this_poll_slot) = QINVAL_STAT_INIT;
++    /*
++     * A wait that gave up leaves its descriptor in the queue, and the hardware
++     * writes the status when it gets to it, possibly while a CPU waits for a
++     * later invalidation.  The queue executes its descriptors in order, so
++     * what the hardware writes to the status of this IOMMU is the number of
++     * the last wait descriptor it got to, and only moves forward: a wait is
++     * done when the status has reached its number, and a late write of an
++     * earlier one does not matter.  The status belongs to this IOMMU and not
++     * to a CPU, as the queue of another IOMMU is not ordered with this one.
++     * The numbers are given out in the order of the queue.
++     */
++    seq = ++iommu->qi_seq;
+     index = qinval_next_index(iommu);
+     qinval_entry = qi_map_entry(iommu, index);
+ 
+@@ -170,8 +176,8 @@ static int __must_check queue_invalidate_wait(struct vtd_iommu *iommu,
+     qinval_entry->q.inv_wait_dsc.lo.sw = sw;
+     qinval_entry->q.inv_wait_dsc.lo.fn = fn;
+     qinval_entry->q.inv_wait_dsc.lo.res_1 = 0;
+-    qinval_entry->q.inv_wait_dsc.lo.sdata = QINVAL_STAT_DONE;
+-    qinval_entry->q.inv_wait_dsc.hi.saddr = virt_to_maddr(this_poll_slot);
++    qinval_entry->q.inv_wait_dsc.lo.sdata = seq;
++    qinval_entry->q.inv_wait_dsc.hi.saddr = virt_to_maddr(&iommu->qi_status);
+ 
+     qinval_update_qtail(iommu, index);
+     spin_unlock_irqrestore(&iommu->register_lock, flags);
+@@ -184,18 +190,24 @@ static int __must_check queue_invalidate_wait(struct vtd_iommu *iommu,
+         static unsigned int __read_mostly threshold = 1;
+         s_time_t start = NOW();
+         s_time_t timeout = start + (flush_dev_iotlb
+-                                    ? iommu_dev_iotlb_timeout
+-                                    : 100) * MILLISECS(threshold);
++                                    ? iommu_dev_iotlb_timeout * MILLISECS(1)
++                                    : 100 * MILLISECS(threshold));
+ 
+-        while ( ACCESS_ONCE(*this_poll_slot) != QINVAL_STAT_DONE )
++        while ( (int32_t)(ACCESS_ONCE(iommu->qi_status) - seq) < 0 )
+         {
+             if ( timeout && NOW() > timeout )
+             {
+-                threshold |= threshold << 1;
+                 printk(XENLOG_WARNING VTDPREFIX
+                        " IOMMU#%u: QI%s wait descriptor taking too long\n",
+                        iommu->index, flush_dev_iotlb ? " dev" : "");
+                 print_qi_regs(iommu);
++                /*
++                 * A device that doesn't answer must not keep this CPU
++                 * spinning, dev_invalidate_sync() deals with the timeout.
++                 */
++                if ( flush_dev_iotlb )
++                    return -ETIMEDOUT;
++                threshold |= threshold << 1;
+                 timeout = 0;
+             }
+             cpu_relax();

@@ -1,0 +1,56 @@
+From d2a03593aa2b99a927f7a89f85c8273757e48bd4 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 14:53:29 +0000
+Subject: [RFC PATCH 05/11] AMD/IOMMU: flush the ATC when a moved device has
+ ATS enabled
+
+amd_iommu_setup_domain_device() changes the DTE of a device that is
+already mapped to the new domain and flushes the DTE.  Only if ATS was
+not enabled for the device yet does it follow up with a flush of the
+device's ATC, because the call is inside a !pci_ats_enabled() check.
+For a device that has ATS enabled, e.g. one that is moved between the
+quarantine domain and a guest without the quarantine disabling ATS, the
+ATC keeps translations of the previous owner.
+
+Flush the ATC for every device that uses ATS, after the DTE flush.
+amd_iommu_flush_iotlb() does nothing for devices where ATS is disabled.
+
+The flush can time out, and iommu_dev_iotlb_flush_timeout() can only
+disable ATS of a device that enable_ats_device() put on the list of the
+IOMMU.  Enabling a device that has the enable bit set in the hardware
+but is not on the list would be skipped by the old check, so call
+enable_ats_device() whenever the device is not registered, as well as
+when the bit is clear.  It handles both.  A device that was marked
+broken keeps ATS disabled and is not flushed.
+---
+ xen/drivers/passthrough/amd/pci_amd_iommu.c | 14 ++++++++++++--
+ 1 file changed, 12 insertions(+), 2 deletions(-)
+
+diff --git a/xen/drivers/passthrough/amd/pci_amd_iommu.c b/xen/drivers/passthrough/amd/pci_amd_iommu.c
+index 5d4e8ed..e171217 100644
+--- a/xen/drivers/passthrough/amd/pci_amd_iommu.c
++++ b/xen/drivers/passthrough/amd/pci_amd_iommu.c
+@@ -274,11 +274,21 @@ static int __must_check amd_iommu_setup_domain_device(
+ 
+     ASSERT(pcidevs_locked());
+ 
+-    if ( use_ats(pdev, iommu, ivrs_dev) && !pci_ats_enabled(pdev) )
++    /* ATS of a broken device was disabled on purpose, leave it that way. */
++    if ( use_ats(pdev, iommu, ivrs_dev) && !pdev->broken )
+     {
+-        if ( devfn == pdev->devfn )
++        /*
++         * Besides the enable bit the device needs to be on the list of the
++         * IOMMU, which iommu_dev_iotlb_flush_timeout() relies on.
++         */
++        if ( devfn == pdev->devfn &&
++             (!pdev->ats.cap_pos || !pci_ats_enabled(pdev)) )
+             enable_ats_device(pdev, &iommu->ats_devices);
+ 
++        /*
++         * An already enabled ATC may hold translations of the previous
++         * owner, which the flush of the DTE above does not reach.
++         */
+         amd_iommu_flush_iotlb(devfn, pdev, INV_IOMMU_ALL_PAGES_ADDRESS, 0);
+     }
+ 

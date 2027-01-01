@@ -1,0 +1,51 @@
+From bedac5a7c9aff7289fe84c2fdfb4206eba43b5f1 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 14:58:25 +0000
+Subject: [RFC PATCH 09/11] x86/MSI: use SR-IOV control of the PF for VF memory
+ decode
+
+memory_decoded() answers for a VF by looking at the PCI_COMMAND_MEMORY
+bit of its PF.  That bit enables the BARs of the PF itself.  The memory
+of the VFs is decoded when both VF Enable and VF Memory Space Enable are
+set in the SR-IOV Control register of the PF, independent of the PF's
+Command register, and read_pci_mem_bar() already relies on that.
+
+As a result a VF of a PF that does not decode its own memory, for
+example one bound to a stub driver, is treated as not decoded and its
+MSI-X table is not touched, while the MSI-X table of a VF whose memory is
+disabled is accessed just because the PF's BARs are enabled.
+
+Check the SR-IOV Control of the PF for VFs.
+---
+ xen/arch/x86/msi.c | 14 +++++++++-----
+ 1 file changed, 9 insertions(+), 5 deletions(-)
+
+diff --git a/xen/arch/x86/msi.c b/xen/arch/x86/msi.c
+index 0bbd5d2..409184a 100644
+--- a/xen/arch/x86/msi.c
++++ b/xen/arch/x86/msi.c
+@@ -130,15 +130,19 @@ static void msix_put_fixmap(struct arch_msix *msix, int idx)
+ 
+ static bool memory_decoded(const struct pci_dev *dev)
+ {
+-    pci_sbdf_t sbdf = dev->sbdf;
+-
+     if ( dev->info.is_virtfn )
+     {
+-        sbdf.bus = dev->info.physfn.bus;
+-        sbdf.devfn = dev->info.physfn.devfn;
++        /* A PF enables the memory of its VFs separately from its own. */
++        const struct pci_dev *pf = dev->pf_pdev;
++        unsigned int pos = pci_find_ext_capability(pf, PCI_EXT_CAP_ID_SRIOV);
++        uint16_t ctrl = pos ? pci_conf_read16(pf->sbdf, pos + PCI_SRIOV_CTRL)
++                            : 0;
++
++        return (ctrl & (PCI_SRIOV_CTRL_VFE | PCI_SRIOV_CTRL_MSE)) ==
++               (PCI_SRIOV_CTRL_VFE | PCI_SRIOV_CTRL_MSE);
+     }
+ 
+-    return pci_conf_read16(sbdf, PCI_COMMAND) & PCI_COMMAND_MEMORY;
++    return pci_conf_read16(dev->sbdf, PCI_COMMAND) & PCI_COMMAND_MEMORY;
+ }
+ 
+ static bool msix_memory_decoded(const struct pci_dev *dev, unsigned int pos)

@@ -1,0 +1,33 @@
+From 5007d85b01a472bea86c8078ebbfc38d56158323 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 13:37:29 +0000
+Subject: [RFC PATCH 01/10] xen/pciback: reset permissive mode when a device is
+ released
+
+pcistub_put_pci_dev() returns a device to its pristine state so that it
+can be handed to the next domain, but it leaves dev_data->permissive and
+dev_data->warned_on_write alone.  The only writer of "permissive" is the
+pciback "permissive" driver attribute, and nothing clears it again, so a
+device that was put into permissive mode for one domain keeps letting
+the next domain write configuration space registers that pciback would
+otherwise filter, until the device is unbound from pciback.
+
+Clear both flags next to allow_interrupt_control, which is already
+reset for the same reason.
+---
+ drivers/xen/xen-pciback/pci_stub.c | 2 ++
+ 1 file changed, 2 insertions(+)
+
+diff --git a/drivers/xen/xen-pciback/pci_stub.c b/drivers/xen/xen-pciback/pci_stub.c
+index d1a335233..221b3a495 100644
+--- a/drivers/xen/xen-pciback/pci_stub.c
++++ b/drivers/xen/xen-pciback/pci_stub.c
+@@ -325,6 +325,8 @@ void pcistub_put_pci_dev(struct pci_dev *dev)
+ 	xen_pcibk_config_free_dyn_fields(dev);
+ 
+ 	dev_data->allow_interrupt_control = 0;
++	dev_data->permissive = 0;
++	dev_data->warned_on_write = 0;
+ 
+ 	xen_unregister_device_domain_owner(dev);
+ 

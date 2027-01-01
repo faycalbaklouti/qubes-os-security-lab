@@ -1,0 +1,99 @@
+From 4a564171c2a29b2ef0e0143acf2732df94bfae2c Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 15:08:38 +0000
+Subject: [RFC PATCH 03/10] xen/pciback: show a guest the class and IDs of a VF
+
+pciback virtualizes the vendor and device ID and the BARs of the
+devices it exports, but for everything else in the header it lets the
+guest read the hardware.  A VF has no class code or subsystem vendor ID
+of its own and returns zero for them, so a PV guest, or the device model
+of an HVM guest, sees class 0x000000 and subsystem vendor 0000 and cannot
+match the device against its driver the way dom0 does.  The PCI core
+already works around this for dom0: pci_class() takes the class from the
+PF and pci_subsystem_ids() the subsystem vendor, while the revision ID
+and the subsystem device ID come from the VF itself.
+
+Return dev->class, dev->revision and the subsystem IDs from the PCI core
+for VFs, read-only like the other virtualized header fields.  Other
+devices are not affected.
+---
+ drivers/xen/xen-pciback/conf_space_header.c | 52 +++++++++++++++++++++
+ 1 file changed, 52 insertions(+)
+
+diff --git a/drivers/xen/xen-pciback/conf_space_header.c b/drivers/xen/xen-pciback/conf_space_header.c
+index 8b50cbcbd..842cdc714 100644
+--- a/drivers/xen/xen-pciback/conf_space_header.c
++++ b/drivers/xen/xen-pciback/conf_space_header.c
+@@ -272,6 +272,30 @@ static int xen_pcibk_read_device(struct pci_dev *dev, int offset,
+ 	return 0;
+ }
+ 
++static int xen_pcibk_read_class_rev(struct pci_dev *dev, int offset,
++				    u32 *value, void *data)
++{
++	*value = (dev->class << 8) | dev->revision;
++
++	return 0;
++}
++
++static int xen_pcibk_read_subsystem_vendor(struct pci_dev *dev, int offset,
++					   u16 *value, void *data)
++{
++	*value = dev->subsystem_vendor;
++
++	return 0;
++}
++
++static int xen_pcibk_read_subsystem_device(struct pci_dev *dev, int offset,
++					   u16 *value, void *data)
++{
++	*value = dev->subsystem_device;
++
++	return 0;
++}
++
+ static int interrupt_read(struct pci_dev *dev, int offset, u8 * value,
+ 			  void *data)
+ {
+@@ -387,6 +411,32 @@ static const struct config_field header_1[] = {
+ 	{}
+ };
+ 
++/*
++ * A VF does not implement the class code and the subsystem vendor ID, so the
++ * PCI core takes them from the PF, and keeps the revision ID and the subsystem
++ * ID that it read from the VF in dev->class, dev->revision and
++ * dev->subsystem_device.  Show the guest those values, as dom0 sees them,
++ * instead of what the VF returns for these registers.
++ */
++static const struct config_field header_vf[] = {
++	{
++	 .offset    = PCI_CLASS_REVISION,
++	 .size      = 4,
++	 .u.dw.read = xen_pcibk_read_class_rev,
++	},
++	{
++	 .offset    = PCI_SUBSYSTEM_VENDOR_ID,
++	 .size      = 2,
++	 .u.w.read  = xen_pcibk_read_subsystem_vendor,
++	},
++	{
++	 .offset    = PCI_SUBSYSTEM_ID,
++	 .size      = 2,
++	 .u.w.read  = xen_pcibk_read_subsystem_device,
++	},
++	{}
++};
++
+ int xen_pcibk_config_header_add_fields(struct pci_dev *dev)
+ {
+ 	int err;
+@@ -398,6 +448,8 @@ int xen_pcibk_config_header_add_fields(struct pci_dev *dev)
+ 	switch (dev->hdr_type) {
+ 	case PCI_HEADER_TYPE_NORMAL:
+ 		err = xen_pcibk_config_add_fields(dev, header_0);
++		if (!err && dev->is_virtfn)
++			err = xen_pcibk_config_add_fields(dev, header_vf);
+ 		break;
+ 
+ 	case PCI_HEADER_TYPE_BRIDGE:
