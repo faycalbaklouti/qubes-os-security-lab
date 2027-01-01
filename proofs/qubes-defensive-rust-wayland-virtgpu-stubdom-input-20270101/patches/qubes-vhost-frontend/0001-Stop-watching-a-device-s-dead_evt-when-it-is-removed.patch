@@ -1,0 +1,72 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 10:04:00 +0000
+Subject: [PATCH 1/2] Stop watching a device's dead_evt when it is removed
+
+XenGuest adds dead_evt to its epoll set for every device and never
+removed it. The backend thread of the device keeps duplicates of the
+eventfd, so dropping the XenDevice does not drop the epoll entry. When
+the thread wrote to the eventfd later, the guest thread woke up again
+and again for a descriptor that no device owned any more, and spun at
+100% CPU.
+
+Delete the entry with EPOLL_CTL_DEL in remove_device() and
+device_dead(), before the descriptor is closed.
+---
+ src/epoll.rs |  6 ++++++
+ src/guest.rs | 16 ++++++++++++++++
+ 2 files changed, 22 insertions(+)
+
+diff --git a/src/epoll.rs b/src/epoll.rs
+index bd7183cc94dd..f1dc4fac999a 100644
+--- a/src/epoll.rs
++++ b/src/epoll.rs
+@@ -71,4 +71,10 @@ impl XenEpoll {
+             EpollEvent::new(EventSet::IN, fd as u64),
+         )?)
+     }
++
++    pub fn del(&self, fd: i32) -> Result<()> {
++        Ok(self
++            .0
++            .ctl(ControlOperation::Delete, fd, EpollEvent::default())?)
++    }
+ }
+diff --git a/src/guest.rs b/src/guest.rs
+index 0c799c5f1d6d..f3b6c396b2e3 100644
+--- a/src/guest.rs
++++ b/src/guest.rs
+@@ -117,10 +117,25 @@ impl XenGuest {
+ 
+         if let Some(dev) = dev {
+             log::info!("Removed device {} / {}", self.fe_domid, dev_id);
++            self.unwatch(&dev);
+             dev.exit();
+         }
+     }
+ 
++    /// Stop watching the device's `dead_evt`.  The backend thread keeps its own
++    /// duplicates of the eventfd, so closing ours does not remove it from the
++    /// epoll set, and a later write would wake up the guest thread forever.
++    fn unwatch(&self, dev: &XenDevice) {
++        if let Err(e) = self.epoll.del(dev.dead_evt.as_raw_fd()) {
++            log::warn!(
++                "Failed to stop watching device {} / {}: {}",
++                self.fe_domid,
++                dev.dev_id,
++                e
++            );
++        }
++    }
++
+     fn device_dead(&self, fd: i32) {
+         let dev = self
+             .devices
+@@ -131,6 +146,7 @@ impl XenGuest {
+ 
+         if let Some(dev) = dev {
+             self.devices.lock().unwrap().remove(dev.dev_id);
++            self.unwatch(&dev);
+             log::info!("Device {} / {} is gone", self.fe_domid, dev.dev_id);
+             dev.exit_fast();
+         }

@@ -1,0 +1,56 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 10:03:00 +0000
+Subject: [PATCH 3/3] Test send_raw with invalid messages and Message for
+ DumpAck
+
+---
+ qubes-gui-connection/src/tests.rs | 38 +++++++++++++++++++++++++++++++
+ 1 file changed, 38 insertions(+)
+
+diff --git a/qubes-gui-connection/src/tests.rs b/qubes-gui-connection/src/tests.rs
+index 4ca7e087a9de..d149a260a3b8 100644
+--- a/qubes-gui-connection/src/tests.rs
++++ b/qubes-gui-connection/src/tests.rs
+@@ -346,3 +346,41 @@ fn vchan_reads() {
+         "State after complete message not reset to ReadingHeader"
+     );
+ }
++
++#[test]
++fn send_raw_rejects_bad_messages() {
++    // Invalid messages must be rejected before anything touches the vchan,
++    // which is absent here.
++    let mut under_test = Connection {
++        raw: RawMessageStream::<Option<Vchan>> {
++            vchan: None,
++            queue: Default::default(),
++            state: ReadState::ReadingHeader,
++            buffer: vec![],
++            did_reconnect: false,
++            xconf: Default::default(),
++            kind: Kind::Agent,
++            domid: 0,
++        },
++    };
++    let window = qubes_gui::WindowID::from(1u32);
++    let too_large = vec![0; qubes_gui::MAX_CLIPBOARD_SIZE as usize + 1];
++    for (message, ty) in [
++        (&too_large[..], qubes_gui::Msg::ClipboardData as u32),
++        (&[0u8; 4][..], qubes_gui::Msg::Execute as u32),
++        (&[][..], u32::MAX),
++    ] {
++        let e = under_test.send_raw(message, window, ty).unwrap_err();
++        assert_eq!(e.kind(), ErrorKind::InvalidInput);
++    }
++    assert!(under_test.raw.queue.is_empty(), "nothing was queued");
++}
++
++#[test]
++fn dump_ack_is_a_message() {
++    use qubes_gui::Message;
++    assert_eq!(
++        qubes_gui::DumpAck::KIND as u32,
++        qubes_gui::MSG_WINDOW_DUMP_ACK
++    );
++}

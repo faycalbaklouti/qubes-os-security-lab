@@ -1,0 +1,43 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 10:22:00 +0000
+Subject: [PATCH 2/3] Skip devices unplugged during the autostart scan
+
+When started for all devices, the script goes through /dev/input once.
+If a device was unplugged after the listing, the script exited with
+status 1 or stopped on an OSError or CalledProcessError from os.stat()
+or udevadm. The devices after it were never set up. Skip the missing
+device and go on.
+---
+ qubes-rpc/qubes-input-trigger | 10 ++++++++--
+ 1 file changed, 8 insertions(+), 2 deletions(-)
+
+diff --git a/qubes-rpc/qubes-input-trigger b/qubes-rpc/qubes-input-trigger
+index 2537b3117bed..9a75aa06e22e 100755
+--- a/qubes-rpc/qubes-input-trigger
++++ b/qubes-rpc/qubes-input-trigger
+@@ -165,8 +165,9 @@ def handle_event(input_dev, action, dom0):
+         if action == "add":
+             eventFile = os.path.join("/dev/input", input_dev)
+             if not os.path.exists(eventFile):
++                # the device may have been unplugged in the meantime
+                 print("Cannot find event file: %s" % eventFile)
+-                sys.exit(1)
++                return
+             if S_ISCHR(os.stat(eventFile).st_mode) != 0:  # is character device?
+                 udevreturn = subprocess.check_output([
+                     "udevadm", "info", "--query=property",
+@@ -225,7 +226,12 @@ def handle_event(input_dev, action, dom0):
+ def handle_all_events(dom0):
+     eventFiles = os.listdir("/dev/input")
+     for input_dev in eventFiles:
+-        handle_event(input_dev, "add", dom0)
++        try:
++            handle_event(input_dev, "add", dom0)
++        except (OSError, subprocess.CalledProcessError) as e:
++            # a device unplugged while going through the list must not stop
++            # the others from being set up
++            print("Skipping %s: %s" % (input_dev, e), file=sys.stderr)
+ 
+ 
+ def main():

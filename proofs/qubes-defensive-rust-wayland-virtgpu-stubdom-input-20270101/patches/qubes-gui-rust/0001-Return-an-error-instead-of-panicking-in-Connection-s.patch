@@ -1,0 +1,54 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 10:01:00 +0000
+Subject: [PATCH 1/3] Return an error instead of panicking in
+ Connection::send_raw
+
+send_raw() returns io::Result<()>, but it panicked on a message it
+could not send. That covered an unknown message type, a length that is
+invalid for the type (a clipboard larger than MAX_CLIPBOARD_SIZE, for
+example) and a message that does not fit in a u32. Return
+ErrorKind::InvalidInput and queue nothing.
+---
+ qubes-gui-connection/src/lib.rs | 16 +++++++++++-----
+ 1 file changed, 11 insertions(+), 5 deletions(-)
+
+diff --git a/qubes-gui-connection/src/lib.rs b/qubes-gui-connection/src/lib.rs
+index a78681d8e61f..6ebff486b0eb 100644
+--- a/qubes-gui-connection/src/lib.rs
++++ b/qubes-gui-connection/src/lib.rs
+@@ -438,6 +438,11 @@ impl Connection {
+ 
+     /// Raw version of [`Connection::send`].  Using [`Connection::send`] is preferred
+     /// where possible, as it automatically selects the correct message type.
++    ///
++    /// # Errors
++    ///
++    /// Returns [`ErrorKind::InvalidInput`] if the message type is unknown or
++    /// the length is not valid for it.  Nothing is queued in that case.
+     pub fn send_raw(
+         &mut self,
+         message: &[u8],
+@@ -447,16 +452,17 @@ impl Connection {
+         let untrusted_len = message
+             .len()
+             .try_into()
+-            .expect("Message length must fit in a u32");
++            .map_err(|_| Error::new(ErrorKind::InvalidInput, "Message length must fit in a u32"))?;
+         let header = qubes_gui::UntrustedHeader {
+             ty,
+             window,
+             untrusted_len,
+         };
+-        header
+-            .validate_length()
+-            .unwrap()
+-            .expect("Sending unknown message!");
++        match header.validate_length() {
++            Ok(Some(_)) => {}
++            Ok(None) => return Err(Error::new(ErrorKind::InvalidInput, "Unknown message type")),
++            Err(e) => return Err(Error::new(ErrorKind::InvalidInput, format!("{}", e))),
++        }
+         // FIXME this is slow
+         self.raw.write(header.as_bytes())?;
+         self.raw.write(message)?;

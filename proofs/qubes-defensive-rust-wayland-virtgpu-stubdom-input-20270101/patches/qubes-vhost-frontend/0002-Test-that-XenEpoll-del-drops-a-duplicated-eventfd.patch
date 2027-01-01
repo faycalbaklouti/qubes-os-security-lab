@@ -1,0 +1,49 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 10:05:00 +0000
+Subject: [PATCH 2/2] Test that XenEpoll::del() drops a duplicated eventfd
+
+---
+ src/epoll.rs | 32 ++++++++++++++++++++++++++++++++
+ 1 file changed, 32 insertions(+)
+
+diff --git a/src/epoll.rs b/src/epoll.rs
+index f1dc4fac999a..084038c36000 100644
+--- a/src/epoll.rs
++++ b/src/epoll.rs
+@@ -78,3 +78,35 @@ impl XenEpoll {
+             .ctl(ControlOperation::Delete, fd, EpollEvent::default())?)
+     }
+ }
++
++#[cfg(test)]
++mod tests {
++    use std::os::fd::AsRawFd;
++
++    use vmm_sys_util::eventfd::{EFD_NONBLOCK, EventFd};
++
++    use super::XenEpoll;
++
++    // The device worker thread keeps a duplicate of `dead_evt`, so the epoll
++    // entry survives closing the original descriptor.
++    #[test]
++    fn closing_an_fd_does_not_unregister_a_duplicated_eventfd() {
++        let evt = EventFd::new(EFD_NONBLOCK).unwrap();
++        let dup = evt.try_clone().unwrap();
++        let epoll = XenEpoll::new(vec![evt.as_raw_fd()]).unwrap();
++        drop(evt);
++        dup.write(1).unwrap();
++        assert!(epoll.wait_timeout(0).unwrap());
++    }
++
++    #[test]
++    fn del_unregisters_a_duplicated_eventfd() {
++        let evt = EventFd::new(EFD_NONBLOCK).unwrap();
++        let dup = evt.try_clone().unwrap();
++        let epoll = XenEpoll::new(vec![evt.as_raw_fd()]).unwrap();
++        epoll.del(evt.as_raw_fd()).unwrap();
++        drop(evt);
++        dup.write(1).unwrap();
++        assert!(!epoll.wait_timeout(0).unwrap());
++    }
++}
