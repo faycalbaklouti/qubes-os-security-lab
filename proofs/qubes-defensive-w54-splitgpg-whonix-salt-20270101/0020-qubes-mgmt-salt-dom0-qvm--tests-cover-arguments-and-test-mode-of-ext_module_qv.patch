@@ -1,0 +1,200 @@
+From 6a3cbeb093eb15920b067639ef9b35a53f5447fe Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 15:28:01 +0000
+Subject: [PATCH] tests: cover arguments and test mode of ext_module_qvm
+
+Run with "python3 -m unittest discover -s unit" from the repository
+root. They need the salt package and checkouts of
+qubes-core-admin-client and qubes-mgmt-salt-base, as described in the
+module docstring. The tests are in unit/, not in tests/, because the
+Salt test formula installs all of tests/.
+
+Check arguments with spaces, the prefs normalization, clearing
+devices_denied twice, the CLI arguments of qvm.devices and
+qvm.features through the Salt argument parser and load_args_and_kwargs,
+including the set form that works, a real DeviceAssignment for detach,
+and that test=True assigns and unassigns nothing.
+---
+ unit/test_ext_module_qvm.py | 170 ++++++++++++++++++++++++++++++++++++
+ 1 file changed, 170 insertions(+)
+ create mode 100644 unit/test_ext_module_qvm.py
+
+diff --git a/unit/test_ext_module_qvm.py b/unit/test_ext_module_qvm.py
+new file mode 100644
+index 0000000..b11f4f9
+--- /dev/null
++++ b/unit/test_ext_module_qvm.py
+@@ -0,0 +1,170 @@
++"""Tests for _modules/ext_module_qvm.py that need no Qubes system.
++
++Environment (paths of checkouts, as they are not installable packages):
++
++    ADMIN_CLIENT  qubes-core-admin-client (provides qubesadmin)
++    SALT_BASE     qubes-mgmt-salt-base (provides module_utils, nulltype)
++
++The salt Python package must be importable. Run from the repository root:
++
++    ADMIN_CLIENT=... SALT_BASE=... python3 -m unittest discover -s unit
++
++They are not in tests/, which is installed with the test formula.
++"""
++
++import importlib.util
++import os
++import shlex
++import sys
++import unittest
++from unittest import mock
++
++for var in ("ADMIN_CLIENT", "SALT_BASE"):
++    if var not in os.environ:
++        raise unittest.SkipTest(var + " is not set")
++
++sys.path[:0] = [
++    os.environ["ADMIN_CLIENT"],
++    os.path.join(os.environ["SALT_BASE"], "_modules"),
++    os.path.join(os.environ["SALT_BASE"], "_utils"),
++]
++
++# pylint: disable=wrong-import-position
++import module_utils  # noqa: E402
++import qubesadmin  # noqa: E402
++from salt.minion import load_args_and_kwargs  # noqa: E402
++from salt.utils.args import parse_input  # noqa: E402
++
++ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
++spec = importlib.util.spec_from_file_location(
++    "ext_module_qvm", os.path.join(ROOT, "_modules", "ext_module_qvm.py")
++)
++qvm = importlib.util.module_from_spec(spec)
++spec.loader.exec_module(qvm)
++
++SPACE_PATH = "/var/lib/qubes/iso/my image.iso"
++DEVICE = "pci:dom0:00_14.0"
++
++
++class QvmTestCase(unittest.TestCase):
++    """Run module functions against a fake VM and a recording cmd.run_all."""
++
++    power_state = "Halted"
++    vm_exists = True
++
++    def setUp(self):
++        self.commands = []
++        self.opts = {"test": False}
++        for mod in (qvm, module_utils):
++            mod.__opts__ = self.opts
++            mod.__salt__ = {"cmd.run_all": self.run_all}
++        self.app = mock.MagicMock()
++        self.vm = mock.MagicMock(app=self.app, features={})
++        self.vm.name = "test-vm"
++        self.vm.get_power_state.side_effect = lambda: self.power_state
++        self.vm.property_is_default.return_value = False
++        self.app.domains = {"test-vm": self.vm, "dom0": mock.MagicMock()}
++        self.vm.devices.__iter__.return_value = iter([])
++        self.collection = self.vm.devices["pci"]
++        self.collection.get_assigned_devices.return_value = []
++        qubes = mock.patch.object(qubesadmin, "Qubes", return_value=self.app)
++        self.enterContext(qubes)
++        grp = self.enterContext(mock.patch.object(module_utils.grp, "getgrnam"))
++        grp.return_value = mock.Mock(gr_mem=["user"])
++
++    def run_all(self, cmd, **_kwargs):
++        self.commands.append(cmd)
++        retcode = int(cmd.startswith("/usr/bin/qvm-check") and not self.vm_exists)
++        return {"retcode": retcode, "stdout": "", "stderr": "", "pid": 1}
++
++    def cli(self, function, *args):
++        # what "qubesctl qvm.function test-vm args" calls function with
++        args, kwargs = load_args_and_kwargs(function, parse_input(["test-vm", *args]))
++        return function(*args, **kwargs)
++
++    def assert_argv(self, program, *argv):
++        """The command must pass exactly argv, whatever the shell does."""
++        expected = shlex.join(["/usr/bin/" + program, *argv])
++        self.assertIn(expected, self.commands)
++
++
++class TestArgumentsWithSpaces(QvmTestCase):
++    def test_commands(self):
++        qvm.start("test-vm", cdrom=SPACE_PATH)
++        self.assert_argv("qvm-start", "--cdrom", SPACE_PATH, "test-vm")
++        qvm.check("test-vm", "exists")
++        self.assert_argv("qvm-check", "test-vm")
++        qvm.remove("test-vm")
++        self.assert_argv("qvm-remove", "--force", "test-vm")
++        self.vm_exists = False
++        qvm.create("new-vm", **{"root-copy-from": SPACE_PATH})
++        self.assert_argv(
++            "qvm-create", "new-vm", "--class=AppVM", "--root-copy-from=" + SPACE_PATH
++        )
++        qvm.clone("test-vm", "new-vm", path=SPACE_PATH)
++        self.assert_argv("qvm-clone", "--path", SPACE_PATH, "test-vm", "new-vm")
++        self.power_state = "Running"
++        qvm.shutdown("test-vm", flags=["wait"])
++        self.assert_argv("qvm-shutdown", "--wait", "test-vm")
++        qvm.shutdown("test-vm", flags=["kill"])
++        self.assert_argv("qvm-kill", "test-vm")
++
++
++class TestPrefs(QvmTestCase):
++    def test_hyphenated_and_underscore_keys_clear_the_property(self):
++        for key in ("default-dispvm", "default_dispvm"):
++            for empty in ("", "none"):
++                self.vm.default_dispvm = "old-value"
++                qvm.prefs("test-vm", **{key: empty})
++                self.assertIsNone(self.vm.default_dispvm)
++
++    def test_clearing_devices_denied_again_is_not_a_change(self):
++        type(self.vm).devices_denied = denied = mock.PropertyMock(return_value="")
++        for key in ("devices-denied", "devices_denied"):
++            for empty in ("", "none"):
++                result = qvm.prefs("test-vm", **{key: empty})
++                self.assertEqual(result.changes, {})
++        self.assertFalse([c for c in denied.call_args_list if c.args])
++
++
++class TestFeatures(QvmTestCase):
++    def test_cli_set_takes_a_list_of_mappings(self):
++        # Salt binds bridge_name=br0 to a keyword argument, not to set
++        self.cli(qvm.features, "set", "bridge_name=br0")
++        self.assertEqual(self.vm.features, {})
++        changed = [self.cli(qvm.features, "set=[{bridge_name: br0}]").changes for _ in (0, 1)]
++        self.assertEqual([bool(c) for c in changed], [True, False])
++        self.assertEqual(self.vm.features, {"bridge_name": "br0"})
++
++
++class TestDevices(QvmTestCase):
++    def test_cli_attach(self):
++        self.assertTrue(self.cli(qvm.devices, "attach", DEVICE).passed())
++        assignment = self.collection.assign.call_args.args[0]
++        self.assertEqual(assignment.port_id, "00_14.0")
++
++    def test_cli_detach_removes_the_named_assignment(self):
++        self.assertTrue(self.cli(qvm.devices, "detach", DEVICE).passed())
++        assignment = self.collection.unassign.call_args.args[0]
++        self.assertIs(assignment.backend_domain, self.app.domains["dom0"])
++        self.assertEqual((assignment.port_id, assignment.devclass), ("00_14.0", "pci"))
++
++    def test_state_entry_without_options(self):
++        qvm.devices("test-vm", attach=[{DEVICE: None}])
++        self.collection.assign.assert_called_once()
++
++
++class TestTestMode(QvmTestCase):
++    def test_prefs_and_devices_change_nothing(self):
++        self.opts["test"] = True
++        self.vm.default_dispvm = "old-value"
++        qvm.prefs("test-vm", default_dispvm="other")
++        self.assertEqual(self.vm.default_dispvm, "old-value")
++        assigned = mock.Mock(port_id="00_14.0", backend_domain="dom0", options={"a": 1})
++        for devices in ([], [assigned]):
++            self.collection.get_assigned_devices.return_value = devices
++            self.cli(qvm.devices, "attach", DEVICE)
++            self.cli(qvm.devices, "detach", DEVICE)
++            qvm.devices("test-vm", attach=[{DEVICE: None}])
++        self.collection.assign.assert_not_called()
++        self.collection.unassign.assert_not_called()
+-- 
+2.43.0
+

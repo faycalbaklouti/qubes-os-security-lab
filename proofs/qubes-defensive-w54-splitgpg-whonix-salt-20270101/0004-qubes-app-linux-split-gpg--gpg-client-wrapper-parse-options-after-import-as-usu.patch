@@ -1,0 +1,165 @@
+From 2786f1d3f3fe822a8bdbad7162a066355a0f4365 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 14:01:23 +0000
+Subject: [PATCH] gpg-client-wrapper: parse options after --import as usual
+
+Everything after --import went to qubes-gpg-import-key as a file name,
+so "gpg --import --armor key.asc" handed "--armor" to cat, and
+"--import --pinentry-mode loopback key.asc" handed "loopback" to it.
+
+Keep going in the common option loop instead: options are handled as
+for every other command, and the non-option arguments are the files.
+An option that lacks its value is an error before the import starts.
+The import service cannot only show or export keys, so --dry-run, -n,
+--show-keys and the import options show-only and import-export now
+fail instead of importing. The import options may be separated by
+commas, spaces or tabs, as gpg does, and no-show-only does not undo
+--dry-run.
+---
+ gpg-client-wrapper | 64 ++++++++++++++++++++++++++++++++++++++++++++--
+ 1 file changed, 62 insertions(+), 2 deletions(-)
+
+diff --git a/gpg-client-wrapper b/gpg-client-wrapper
+index 2845c52..83af2ed 100755
+--- a/gpg-client-wrapper
++++ b/gpg-client-wrapper
+@@ -6,6 +6,12 @@ output=0    # do we try to write to file
+ target=''   # where do we try to write to
+ special_filenames=0 # --enable-special-filenames was given
+ localgpg=0 #use local gpg (for ex --gen-rand etc.)
++import=0    # --import was given
++dry_run=0   # --dry-run, -n or --show-keys was given
++show_only=0 # --import-options show-only was given
++import_export=0 # --import-options import-export was given
++missing=0   # an option that needs an argument has none
++files=()    # non-option arguments, the files to import
+ origargs=( "$@" )
+ 
+ set_output () {
+@@ -16,6 +22,22 @@ set_output () {
+     output=1 target=$1
+ }
+ 
++# The import service always imports, so remember the import options that
++# show or export the keys instead, to refuse them. gpg separates the options
++# by commas, spaces and tabs, and ignores the case.
++check_import_options () {
++    local opts opt
++    IFS=$' \t\n,' read -d '' -ra opts <<< "$1"
++    for opt in "${opts[@]}"; do
++        case "${opt,,}" in
++            show-only) show_only=1 ;;
++            no-show-only) show_only=0 ;;
++            import-export) import_export=1 ;;
++            no-import-export) import_export=0 ;;
++        esac
++    done
++}
++
+ check_charset () {
+     if ! [[ "$1" =~ ^[uU][tT][fF]-?8$ ]]; then
+         printf 'Unsupported character set %q\n' "$1"
+@@ -42,9 +64,28 @@ while (( $# )); do
+                 break
+                 ;;
+             --import)
+-                # ignore all the options and only collect file name(s) - if any
++                # the files are collected like any other non-option argument
++                import=1
++                shift
++                ;;
++            --import-options)
++                if [[ "$#" -lt 2 ]]; then
++                    printf 'Missing argument to %s\n' "$1" >&2
++                    exit 1
++                fi
++                check_import_options "$2"
++                options+=("$1" "$2")
++                shift 2
++                ;;
++            --import-options=*)
++                check_import_options "${1#*=}"
++                options+=("$1")
++                shift
++                ;;
++            --dry-run|--show-keys)
++                dry_run=1
++                options+=("$1")
+                 shift
+-                exec qubes-gpg-import-key "$@"
+                 ;;
+             # Keyserver options makes no sense for offline GPG VM, so it is
+             # rejected by qubes-gpg-client and qubes-gpg-server. But since
+@@ -227,6 +268,7 @@ while (( $# )); do
+                     options+=("-u" "$2")
+                     shift 2
+                 else # let qubes-gpg-client error out
++                    missing=1
+                     options+=("$1")
+                     shift
+                 fi
+@@ -279,11 +321,13 @@ while (( $# )); do
+                     options+=("$1" "$2")
+                     shift 2
+                 else # let qubes-gpg-client error out
++                    missing=1
+                     options+=("$1")
+                     shift
+                 fi
+                 ;;
+             -[!-]*)
++                [[ "$1" =~ ^-[bacdekKnqstv]*n ]] && dry_run=1
+                 if [[ "$1" =~ ^-[bacdekKnqstv]*[NrRu]$ ]] && (( $# >= 2 )); then
+                     options+=("$1" "$2")
+                     shift 2
+@@ -302,6 +346,7 @@ while (( $# )); do
+                         exit 1
+                     fi
+                 else # if $# is too small, let qubes-gpg-client error out
++                    [[ "$1" =~ ^-[bacdekKnqstv]*[NrRu]$ ]] && missing=1
+                     options+=("$1")
+                     shift
+                 fi
+@@ -309,10 +354,12 @@ while (( $# )); do
+             --)
+                 eoo=1
+                 options+=("$1")
++                files+=("$1")
+                 shift
+                 ;;
+             *)
+                 options+=("$1")
++                [[ "$1" == -* ]] || files+=("$1")
+                 shift
+                 ;;
+         esac
+@@ -322,6 +369,7 @@ while (( $# )); do
+         else
+             options+=("$1")
+         fi
++        files+=("$1")
+         shift
+     fi
+ done
+@@ -332,6 +380,18 @@ then
+     exit $?
+ fi
+ 
++if ((import)); then
++    if ((dry_run || show_only || import_export)); then
++        printf 'Showing or exporting keys instead of importing them is not supported\n' >&2
++        exit 1
++    fi
++    if ((missing)); then
++        printf 'Missing argument to an option, not importing\n' >&2
++        exit 1
++    fi
++    exec qubes-gpg-import-key "${files[@]}"
++fi
++
+ . /etc/profile.d/qubes-gpg.sh
+ 
+ if ((output)); then
+-- 
+2.43.0
+

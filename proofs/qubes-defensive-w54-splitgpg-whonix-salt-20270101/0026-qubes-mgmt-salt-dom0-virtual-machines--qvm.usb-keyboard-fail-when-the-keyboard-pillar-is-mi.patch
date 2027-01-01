@@ -1,0 +1,61 @@
+From a2888fa7ae18a52b78485e821d6099f8add55902 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 14:33:08 +0000
+Subject: [PATCH] qvm.usb-keyboard: fail when the keyboard pillar is missing
+
+Without the pillar qvm:sys-usb:keyboard-action: allow, the included
+qvm.sys-usb and qvm.hide-usb-from-dom0 states write a deny policy for
+qubes.InputKeyboard and add rd.qubes.hide_all_usb to the boot
+parameters, and this state then rewrites that parameter to
+usbcore.authorized_default=0. Every run appended another copy of that
+GRUB_CMDLINE_LINUX line and the policy file flipped back and forth.
+
+Render only a failing state when the pillar is missing. The header
+documents the one-command setup with the pillar on the command line,
+and the pillar top for a permanent setting.
+---
+ qvm/usb-keyboard.sls | 21 ++++++++++++++++++++-
+ 1 file changed, 20 insertions(+), 1 deletion(-)
+
+diff --git a/qvm/usb-keyboard.sls b/qvm/usb-keyboard.sls
+index ec13836..ad7af16 100644
+--- a/qvm/usb-keyboard.sls
++++ b/qvm/usb-keyboard.sls
+@@ -12,10 +12,27 @@
+ #
+ # located in ``/srv/pillar/dom0/qvm/init.sls``
+ #
+-# Execute:
++# The pillar ``qvm:sys-usb:keyboard-action`` has to be ``allow``, as
++# qvm.sys-usb and qvm.hide-usb-from-dom0 read it too. Without it they undo
++# what this state does on every run, so the state fails instead.
++#
++# Execute, giving the pillar on the command line:
++#   qubesctl state.sls qvm.usb-keyboard \
++#     pillar="{qvm: {sys-usb: {keyboard-action: allow}}}"
++#
++# or enable the pillar top of the same name once, for this and later runs:
++#   qubesctl top.enable qvm.usb-keyboard pillar=True
+ #   qubesctl state.sls qvm.usb-keyboard
+ ##
+ 
++{% if salt['pillar.get']('qvm:sys-usb:keyboard-action', 'deny') != 'allow' %}
++
++usb-keyboard-needs-pillar:
++  test.fail_without_changes:
++    - name: 'qvm.usb-keyboard needs qvm:sys-usb:keyboard-action: allow in the pillar, see the header of qvm/usb-keyboard.sls'
++
++{% else %}
++
+ include:
+  - qvm.sys-usb
+  - qvm.sys-usb-prioritize-autostart
+@@ -54,3 +71,5 @@ grub-regenerate-unhide:
+     - onchanges:
+       - file: unhide-usb-from-dom0-grub
+     - onlyif: test -f {{grub_cfg}}
++
++{% endif %}
+-- 
+2.43.0
+

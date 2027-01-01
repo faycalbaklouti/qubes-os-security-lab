@@ -1,0 +1,94 @@
+From 150598c19c250dfa29265a20800c1c46748c4967 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 14:33:42 +0000
+Subject: [PATCH] template.jinja: do not merge pillar keys into the qube
+
+load() made "vm" an alias of "defaults", so updating defaults with the
+whole qvm pillar also put every top-level pillar key into the options
+of the qube, overwriting its own prefs, service, features and so on.
+
+Copy the dictionary, as the comment there intends. The settings that
+the alias carried keep their precedence: debug and force come from the
+defaults of the state, then the pillar of the qube, then the top level
+of the pillar, and only the last one applies to all qubes.
+
+sys-gui, sys-gui-gpu and sys-gui-vnc read defaults.name after load()
+to get the name from the pillar of the qube, which the alias carried
+too. Pass the configured name to gui_common(), as qvm.sys-audio does.
+---
+ qvm/sys-gui-gpu.sls |  2 +-
+ qvm/sys-gui-vnc.sls |  2 +-
+ qvm/sys-gui.sls     |  2 +-
+ qvm/template.jinja  | 19 ++++++++++++++-----
+ 4 files changed, 17 insertions(+), 8 deletions(-)
+
+diff --git a/qvm/sys-gui-gpu.sls b/qvm/sys-gui-gpu.sls
+index 3993570..6adc252 100644
+--- a/qvm/sys-gui-gpu.sls
++++ b/qvm/sys-gui-gpu.sls
+@@ -81,4 +81,4 @@ sys-usb-input-proxy:
+         qubes.InputTablet * {{ salt['pillar.get']('qvm:sys-usb:name', 'sys-usb') }} dom0 deny
+ 
+ {{ load(defaults) }}
+-{{ gui_common(defaults.name) }}
++{{ gui_common(salt['pillar.get']('qvm:sys-gui-gpu:name', 'sys-gui-gpu')) }}
+diff --git a/qvm/sys-gui-vnc.sls b/qvm/sys-gui-vnc.sls
+index a360fde..abe9c9e 100644
+--- a/qvm/sys-gui-vnc.sls
++++ b/qvm/sys-gui-vnc.sls
+@@ -49,4 +49,4 @@ service:
+ {%- endload %}
+ 
+ {{ load(defaults) }}
+-{{ gui_common(defaults.name) }}
++{{ gui_common(salt['pillar.get']('qvm:sys-gui-vnc:name', 'sys-gui-vnc')) }}
+diff --git a/qvm/sys-gui.sls b/qvm/sys-gui.sls
+index 8cb3b79..a41b81d 100644
+--- a/qvm/sys-gui.sls
++++ b/qvm/sys-gui.sls
+@@ -64,4 +64,4 @@ features:
+         Type=Application
+ 
+ {{ load(defaults) }}
+-{{ gui_common(defaults.name) }}
++{{ gui_common(salt['pillar.get']('qvm:sys-gui:name', 'sys-gui')) }}
+diff --git a/qvm/template.jinja b/qvm/template.jinja
+index 9670b91..05165c9 100644
+--- a/qvm/template.jinja
++++ b/qvm/template.jinja
+@@ -94,18 +94,27 @@
+   {%- set vmname = defaults.name %}
+   {%- set pillar_data = salt['pillar.get']('qvm', {}) %}
+ 
+-  {%- set vm = defaults %}
++  {%- set vm = defaults.copy() %}
+   {%- do vm.update(pillar_data.get(vmname, {})) %}
+ 
+-  {#- Update 'defaults' after vm/template to prevent clobbering data #}
+-  {%- do defaults.update(pillar_data) %}
+-  {%- set force = defaults.get('force', vm.get('force', False)) %}
++  {#- 'debug' and 'force' can be set for a qube or for all of them at the top
++   # level of the pillar. The top level wins, and it is not merged into the qube.
++   #}
++  {%- set settings = {} %}
++  {%- for source in [defaults, vm, pillar_data] %}
++    {%- for option in ['debug', 'force'] %}
++      {%- if option in source %}
++        {%- do settings.update({option: source[option]}) %}
++      {%- endif %}
++    {%- endfor %}
++  {%- endfor %}
++  {%- set force = settings.get('force', False) %}
+ 
+   {#- Only attempt to install the VM if it is missing (not installed) to prevent
+    # changing an existing configuration, unless ``force`` is True.
+    #}
+   {%- if force or salt['qvm.check'](vm.name, 'missing').passed() -%}
+-    {{- state_debug(defaults, vm) }}
++    {{- state_debug(settings, vm) }}
+     {{- state_vm(vm) }}
+   {%- else -%}
+     {{- skip(vm) }}
+-- 
+2.43.0
+

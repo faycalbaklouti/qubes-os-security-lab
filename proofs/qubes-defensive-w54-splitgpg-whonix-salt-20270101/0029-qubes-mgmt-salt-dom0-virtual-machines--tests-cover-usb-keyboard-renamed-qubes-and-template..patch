@@ -1,0 +1,359 @@
+From 1197bf948059223eb8b813865a96892b89b3f690 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 14:35:43 +0000
+Subject: [PATCH] tests: cover usb-keyboard, renamed qubes and template.jinja
+
+Run with "python3 -m unittest discover -s tests" from the repository
+root; it needs only the salt Python package. States that write files
+run on scratch copies of the files. The qube and the package are stubs
+that report they exist, so nothing is created or installed.
+
+Check that qvm.usb-keyboard fails without the pillar and changes
+nothing, and that with it the whole plan, with its includes and
+requisites, succeeds in every state and changes nothing on the second
+run, with one keyboard rule and one boot flag per file. Also check the
+policy names of renamed AudioVM and GuiVM states, and the force, debug
+and pillar settings of template.jinja.
+---
+ tests/test_states.py | 329 +++++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 329 insertions(+)
+ create mode 100644 tests/test_states.py
+
+diff --git a/tests/test_states.py b/tests/test_states.py
+new file mode 100644
+index 0000000..49d48bd
+--- /dev/null
++++ b/tests/test_states.py
+@@ -0,0 +1,329 @@
++"""Render and apply states of the formula with the salt Python package.
++
++Run from the repository root with:
++
++    python3 -m unittest discover -s tests
++"""
++
++import json
++import os
++import shutil
++import subprocess
++import sys
++import tempfile
++import unittest
++
++import salt.config
++import salt.loader
++import salt.template
++
++ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
++ALLOW_KEYBOARD = {"qvm": {"sys-usb": {"keyboard-action": "allow"}}}
++# The modules of the formula that are not part of this repository: the qube
++# exists and the package is installed, which the states only check for.
++STUB_QVM_MODULE = """
++class Check:
++    def __init__(self, passed):
++        self._passed = passed
++
++    def passed(self):
++        return self._passed
++
++
++def check(name, *args, **kwargs):
++    return Check(False)
++"""
++STUB_QVM_STATE = """
++def exists(name):
++    return {"name": name, "result": True, "changes": {}, "comment": "stub"}
++"""
++STUB_PKG_STATE = """
++def installed(name, **kwargs):
++    return {"name": name, "result": True, "changes": {}, "comment": "stub"}
++"""
++
++
++def lookup(data, key, default=None):
++    for part in key.split(":"):
++        if not isinstance(data, dict) or part not in data:
++            return default
++        data = data[part]
++    return data
++
++
++class Check:
++    def __init__(self, passed):
++        self._passed = passed
++
++    def passed(self):
++        return self._passed
++
++
++class StateTestCase(unittest.TestCase):
++    vm_missing = True
++
++    def setUp(self):
++        self.tmp = tempfile.mkdtemp(prefix="vm-states-test-")
++        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
++        shutil.copytree(os.path.join(ROOT, "qvm"), self.path("salt", "qvm"))
++        self.opts = salt.config.minion_config(None)
++        self.opts.update(
++            file_client="local",
++            file_roots={"base": [self.path("salt")]},
++            cachedir=self.path("cache"),
++            root_dir=self.tmp,
++        )
++        for name, stub in (
++            ("modules/qvm.py", STUB_QVM_MODULE),
++            ("states/qvm.py", STUB_QVM_STATE),
++            ("states/pkg.py", STUB_PKG_STATE),
++        ):
++            os.makedirs(self.path("stubs", os.path.dirname(name)), exist_ok=True)
++            with open(self.path("stubs", name), "w", encoding="utf-8") as f:
++                f.write(stub)
++
++    def path(self, *parts):
++        return os.path.join(self.tmp, *parts)
++
++    def render(self, sls, pillar=None, grains=None):
++        pillar = pillar or {}
++        grains = grains or {}
++        functions = {
++            "pillar.get": lambda key, default=None: lookup(
++                pillar, key, default
++            ),
++            "grains.get": lambda key, default=None: lookup(
++                grains, key, default
++            ),
++            "cmd.shell": lambda *args, **kwargs: "fedora-44-xfce",
++            "qvm.check": lambda *args, **kwargs: Check(self.vm_missing),
++        }
++        renderers = salt.loader.render(self.opts, functions)
++        return salt.template.compile_template(
++            self.path("salt", "qvm", sls + ".sls"),
++            renderers,
++            "jinja|yaml",
++            blacklist=None,
++            whitelist=None,
++            saltenv="base",
++            sls="qvm." + sls,
++        )
++
++    def scratch_tree(self, replacements):
++        """Copy the formula, with the paths of the host replaced."""
++        for name in os.listdir(self.path("salt", "qvm")):
++            path = self.path("salt", "qvm", name)
++            with open(path, encoding="utf-8") as f:
++                text = f.read()
++            for old, new in replacements.items():
++                text = text.replace(old, new)
++            with open(path, "w", encoding="utf-8") as f:
++                f.write(text)
++
++    def apply(self, sls, runs=1, pillar=None):
++        """Apply an sls file with salt-call and return the result of each run."""
++        os.makedirs(self.path("etc"), exist_ok=True)
++        with open(self.path("etc", "minion"), "w", encoding="utf-8") as f:
++            f.write(
++                "file_client: local\nfile_roots:\n  base:\n    - {0}\n"
++                "root_dir: {1}\ncachedir: {1}/cache\n"
++                "module_dirs:\n  - {1}/stubs/modules\n"
++                "states_dirs:\n  - {1}/stubs/states\n".format(
++                    self.path("salt"), self.tmp
++                )
++            )
++        salt_call = os.path.join(os.path.dirname(sys.executable), "salt-call")
++        command = [salt_call, "--local", "-c", self.path("etc"), "--out=json"]
++        command += ["state.sls", sls, "pillar=" + json.dumps(pillar or {})]
++        results = []
++        for _ in range(runs):
++            out = subprocess.run(
++                command, capture_output=True, text=True, check=False
++            )
++            results.append(json.loads(out.stdout)["local"])
++        return results
++
++
++class TestUsbKeyboard(StateTestCase):
++    def setUp(self):
++        super().setUp()
++        self.files = {
++            "/etc/default/grub": self.path("grub"),
++            "/boot/grub2/grub.cfg": self.path("grub.cfg"),
++            "/boot/efi/EFI/qubes/xen.cfg": self.path("xen.cfg"),
++            "/etc/qubes/policy.d/50-config-input.policy": self.path("policy"),
++            "/etc/systemd/system/": self.path("systemd") + "/",
++        }
++        self.write("grub", 'GRUB_CMDLINE_LINUX="rhgb quiet"\n')
++        self.write("xen.cfg", "kernel=xen.gz console=none\n")
++        self.write("policy", "# original policy\n")
++        self.scratch_tree(self.files)
++
++    def write(self, name, text):
++        with open(self.path(name), "w", encoding="utf-8") as f:
++            f.write(text)
++
++    def read(self, name):
++        with open(self.path(name), encoding="utf-8") as f:
++            return f.read()
++
++    def contents(self):
++        """The files of the host that the plan changes."""
++        return {
++            name: self.read(name)
++            for name in ("grub", "xen.cfg", "policy")
++        }
++
++    def test_without_pillar_the_plan_fails_and_changes_nothing(self):
++        before = self.contents()
++        for results in self.apply("qvm.usb-keyboard", runs=2):
++            self.assertEqual(
++                [r["__id__"] for r in results.values()],
++                ["usb-keyboard-needs-pillar"],
++            )
++            (result,) = results.values()
++            self.assertFalse(result["result"], result)
++            self.assertEqual(result["changes"], {})
++            self.assertIn("keyboard-action: allow", result["name"])
++            self.assertEqual(before, self.contents())
++            self.assertFalse(os.path.exists(self.path("systemd")))
++
++    def test_with_pillar_policy_and_boot_settings_are_stable(self):
++        first, second = self.apply(
++            "qvm.usb-keyboard", runs=2, pillar=ALLOW_KEYBOARD
++        )
++        ids = {r["__id__"] for r in first.values()}
++        # the plan with its includes, requisites and states that are skipped
++        self.assertEqual(
++            ids,
++            {
++                "sys-usb",
++                "qubes-input-proxy",
++                "sys-usb-input-proxy",
++                "sys-usb-input-proxy-keyboard",
++                "hide-usb-from-dom0-uefi",
++                "hide-usb-from-dom0-grub",
++                "grub2-mkconfig -o " + self.path("grub.cfg"),
++                "unhide-usb-from-dom0-uefi",
++                "unhide-usb-from-dom0-grub",
++                "grub-regenerate-unhide",
++                self.path("systemd/qubes-vm@sys-usb.service.d/50_autostart.conf"),
++                self.path("systemd/qubes-vm@.service.d/50_autostart.conf"),
++            },
++        )
++        for results in (first, second):
++            for name, result in results.items():
++                self.assertTrue(result["result"], (name, result))
++        changed = {r["__id__"] for r in first.values() if r["changes"]}
++        self.assertEqual(
++            changed,
++            {
++                "sys-usb-input-proxy",
++                "hide-usb-from-dom0-uefi",
++                "hide-usb-from-dom0-grub",
++                self.path("systemd/qubes-vm@sys-usb.service.d/50_autostart.conf"),
++                self.path("systemd/qubes-vm@.service.d/50_autostart.conf"),
++            },
++        )
++        self.assertEqual(
++            [r for r in second.values() if r["changes"]], [], second
++        )
++        self.assertEqual(
++            self.read("policy").count(
++                "qubes.InputKeyboard * sys-usb dom0 allow"
++            ),
++            1,
++        )
++        self.assertNotIn("deny", self.read("policy").split("InputTablet")[0])
++        for name in ("grub", "xen.cfg"):
++            self.assertEqual(
++                self.read(name).count("usbcore.authorized_default=0"), 1
++            )
++            self.assertNotIn("rd.qubes.hide_all_usb", self.read(name))
++        self.assertFalse(os.path.exists(self.path("grub.cfg")))
++
++
++class TestRenamedQubes(StateTestCase):
++    @staticmethod
++    def policy(states, name):
++        for item in states[name]["file.managed"]:
++            if "contents" in item:
++                return item["contents"]
++        raise AssertionError("no contents")
++
++    def test_audiovm_policy_uses_renamed_vm(self):
++        pillar = {"qvm": {"sys-audio": {"name": "my-audio"}}}
++        states = self.render("sys-audio", pillar)
++        self.assertIn("my-audio", states)
++        policy = self.policy(states, "sys-audio-rpc")
++        self.assertNotIn("sys-audio", policy)
++        self.assertIn("@tag:audiovm-my-audio", policy)
++
++    def test_audiovm_policy_of_default_name(self):
++        policy = self.policy(self.render("sys-audio"), "sys-audio-rpc")
++        self.assertIn(
++            "admin.Events          *   sys-audio     sys-audio ", policy
++        )
++        self.assertIn("@tag:audiovm-sys-audio", policy)
++
++    def test_guivm_policy_uses_renamed_vm(self):
++        for sls in ("sys-gui", "sys-gui-gpu", "sys-gui-vnc"):
++            with self.subTest(sls=sls):
++                pillar = {"qvm": {sls: {"name": "my-gui"}}}
++                states = self.render(sls, pillar)
++                self.assertIn("my-gui", states)
++                policy = self.policy(states, "my-gui-rpc")
++                self.assertIn("@tag:guivm-my-gui", policy)
++                self.assertNotIn(sls, policy)
++                self.assertIn("50-gui-my-gui.policy", str(states["my-gui-rpc"]))
++
++
++class TestTemplateLoad(StateTestCase):
++    def options(self, states, name):
++        return {
++            action: value
++            for option in states[name]["qvm.vm"]
++            for action, value in option.items()
++        }
++
++    def test_pillar_does_not_overwrite_vm_settings(self):
++        pillar = {"qvm": {"features": [{"disable": ["servicevm"]}]}}
++        states = self.render("sys-audio", pillar)
++        self.assertEqual(
++            self.options(states, "sys-audio")["features"],
++            [{"enable": ["servicevm"]}],
++        )
++
++    def test_vm_specific_pillar_overrides_defaults(self):
++        pillar = {"qvm": {"sys-audio": {"service": [{"disable": ["audiovm"]}]}}}
++        states = self.render("sys-audio", pillar)
++        self.assertEqual(
++            self.options(states, "sys-audio")["service"],
++            [{"disable": ["audiovm"]}],
++        )
++
++    def test_force_from_pillar_applies_to_existing_vm(self):
++        self.vm_missing = False
++        self.assertIn("qvm.exists", self.render("sys-audio")["sys-audio"])
++        states = self.render("sys-audio", {"qvm": {"force": True}})
++        self.assertIn("qvm.vm", states["sys-audio"])
++
++    def test_force_of_the_vm_overrides_the_state(self):
++        self.vm_missing = False
++        for sls in ("sys-whonix", "anon-whonix"):
++            with self.subTest(sls=sls):
++                self.assertIn("qvm.vm", self.render(sls)[sls])
++                pillar = {"qvm": {sls: {"force": False}}}
++                self.assertIn("qvm.exists", self.render(sls, pillar)[sls])
++
++    def test_debug_of_the_vm_and_of_the_pillar(self):
++        self.assertNotIn("sys-audio-debug", self.render("sys-audio"))
++        for pillar in (
++            {"qvm": {"sys-audio": {"debug": True}}},
++            {"qvm": {"debug": True}},
++        ):
++            self.assertIn("sys-audio-debug", self.render("sys-audio", pillar))
++
++
++if __name__ == "__main__":
++    unittest.main()
+-- 
+2.43.0
+

@@ -1,0 +1,111 @@
+From a7aa51692acac336585e132469f1d390b395475c Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 14:17:02 +0000
+Subject: [PATCH] Update tags of dependent qubes when a Whonix feature changes
+
+The whonix-ws and whonix-gw tags were only refreshed when a feature
+was set on a qube, and only on that qube. Deleting a feature did not
+remove the tags, and a change on a template did not reach the qubes
+that inherit the feature: AppVMs, DispVMs based on them, and qubes
+that still run on this template until they restart.
+
+Handle the delete events like the set events. Update the tags of the
+qube and, recursively, of every qube running on it through
+get_vms_based_on(). Apply the NetVM and DispVM defaults when the qube
+is a Whonix qube after the change, which also covers deleting a local
+override.
+
+That path reached a feature lookup without a default for the default
+DispVM of the template, which raises KeyError if it is not a Whonix
+qube. Pass None as elsewhere.
+
+A DispVM copies the features of its template before it is added to
+app.domains, so there are no qubes to update yet. Skip the search for
+dependent qubes until the qube is registered, as get_vms_based_on()
+raises KeyError for a qube that is not in the collection.
+---
+ qubeswhonix/__init__.py | 39 ++++++++++++++++++++++++++++-----------
+ 1 file changed, 28 insertions(+), 11 deletions(-)
+
+diff --git a/qubeswhonix/__init__.py b/qubeswhonix/__init__.py
+index 7e44b80..c8d061b 100644
+--- a/qubeswhonix/__init__.py
++++ b/qubeswhonix/__init__.py
+@@ -149,7 +149,7 @@ class QubesWhonixExtension(qubes.ext.Extension):
+             if (
+                 template_default_dispvm
+                 and not template_default_dispvm.features.check_with_template(
+-                    "whonix-ws"
++                    "whonix-ws", None
+                 )
+             ):
+                 template.default_dispvm = vm
+@@ -234,38 +234,55 @@ class QubesWhonixExtension(qubes.ext.Extension):
+             self.set_ws_netvm(app, vm)
+             self.set_ws_dispvm(app, vm)
+ 
+-    @qubes.ext.handler("domain-feature-set:whonix-ws")
++    def reconcile_tags(self, vm):
++        """Update the tags of a VM and of the VMs that inherit its features."""
++        self.apply_tags_and_features(vm)
++        # a new qube copies features (DispVM) before it is in the collection
++        if vm not in vm.app.domains:
++            return
++        for dependent in vm.app.domains.get_vms_based_on(vm):
++            self.reconcile_tags(dependent)
++
++    @qubes.ext.handler(
++        "domain-feature-set:whonix-ws",
++        "domain-feature-delete:whonix-ws",
++    )
+     def on_whonix_ws_feature_set(
+         self,
+         vm,
+         event,
+         feature,
+-        value,
++        value=None,
+         oldvalue=None,
+     ):
+-        """Set NetVM and DispVM appropriately on VMs that are newly set as a
+-        Whonix-Workstation VM
++        """Update the tags and, if the VM is now a Whonix-Workstation VM, set
++        NetVM and DispVM appropriately
+         """
+         # pylint: disable=unused-argument,too-many-positional-arguments
+-        if not value:
++        self.reconcile_tags(vm)
++        if not vm.features.check_with_template("whonix-ws", None):
+             return
+         self.set_ws_netvm(vm.app, vm)
+         self.set_ws_dispvm(vm.app, vm)
+ 
+-    @qubes.ext.handler("domain-feature-set:whonix-gw")
++    @qubes.ext.handler(
++        "domain-feature-set:whonix-gw",
++        "domain-feature-delete:whonix-gw",
++    )
+     def on_whonix_gw_feature_set(
+         self,
+         vm,
+         event,
+         feature,
+-        value,
++        value=None,
+         oldvalue=None,
+     ):
+-        """Set DispVM appropriately on VMs that are newly set as a
+-        Whonix-Gateway VM
++        """Update the tags and, if the VM is now a Whonix-Gateway VM, set
++        DispVM appropriately
+         """
+         # pylint: disable=unused-argument,too-many-positional-arguments
+-        if not value:
++        self.reconcile_tags(vm)
++        if not vm.features.check_with_template("whonix-gw", None):
+             return
+         self.set_gw_dispvm(vm.app, vm)
+ 
+-- 
+2.43.0
+

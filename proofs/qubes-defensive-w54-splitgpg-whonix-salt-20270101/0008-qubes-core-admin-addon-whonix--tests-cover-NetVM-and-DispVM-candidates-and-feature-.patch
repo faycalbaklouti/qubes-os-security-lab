@@ -1,0 +1,258 @@
+From 19c46a55561c5ae3764b48c968b166073717ed66 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 14:17:02 +0000
+Subject: [PATCH] tests: cover NetVM and DispVM candidates and feature events
+
+Run with "python3 -m unittest discover -s tests" from the repository
+root. The tests use the stubs in test-packages, so qubes-core-admin
+is not needed. The handler stub keeps the events, so that the tests
+can dispatch them like qubesd does, and the stubs of Features and
+VMCollection look up features in the template and raise KeyError for a
+qube that is not in the collection, as qubesd does.
+
+Check that a NetVM must provide network and a DispVM must be a
+Whonix-Workstation template, and that the tags follow the feature
+events through templates, AppVMs and DispVMs, and that a DispVM can copy
+the features of its template before it is registered.
+---
+ test-packages/qubes/app.py      |  13 +++
+ test-packages/qubes/ext.py      |   7 +-
+ test-packages/qubes/features.py |  30 +++++++
+ tests/test_whonix.py            | 152 ++++++++++++++++++++++++++++++++
+ 4 files changed, 201 insertions(+), 1 deletion(-)
+ create mode 100644 test-packages/qubes/app.py
+ create mode 100644 test-packages/qubes/features.py
+ create mode 100644 tests/test_whonix.py
+
+diff --git a/test-packages/qubes/app.py b/test-packages/qubes/app.py
+new file mode 100644
+index 0000000..fe2bacb
+--- /dev/null
++++ b/test-packages/qubes/app.py
+@@ -0,0 +1,13 @@
++from qubes.vm.qubesvm import get_active_template
++
++
++class VMCollection(dict):
++    """A name to qube mapping with the lookups of qubes.app.VMCollection."""
++
++    def __contains__(self, key):
++        return key in self.values() or super().__contains__(key)
++
++    def get_vms_based_on(self, template):
++        if template not in self:
++            raise KeyError(template)
++        return {v for v in self.values() if get_active_template(v) is template}
+diff --git a/test-packages/qubes/ext.py b/test-packages/qubes/ext.py
+index d9a2f88..f3523f5 100644
+--- a/test-packages/qubes/ext.py
++++ b/test-packages/qubes/ext.py
+@@ -1,5 +1,10 @@
+ class Extension:
+     pass
+ 
++
+ def handler(*events, **kwargs):
+-    pass
++    def decorator(func):
++        func.ha_events = events
++        return func
++
++    return decorator
+diff --git a/test-packages/qubes/features.py b/test-packages/qubes/features.py
+new file mode 100644
+index 0000000..c5e049e
+--- /dev/null
++++ b/test-packages/qubes/features.py
+@@ -0,0 +1,30 @@
++from qubes.vm.qubesvm import get_active_template
++
++
++class Features(dict):
++    """Like qubes.features.Features: lookups in the template, and events."""
++
++    def check_with_template(self, name, *default):
++        if name in self:
++            return self[name]
++        template = get_active_template(self.vm)
++        if template is not None:
++            return template.features.check_with_template(name, *default)
++        if not default:
++            raise KeyError(name)
++        return default[0]
++
++    def fire(self, event, **kwargs):
++        # call the handlers of the extension that are registered for event
++        ext = self.vm.app.ext
++        for name in dir(ext):
++            if event in getattr(getattr(ext, name), "ha_events", ()):
++                getattr(ext, name)(self.vm, event, **kwargs)
++
++    def __setitem__(self, name, value):
++        super().__setitem__(name, value)
++        self.fire("domain-feature-set:" + name, feature=name, value=value)
++
++    def __delitem__(self, name):
++        super().__delitem__(name)
++        self.fire("domain-feature-delete:" + name, feature=name)
+diff --git a/tests/test_whonix.py b/tests/test_whonix.py
+new file mode 100644
+index 0000000..32f775c
+--- /dev/null
++++ b/tests/test_whonix.py
+@@ -0,0 +1,152 @@
++# -*- encoding: utf-8 -*-
++"""Tests for qubeswhonix that do not need qubes-core-admin.
++
++They run against the stubs in test-packages, which emulate the lookups
++and the feature events of qubes-core-admin. Run from the repository root
++with "python3 -m unittest discover -s tests".
++"""
++
++import logging
++import os
++import sys
++import unittest
++from types import SimpleNamespace
++
++ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
++sys.path[:0] = [ROOT, os.path.join(ROOT, "test-packages")]
++# pylint: disable=wrong-import-position
++from qubes.app import VMCollection  # noqa: E402
++from qubes.features import Features  # noqa: E402
++from qubes.vm import LocalVM  # noqa: E402
++from qubes.vm.templatevm import TemplateVM  # noqa: E402
++from qubeswhonix import QubesWhonixExtension as Ext  # noqa: E402
++
++TAGS = {"whonix-ws": "anon-vm", "whonix-gw": "anon-gateway"}
++
++
++AdminVM = type("AdminVM", (), {})  # like dom0: no provides_network
++
++
++def make_vm(app, name, cls=LocalVM, template=None, register=True, **features):
++    vm = cls()
++    vm.name, vm.app, vm.tags = name, app, set()
++    vm.log = logging.getLogger("test-" + name)
++    if cls is not AdminVM:
++        vm.template, vm.netvm, vm.default_dispvm = template, None, None
++        vm.template_for_dispvms = features.pop("dvm", False)
++        vm.provides_network = features.pop("network", False)
++    vm.features = Features(**features)
++    vm.features.vm = vm
++    if register:
++        app.domains[name] = vm
++    return vm
++
++
++class Base(unittest.TestCase):
++    def setUp(self):
++        self.app = SimpleNamespace(domains=VMCollection(), ext=Ext())
++        self.ws = make_vm(self.app, "ws-18", TemplateVM, **{"whonix-ws": 1})
++        self.gw = make_vm(self.app, "gw-18", TemplateVM, **{"whonix-gw": 1})
++        self.fedora = make_vm(self.app, "fedora-42", TemplateVM)
++
++
++class TestDefaultNetvm(Base):
++    def netvm(self, default_gw="my-gw"):
++        vm = make_vm(self.app, "anon", template=self.ws)
++        vm.netvm = make_vm(self.app, "sys-net", network=True)
++        vm.features["whonix-default-gw"] = default_gw
++        self.app.ext.set_ws_netvm(self.app, vm)
++        return vm.netvm
++
++    def test_gateway_inheriting_the_feature_is_used(self):
++        make_vm(self.app, "my-gw", template=self.gw, network=True)
++        self.assertEqual(self.netvm(), "my-gw")
++
++    def test_default_gw_must_provide_network(self):
++        make_vm(self.app, "my-gw", **{"whonix-gw": 1})
++        make_vm(self.app, "dom0", AdminVM, **{"whonix-gw": 1})
++        make_vm(self.app, "sys-whonix", network=True)
++        for default_gw in ("my-gw", "dom0"):
++            self.assertEqual(self.netvm(default_gw), "sys-whonix")
++
++    def test_hardcoded_netvm_must_provide_network(self):
++        make_vm(self.app, "sys-whonix")
++        self.assertIsNone(self.netvm())
++
++
++class TestDefaultDispvm(Base):
++    def dispvm(self, name, based_on, **features):
++        # the default DispVM chosen when a DispVM template name exists
++        make_vm(self.app, name, template=based_on, dvm=True)
++        vm = make_vm(self.app, "anon", template=self.ws, **features)
++        vm.default_dispvm = make_vm(self.app, "f-dvm", dvm=True)
++        self.app.ext.set_ws_dispvm(self.app, vm)
++        return vm.default_dispvm
++
++    def test_dvm_must_be_workstation(self):
++        hardcoded = "whonix-workstation-18-dvm"
++        for name in ("ws-18-dvm", hardcoded):
++            self.assertIsNone(self.dispvm(name, self.fedora))
++        self.assertEqual(self.dispvm(hardcoded, self.ws), hardcoded)
++
++    def test_default_dispvm_feature_must_be_dispvm_template(self):
++        make_vm(self.app, "not-a-dvm", **{"whonix-ws": 1})
++        features = {"whonix-default-dispvm": "not-a-dvm"}
++        self.assertIsNone(self.dispvm("x-dvm", self.fedora, **features))
++
++
++class TestFeatureEvents(Base):
++    def setUp(self):
++        super().setUp()
++        self.anon = make_vm(self.app, "anon", template=self.ws)
++        self.dvm = make_vm(self.app, "anon-dvm", template=self.ws, dvm=True)
++        self.disp = make_vm(self.app, "disp", template=self.dvm)
++        for vm in (self.ws, self.anon, self.dvm, self.disp):
++            self.app.ext.apply_tags_and_features(vm)
++
++    def test_delete_and_set_on_standalone(self):
++        for feature, tag in TAGS.items():
++            vm = make_vm(self.app, "standalone")
++            vm.features[feature] = 1
++            self.assertIn(tag, vm.tags)
++            del vm.features[feature]
++            self.assertEqual(vm.tags, set())
++
++    def test_template_feature_reaches_dependent_vms(self):
++        # anon is still running on the template until it restarts
++        self.anon.template, self.anon.active_template = self.fedora, self.ws
++        del self.ws.features["whonix-ws"]
++        self.assertEqual(self.anon.tags | self.dvm.tags | self.disp.tags, set())
++        self.ws.features["whonix-ws"] = 1
++        self.assertIn("anon-vm", self.disp.tags)
++
++    def test_deleting_an_override_restores_the_tags(self):
++        make_vm(self.app, "sys-whonix", network=True, **{"whonix-gw": 1})
++        self.anon.netvm = make_vm(self.app, "sys-net", network=True)
++        self.anon.features["whonix-ws"] = ""
++        self.assertEqual(self.anon.tags, set())
++        del self.anon.features["whonix-ws"]
++        self.assertIn("anon-vm", self.anon.tags)
++        self.assertEqual(self.anon.netvm, "sys-whonix")
++
++    def test_dispvm_copies_features_before_it_is_in_the_collection(self):
++        # like DispVM.__init__, which runs before Qubes.add_new_vm()
++        # adds the new qube to app.domains
++        for feature, tag in TAGS.items():
++            for value in (False, True):
++                dvm = make_vm(self.app, "dvm", dvm=True, **{feature: value})
++                disp = make_vm(self.app, "disp", template=dvm, register=False)
++                disp.features[feature] = value
++                self.app.domains["disp"] = disp
++                self.assertEqual(tag in disp.tags, value)
++
++    def test_deleting_an_override_of_a_dispvm_template(self):
++        # the default DispVM of the template is not a Whonix-Workstation one
++        self.ws.default_dispvm = make_vm(self.app, "f-dvm", dvm=True)
++        self.dvm.features["whonix-ws"] = ""
++        del self.dvm.features["whonix-ws"]
++        self.assertIs(self.ws.default_dispvm, self.dvm)
++
++
++if __name__ == "__main__":
++    unittest.main()
+-- 
+2.43.0
+

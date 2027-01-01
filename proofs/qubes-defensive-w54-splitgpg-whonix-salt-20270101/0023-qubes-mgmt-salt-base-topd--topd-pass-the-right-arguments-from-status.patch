@@ -1,0 +1,51 @@
+From 17db7d65bf83f5c649eef744142c68de88d6e81e Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 14:28:05 +0000
+Subject: [PATCH] topd: pass the right arguments from status()
+
+status() called TopUtils.tops() with two arguments although it takes
+only the environment, so any call with a name or an environment raised
+TypeError.
+
+Pass the environment, and keep the tops with the given names. A name
+given as a string, as in status(paths='qvm.work'), is one name. A top
+that is both a file and an enabled link is listed once in each
+environment, with or without names.
+---
+ _modules/topd.py | 13 +++++++++++--
+ 1 file changed, 11 insertions(+), 2 deletions(-)
+
+diff --git a/_modules/topd.py b/_modules/topd.py
+index 5a53fc7..24dda3f 100644
+--- a/_modules/topd.py
++++ b/_modules/topd.py
+@@ -24,7 +24,7 @@ from salt.exceptions import SaltRenderError
+ from salt.utils.datastructures import (OrderedDict, DefaultOrderedDict)
+ 
+ # Import custom libs
+-from toputils import TopUtils  # pylint: disable=E0401
++from toputils import TopUtils, coerce_to_list  # pylint: disable=E0401
+ 
+ # Enable logging
+ log = logging.getLogger(__name__)
+@@ -94,7 +94,16 @@ def status(*varargs, **kwargs):
+     saltenv = kwargs.get('saltenv', None)
+ 
+     if paths or saltenv:
+-        return TopUtils(__opts__, **kwargs).tops(paths, saltenv)
++        utils = TopUtils(__opts__, **kwargs)
++        # a top that is also an enabled link is listed twice by tops()
++        tops = {
++            env: set(env_tops) for env, env_tops in utils.tops(saltenv).items()
++        }
++        if paths:
++            wanted = set(utils.prepare_paths(coerce_to_list(paths))[0])
++            tops = {env: wanted & names for env, names in tops.items()}
++            tops = {env: names for env, names in tops.items() if names}
++        return {env: sorted(names) for env, names in tops.items()}
+     else:
+         return TopUtils(__opts__, **kwargs).report()
+ 
+-- 
+2.43.0
+

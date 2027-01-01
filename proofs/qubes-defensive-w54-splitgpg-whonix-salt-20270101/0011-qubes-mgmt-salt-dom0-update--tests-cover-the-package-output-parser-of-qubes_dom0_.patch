@@ -1,0 +1,102 @@
+From 8b45995fec1f34cbbac61bdde7bc9a964e13814f Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 14:19:36 +0000
+Subject: [PATCH] tests: cover the package output parser of qubes_dom0_update
+
+Run with "python3 -m unittest discover -s unit" from the repository
+root; it needs the salt Python package. The tests are in unit/, not in
+tests/, because the Salt test formula installs all of tests/.
+
+Check installed packages, the release characters, headers and banners,
+the wrapped line of a long package name and invalid entries.
+---
+ unit/test_qubes_dom0_update.py | 77 ++++++++++++++++++++++++++++++++++
+ 1 file changed, 77 insertions(+)
+ create mode 100644 unit/test_qubes_dom0_update.py
+
+diff --git a/unit/test_qubes_dom0_update.py b/unit/test_qubes_dom0_update.py
+new file mode 100644
+index 0000000..fbbdff7
+--- /dev/null
++++ b/unit/test_qubes_dom0_update.py
+@@ -0,0 +1,77 @@
++"""Tests for the package output parser of qubes_dom0_update.
++
++They need the salt Python package. Run from the repository root with
++"python3 -m unittest discover -s unit". They are not in tests/, which is
++installed with the formula.
++"""
++
++import importlib.util
++import os
++import unittest
++
++ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
++FOO = ("1.0-1.fc41", "qubes-dom0-current")
++
++
++class TestYumPkginfo(unittest.TestCase):
++    @classmethod
++    def setUpClass(cls):
++        path = os.path.join(ROOT, "_modules", "qubes_dom0_update.py")
++        spec = importlib.util.spec_from_file_location("qubes_dom0_update", path)
++        cls.module = importlib.util.module_from_spec(spec)
++        spec.loader.exec_module(cls.module)
++        cls.module.__grains__ = {"osarch": "x86_64"}
++
++    def check(self, output, expected):
++        """Compare {name: (version, repoid)} of the packages in the output."""
++        found = self.module._yum_pkginfo(output)
++        self.assertEqual(
++            {p.name: (p.version, p.repoid) for p in found}, expected
++        )
++
++    def test_installed_repoid_with_at_sign(self):
++        self.check(
++            "Installed Packages\nfoo.x86_64  1.0-1.fc41  @System\n",
++            {"foo": ("1.0-1.fc41", "System")},
++        )
++
++    def test_tilde_and_caret_in_release(self):
++        output = (
++            "foo.x86_64  1.0-0.1~rc1.fc41  r\nbar.x86_64  1.0-1^git.fc41  r\n"
++        )
++        self.check(
++            output,
++            {"foo": ("1.0-0.1~rc1.fc41", "r"), "bar": ("1.0-1^git.fc41", "r")},
++        )
++
++    def test_header_with_trailing_space(self):
++        self.check(
++            "Available Upgrades \nfoo.x86_64  1.0-1.fc41  qubes-dom0-current\n",
++            {"foo": FOO},
++        )
++
++    def test_short_banner_does_not_shift_columns(self):
++        self.check(
++            "Checking updates\nfoo.x86_64  1.0-1.fc41  qubes-dom0-current\n",
++            {"foo": FOO},
++        )
++
++    def test_indented_entry_after_a_short_banner(self):
++        self.check(
++            "Checking updates\n  foo.x86_64  1.0-1.fc41  qubes-dom0-current\n",
++            {"foo": FOO},
++        )
++
++    def test_wrapped_long_name(self):
++        self.check(
++            "long.x86_64\n      1.0-1.fc41  qubes-dom0-current\n", {"long": FOO}
++        )
++
++    def test_invalid_entries_are_skipped(self):
++        repoids = ("@", "@@a", "a@b")
++        output = "bad;name.x86_64  1.0-1.fc41  r\n"
++        output += "".join("a.x86_64  1.0-1.fc41  %s\n" % r for r in repoids)
++        self.check(
++            output + "foo.x86_64  1.0-1.fc41  qubes-dom0-current\n",
++            {"foo": FOO},
++        )
+-- 
+2.43.0
+

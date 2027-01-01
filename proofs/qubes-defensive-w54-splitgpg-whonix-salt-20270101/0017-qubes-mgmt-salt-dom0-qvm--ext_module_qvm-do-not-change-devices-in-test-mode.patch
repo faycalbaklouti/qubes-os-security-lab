@@ -1,0 +1,53 @@
+From a2be8dc0ee5cf07dc295c76cb13a1860a114e447 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 14:23:02 +0000
+Subject: [PATCH] ext_module_qvm: do not change devices in test mode
+
+qvm.devices assigned and unassigned devices with test=True. Attaching
+or detaching from the command line and a state entry without options
+used to stop at argument parsing, and now they get as far as the write.
+
+Report the change as before, but skip the assign and unassign calls,
+including the unassign that adjusts the options of an assigned device.
+---
+ _modules/ext_module_qvm.py | 10 +++++++---
+ 1 file changed, 7 insertions(+), 3 deletions(-)
+
+diff --git a/_modules/ext_module_qvm.py b/_modules/ext_module_qvm.py
+index 0a1178d..7d68fc1 100644
+--- a/_modules/ext_module_qvm.py
++++ b/_modules/ext_module_qvm.py
+@@ -1140,7 +1140,9 @@ def devices(vmname, *varargs, **kwargs):
+                 current_assignment = a
+                 if current_assignment.options != device['options']:
+                     # detach and attach again to adjust options
+-                    args.vm.devices[device_type].unassign(current_assignment)
++                    if not __opts__['test']:
++                        args.vm.devices[device_type].unassign(
++                            current_assignment)
+                     msg_options = '(' + ', '.join(
+                         '{}={}'.format(key, value) for key, value in current_assignment.options.items()) + ')'
+                     message_old = '[ATTACHED] ' + msg_options
+@@ -1158,7 +1160,8 @@ def devices(vmname, *varargs, **kwargs):
+                     mode="required",
+                     options=device['options'])
+ 
+-                args.vm.devices[device_type].assign(assignment)
++                if not __opts__['test']:
++                    args.vm.devices[device_type].assign(assignment)
+                 message_new = '[ATTACHED] ' + msg_options
+ 
+                 device_name = device['device_type'] + ':' + device['backend'] + ':' + device['dev_id']
+@@ -1183,7 +1186,8 @@ def devices(vmname, *varargs, **kwargs):
+                 port_id=device['dev_id'],
+                 devclass=device_type)
+ 
+-            args.vm.devices[device_type].unassign(assignment)
++            if not __opts__['test']:
++                args.vm.devices[device_type].unassign(assignment)
+ 
+             message_old = '[ATTACHED]'
+             message_new = '[DETACHED]'
+-- 
+2.43.0
+

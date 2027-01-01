@@ -1,0 +1,74 @@
+From 72f7737bfb34aa96141417a26ff3d628154e8eb4 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 14:19:12 +0000
+Subject: [PATCH] Parse package output by line, not as one token stream
+
+_yum_pkginfo() cycled name, version and repoid over all whitespace
+separated tokens of the output. A line with another number of tokens (a
+section header with trailing whitespace, a message from
+qubes-dom0-update) shifted every following package, and the result was
+empty or wrong.
+
+Take the fields of every line with exactly three of them, and join the
+indented line that dnf prints for the version and repoid after a long
+package name. Skip the other lines. A complete package line that is
+indented, like the banner before it may be, is taken as it is. Compare
+headers after stripping whitespace.
+---
+ _modules/qubes_dom0_update.py | 26 ++++++++++++++++++++++++--
+ 1 file changed, 24 insertions(+), 2 deletions(-)
+
+diff --git a/_modules/qubes_dom0_update.py b/_modules/qubes_dom0_update.py
+index 9fcfedb..a9f061b 100644
+--- a/_modules/qubes_dom0_update.py
++++ b/_modules/qubes_dom0_update.py
+@@ -103,7 +103,7 @@ def _strip_headers(output, *args):
+         args_lc = [x.lower() for x in args]
+     ret = ""
+     for line in salt.utils.itertools.split(output, "\n"):
+-        if line.lower() not in args_lc:
++        if line.strip().lower() not in args_lc:
+             ret += line + "\n"
+     return ret
+ 
+@@ -226,6 +226,28 @@ def _call_yum(args, qubes_dom0_update=False, **kwargs):
+     ret['stderr'] = _sanitize_output(ret['stderr'])
+     return ret
+ 
++def _yum_fields(output):
++    """
++    Yield the name, version and repoid of every package entry in yum/dnf
++    output, one field at a time. Other lines are skipped.
++    """
++    pending = []
++    for line in _strip_headers(output).splitlines():
++        fields = line.split()
++        if (
++            len(fields) != 3
++            and line[:1].isspace()
++            and len(pending) + len(fields) == 3
++        ):
++            # a long package name wraps the version and repoid to next line
++            fields = pending + fields
++        if len(fields) == 3:
++            pending = []
++            yield from fields
++        else:
++            pending = fields
++
++
+ def _yum_pkginfo(output):
+     """
+     Parse yum/dnf output (which could contain irregular line breaks if package
+@@ -234,7 +256,7 @@ def _yum_pkginfo(output):
+     """
+     cur = {}
+     keys = itertools.cycle(("name", "version", "repoid"))
+-    values = salt.utils.itertools.split(_strip_headers(output))
++    values = _yum_fields(output)
+     osarch = __grains__["osarch"]
+     for key, value in zip(keys, values):
+         # back to processing after ignoring an invalid package entry
+-- 
+2.43.0
+

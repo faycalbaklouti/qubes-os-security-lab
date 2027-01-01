@@ -1,0 +1,109 @@
+From 102e64215787d37e64bfeb842972f1a50bd337be Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 14:28:32 +0000
+Subject: [PATCH] topd: read enabled tops of other environments in get_top()
+
+get_top(saltenv=...) looked for the enabled tops in that environment,
+but enable() links them in the topd directory of a file root, which
+another environment may serve. The result was empty for any
+environment that does not serve it.
+
+Read the link from the environment that serves its file root, and
+render the top, and resolve its includes by state name, in the
+environment of the top. A top enabled for "user" sees {{ saltenv }} as
+"user", whether get_top() is called with saltenv="user" or with
+saltenv=None.
+---
+ _modules/topd.py | 35 +++++++++++++++++++++++++++--------
+ 1 file changed, 27 insertions(+), 8 deletions(-)
+
+diff --git a/_modules/topd.py b/_modules/topd.py
+index 24dda3f..acd0ef7 100644
+--- a/_modules/topd.py
++++ b/_modules/topd.py
+@@ -155,10 +155,11 @@ def get_envs(opts=None):
+     return envs
+ 
+ 
+-def render(path, opts=None, saltenv='base', sls='', pillar=False):
++def render(path, opts=None, saltenv='base', sls='', pillar=False, fileenv=None):
++    # fileenv is the environment that serves path, if it is not saltenv
+     opts = get_opts(opts)
+     client = get_fileclient(opts, pillar=pillar)
+-    template = client.cache_file(path, saltenv)
++    template = client.cache_file(path, fileenv or saltenv)
+ 
+     if template:
+         renderers = get_renderers(opts, pillar)
+@@ -177,11 +178,12 @@ def render(path, opts=None, saltenv='base', sls='', pillar=False):
+     return OrderedDict()
+ 
+ 
+-def render_top(opts, toputils, pillar=False):  # pylint: disable=W0621
++def render_top(opts, toputils, pillar=False, fileenv=None):  # pylint: disable=W0621
+     '''
+     Gather the top files
+     :param toputils:
+     :param opts:
++    :param fileenv: the environment that serves opts['state_top']
+     '''
+     tops = DefaultOrderedDict(list)
+     include = DefaultOrderedDict(list)
+@@ -202,14 +204,16 @@ def render_top(opts, toputils, pillar=False):  # pylint: disable=W0621
+             opts['state_top'],
+             opts=opts,
+             saltenv=opts[environment],
+-            pillar=pillar
++            pillar=pillar,
++            fileenv=fileenv
+         )
+         if salt_data:
+             tops[opts[environment]] = salt_data
+     elif opts['top_file_merging_strategy'] == 'merge':
+         if opts.get('state_top_saltenv', False):
+             saltenv = opts['state_top_saltenv']
+-            salt_data = render(opts['state_top'], opts=opts, saltenv=saltenv, pillar=pillar)
++            salt_data = render(opts['state_top'], opts=opts, saltenv=saltenv,
++                               pillar=pillar, fileenv=fileenv)
+             if salt_data:
+                 tops[saltenv].append(salt_data)
+             else:
+@@ -252,7 +256,13 @@ def render_top(opts, toputils, pillar=False):  # pylint: disable=W0621
+                 for sls in fnmatch.filter(states[saltenv], sls_match):
+                     if sls in done[saltenv]:
+                         continue
+-                    salt_data = render(sls, opts=opts, saltenv=saltenv, pillar=pillar)
++                    # sls is a state name, not a path that render() can cache
++                    source = get_fileclient(opts, pillar=pillar).get_state(
++                        sls, saltenv
++                    ).get('source')
++                    salt_data = source and render(
++                        source, opts=opts, saltenv=saltenv, pillar=pillar
++                    )
+                     if salt_data:
+                         tops[saltenv].append(salt_data)
+                     else:
+@@ -338,9 +348,18 @@ def get_top(path=None, opts=None, saltenv='base', pillar=False):
+ 
+     try:
+         for topinfo in enabled:
+-            opts['state_top_saltenv'] = saltenv
++            # enabled tops are links in the topd directory of a file root,
++            # which may serve another environment than the top belongs to
++            fileenv = next(
++                env
++                for env, roots in toputils.opts['file_roots'].items()
++                if topinfo.file_root in roots
++            )
++            opts['state_top_saltenv'] = topinfo.saltenv
+             opts['state_top'] = toputils.salt_path(topinfo)
+-            tops.append(render_top(opts, toputils, pillar=pillar))
++            tops.append(
++                render_top(opts, toputils, pillar=pillar, fileenv=fileenv)
++            )
+         tops = dict(merge_tops(tops))
+     except SaltRenderError:
+         raise
+-- 
+2.43.0
+

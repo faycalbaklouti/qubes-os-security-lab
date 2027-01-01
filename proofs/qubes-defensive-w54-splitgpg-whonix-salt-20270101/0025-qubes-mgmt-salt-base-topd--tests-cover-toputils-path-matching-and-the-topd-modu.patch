@@ -1,0 +1,208 @@
+From bf419ae8f7060437ef980c1c000373c874c26167 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 14:29:28 +0000
+Subject: [PATCH] tests: cover toputils path matching and the topd module
+
+Run with "python3 -m unittest discover -s tests" from the repository
+root; it needs only the salt Python package.
+
+Check the directory names that end in a saltenv name, saltenv names
+with regular expression characters, unknown tops, status() with names
+and environments, including an enabled top that is listed once, and
+get_top() of another environment with a top that uses {{ saltenv }} or
+includes a state.
+---
+ tests/test_topd.py | 181 +++++++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 181 insertions(+)
+ create mode 100644 tests/test_topd.py
+
+diff --git a/tests/test_topd.py b/tests/test_topd.py
+new file mode 100644
+index 0000000..c6d2cdc
+--- /dev/null
++++ b/tests/test_topd.py
+@@ -0,0 +1,181 @@
++"""Tests for the topd module and toputils that need only the salt package.
++
++Run from the repository root with:
++
++    python3 -m unittest discover -s tests
++"""
++
++import os
++import shutil
++import sys
++import tempfile
++import unittest
++
++ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
++sys.path[:0] = [os.path.join(ROOT, "_utils"), os.path.join(ROOT, "_modules")]
++
++# pylint: disable=wrong-import-position
++import salt.config  # noqa: E402
++import toputils  # noqa: E402
++import topd  # noqa: E402
++
++BASE_TOP = 'base:\n  "*":\n    - base-state\n'
++USER_TOP = 'user:\n  "*":\n    - user-state\n'
++DYNAMIC_TOP = '{{ saltenv }}:\n  "*":\n    - {{ saltenv }}-dyn\n'
++
++
++def top_of(saltenv):
++    return BASE_TOP if saltenv == "base" else USER_TOP
++
++
++class TopdTestCase(unittest.TestCase):
++    envs = ("base", "user")
++
++    def setUp(self):
++        self.tmp = tempfile.mkdtemp(prefix="topd-test-")
++        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
++        self.write("salt/_tops/.keep", "")
++        self.write("user_salt/.keep", "")
++        roots = {"base": [self.path("salt")]}
++        for env in self.envs:
++            if env != "base":
++                roots[env] = [self.path("user_salt")]
++        self.opts = salt.config.minion_config(None)
++        self.opts.update(
++            file_client="local",
++            file_roots=roots,
++            pillar_roots={"base": [self.path("pillar")]},
++            cachedir=self.path("cache"),
++            root_dir=self.tmp,
++            topd_base_state=self.path("salt"),
++        )
++        topd.__opts__ = self.opts
++        topd.__grains__ = {}
++        topd.__context__.clear()
++
++    def path(self, *parts):
++        return os.path.join(self.tmp, *parts)
++
++    def write(self, relpath, content):
++        path = self.path(relpath)
++        os.makedirs(os.path.dirname(path), exist_ok=True)
++        with open(path, "w", encoding="utf-8") as handle:
++            handle.write(content)
++
++    def tops(self):
++        return {
++            env: sorted(names)
++            for env, names in toputils.TopUtils(self.opts).tops().items()
++        }
++
++
++class TestSaltenvMatching(TopdTestCase):
++    def test_directory_ending_in_saltenv_name(self):
++        self.write("salt/database/custom.top", BASE_TOP)
++        self.write("salt/multiuser/app.top", BASE_TOP)
++        self.write("salt/qvm/work.top", BASE_TOP)
++        self.write("user_salt/mine/app.top", USER_TOP)
++        self.assertEqual(
++            self.tops(),
++            {
++                "base": [
++                    "database.custom.top",
++                    "multiuser.app.top",
++                    "qvm.work.top",
++                ],
++                "user": ["mine.app.top"],
++            },
++        )
++
++
++class TestSaltenvIsNotARegex(TopdTestCase):
++    envs = ("base", "my.env")
++
++    def test_saltenv_name_with_regex_characters(self):
++        self.write("salt/myxenv/app.top", BASE_TOP)
++        self.assertEqual(self.tops(), {"base": ["myxenv.app.top"]})
++
++
++class TestModule(TopdTestCase):
++    def setUp(self):
++        super().setUp()
++        self.write("salt/qvm/work.top", BASE_TOP)
++        self.write("user_salt/mine/app.top", USER_TOP)
++        self.write("user_salt/mine/dyn.top", DYNAMIC_TOP)
++
++    def test_status_of_one_top(self):
++        for enabled in (False, True):
++            if enabled:
++                topd.enable("qvm.work")
++            for paths in (("qvm.work",), "qvm.work"):
++                with self.subTest(enabled=enabled, paths=paths):
++                    self.assertEqual(
++                        topd.status(paths=paths), {"base": ["qvm.work.top"]}
++                    )
++
++    def test_status_of_one_saltenv(self):
++        tops = topd.status(saltenv="user")
++        self.assertEqual(sorted(tops["user"]), ["mine.app.top", "mine.dyn.top"])
++
++    def test_status_lists_a_top_once_per_saltenv(self):
++        # an enabled top is also in the directory it links to
++        topd.enable("qvm.work")
++        topd.enable("mine.app", saltenv="user")
++        topd.enable("mine.dyn", saltenv="user")
++        self.assertEqual(
++            topd.status(saltenv="base"), {"base": ["qvm.work.top"]}
++        )
++        self.assertEqual(
++            topd.status(saltenv="user"),
++            {"user": ["mine.app.top", "mine.dyn.top"]},
++        )
++
++    def test_enable_unknown_top(self):
++        result = topd.enable("nonexistent")
++        self.assertIn("error", result)
++        self.assertEqual(os.listdir(self.path("salt/_tops")), [".keep"])
++
++    def test_disable_unknown_top(self):
++        result = topd.disable("nonexistent")
++        self.assertEqual(result["error"], ["nonexistent"])
++
++    def test_get_top_of_base(self):
++        topd.enable("qvm.work")
++        self.assertEqual(
++            topd.get_top(saltenv="base"), {"base": {"*": ["base-state"]}}
++        )
++
++    def test_get_top_of_other_saltenv(self):
++        topd.enable("mine.app", saltenv="user")
++        self.assertEqual(
++            topd.get_top(saltenv="user"), {"user": {"*": ["user-state"]}}
++        )
++
++    def test_enabled_top_is_rendered_in_its_own_saltenv(self):
++        topd.enable("mine.dyn", saltenv="user")
++        for saltenv in ("user", None):
++            with self.subTest(saltenv=saltenv):
++                self.assertEqual(
++                    topd.get_top(saltenv=saltenv),
++                    {"user": {"*": ["user-dyn"]}},
++                )
++
++    def test_included_states_are_rendered_in_the_saltenv_of_the_top(self):
++        # the include is a top file of the same environment as its top
++        for saltenv, top in (("base", "qvm.inc"), ("user", "mine.inc")):
++            path = "salt/qvm" if saltenv == "base" else "user_salt/mine"
++            include = "include:\n  - %s.extra\n" % top.split(".")[0]
++            extra = '%s:\n  "*":\n    - %s-extra\n' % (saltenv, saltenv)
++            self.write(path + "/inc.top", include + top_of(saltenv))
++            self.write(path + "/extra.sls", extra)
++            topd.enable(top, saltenv=saltenv)
++            for env in (saltenv, None):
++                with self.subTest(saltenv=saltenv, called_with=env):
++                    result = topd.get_top(saltenv=env)[saltenv]
++                    self.assertCountEqual(
++                        result["*"], [saltenv + "-state", saltenv + "-extra"]
++                    )
++
++
++if __name__ == "__main__":
++    unittest.main()
+-- 
+2.43.0
+

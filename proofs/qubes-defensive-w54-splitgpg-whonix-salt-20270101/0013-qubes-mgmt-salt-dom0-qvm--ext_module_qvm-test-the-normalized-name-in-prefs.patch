@@ -1,0 +1,40 @@
+From 6a5c837f5f206266b5fe4946802fbadf4647c720 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 14:22:32 +0000
+Subject: [PATCH] ext_module_qvm: test the normalized name in prefs()
+
+prefs() normalized "default-dispvm" to "default_dispvm" in dest, but
+tested the unnormalized key against the properties that accept "none"
+or an empty value. The hyphenated spelling documented for states set
+the property to the strings '' and 'none' instead of clearing it.
+
+Test dest. devices_denied is a string, empty when nothing is denied, so
+treat "none" as '' and leave it out of the properties that are cleared
+with None. Otherwise clearing it again would write another change.
+---
+ _modules/ext_module_qvm.py | 7 +++++--
+ 1 file changed, 5 insertions(+), 2 deletions(-)
+
+diff --git a/_modules/ext_module_qvm.py b/_modules/ext_module_qvm.py
+index cbcc26f..e97a86a 100644
+--- a/_modules/ext_module_qvm.py
++++ b/_modules/ext_module_qvm.py
+@@ -899,10 +899,13 @@ def prefs(vmname, *varargs, **kwargs):
+             continue
+ 
+         value_new = kwargs[key]
+-        if key in ('netvm', 'guivm', 'audiovm', 'default_dispvm',
+-         'devices_denied', 'management_dispvm'):
++        if dest in ('netvm', 'guivm', 'audiovm', 'default_dispvm',
++         'management_dispvm'):
+             if value_new in ('none', ''):
+                 value_new = None
++        elif dest == 'devices_denied' and value_new == 'none':
++            # a string property, empty when nothing is denied
++            value_new = ''
+ 
+         # Value matches; no need to update
+         if value_current == value_new and (
+-- 
+2.43.0
+

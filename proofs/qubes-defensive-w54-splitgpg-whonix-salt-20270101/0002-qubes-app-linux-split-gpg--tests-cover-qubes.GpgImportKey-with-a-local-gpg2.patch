@@ -1,0 +1,139 @@
+From 4d85df2dff5c0c1a0b7450ec0d20998d5138c5d5 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 14:00:44 +0000
+Subject: [PATCH] tests: cover qubes.GpgImportKey with a local gpg2
+
+Run with "python3 -m pytest tests/unit"; it needs only gpg2 and a
+POSIX shell, not a Qubes environment. It lives in a subdirectory, so
+the "install test_*.py" rule of tests/Makefile does not ship it in
+the qubes-gpg-split-tests package.
+
+Check that a public key is imported, that secret keys and input that
+is not a key import nothing and never start the pinentry, and that a
+failed or empty inspection never starts the import.
+---
+ tests/unit/test_gpg_import_key.py | 112 ++++++++++++++++++++++++++++++
+ 1 file changed, 112 insertions(+)
+ create mode 100644 tests/unit/test_gpg_import_key.py
+
+diff --git a/tests/unit/test_gpg_import_key.py b/tests/unit/test_gpg_import_key.py
+new file mode 100644
+index 0000000..163747a
+--- /dev/null
++++ b/tests/unit/test_gpg_import_key.py
+@@ -0,0 +1,112 @@
++#!/usr/bin/python3
++# Tests for qubes.GpgImportKey.service: only gpg2 and a POSIX shell needed.
++
++import os
++import subprocess
++import tempfile
++import unittest
++
++ROOT = os.path.dirname(os.path.dirname(os.path.dirname(__file__)))
++SERVICE = os.path.join(ROOT, "qubes.GpgImportKey.service")
++PINENTRY = '#!/bin/sh\necho called >> "$MARKER"\nexit 1\n'
++# a gpg2 that records what it was asked to do; its listing of the keys
++# fails, or succeeds with nothing in it
++FAKE_GPG2 = '#!/bin/sh\necho "$*" >> "$MARKER.log"\ncase "$*" in *show-keys*) exit %d;; esac\n'
++JPEG = "ffd8ffe000104a46494600010100000100010000ffd9"
++
++
++def gpg2(home, *args, stdin=None):
++    os.makedirs(home, 0o700, exist_ok=True)
++    env = dict(os.environ, GNUPGHOME=home)
++    cmd = ["gpg2", "--batch", "--pinentry-mode", "loopback", *args]
++    return subprocess.run(
++        cmd, env=env, input=stdin, check=True, capture_output=True
++    ).stdout
++
++
++class TestGpgImportKeyService(unittest.TestCase):
++    def setUp(self):
++        tmp = tempfile.TemporaryDirectory(prefix="splitgpg-test-")
++        self.addCleanup(tmp.cleanup)
++        self.tmp = tmp.name
++        self.marker = self.path("marker")
++        self.vault = self.path("vault")
++        self.write("pinentry", PINENTRY, 0o700)
++        self.write(
++            "vault/gpg-agent.conf",
++            "pinentry-program %s\n" % self.path("pinentry"),
++        )
++        self.env = dict(os.environ, GNUPGHOME=self.vault, MARKER=self.marker)
++        home = self.path("source")
++        gpg2(home, "--passphrase", "secret", "--quick-gen-key", "Untrusted")
++        self.public = gpg2(home, "--export")
++        self.secret = gpg2(
++            home, "--passphrase", "secret", "--export-secret-keys"
++        )
++
++    def path(self, name):
++        return os.path.join(self.tmp, name)
++
++    def write(self, name, text, mode=0o600):
++        os.makedirs(os.path.dirname(self.path(name)), 0o700, exist_ok=True)
++        with open(self.path(name), "w") as f:
++            f.write(text)
++        os.chmod(self.path(name), mode)
++
++    def import_key(self, data, service=SERVICE):
++        return subprocess.run(
++            [service], input=data, env=self.env, capture_output=True
++        )
++
++    def vault_keys(self):
++        out = b""
++        for cmd in ("--list-keys", "--list-secret-keys"):
++            cmd = ["gpg2", cmd, "--with-colons"]
++            out += subprocess.run(cmd, env=self.env, capture_output=True).stdout
++        return out
++
++    def assert_rejected(self, data, service=SERVICE):
++        result = self.import_key(data, service)
++        self.assertFalse(os.path.exists(self.marker), "pinentry was run")
++        self.assertNotEqual(result.returncode, 0)
++        self.assertNotRegex(self.vault_keys().decode(), "(?m)^(pub|sec):")
++
++    def test_public_key_is_imported(self):
++        result = self.import_key(self.public)
++        self.assertEqual(result.returncode, 0, result.stderr)
++        self.assertIn(b"pub:", self.vault_keys())
++
++    def test_photo_viewer_from_gpg_conf_is_not_run(self):
++        home, viewer = self.path("photo"), self.path("viewer-ran")
++        photo = self.path("photo.jpg")
++        gpg2(home, "--passphrase", "", "--quick-gen-key", "Photo")
++        with open(photo, "wb") as f:
++            f.write(bytes.fromhex(JPEG))
++        edit = b"addphoto\n%s\ny\nsave\n" % photo.encode()
++        gpg2(home, "--command-fd", "0", "--edit-key", "Photo", stdin=edit)
++        self.write(
++            "vault/gpg.conf",
++            'photo-viewer "touch %s"\n' % viewer
++            + "list-options show-photos\nimport-options import-show\n",
++        )
++        result = self.import_key(gpg2(home, "--export"))
++        self.assertEqual(result.returncode, 0, result.stderr)
++        self.assertFalse(os.path.exists(viewer), "photo viewer ran")
++
++    def test_secret_keys_and_garbage_are_rejected(self):
++        for data in (self.secret, self.public + self.secret, b"not a key\n"):
++            self.assert_rejected(data)
++
++    def test_failed_or_empty_inspection_does_not_import(self):
++        with open(SERVICE) as f:
++            text = f.read().replace("/usr/bin/gpg2", self.path("gpg2"))
++        self.write("service", text, 0o700)
++        for status in (2, 0):
++            with self.subTest(status=status):
++                self.write("gpg2", FAKE_GPG2 % status, 0o700)
++                self.assert_rejected(self.public, self.path("service"))
++                with open(self.marker + ".log") as f:
++                    log = f.read()
++                self.assertIn("--show-keys", log)
++                self.assertNotIn("--import", log)
++                os.remove(self.marker + ".log")
+-- 
+2.43.0
+

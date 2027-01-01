@@ -1,0 +1,56 @@
+From 845f9e9539dc6c4931177c16452c8480a6e19f2e Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 14:23:08 +0000
+Subject: [PATCH] ext_module_qvm: do not change prefs in test mode
+
+qvm.prefs set properties and assigned or unassigned PCI devices with
+test=True, as the other functions of the module do not.
+
+Report the change as before, but skip the writes.
+---
+ _modules/ext_module_qvm.py | 15 +++++++++------
+ 1 file changed, 9 insertions(+), 6 deletions(-)
+
+diff --git a/_modules/ext_module_qvm.py b/_modules/ext_module_qvm.py
+index 7d68fc1..6172f8b 100644
+--- a/_modules/ext_module_qvm.py
++++ b/_modules/ext_module_qvm.py
+@@ -962,7 +962,8 @@ def prefs(vmname, *varargs, **kwargs):
+                         current_assignment.options.get('no-strict-reset', False) != \
+                             (not pci_strictreset):
+                     # unassign and assign again to adjust options
+-                    args.vm.devices['pci'].unassign(current_assignment)
++                    if not __opts__['test']:
++                        args.vm.devices['pci'].unassign(current_assignment)
+                     value_combined.remove(dev_id)
+                 elif current_assignment:
+                     # no change necessary
+@@ -974,7 +975,8 @@ def prefs(vmname, *varargs, **kwargs):
+                         options['no-strict-reset'] = not pci_strictreset
+                     assignment = qubesadmin.device_protocol.DeviceAssignment(
+                         v_dev, mode="required", options=options)
+-                    args.vm.devices['pci'].assign(assignment)
++                    if not __opts__['test']:
++                        args.vm.devices['pci'].assign(assignment)
+                 except qubesadmin.exc.DeviceAlreadyAssigned:
+                     continue
+                 value_combined.append(dev_id)
+@@ -987,10 +989,11 @@ def prefs(vmname, *varargs, **kwargs):
+                 status.changes[data['key']]['new'] = value_combined
+         else:
+             log.info("Setting %s to %s", dest, value_new)
+-            if value_new == '*default*':
+-                delattr(args.vm, dest)
+-            else:
+-                setattr(args.vm, dest, value_new)
++            if not __opts__['test']:
++                if value_new == '*default*':
++                    delattr(args.vm, dest)
++                else:
++                    setattr(args.vm, dest, value_new)
+             status = qvm.save_status(retcode=0)
+             status.changes.setdefault(data['key'], {})
+             status.changes[data['key']]['old'] = data['value_old']
+-- 
+2.43.0
+

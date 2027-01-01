@@ -1,0 +1,118 @@
+From 5d642c254bb2c8b84ebeb9cdc4b95465b16dd40b Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 14:11:26 +0000
+Subject: [PATCH] Check default NetVM and DispVM candidates before using them
+
+The default NetVM named in whonix-default-gw was used when the qube
+existed and had its own whonix-gw feature, so a gateway that only
+inherits the feature from its template was skipped, and a qube that
+does not provide network could be set as NetVM. The hardcoded
+sys-whonix and the default DispVM names were used when a qube of that
+name existed, whatever kind it was.
+
+Look the feature up through the template chain and use a NetVM only
+if it provides network, as AdminVM and RemoteVM have no such property.
+Use a DispVM only if it is a Whonix-Workstation DispVM template. Log
+and unset the property otherwise, as for a missing qube.
+---
+ qubeswhonix/__init__.py | 42 ++++++++++++++++++++++++++++-------------
+ 1 file changed, 29 insertions(+), 13 deletions(-)
+
+diff --git a/qubeswhonix/__init__.py b/qubeswhonix/__init__.py
+index 9c97fe8..7e44b80 100644
+--- a/qubeswhonix/__init__.py
++++ b/qubeswhonix/__init__.py
+@@ -35,6 +35,12 @@ class QubesWhonixExtension(qubes.ext.Extension):
+         if isinstance(vm, qubes.vm.templatevm.TemplateVM):
+             return
+ 
++        def provides_network(name) -> bool:
++            # AdminVM and RemoteVM have no such property.
++            return name in app.domains and getattr(
++                app.domains[name], "provides_network", False
++            )
++
+         curr_netvm = getattr(vm, "netvm", None)
+ 
+         if not curr_netvm:
+@@ -51,8 +57,10 @@ class QubesWhonixExtension(qubes.ext.Extension):
+             feature = vm.features.check_with_template("whonix-default-gw", None)
+             if (
+                 feature
+-                and feature in app.domains
+-                and app.domains[feature].features.get("whonix-gw", None)
++                and provides_network(feature)
++                and app.domains[feature].features.check_with_template(
++                    "whonix-gw", None
++                )
+             ):
+                 # If any VM in template chain has the special feature, use it.
+                 netvm = feature
+@@ -64,11 +72,13 @@ class QubesWhonixExtension(qubes.ext.Extension):
+         if netvm is None:
+             if getattr(vm, "netvm", None):
+                 vm.netvm = None
+-        elif netvm in app.domains:
++        elif provides_network(netvm):
+             vm.netvm = netvm
+         else:
+             vm.log.error(
+-                "QubesWhonixExtension: netvm '%s' does not exist", netvm
++                "QubesWhonixExtension: netvm '%s' does not exist or does not"
++                " provide network",
++                netvm,
+             )
+             vm.netvm = None
+ 
+@@ -76,21 +86,26 @@ class QubesWhonixExtension(qubes.ext.Extension):
+     def set_ws_dispvm(app, vm):
+         """Set the default DispVM for a Whonix-Workstation qube."""
+ 
++        def is_ws_dispvm_template(name) -> bool:
++            if name not in app.domains:
++                return False
++            candidate = app.domains[name]
++            return bool(
++                getattr(candidate, "template_for_dispvms", False)
++                and candidate.features.check_with_template("whonix-ws", None)
++            )
++
+         def get_template_dispvm(
+             template: qubes.vm.templatevm.TemplateVM,
+         ) -> str:
+             feature = vm.features.check_with_template(
+                 "whonix-default-dispvm", None
+             )
+-            if (
+-                feature
+-                and feature in app.domains
+-                and app.domains[feature].features.get("whonix-ws", None)
+-            ):
++            if feature and is_ws_dispvm_template(feature):
+                 # If any VM in template chain has the special feature, use it.
+                 default_dispvm = feature
+-            elif (
+-                template is not None and (template.name + "-dvm") in app.domains
++            elif template is not None and is_ws_dispvm_template(
++                template.name + "-dvm"
+             ):
+                 # If we have a template, use it for assuming a name.
+                 default_dispvm = template.name + "-dvm"
+@@ -104,11 +119,12 @@ class QubesWhonixExtension(qubes.ext.Extension):
+             if default_dispvm is None:
+                 if getattr(vm, "default_dispvm", None):
+                     vm.default_dispvm = None
+-            elif default_dispvm in app.domains:
++            elif is_ws_dispvm_template(default_dispvm):
+                 vm.default_dispvm = default_dispvm
+             else:
+                 vm.log.error(
+-                    "QubesWhonixExtension: default dispvm '%s' does not exist",
++                    "QubesWhonixExtension: default dispvm '%s' does not exist"
++                    " or is not a Whonix-Workstation DispVM template",
+                     default_dispvm,
+                 )
+                 vm.default_dispvm = None
+-- 
+2.43.0
+

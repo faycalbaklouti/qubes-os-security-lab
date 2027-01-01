@@ -1,0 +1,107 @@
+From c89250cb2eac548719f41596a701815ae159415e Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 14:01:23 +0000
+Subject: [PATCH] tests: cover the option handling of gpg-client-wrapper
+
+Run with "python3 -m pytest tests/unit". The stubs of
+qubes-gpg-client and qubes-gpg-import-key record their arguments.
+
+Check the files and options passed for --import, with one argument per
+argv element, that a preview, an export or an option without its value
+is never turned into an import, and that -vo and -vr are parsed as
+bundled short options.
+---
+ tests/unit/test_gpg_client_wrapper.py | 81 +++++++++++++++++++++++++++
+ 1 file changed, 81 insertions(+)
+ create mode 100644 tests/unit/test_gpg_client_wrapper.py
+
+diff --git a/tests/unit/test_gpg_client_wrapper.py b/tests/unit/test_gpg_client_wrapper.py
+new file mode 100644
+index 0000000..6b62183
+--- /dev/null
++++ b/tests/unit/test_gpg_client_wrapper.py
+@@ -0,0 +1,81 @@
++#!/usr/bin/python3
++# Tests for gpg-client-wrapper with stubs that record their arguments; only
++# bash is needed.
++
++import os
++import stat
++import subprocess
++import tempfile
++import unittest
++
++ROOT = os.path.dirname(os.path.dirname(os.path.dirname(__file__)))
++# Arguments after --import -> files given to qubes-gpg-import-key. Every
++# string is one argv element, so "a b" is a single option value.
++IMPORTS = {
++    ("--armor", "k"): "k",
++    ("--status-fd", "2", "k"): "k",
++    ("--pinentry-mode", "loopback", "k"): "k",
++    ("--import-options", "import-show", "k"): "k",
++    ("--import-options", "*", "k"): "k",
++    ("--import-options", "Show-Only no-show-only", "k"): "k",
++    ("--import-options=no-import-export", "k"): "k",
++    ("--", "-k"): "-- -k",
++}
++# import options that show or export the keys instead of importing them
++SHOW_OR_EXPORT = (
++    "show-only", "SHOW-ONLY", "import-export", "show-only no-import-export",
++    "import-show show-only", "import-show, show-only", "import-show\tshow-only",
++)
++REFUSED = (
++    ("--dry-run", "k"), ("--show-keys", "k"), ("-n", "k"),
++    ("--dry-run", "--import-options", "no-show-only", "k"),
++    ("--import-options=import-show,show-only", "k"),
++    *(("k", opt) for opt in ("--status-fd", "--import-options", "--local-user",
++                             "-u", "-r", "-vr", "--recipient", "--sign-with")),
++)
++
++
++class TestGpgClientWrapper(unittest.TestCase):
++    def setUp(self):
++        tmp = tempfile.TemporaryDirectory(prefix="splitgpg-wrapper-")
++        self.addCleanup(tmp.cleanup)
++        self.tmp = tmp.name
++        for name in ("qubes-gpg-client", "qubes-gpg-import-key"):
++            with open(os.path.join(self.tmp, name), "w") as f:
++                f.write('#!/bin/sh\necho "{} $*"\n'.format(name))
++            os.chmod(os.path.join(self.tmp, name), stat.S_IRWXU)
++        self.env = dict(os.environ, PATH=self.tmp + ":" + os.environ["PATH"])
++
++    def wrapper(self, args):
++        return subprocess.run(
++            [os.path.join(ROOT, "gpg-client-wrapper"), *args],
++            cwd=self.tmp,
++            env=self.env,
++            capture_output=True,
++            text=True,
++        )
++
++    def test_import_files(self):
++        for args, files in IMPORTS.items():
++            result = self.wrapper(["--import", *args])
++            self.assertEqual(result.returncode, 0, (args, result.stderr))
++            self.assertEqual(result.stdout, "qubes-gpg-import-key %s\n" % files)
++
++    def test_import_is_not_started(self):
++        refused = [("--import-options", v, "k") for v in SHOW_OR_EXPORT]
++        for args in ["-n", "--import", "k"], *(("--import", *a) for a in REFUSED + tuple(refused)):
++            result = self.wrapper(args)
++            self.assertNotEqual(result.returncode, 0, args)
++            self.assertEqual(result.stdout, "", args)
++
++    def test_incomplete_option_is_passed_on_without_import(self):
++        result = self.wrapper(["-b", "--local-user"])
++        self.assertEqual(result.stdout, "qubes-gpg-client -b --local-user\n")
++
++    def test_bundled_verbose_option(self):
++        result = self.wrapper(["-vo", "out.sig", "-b", "msg"])
++        self.assertEqual(result.returncode, 0, result.stderr)
++        with open(os.path.join(self.tmp, "out.sig")) as f:
++            self.assertEqual(f.read(), "qubes-gpg-client -o- -v -b msg\n")
++        result = self.wrapper(["-vr", "alice", "-e"])
++        self.assertEqual(result.stdout, "qubes-gpg-client -vr alice -e\n")
+-- 
+2.43.0
+

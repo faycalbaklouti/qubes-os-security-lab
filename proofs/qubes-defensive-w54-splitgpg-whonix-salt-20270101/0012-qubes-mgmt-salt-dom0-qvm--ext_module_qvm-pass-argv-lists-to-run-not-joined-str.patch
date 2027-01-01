@@ -1,0 +1,94 @@
+From f6ca910a7162e4523b19759ea866bebc1145356f Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 14:22:05 +0000
+Subject: [PATCH] ext_module_qvm: pass argv lists to run(), not joined strings
+
+check, create, remove, clone, start and shutdown built the qvm-* command
+line with str.format() and ' '.join(), so a path or option value with a
+space (--cdrom, --drive, --custom-config, --root-copy-from, --path,
+--exclude) was split into several arguments.
+
+Pass a list. ModuleBase.run() joins it with shlex.quote().
+---
+ _modules/ext_module_qvm.py | 18 +++++++++---------
+ 1 file changed, 9 insertions(+), 9 deletions(-)
+
+diff --git a/_modules/ext_module_qvm.py b/_modules/ext_module_qvm.py
+index b5412b2..cbcc26f 100644
+--- a/_modules/ext_module_qvm.py
++++ b/_modules/ext_module_qvm.py
+@@ -241,7 +241,7 @@ def check(vmname, *varargs, **kwargs):
+             status.retcode = not status.retcode
+ 
+     # Execute command (will not execute in test mode)
+-    cmd = '/usr/bin/qvm-check {0}'.format(' '.join(args._argv))  # pylint: disable=W0212
++    cmd = ['/usr/bin/qvm-check'] + args._argv  # pylint: disable=W0212
+ 
+     # pylint: disable=W0612
+     status = qvm.run(
+@@ -469,7 +469,7 @@ def create(vmname, *varargs, **kwargs):
+         return qvm.status()
+ 
+     # Execute command (will not execute in test mode)
+-    cmd = '/usr/bin/qvm-create {} {}'.format(args.vmname, ' '.join(options))  # pylint: disable=W0212
++    cmd = ['/usr/bin/qvm-create', args.vmname] + options
+     status = qvm.run(cmd)  # pylint: disable=W0612
+ 
+     # Returns the status 'data' dictionary
+@@ -530,7 +530,7 @@ def remove(vmname, *varargs, **kwargs):
+             return qvm.status()
+ 
+     # Execute command (will not execute in test mode)
+-    cmd = '/usr/bin/qvm-remove --force {0}'.format(' '.join(args._argv))  # pylint: disable=W0212
++    cmd = ['/usr/bin/qvm-remove', '--force'] + args._argv  # pylint: disable=W0212
+     status = qvm.run(cmd)  # pylint: disable=W0612
+ 
+     # Confirm VM has been removed (don't fail in test mode)
+@@ -615,7 +615,7 @@ def clone(vmname, clone, *varargs, **kwargs):
+                 return qvm.status()
+ 
+     # Execute command (will not execute in test mode)
+-    cmd = '/usr/bin/qvm-clone {0}'.format(' '.join(args._argv))  # pylint: disable=W0212
++    cmd = ['/usr/bin/qvm-clone'] + args._argv  # pylint: disable=W0212
+     status = qvm.run(cmd)  # pylint: disable=W0612
+ 
+     if __opts__['test']:
+@@ -2074,7 +2074,7 @@ def start(vmname, *varargs, **kwargs):
+         return qvm.status()
+ 
+     # Execute command (will not execute in test mode)
+-    cmd = '/usr/bin/qvm-start {0}'.format(' '.join(args._argv))  # pylint: disable=W0212
++    cmd = ['/usr/bin/qvm-start'] + args._argv  # pylint: disable=W0212
+     status = qvm.run(cmd)  # pylint: disable=W0612
+ 
+     # Confirm VM has been started (don't fail in test mode)
+@@ -2176,7 +2176,7 @@ def shutdown(vmname, *varargs, **kwargs):
+                 return qvm.status()
+ 
+             # 'kill' then confirm 'halted' power state
+-            cmd = '/usr/bin/qvm-kill {0}'.format(args.vmname)
++            cmd = ['/usr/bin/qvm-kill', args.vmname]
+             status = qvm.run(cmd)  # pylint: disable=W0612
+             return not qvm.save_status(
+                 is_halted(
+@@ -2216,14 +2216,14 @@ def shutdown(vmname, *varargs, **kwargs):
+ 
+     # Execute command (will not execute in test mode)
+     if qvm.args.kill:
+-        cmd = '/usr/bin/qvm-kill {0}'.format(args.vmname)
++        cmd = ['/usr/bin/qvm-kill', args.vmname]
+     else:
+-        cmd = '/usr/bin/qvm-shutdown {0}'.format(' '.join(args._argv))  # pylint: disable=W0212
++        cmd = ['/usr/bin/qvm-shutdown'] + args._argv  # pylint: disable=W0212
+     status = qvm.run(cmd)  # pylint: disable=W0612
+ 
+     # Kill if still not 'halted' only if 'force' enabled
+     if not is_halted(qvm) and args.force:
+-        cmd = '/usr/bin/qvm-kill {0}'.format(args.vmname)
++        cmd = ['/usr/bin/qvm-kill', args.vmname]
+         status = qvm.run(cmd)
+ 
+     is_halted(qvm)
+-- 
+2.43.0
+
