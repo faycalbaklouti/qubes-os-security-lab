@@ -81,6 +81,12 @@ Compare full diagnostics and `black --diff` from identical commands on the base,
 
 For series approval, see the 2026-12-30 overall verdict examples in [[notes/facts/public-ops-publishing.md]].
 
+## Qt tests with host side effects
+
+Before running either the base or the patched tests, replace host power commands with a recording mock where the application calls them. Keep the mock active through queued callbacks and teardown. Run without permission to power off the host. Xvfb and Qt’s offscreen mode isolate the display, not system commands.
+
+In the 2027-01-01 `qubes-manager` review, the backup cancellation error opened a warning dialog. Its nested event loop delivered the worker’s `finished` signal before the proposed disconnect. Cover both successful and failed cancellation with the shutdown option selected. A dialog stub that returns immediately misses this case. Also test delayed delivery: let the worker finish with `BackupThread.wait()` before `reject()` so the signal is already queued when cancellation disconnects it. Process queued events and check the mock for unwanted calls, never the host’s power state.
+
 ## Shell test doubles and exit status
 
 Run the test with the caller’s shell options and preserve the real command’s arguments and exit status in the stub. In the 2026-12-31 `tb-updater` review, a `safe-rm` stub added `-f`, so a second cleanup of the same file passed in the test but stopped the caller under `set -e`. Check that the caller reaches its expected return, not just that cleanup removed the file.
