@@ -1418,3 +1418,11 @@
 - 2027-01-01 09:16 UTC (posted manually by the user, own GitHub client) opened https://github.com/QubesOS/qubes-gui-daemon/pull/213
 - 2027-01-01 | `QubesOS/qubes-issues#11514` | Updated `#11517` sentence in place to document earlier GRUB `search -l` boot stage (council `openai/gpt-6.3-astra` clean)
 - 2027-01-01 | `QubesOS/qubes-issues#11517` | Replied to `@ryrona2` (`https://github.com/QubesOS/qubes-issues/issues/11517#issuecomment-8278743634`, council `openai/gpt-6.3-astra` clean, `style-check` 0/0)
+- 2027-01-01 | `QubesOS/qubes-issues#11532` | Filed `[sec:low]` Minor bug report: `A qube closing its window during a drag, resize or titlebar click can make dom0's xfwm4 use freed memory [sec:low]` (proof `7709b55d3942`, council clean)
+- 2027-01-01 | `QubesOS/qubes-desktop-linux-xfce4-xfwm4#29` | Opened PGP-signed ready PR: `Fix use-after-free when a client goes away during a grab [sec:low]` (tree `5007c1cdad4c`, fixes `QubesOS/qubes-issues#11532`, proof `7709b55d3942`, council + shape clean)
+- 2027-01-01 12:12 UTC (posted manually by the user, own GitHub client) opened https://github.com/QubesOS/qubes-issues/issues/11532
+- 2027-01-01 12:12 UTC (posted manually by the user, own GitHub client) opened https://github.com/QubesOS/qubes-desktop-linux-xfce4-xfwm4/pull/29
+- 2027-01-01 12:12 UTC (posted manually by the user, own GitHub client) opened https://github.com/Whonix/whonix-firewall/issues/24
+- 2027-01-01 12:12 UTC (posted manually by the user, own GitHub client) opened https://github.com/Whonix/anon-ws-disable-stacked-tor/issues/12
+- 2027-01-01 12:12 UTC (posted manually by the user, own GitHub client) opened https://github.com/Whonix/anon-gw-anonymizer-config/issues/12
+- 2027-01-01 12:12 UTC (posted manually by the user, own GitHub client) opened https://github.com/rclone/rclone/issues/10855
