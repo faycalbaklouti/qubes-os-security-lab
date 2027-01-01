@@ -1,0 +1,31 @@
+From 0d959f778cfa15d61a40f5fb95c67c3bac7ced6b Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 00:28:00 +0000
+Subject: [PATCH 1/2] Don't report a backup that the user cancelled
+
+BackupVMsWindow.reject() waits for the backup thread and then opens a
+message box. The box runs an event loop, and that loop delivered the
+finished signal of the thread to backup_finished(). After Cancel the
+user got a second "Backup error" box on top of "Backup aborted!", and
+if the backup had just completed, backup_finished() also ran the
+"turn off when done" poweroff. The "Error cancelling backup!" box that
+opens when the backup is no longer running does the same. Disconnect
+the signal before the cancel request.
+---
+ qubesmanager/backup.py | 3 +++
+ 1 file changed, 3 insertions(+)
+
+diff --git a/qubesmanager/backup.py b/qubesmanager/backup.py
+index 6d70fda..3b2987d 100644
+--- a/qubesmanager/backup.py
++++ b/qubesmanager/backup.py
+@@ -481,6 +481,9 @@ class BackupVMsWindow(ui_backupdlg.Ui_Backup, QtWidgets.QWizard):
+     def reject(self):
+         if (self.currentPage() is self.commit_page) and \
+                 self.button(self.WizardButton.CancelButton).isEnabled():
++            # the message boxes below run an event loop, which would deliver
++            # the result of the cancelled backup to backup_finished()
++            self.thread.finished.disconnect(self.backup_finished)
+             try:
+                 self.qubes_app.qubesd_call(
+                     'dom0', 'admin.backup.Cancel',

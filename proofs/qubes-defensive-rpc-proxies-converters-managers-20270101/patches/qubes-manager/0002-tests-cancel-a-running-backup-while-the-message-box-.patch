@@ -1,0 +1,72 @@
+From b931ca57b99683ad06bb004f0ef34792b47c906a Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 00:29:00 +0000
+Subject: [PATCH 2/2] tests: cancel a running backup while the message box is
+ open
+
+Let the message boxes of reject() process events, as real ones do, and
+check that backup_finished() is not called for the cancelled backup.
+Also cancel a backup that qubesd no longer knows, with "turn off when
+done" checked, and check that the poweroff does not run.
+---
+ qubesmanager/tests/test_backup.py | 47 +++++++++++++++++++++++++++++++
+ 1 file changed, 47 insertions(+)
+
+diff --git a/qubesmanager/tests/test_backup.py b/qubesmanager/tests/test_backup.py
+index 599647b..a5f7d5f 100644
+--- a/qubesmanager/tests/test_backup.py
++++ b/qubesmanager/tests/test_backup.py
+@@ -486,6 +486,53 @@ def test_24_cancel_in_progress(mock_write, mock_warning,
+         assert expected_call in backup_dlg.qubes_app.actual_calls
+ 
+ 
++def cancel_running_backup(backup_dlg, mock_warning, cancel_reply):
++    """Start a backup and press Cancel, while message boxes run an event loop"""
++    backup_dlg.qubes_app.expected_calls[(
++        'dom0', 'admin.backup.Execute', 'qubes-manager-backup-tmp', None)] = \
++        b'0\x00'
++    backup_dlg.qubes_app.expected_calls[(
++        'dom0', 'admin.backup.Cancel', 'qubes-manager-backup-tmp', None)] = \
++        cancel_reply
++    # a real message box runs an event loop while it is open
++    mock_warning.side_effect = (
++        lambda *_args, **_kwargs: QtWidgets.QApplication.processEvents())
++
++    # done() changes the page, which would start a second backup thread
++    with mock.patch.object(backup_dlg, 'currentPage',
++                           return_value=backup_dlg.commit_page), \
++            mock.patch.object(backup_dlg, 'done'), \
++            mock.patch('os.remove'):
++        backup_dlg.current_page_changed(None)
++        backup_dlg.reject()
++
++
++@mock.patch('qubesmanager.backup.BackupVMsWindow.backup_finished')
++@mock.patch('PyQt6.QtWidgets.QMessageBox.warning')
++@mock.patch('qubesmanager.backup_utils.write_backup_profile')
++def test_25_cancel_in_progress_ignores_thread_result(
++        mock_write, mock_warning, mock_finished, backup_dlg):
++    cancel_running_backup(backup_dlg, mock_warning, b'0\x00')
++
++    mock_warning.assert_called_once()
++    mock_finished.assert_not_called()
++
++
++@mock.patch('os.system')
++@mock.patch('PyQt6.QtWidgets.QMessageBox.warning')
++@mock.patch('qubesmanager.backup_utils.write_backup_profile')
++def test_26_cancel_of_finished_backup_does_not_poweroff(
++        mock_write, mock_warning, mock_system, backup_dlg):
++    backup_dlg.turn_off_checkbox.setChecked(True)
++    # qubesd no longer knows the backup, because it has just finished
++    cancel_running_backup(
++        backup_dlg, mock_warning,
++        b'2\x00QubesException\x00\x00Backup operation not running\x00')
++
++    assert mock_warning.call_count == 2
++    mock_system.assert_not_called()
++
++
+ def test_101_backup_thread_vm_on():
+     vm = unittest.mock.Mock(spec=['is_running', 'app'],
+                             **{'is_running.return_value': True})

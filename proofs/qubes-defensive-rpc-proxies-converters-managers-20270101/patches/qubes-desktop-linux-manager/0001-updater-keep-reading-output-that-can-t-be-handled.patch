@@ -1,0 +1,37 @@
+From a5439cb2abbc5512650a161d9bac07a8545b1eea Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 00:23:00 +0000
+Subject: [PATCH 1/5] updater: keep reading output that can't be handled
+
+A line of qube output that was not valid UTF-8 raised
+UnicodeDecodeError in _sanitize_line(), and a progress line for an
+unknown qube raised KeyError. Either one ended the reader of that
+stream, so the updater stopped draining the pipe and the update could
+hang. Decode with replacement characters and skip progress lines for
+unknown qubes.
+---
+ qui/updater/progress_page.py | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/qui/updater/progress_page.py b/qui/updater/progress_page.py
+index 4443f69..2a76f02 100644
+--- a/qui/updater/progress_page.py
++++ b/qui/updater/progress_page.py
+@@ -278,7 +278,7 @@ class ProgressPage:
+                 ) / len(rows)
+                 GLib.idle_add(self.set_total_progress, total_progress)
+ 
+-        except (ValueError, OverflowError):
++        except (ValueError, OverflowError, KeyError):
+             return
+ 
+         try:
+@@ -315,7 +315,7 @@ class ProgressPage:
+     @staticmethod
+     def _sanitize_line(untrusted_line: bytes) -> str:
+         ansi_escape = re.compile(r"(\x9B|\x1B\[)[0-?]*[ -/]*[@-~]")
+-        line = ansi_escape.sub("", untrusted_line.decode())
++        line = ansi_escape.sub("", untrusted_line.decode(errors="replace"))
+         return line
+ 
+     def set_total_progress(self, progress):

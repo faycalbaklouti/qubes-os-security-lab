@@ -1,0 +1,58 @@
+From 324614ed0caa7d3ca5644fa7ef98e280c92e3397 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 00:17:00 +0000
+Subject: [PATCH 4/4] Test the uhid report replies and the serial option
+
+Run the report handlers on a real uhid_event, where the id sits in the
+get_report or set_report member, and parse the serial option.
+---
+ qubesctap/tests/test_qctap_proxy.py |  6 +++++-
+ qubesctap/tests/test_uhid.py        | 23 +++++++++++++++++++++++
+ 2 files changed, 28 insertions(+), 1 deletion(-)
+
+diff --git a/qubesctap/tests/test_qctap_proxy.py b/qubesctap/tests/test_qctap_proxy.py
+index 401bcbb..3dc39b6 100644
+--- a/qubesctap/tests/test_qctap_proxy.py
++++ b/qubesctap/tests/test_qctap_proxy.py
+@@ -238,4 +238,8 @@ def test_main_calls_asyncio_run(monkeypatch):
+     entry.main()
+ 
+     entry.main_async.assert_called_once_with(None)
+-    run_mock.assert_called_once_with(sentinel)
+\ No newline at end of file
++    run_mock.assert_called_once_with(sentinel)
++
++def test_hid_serial_is_bytes():
++    args = qctap_proxy.parser.parse_args(['--hid-serial', 'S3R1AL', 'sys-usb'])
++    assert args.hid_serial == b'S3R1AL'
+diff --git a/qubesctap/tests/test_uhid.py b/qubesctap/tests/test_uhid.py
+index ac03f3a..188ff3a 100644
+--- a/qubesctap/tests/test_uhid.py
++++ b/qubesctap/tests/test_uhid.py
+@@ -156,3 +156,26 @@ async def test_handle_set_report_schedules_reply(monkeypatch):
+     args, kwargs = dev.write_uhid_req.call_args
+     assert args[0] == uhid.UHID.SET_REPORT_REPLY
+     assert kwargs["id"] == 456
++
++
++@pytest.mark.asyncio
++@pytest.mark.parametrize("request_type, member, reply_type", [
++    (uhid.UHID.GET_REPORT, "get_report", uhid.UHID.GET_REPORT_REPLY),
++    (uhid.UHID.SET_REPORT, "set_report", uhid.UHID.SET_REPORT_REPLY),
++])
++async def test_report_reply_uses_id_of_kernel_event(
++        request_type, member, reply_type):
++    dev = uhid.UHIDDevice()
++    dev.write_uhid_req = AsyncMock()
++    event = uhid.uhid_event(type=request_type)
++    getattr(event, member).id = 0x1234
++
++    getattr(dev, "handle_hid_" + member)(event)
++    await asyncio.gather(*(
++        task for task in asyncio.all_tasks()
++        if task is not asyncio.current_task()))
++
++    dev.write_uhid_req.assert_awaited_once()
++    args, kwargs = dev.write_uhid_req.call_args
++    assert args[0] == reply_type
++    assert kwargs["id"] == 0x1234

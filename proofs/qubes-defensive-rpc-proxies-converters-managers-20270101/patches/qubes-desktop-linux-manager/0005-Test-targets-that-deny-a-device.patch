@@ -1,0 +1,65 @@
+From 0c00d9cd2b0307bb85d8ba14695de253690bfe24 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 00:27:00 +0000
+Subject: [PATCH 5/5] Test targets that deny a device
+
+Check that the four attach widgets refuse a target that denies the
+device, and that a change of devices_denied reaches a disposable
+template.
+---
+ qui/tests/test_device_input_warning.py | 38 +++++++++++++++++++++++++-
+ 1 file changed, 37 insertions(+), 1 deletion(-)
+
+diff --git a/qui/tests/test_device_input_warning.py b/qui/tests/test_device_input_warning.py
+index e831393..44dc95a 100644
+--- a/qui/tests/test_device_input_warning.py
++++ b/qui/tests/test_device_input_warning.py
+@@ -6,7 +6,7 @@ import pytest
+ from qubesadmin.device_protocol import DeviceInterface
+ 
+ from qui.devices import actionable_widgets, backend
+-from qui.devices.device_widget import DeviceMenu
++from qui.devices.device_widget import DeviceMenu, DevicesTray
+ 
+ KEYBOARD = "u030101"
+ MOUSE = "u030102"
+@@ -138,3 +138,39 @@ def test_filled_sections_have_no_note():
+     )
+ 
+     assert not empty_notes(menu)
++
++
++def make_denying_vm(name, denied):
++    qube = make_qube(name)
++    qube.devices_denied = denied
++    return backend.VM(qube)
++
++
++@pytest.mark.parametrize(
++    "widget_class",
++    [
++        actionable_widgets.AttachWidget,
++        actionable_widgets.DetachAndAttachWidget,
++        actionable_widgets.AttachDisposableWidget,
++        actionable_widgets.DetachAndAttachDisposableWidget,
++    ],
++)
++def test_attach_widgets_respect_denied_devices(widget_class):
++    """A target that denies the device interface is not clickable."""
++    device = make_device([SMART_CARD])
++
++    assert widget_class(make_denying_vm("dvm", SMART_CARD), device).actionable is False
++    assert widget_class(make_denying_vm("dvm", AUDIO), device).actionable is True
++
++
++def test_denied_list_of_disposable_template_is_refreshed():
++    """A change of devices_denied reaches a template that is not attachable."""
++    tray = mock.Mock(vms=set())
++    qube = make_qube("dvm")
++    template = backend.VM(qube)
++    tray.dispvm_templates = {template}
++    qube.devices_denied = SMART_CARD
++
++    DevicesTray.vm_denied_changed(tray, qube, "property-set:devices_denied")
++
++    assert make_device([SMART_CARD]).is_valid_for_vm(template) is False

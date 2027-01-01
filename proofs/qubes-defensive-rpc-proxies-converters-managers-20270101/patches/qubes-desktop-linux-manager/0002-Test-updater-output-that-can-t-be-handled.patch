@@ -1,0 +1,61 @@
+From dccedfa77e3f48c1e4026972670eb9cfede9c2a1 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 00:24:00 +0000
+Subject: [PATCH 2/5] Test updater output that can't be handled
+
+Feed the progress page a non-UTF-8 line and a progress line for an
+unknown qube, and check that the readers go on.
+---
+ qui/updater/tests/test_progress_page.py | 42 +++++++++++++++++++++++++
+ 1 file changed, 42 insertions(+)
+
+diff --git a/qui/updater/tests/test_progress_page.py b/qui/updater/tests/test_progress_page.py
+index 95ef8eb..597d24d 100644
+--- a/qui/updater/tests/test_progress_page.py
++++ b/qui/updater/tests/test_progress_page.py
+@@ -483,3 +483,45 @@ def test_read_stderrs_after_infinite_progress(
+ 
+     assert first.get_update_progress() == 42
+     assert second.status == UpdateStatus.Success
++
++
++@pytest.fixture
++def progress_page(real_builder, mock_next_button, mock_cancel_button, mock_label):
++    return ProgressPage(
++        real_builder,
++        Mock(),
++        mock_label,
++        mock_next_button,
++        mock_cancel_button,
++        Mock(),
++    )
++
++
++# run idle callbacks right away
++@patch("gi.repository.GLib.idle_add", lambda func, *args: func(*args))
++def test_read_stderrs_after_unusable_lines(progress_page, updateable_vms_list):
++    rows = {row.name: row for row in updateable_vms_list}
++    first = updateable_vms_list[0]
++    proc = Mock()
++    proc.stderr.readline = AsyncMock(
++        side_effect=[
++            b"\xff\xfe not utf-8\n",
++            b"no-such-qube updating 5.0\n",
++            f"{first.name} updating 7.0\n".encode(),
++            b"",
++        ]
++    )
++
++    run_coroutine(progress_page.read_stderrs(proc, rows))
++
++    assert first.get_update_progress() == 7
++
++
++def test_read_stdouts_after_non_utf8_line(progress_page, updateable_vms_list):
++    rows = {row.name: row for row in updateable_vms_list}
++    proc = Mock()
++    proc.stdout.readline = AsyncMock(side_effect=[b"\xff\xfe not utf-8\n", b""])
++
++    run_coroutine(progress_page.read_stdouts(proc, rows))
++
++    assert proc.stdout.readline.await_count == 2

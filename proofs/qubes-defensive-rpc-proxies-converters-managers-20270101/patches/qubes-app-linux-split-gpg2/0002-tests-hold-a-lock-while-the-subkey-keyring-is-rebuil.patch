@@ -1,0 +1,56 @@
+From 476602a5f1582ea5d989d886d7c415d5f8d10fd3 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 00:19:00 +0000
+Subject: [PATCH 2/2] tests: hold a lock while the subkey keyring is rebuilt
+
+Call load_config() without a qubes-auto-keyring and check that a lock
+next to it is held while setup_subkey_keyring() runs.
+---
+ splitgpg2/test_server.py | 29 +++++++++++++++++++++++++++++
+ 1 file changed, 29 insertions(+)
+
+diff --git a/splitgpg2/test_server.py b/splitgpg2/test_server.py
+index 7893a9e..9aa56ce 100644
+--- a/splitgpg2/test_server.py
++++ b/splitgpg2/test_server.py
+@@ -18,7 +18,9 @@
+ 
+ import asyncio
+ import configparser
++import fcntl
+ import functools
++import glob
+ import os
+ import shutil
+ import subprocess
+@@ -867,3 +869,30 @@ Name-Email: user@localhost
+             if i.startswith('ssb:-:'):
+                 found_subkey = True
+         self.assertTrue(found_subkey, f'Subkey not exported: not found in {stdout.decode()}')
++
++    def test_014_keyring_refresh_is_locked(self) -> None:
++        """The subkey keyring is rebuilt while a lock next to it is held"""
++        os.mkdir(self.gpg_dir.name + '/test-dir', 0o700)
++        gpg_server = GpgServer(mock.Mock(), mock.Mock(), 'server')
++        config = configparser.ConfigParser()
++        config.read_string(
++            f"""
++            [DEFAULT]
++            source_keyring_dir = {self.gpg_dir.name}
++            gnupghome = {self.gpg_dir.name}/test-dir
++            """)
++        locked: List[str] = []
++
++        def check_lock() -> None:
++            for path in glob.glob(f'{self.gpg_dir.name}/test-dir/*.lock'):
++                with open(path, encoding='ascii') as other:
++                    try:
++                        fcntl.flock(other, fcntl.LOCK_EX | fcntl.LOCK_NB)
++                    except BlockingIOError:
++                        locked.append(path)
++
++        with mock.patch.object(GpgServer, 'setup_subkey_keyring',
++                               side_effect=check_lock) as setup:
++            gpg_server.load_config(config['DEFAULT'])
++        setup.assert_called_once_with()
++        self.assertEqual(len(locked), 1)

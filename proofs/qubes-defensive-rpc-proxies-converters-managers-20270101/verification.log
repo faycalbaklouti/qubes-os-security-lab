@@ -1,0 +1,1453 @@
+tools: git version 2.43.0, Python 3.12.3, GNU bash, version 5.2.21(1)-release (x86_64-pc-linux-gnu)
+unpatched dependency qubes-core-admin: 8e45f31d198d5e70a991e77ab38395ea60424ada
+unpatched dependency qubes-core-admin-client: e25f8150ed9631953c43d79fd1939bcd8ce3d510
+unpatched dependency qubes-core-qrexec: e0e9458a9e3a439a4e81bed97fe6b0a8a5ec1770
+unpatched dependency qubes-linux-utils: fc2391371f38e23cd996822fb6950a18a0a311db
+modules: fido2 2.3.0,gbulb 0.6.6,Jinja2 3.1.6,PyGObject 3.48.2,PyQt6 6.12.2,pytest 9.2.0,pytest-asyncio 1.5.0,pytest-qt 4.5.0,qasync 0.29.1,tqdm 4.70.2,
+gpg: gpg (GnuPG) 2.4.4
+
+== qubes-app-linux-usb-proxy
+-- before the fixes (base 7c09f19ec50519fafa578d7edace23e6f8be8760)
+applied only the test patch 0003-tests-attach-after-confirmation-with-a-replaced-devi.patch
+============================= test session starts ==============================
+platform linux -- Python 3.12.3, pytest-9.2.0, pluggy-1.7.0 -- /tmp/qv/venv/bin/python
+PyQt6 6.12.2 -- Qt runtime 6.12.1 -- Qt compiled 6.12.0
+rootdir: /tmp/tmp.46PbNm3jK9/qubes-app-linux-usb-proxy
+plugins: asyncio-1.5.0, qt-4.5.0, platformdirs-4.16.0, mock-3.17.0, anyio-4.16.0
+asyncio: mode=Mode.STRICT, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collecting ... collected 2 items
+
+qubesusbproxy/tests.py::TC_30_USBProxy_core3::test_017_ask_device_unchanged PASSED [ 50%]
+qubesusbproxy/tests.py::TC_30_USBProxy_core3::test_018_ask_device_replaced FAILED [100%]
+
+=================================== FAILURES ===================================
+______________ TC_30_USBProxy_core3.test_018_ask_device_replaced _______________
+
+    @unittest.mock.patch(
+        "qubes.ext.utils.confirm_device_attachment", new_callable=AsyncMock
+    )
+    def test_018_ask_device_replaced(self, confirm):
+        back, front = self.added_assign_setup()
+        exp_dev = qubesusbproxy.core3ext.USBDevice(Port(back, "1-1", "usb"))
+        assmnt = DeviceAssignment(exp_dev, mode="ask-to-attach")
+        back.devices["usb"]._exposed.append(exp_dev)
+        front.fire_event_async = AsyncMock()
+    
+        async def replace_device(_device, _frontends):
+            back.untrusted_qdb._data["/qubes-usb-devices/1-1/desc"] = (
+                b"1a0a:beef Other\x20Device"
+            )
+            back.devices["usb"]._exposed[:] = [
+                qubesusbproxy.core3ext.USBDevice(Port(back, "1-1", "usb"))
+            ]
+            return "front-vm\n"
+    
+        confirm.side_effect = replace_device
+    
+        loop = asyncio.get_event_loop()
+        with mock.patch.object(
+            self.ext, "on_device_attach_usb", new_callable=AsyncMock
+        ) as attach:
+            loop.run_until_complete(self.ext.attach_and_notify(front, assmnt))
+>       attach.assert_not_called()
+
+qubesusbproxy/tests.py:935: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/usr/local/lib/python3.12/dist-packages/pytest_mock/plugin.py:614: in wrap_assert_not_called
+    assert_wrapper(_mock_module_originals["assert_not_called"], None, *args, **kwargs)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+    def assert_wrapper(
+        __wrapped_mock_method__: Callable[..., Any],
+        __call_args_attr__: str | None,
+        *args: Any,
+        **kwargs: Any,
+    ) -> None:
+        """
+        Call the wrapped assertion, hiding its frames from the traceback.
+    
+        When ``__call_args_attr__`` is given, the failure message also gets
+        pytest's introspection of the differences between the arguments of the
+        mock's last call (or await) and the expected arguments.
+        """
+        __tracebackhide__ = True
+        try:
+            __wrapped_mock_method__(*args, **kwargs)
+            return
+        except AssertionError as e:
+            msg = str(e)
+            if (
+                not getattr(e, "_mock_introspection_applied", 0)
+                and __call_args_attr__ is not None
+            ):
+                __mock_self = args[0]
+                call_args = getattr(__mock_self, __call_args_attr__)
+                if call_args is not None:
+                    (actual_args, actual_kwargs), (expect_args, expect_kwargs) = (
+                        _bind_to_spec(__mock_self, tuple(call_args), (args[1:], kwargs))
+                    )
+                    introspection = ""
+                    try:
+                        assert actual_args == expect_args
+                    except AssertionError as e_args:
+                        # Without assertion rewriting the message is empty.
+                        if str(e_args):
+                            introspection += "\nArgs:\n" + str(e_args)
+                    try:
+                        assert actual_kwargs == expect_kwargs
+                    except AssertionError as e_kwargs:
+                        if str(e_kwargs):
+                            introspection += "\nKwargs:\n" + str(e_kwargs)
+                    if introspection:
+                        msg += "\n\npytest introspection follows:\n" + introspection
+            e = AssertionError(msg)
+            e._mock_introspection_applied = True  # type:ignore[attr-defined]
+            # Suppress the context, otherwise pytest shows the original error
+            # (and the mock frames) chained before this one.
+>           raise e from None
+E           AssertionError: Expected 'on_device_attach_usb' to not have been called. Called 1 times.
+E           Calls: [call(<qubesusbproxy.tests.TestVM object at 0x7686b54e0830>, 'device-pre-attach:usb', sys-usb+1-1:1a0a:badd:Device:uffff00u020600u0a0000, {})].
+
+/usr/local/lib/python3.12/dist-packages/pytest_mock/plugin.py:609: AssertionError
+=========================== short test summary info ============================
+FAILED qubesusbproxy/tests.py::TC_30_USBProxy_core3::test_018_ask_device_replaced
+========================= 1 failed, 1 passed in 0.65s ==========================
+........F...........                                           [100%]
+=================================== FAILURES ===================================
+______________ TC_30_USBProxy_core3.test_018_ask_device_replaced _______________
+
+    @unittest.mock.patch(
+        "qubes.ext.utils.confirm_device_attachment", new_callable=AsyncMock
+    )
+    def test_018_ask_device_replaced(self, confirm):
+        back, front = self.added_assign_setup()
+        exp_dev = qubesusbproxy.core3ext.USBDevice(Port(back, "1-1", "usb"))
+        assmnt = DeviceAssignment(exp_dev, mode="ask-to-attach")
+        back.devices["usb"]._exposed.append(exp_dev)
+        front.fire_event_async = AsyncMock()
+    
+        async def replace_device(_device, _frontends):
+            back.untrusted_qdb._data["/qubes-usb-devices/1-1/desc"] = (
+                b"1a0a:beef Other\x20Device"
+            )
+            back.devices["usb"]._exposed[:] = [
+                qubesusbproxy.core3ext.USBDevice(Port(back, "1-1", "usb"))
+            ]
+            return "front-vm\n"
+    
+        confirm.side_effect = replace_device
+    
+        loop = asyncio.get_event_loop()
+        with mock.patch.object(
+            self.ext, "on_device_attach_usb", new_callable=AsyncMock
+        ) as attach:
+            loop.run_until_complete(self.ext.attach_and_notify(front, assmnt))
+>       attach.assert_not_called()
+
+qubesusbproxy/tests.py:935: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/usr/local/lib/python3.12/dist-packages/pytest_mock/plugin.py:614: in wrap_assert_not_called
+    assert_wrapper(_mock_module_originals["assert_not_called"], None, *args, **kwargs)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+    def assert_wrapper(
+        __wrapped_mock_method__: Callable[..., Any],
+        __call_args_attr__: str | None,
+        *args: Any,
+        **kwargs: Any,
+    ) -> None:
+        """
+        Call the wrapped assertion, hiding its frames from the traceback.
+    
+        When ``__call_args_attr__`` is given, the failure message also gets
+        pytest's introspection of the differences between the arguments of the
+        mock's last call (or await) and the expected arguments.
+        """
+        __tracebackhide__ = True
+        try:
+            __wrapped_mock_method__(*args, **kwargs)
+            return
+        except AssertionError as e:
+            msg = str(e)
+            if (
+                not getattr(e, "_mock_introspection_applied", 0)
+                and __call_args_attr__ is not None
+            ):
+                __mock_self = args[0]
+                call_args = getattr(__mock_self, __call_args_attr__)
+                if call_args is not None:
+                    (actual_args, actual_kwargs), (expect_args, expect_kwargs) = (
+                        _bind_to_spec(__mock_self, tuple(call_args), (args[1:], kwargs))
+                    )
+                    introspection = ""
+                    try:
+                        assert actual_args == expect_args
+                    except AssertionError as e_args:
+                        # Without assertion rewriting the message is empty.
+                        if str(e_args):
+                            introspection += "\nArgs:\n" + str(e_args)
+                    try:
+                        assert actual_kwargs == expect_kwargs
+                    except AssertionError as e_kwargs:
+                        if str(e_kwargs):
+                            introspection += "\nKwargs:\n" + str(e_kwargs)
+                    if introspection:
+                        msg += "\n\npytest introspection follows:\n" + introspection
+            e = AssertionError(msg)
+            e._mock_introspection_applied = True  # type:ignore[attr-defined]
+            # Suppress the context, otherwise pytest shows the original error
+            # (and the mock frames) chained before this one.
+>           raise e from None
+E           AssertionError: Expected 'on_device_attach_usb' to not have been called. Called 1 times.
+E           Calls: [call(<qubesusbproxy.tests.TestVM object at 0x737abf743350>, 'device-pre-attach:usb', sys-usb+1-1:1a0a:badd:Device:uffff00u020600u0a0000, {})].
+
+/usr/local/lib/python3.12/dist-packages/pytest_mock/plugin.py:609: AssertionError
+=========================== short test summary info ============================
+FAILED qubesusbproxy/tests.py::TC_30_USBProxy_core3::test_018_ask_device_replaced
+1 failed, 19 passed, 10 subtests passed in 2.26s
+ok: the export publishes connected-to
+ok: a finished export removes connected-to and x-pid
+FAIL: a finished export notifies the watchers
+FAIL: an old export leaves connected-to of the newer export alone
+FAIL: an old export leaves x-pid of the newer export alone
+pre-fix FAIL (as expected)
+-- applying patches
+commits 0c32f5f159d1d4b3d2a9867a274cd69364d6b149 b34aed5b2752856538a0f47ce02d3af5f43ffee9 a7dbb67264c0ed24196e7a4a5f3c659976ac9c45 
+tree e15a9b0543b672eddc726f4c0a9db2a7b26eee69
+-- after the fixes
+============================= test session starts ==============================
+platform linux -- Python 3.12.3, pytest-9.2.0, pluggy-1.7.0 -- /tmp/qv/venv/bin/python
+PyQt6 6.12.2 -- Qt runtime 6.12.1 -- Qt compiled 6.12.0
+rootdir: /tmp/tmp.46PbNm3jK9/qubes-app-linux-usb-proxy
+plugins: asyncio-1.5.0, qt-4.5.0, platformdirs-4.16.0, mock-3.17.0, anyio-4.16.0
+asyncio: mode=Mode.STRICT, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collecting ... collected 2 items
+
+qubesusbproxy/tests.py::TC_30_USBProxy_core3::test_017_ask_device_unchanged PASSED [ 50%]
+qubesusbproxy/tests.py::TC_30_USBProxy_core3::test_018_ask_device_replaced PASSED [100%]
+
+============================== 2 passed in 0.56s ===============================
+....................                                           [100%]
+20 passed, 10 subtests passed in 2.02s
+ok: the export publishes connected-to
+ok: a finished export removes connected-to and x-pid
+ok: a finished export notifies the watchers
+ok: an old export leaves connected-to of the newer export alone
+ok: an old export leaves x-pid of the newer export alone
+usb-export checks passed
+post-fix PASS
+
+== qubes-app-u2f
+-- before the fixes (base c3e581b080c4315a3d311bdc4d5ac873cfcfa796)
+applied only the test patch 0001-Give-test-uhid-events-an-id-in-get_report-and-set_re.patch
+applied only the test patch 0004-Test-the-uhid-report-replies-and-the-serial-option.patch
+============================= test session starts ==============================
+platform linux -- Python 3.12.3, pytest-9.2.0, pluggy-1.7.0 -- /tmp/qv/venv/bin/python
+PyQt6 6.12.2 -- Qt runtime 6.12.1 -- Qt compiled 6.12.0
+rootdir: /tmp/tmp.46PbNm3jK9/qubes-app-u2f
+plugins: asyncio-1.5.0, qt-4.5.0, platformdirs-4.16.0, mock-3.17.0, anyio-4.16.0
+asyncio: mode=Mode.STRICT, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collecting ... collected 3 items
+
+qubesctap/tests/test_uhid.py::test_report_reply_uses_id_of_kernel_event[9-get_report-10] FAILED [ 33%]
+qubesctap/tests/test_uhid.py::test_report_reply_uses_id_of_kernel_event[13-set_report-14] FAILED [ 66%]
+qubesctap/tests/test_qctap_proxy.py::test_hid_serial_is_bytes FAILED     [100%]
+
+=================================== FAILURES ===================================
+__________ test_report_reply_uses_id_of_kernel_event[9-get_report-10] __________
+
+request_type = <UHID.GET_REPORT: 9>, member = 'get_report'
+reply_type = <UHID.GET_REPORT_REPLY: 10>
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("request_type, member, reply_type", [
+        (uhid.UHID.GET_REPORT, "get_report", uhid.UHID.GET_REPORT_REPLY),
+        (uhid.UHID.SET_REPORT, "set_report", uhid.UHID.SET_REPORT_REPLY),
+    ])
+    async def test_report_reply_uses_id_of_kernel_event(
+            request_type, member, reply_type):
+        dev = uhid.UHIDDevice()
+        dev.write_uhid_req = AsyncMock()
+        event = uhid.uhid_event(type=request_type)
+        getattr(event, member).id = 0x1234
+    
+>       getattr(dev, "handle_hid_" + member)(event)
+
+qubesctap/tests/test_uhid.py:173: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <qubesctap.client.uhid.UHIDDevice object at 0x75418fd3e4b0>
+event = uhid_event(type=9, u.get_report.id=4660, u.get_report.rnum=0, u.get_report.rtype=0)
+
+    def handle_hid_get_report(self, event):
+        self.log.getChild('uhid').debug('handle_hid_get_report()')
+        asyncio.create_task(self.write_uhid_req(
+>           UHID.GET_REPORT_REPLY, id=event.id, err=errno.EIO))
+                                      ^^^^^^^^
+E       AttributeError: 'uhid_event' object has no attribute 'id'
+
+qubesctap/client/uhid.py:495: AttributeError
+_________ test_report_reply_uses_id_of_kernel_event[13-set_report-14] __________
+
+request_type = <UHID.SET_REPORT: 13>, member = 'set_report'
+reply_type = <UHID.SET_REPORT_REPLY: 14>
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("request_type, member, reply_type", [
+        (uhid.UHID.GET_REPORT, "get_report", uhid.UHID.GET_REPORT_REPLY),
+        (uhid.UHID.SET_REPORT, "set_report", uhid.UHID.SET_REPORT_REPLY),
+    ])
+    async def test_report_reply_uses_id_of_kernel_event(
+            request_type, member, reply_type):
+        dev = uhid.UHIDDevice()
+        dev.write_uhid_req = AsyncMock()
+        event = uhid.uhid_event(type=request_type)
+        getattr(event, member).id = 0x1234
+    
+>       getattr(dev, "handle_hid_" + member)(event)
+
+qubesctap/tests/test_uhid.py:173: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <qubesctap.client.uhid.UHIDDevice object at 0x75418fd43c20>
+event = uhid_event(type=13, u.set_report.id=4660, u.set_report.rnum=0, u.set_report.rtype=0, u.set_report.data=b'')
+
+    def handle_hid_set_report(self, event):
+        self.log.getChild('uhid').debug('handle_hid_set_report()')
+        asyncio.create_task(self.write_uhid_req(
+>           UHID.SET_REPORT_REPLY, id=event.id, err=errno.EIO))
+                                      ^^^^^^^^
+E       AttributeError: 'uhid_event' object has no attribute 'id'
+
+qubesctap/client/uhid.py:500: AttributeError
+___________________________ test_hid_serial_is_bytes ___________________________
+
+self = ArgumentParser(prog='__main__.py', usage=None, description=None, formatter_class=<class 'argparse.HelpFormatter'>, conflict_handler='error', add_help=True)
+action = _StoreAction(option_strings=['--hid-serial', '--hid-uniq'], dest='hid_serial', nargs=None, const=None, default=None, type=<class 'bytes'>, choices=None, required=False, help='serial number (max 64 bytes)', metavar='SERIAL')
+arg_string = 'S3R1AL'
+
+    def _get_value(self, action, arg_string):
+        type_func = self._registry_get('type', action.type, action.type)
+        if not callable(type_func):
+            msg = _('%r is not callable')
+            raise ArgumentError(action, msg % type_func)
+    
+        # convert the value to the appropriate type
+        try:
+>           result = type_func(arg_string)
+                     ^^^^^^^^^^^^^^^^^^^^^
+E           TypeError: string argument without an encoding
+
+/usr/lib/python3.12/argparse.py:2577: TypeError
+
+During handling of the above exception, another exception occurred:
+
+self = ArgumentParser(prog='__main__.py', usage=None, description=None, formatter_class=<class 'argparse.HelpFormatter'>, conflict_handler='error', add_help=True)
+args = ['--hid-serial', 'S3R1AL', 'sys-usb']
+namespace = Namespace(loglevel=[30], hid_name=None, hid_phys=None, hid_serial=None, hid_vendor=None, hid_product=None, hid_version=None, hid_bus=None, hid_country=None, hid_rdesc=None, vmname=None)
+
+    def parse_known_args(self, args=None, namespace=None):
+        if args is None:
+            # args default to the system args
+            args = _sys.argv[1:]
+        else:
+            # make sure that args are mutable
+            args = list(args)
+    
+        # default Namespace built from parser defaults
+        if namespace is None:
+            namespace = Namespace()
+    
+        # add any action defaults that aren't present
+        for action in self._actions:
+            if action.dest is not SUPPRESS:
+                if not hasattr(namespace, action.dest):
+                    if action.default is not SUPPRESS:
+                        setattr(namespace, action.dest, action.default)
+    
+        # add any parser defaults that aren't present
+        for dest in self._defaults:
+            if not hasattr(namespace, dest):
+                setattr(namespace, dest, self._defaults[dest])
+    
+        # parse the arguments and exit if there are any errors
+        if self.exit_on_error:
+            try:
+>               namespace, args = self._parse_known_args(args, namespace)
+                                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+/usr/lib/python3.12/argparse.py:1941: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/usr/lib/python3.12/argparse.py:2162: in _parse_known_args
+    start_index = consume_optional(start_index)
+                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/lib/python3.12/argparse.py:2102: in consume_optional
+    take_action(action, args, option_string)
+/usr/lib/python3.12/argparse.py:2001: in take_action
+    argument_values = self._get_values(action, argument_strings)
+                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/lib/python3.12/argparse.py:2544: in _get_values
+    value = self._get_value(action, arg_string)
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = ArgumentParser(prog='__main__.py', usage=None, description=None, formatter_class=<class 'argparse.HelpFormatter'>, conflict_handler='error', add_help=True)
+action = _StoreAction(option_strings=['--hid-serial', '--hid-uniq'], dest='hid_serial', nargs=None, const=None, default=None, type=<class 'bytes'>, choices=None, required=False, help='serial number (max 64 bytes)', metavar='SERIAL')
+arg_string = 'S3R1AL'
+
+    def _get_value(self, action, arg_string):
+        type_func = self._registry_get('type', action.type, action.type)
+        if not callable(type_func):
+            msg = _('%r is not callable')
+            raise ArgumentError(action, msg % type_func)
+    
+        # convert the value to the appropriate type
+        try:
+            result = type_func(arg_string)
+    
+        # ArgumentTypeErrors indicate errors
+        except ArgumentTypeError as err:
+            msg = str(err)
+            raise ArgumentError(action, msg)
+    
+        # TypeErrors or ValueErrors also indicate errors
+        except (TypeError, ValueError):
+            name = getattr(action.type, '__name__', repr(action.type))
+            args = {'type': name, 'value': arg_string}
+            msg = _('invalid %(type)s value: %(value)r')
+>           raise ArgumentError(action, msg % args)
+E           argparse.ArgumentError: argument --hid-serial/--hid-uniq: invalid bytes value: 'S3R1AL'
+
+/usr/lib/python3.12/argparse.py:2589: ArgumentError
+
+During handling of the above exception, another exception occurred:
+
+    def test_hid_serial_is_bytes():
+>       args = qctap_proxy.parser.parse_args(['--hid-serial', 'S3R1AL', 'sys-usb'])
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+qubesctap/tests/test_qctap_proxy.py:244: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/usr/lib/python3.12/argparse.py:1908: in parse_args
+    args, argv = self.parse_known_args(args, namespace)
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/lib/python3.12/argparse.py:1943: in parse_known_args
+    self.error(str(err))
+/usr/lib/python3.12/argparse.py:2677: in error
+    self.exit(2, _('%(prog)s: error: %(message)s\n') % args)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = ArgumentParser(prog='__main__.py', usage=None, description=None, formatter_class=<class 'argparse.HelpFormatter'>, conflict_handler='error', add_help=True)
+status = 2
+message = "__main__.py: error: argument --hid-serial/--hid-uniq: invalid bytes value: 'S3R1AL'\n"
+
+    def exit(self, status=0, message=None):
+        if message:
+            self._print_message(message, _sys.stderr)
+>       _sys.exit(status)
+E       SystemExit: 2
+
+/usr/lib/python3.12/argparse.py:2664: SystemExit
+----------------------------- Captured stderr call -----------------------------
+usage: __main__.py [-h] [--verbose] [--quiet] [--hid-name NAME]
+                   [--hid-phys PHYS] [--hid-serial SERIAL]
+                   [--hid-vendor VENDOR-ID] [--hid-product PRODUCT-ID]
+                   [--hid-version VERSION] [--hid-bus BUS]
+                   [--hid-country COUNTRY] [--hid-rdesc REPORT-DESCRIPTOR]
+                   VMNAME
+__main__.py: error: argument --hid-serial/--hid-uniq: invalid bytes value: 'S3R1AL'
+=========================== short test summary info ============================
+FAILED qubesctap/tests/test_uhid.py::test_report_reply_uses_id_of_kernel_event[9-get_report-10]
+FAILED qubesctap/tests/test_uhid.py::test_report_reply_uses_id_of_kernel_event[13-set_report-14]
+FAILED qubesctap/tests/test_qctap_proxy.py::test_hid_serial_is_bytes - System...
+============================== 3 failed in 0.15s ===============================
+...............................................................F........ [ 94%]
+..FF                                                                     [100%]
+=================================== FAILURES ===================================
+___________________________ test_hid_serial_is_bytes ___________________________
+
+self = ArgumentParser(prog='__main__.py', usage=None, description=None, formatter_class=<class 'argparse.HelpFormatter'>, conflict_handler='error', add_help=True)
+action = _StoreAction(option_strings=['--hid-serial', '--hid-uniq'], dest='hid_serial', nargs=None, const=None, default=None, type=<class 'bytes'>, choices=None, required=False, help='serial number (max 64 bytes)', metavar='SERIAL')
+arg_string = 'S3R1AL'
+
+    def _get_value(self, action, arg_string):
+        type_func = self._registry_get('type', action.type, action.type)
+        if not callable(type_func):
+            msg = _('%r is not callable')
+            raise ArgumentError(action, msg % type_func)
+    
+        # convert the value to the appropriate type
+        try:
+>           result = type_func(arg_string)
+                     ^^^^^^^^^^^^^^^^^^^^^
+E           TypeError: string argument without an encoding
+
+/usr/lib/python3.12/argparse.py:2577: TypeError
+
+During handling of the above exception, another exception occurred:
+
+self = ArgumentParser(prog='__main__.py', usage=None, description=None, formatter_class=<class 'argparse.HelpFormatter'>, conflict_handler='error', add_help=True)
+args = ['--hid-serial', 'S3R1AL', 'sys-usb']
+namespace = Namespace(loglevel=[30], hid_name=None, hid_phys=None, hid_serial=None, hid_vendor=None, hid_product=None, hid_version=None, hid_bus=None, hid_country=None, hid_rdesc=None, vmname=None)
+
+    def parse_known_args(self, args=None, namespace=None):
+        if args is None:
+            # args default to the system args
+            args = _sys.argv[1:]
+        else:
+            # make sure that args are mutable
+            args = list(args)
+    
+        # default Namespace built from parser defaults
+        if namespace is None:
+            namespace = Namespace()
+    
+        # add any action defaults that aren't present
+        for action in self._actions:
+            if action.dest is not SUPPRESS:
+                if not hasattr(namespace, action.dest):
+                    if action.default is not SUPPRESS:
+                        setattr(namespace, action.dest, action.default)
+    
+        # add any parser defaults that aren't present
+        for dest in self._defaults:
+            if not hasattr(namespace, dest):
+                setattr(namespace, dest, self._defaults[dest])
+    
+        # parse the arguments and exit if there are any errors
+        if self.exit_on_error:
+            try:
+>               namespace, args = self._parse_known_args(args, namespace)
+                                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+/usr/lib/python3.12/argparse.py:1941: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/usr/lib/python3.12/argparse.py:2162: in _parse_known_args
+    start_index = consume_optional(start_index)
+                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/lib/python3.12/argparse.py:2102: in consume_optional
+    take_action(action, args, option_string)
+/usr/lib/python3.12/argparse.py:2001: in take_action
+    argument_values = self._get_values(action, argument_strings)
+                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/lib/python3.12/argparse.py:2544: in _get_values
+    value = self._get_value(action, arg_string)
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = ArgumentParser(prog='__main__.py', usage=None, description=None, formatter_class=<class 'argparse.HelpFormatter'>, conflict_handler='error', add_help=True)
+action = _StoreAction(option_strings=['--hid-serial', '--hid-uniq'], dest='hid_serial', nargs=None, const=None, default=None, type=<class 'bytes'>, choices=None, required=False, help='serial number (max 64 bytes)', metavar='SERIAL')
+arg_string = 'S3R1AL'
+
+    def _get_value(self, action, arg_string):
+        type_func = self._registry_get('type', action.type, action.type)
+        if not callable(type_func):
+            msg = _('%r is not callable')
+            raise ArgumentError(action, msg % type_func)
+    
+        # convert the value to the appropriate type
+        try:
+            result = type_func(arg_string)
+    
+        # ArgumentTypeErrors indicate errors
+        except ArgumentTypeError as err:
+            msg = str(err)
+            raise ArgumentError(action, msg)
+    
+        # TypeErrors or ValueErrors also indicate errors
+        except (TypeError, ValueError):
+            name = getattr(action.type, '__name__', repr(action.type))
+            args = {'type': name, 'value': arg_string}
+            msg = _('invalid %(type)s value: %(value)r')
+>           raise ArgumentError(action, msg % args)
+E           argparse.ArgumentError: argument --hid-serial/--hid-uniq: invalid bytes value: 'S3R1AL'
+
+/usr/lib/python3.12/argparse.py:2589: ArgumentError
+
+During handling of the above exception, another exception occurred:
+
+    def test_hid_serial_is_bytes():
+>       args = qctap_proxy.parser.parse_args(['--hid-serial', 'S3R1AL', 'sys-usb'])
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+qubesctap/tests/test_qctap_proxy.py:244: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/usr/lib/python3.12/argparse.py:1908: in parse_args
+    args, argv = self.parse_known_args(args, namespace)
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/lib/python3.12/argparse.py:1943: in parse_known_args
+    self.error(str(err))
+/usr/lib/python3.12/argparse.py:2677: in error
+    self.exit(2, _('%(prog)s: error: %(message)s\n') % args)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = ArgumentParser(prog='__main__.py', usage=None, description=None, formatter_class=<class 'argparse.HelpFormatter'>, conflict_handler='error', add_help=True)
+status = 2
+message = "__main__.py: error: argument --hid-serial/--hid-uniq: invalid bytes value: 'S3R1AL'\n"
+
+    def exit(self, status=0, message=None):
+        if message:
+            self._print_message(message, _sys.stderr)
+>       _sys.exit(status)
+E       SystemExit: 2
+
+/usr/lib/python3.12/argparse.py:2664: SystemExit
+----------------------------- Captured stderr call -----------------------------
+usage: __main__.py [-h] [--verbose] [--quiet] [--hid-name NAME]
+                   [--hid-phys PHYS] [--hid-serial SERIAL]
+                   [--hid-vendor VENDOR-ID] [--hid-product PRODUCT-ID]
+                   [--hid-version VERSION] [--hid-bus BUS]
+                   [--hid-country COUNTRY] [--hid-rdesc REPORT-DESCRIPTOR]
+                   VMNAME
+__main__.py: error: argument --hid-serial/--hid-uniq: invalid bytes value: 'S3R1AL'
+__________ test_report_reply_uses_id_of_kernel_event[9-get_report-10] __________
+
+request_type = <UHID.GET_REPORT: 9>, member = 'get_report'
+reply_type = <UHID.GET_REPORT_REPLY: 10>
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("request_type, member, reply_type", [
+        (uhid.UHID.GET_REPORT, "get_report", uhid.UHID.GET_REPORT_REPLY),
+        (uhid.UHID.SET_REPORT, "set_report", uhid.UHID.SET_REPORT_REPLY),
+    ])
+    async def test_report_reply_uses_id_of_kernel_event(
+            request_type, member, reply_type):
+        dev = uhid.UHIDDevice()
+        dev.write_uhid_req = AsyncMock()
+        event = uhid.uhid_event(type=request_type)
+        getattr(event, member).id = 0x1234
+    
+>       getattr(dev, "handle_hid_" + member)(event)
+
+qubesctap/tests/test_uhid.py:173: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <qubesctap.client.uhid.UHIDDevice object at 0x79f0bd2aae10>
+event = uhid_event(type=9, u.get_report.id=4660, u.get_report.rnum=0, u.get_report.rtype=0)
+
+    def handle_hid_get_report(self, event):
+        self.log.getChild('uhid').debug('handle_hid_get_report()')
+        asyncio.create_task(self.write_uhid_req(
+>           UHID.GET_REPORT_REPLY, id=event.id, err=errno.EIO))
+                                      ^^^^^^^^
+E       AttributeError: 'uhid_event' object has no attribute 'id'
+
+qubesctap/client/uhid.py:495: AttributeError
+_________ test_report_reply_uses_id_of_kernel_event[13-set_report-14] __________
+
+request_type = <UHID.SET_REPORT: 13>, member = 'set_report'
+reply_type = <UHID.SET_REPORT_REPLY: 14>
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("request_type, member, reply_type", [
+        (uhid.UHID.GET_REPORT, "get_report", uhid.UHID.GET_REPORT_REPLY),
+        (uhid.UHID.SET_REPORT, "set_report", uhid.UHID.SET_REPORT_REPLY),
+    ])
+    async def test_report_reply_uses_id_of_kernel_event(
+            request_type, member, reply_type):
+        dev = uhid.UHIDDevice()
+        dev.write_uhid_req = AsyncMock()
+        event = uhid.uhid_event(type=request_type)
+        getattr(event, member).id = 0x1234
+    
+>       getattr(dev, "handle_hid_" + member)(event)
+
+qubesctap/tests/test_uhid.py:173: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <qubesctap.client.uhid.UHIDDevice object at 0x79f0bd2abfe0>
+event = uhid_event(type=13, u.set_report.id=4660, u.set_report.rnum=0, u.set_report.rtype=0, u.set_report.data=b'')
+
+    def handle_hid_set_report(self, event):
+        self.log.getChild('uhid').debug('handle_hid_set_report()')
+        asyncio.create_task(self.write_uhid_req(
+>           UHID.SET_REPORT_REPLY, id=event.id, err=errno.EIO))
+                                      ^^^^^^^^
+E       AttributeError: 'uhid_event' object has no attribute 'id'
+
+qubesctap/client/uhid.py:500: AttributeError
+=========================== short test summary info ============================
+FAILED qubesctap/tests/test_qctap_proxy.py::test_hid_serial_is_bytes - System...
+FAILED qubesctap/tests/test_uhid.py::test_report_reply_uses_id_of_kernel_event[9-get_report-10]
+FAILED qubesctap/tests/test_uhid.py::test_report_reply_uses_id_of_kernel_event[13-set_report-14]
+3 failed, 73 passed in 1.30s
+pre-fix FAIL (as expected)
+-- applying patches
+commits e00fdbe163a12898d501f817e79b052e71983b88 74966ab84d88bec330aadef18f236ff495a6d960 278b9108c1e6562cdfe56ccfaa59b7625f76fd22 324614ed0caa7d3ca5644fa7ef98e280c92e3397 
+tree 2532a9c61675e7719b807fcd11e85cf0f5c89e69
+-- after the fixes
+============================= test session starts ==============================
+platform linux -- Python 3.12.3, pytest-9.2.0, pluggy-1.7.0 -- /tmp/qv/venv/bin/python
+PyQt6 6.12.2 -- Qt runtime 6.12.1 -- Qt compiled 6.12.0
+rootdir: /tmp/tmp.46PbNm3jK9/qubes-app-u2f
+plugins: asyncio-1.5.0, qt-4.5.0, platformdirs-4.16.0, mock-3.17.0, anyio-4.16.0
+asyncio: mode=Mode.STRICT, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collecting ... collected 3 items
+
+qubesctap/tests/test_uhid.py::test_report_reply_uses_id_of_kernel_event[9-get_report-10] PASSED [ 33%]
+qubesctap/tests/test_uhid.py::test_report_reply_uses_id_of_kernel_event[13-set_report-14] PASSED [ 66%]
+qubesctap/tests/test_qctap_proxy.py::test_hid_serial_is_bytes PASSED     [100%]
+
+============================== 3 passed in 0.06s ===============================
+........................................................................ [ 94%]
+....                                                                     [100%]
+76 passed in 1.23s
+post-fix PASS
+
+== qubes-app-linux-split-gpg2
+-- before the fixes (base c72f19ce425e16f5120322422c52ad1568ffcbb2)
+applied only the test patch 0002-tests-hold-a-lock-while-the-subkey-keyring-is-rebuil.patch
+============================= test session starts ==============================
+platform linux -- Python 3.12.3, pytest-9.2.0, pluggy-1.7.0 -- /tmp/qv/venv/bin/python
+PyQt6 6.12.2 -- Qt runtime 6.12.1 -- Qt compiled 6.12.0
+rootdir: /tmp/tmp.46PbNm3jK9/qubes-app-linux-split-gpg2
+plugins: asyncio-1.5.0, qt-4.5.0, platformdirs-4.16.0, mock-3.17.0, anyio-4.16.0
+asyncio: mode=Mode.STRICT, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collecting ... collected 1 item
+
+splitgpg2/test_server.py::TC_Config::test_014_keyring_refresh_is_locked FAILED [100%]
+
+=================================== FAILURES ===================================
+_________________ TC_Config.test_014_keyring_refresh_is_locked _________________
+
+self = <splitgpg2.test_server.TC_Config testMethod=test_014_keyring_refresh_is_locked>
+
+    def test_014_keyring_refresh_is_locked(self) -> None:
+        """The subkey keyring is rebuilt while a lock next to it is held"""
+        os.mkdir(self.gpg_dir.name + '/test-dir', 0o700)
+        gpg_server = GpgServer(mock.Mock(), mock.Mock(), 'server')
+        config = configparser.ConfigParser()
+        config.read_string(
+            f"""
+            [DEFAULT]
+            source_keyring_dir = {self.gpg_dir.name}
+            gnupghome = {self.gpg_dir.name}/test-dir
+            """)
+        locked: List[str] = []
+    
+        def check_lock() -> None:
+            for path in glob.glob(f'{self.gpg_dir.name}/test-dir/*.lock'):
+                with open(path, encoding='ascii') as other:
+                    try:
+                        fcntl.flock(other, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    except BlockingIOError:
+                        locked.append(path)
+    
+        with mock.patch.object(GpgServer, 'setup_subkey_keyring',
+                               side_effect=check_lock) as setup:
+            gpg_server.load_config(config['DEFAULT'])
+        setup.assert_called_once_with()
+>       self.assertEqual(len(locked), 1)
+E       AssertionError: 0 != 1
+
+splitgpg2/test_server.py:898: AssertionError
+=========================== short test summary info ============================
+FAILED splitgpg2/test_server.py::TC_Config::test_014_keyring_refresh_is_locked
+============================== 1 failed in 0.07s ===============================
+.......F                                                                 [100%]
+=================================== FAILURES ===================================
+_________________ TC_Config.test_014_keyring_refresh_is_locked _________________
+
+self = <splitgpg2.test_server.TC_Config testMethod=test_014_keyring_refresh_is_locked>
+
+    def test_014_keyring_refresh_is_locked(self) -> None:
+        """The subkey keyring is rebuilt while a lock next to it is held"""
+        os.mkdir(self.gpg_dir.name + '/test-dir', 0o700)
+        gpg_server = GpgServer(mock.Mock(), mock.Mock(), 'server')
+        config = configparser.ConfigParser()
+        config.read_string(
+            f"""
+            [DEFAULT]
+            source_keyring_dir = {self.gpg_dir.name}
+            gnupghome = {self.gpg_dir.name}/test-dir
+            """)
+        locked: List[str] = []
+    
+        def check_lock() -> None:
+            for path in glob.glob(f'{self.gpg_dir.name}/test-dir/*.lock'):
+                with open(path, encoding='ascii') as other:
+                    try:
+                        fcntl.flock(other, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    except BlockingIOError:
+                        locked.append(path)
+    
+        with mock.patch.object(GpgServer, 'setup_subkey_keyring',
+                               side_effect=check_lock) as setup:
+            gpg_server.load_config(config['DEFAULT'])
+        setup.assert_called_once_with()
+>       self.assertEqual(len(locked), 1)
+E       AssertionError: 0 != 1
+
+splitgpg2/test_server.py:898: AssertionError
+=========================== short test summary info ============================
+FAILED splitgpg2/test_server.py::TC_Config::test_014_keyring_refresh_is_locked
+1 failed, 7 passed, 15 deselected in 0.21s
+pre-fix FAIL (as expected)
+-- applying patches
+commits 325dd74489653027810d8b45f72ba741332a0199 476602a5f1582ea5d989d886d7c415d5f8d10fd3 
+tree d980a08e5829b75699086b5571a816714c5e404f
+-- after the fixes
+============================= test session starts ==============================
+platform linux -- Python 3.12.3, pytest-9.2.0, pluggy-1.7.0 -- /tmp/qv/venv/bin/python
+PyQt6 6.12.2 -- Qt runtime 6.12.1 -- Qt compiled 6.12.0
+rootdir: /tmp/tmp.46PbNm3jK9/qubes-app-linux-split-gpg2
+plugins: asyncio-1.5.0, qt-4.5.0, platformdirs-4.16.0, mock-3.17.0, anyio-4.16.0
+asyncio: mode=Mode.STRICT, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collecting ... collected 1 item
+
+splitgpg2/test_server.py::TC_Config::test_014_keyring_refresh_is_locked PASSED [100%]
+
+============================== 1 passed in 0.04s ===============================
+........                                                                 [100%]
+8 passed, 15 deselected in 0.17s
+post-fix PASS
+
+== qubes-app-linux-pdf-converter
+-- before the fixes (base 653c74b0ada4b3661eb18b8fc6f290e7d26c9ccf)
+applied only the test patch 0002-tests-refuse-files-that-share-an-output-name.patch
+============================= test session starts ==============================
+platform linux -- Python 3.12.3, pytest-9.2.0, pluggy-1.7.0 -- /tmp/qv/venv/bin/python
+PyQt6 6.12.2 -- Qt runtime 6.12.1 -- Qt compiled 6.12.0
+rootdir: /tmp/tmp.46PbNm3jK9/qubes-app-linux-pdf-converter
+plugins: asyncio-1.5.0, qt-4.5.0, platformdirs-4.16.0, mock-3.17.0, anyio-4.16.0
+asyncio: mode=Mode.STRICT, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collecting ... collected 2 items
+
+qubespdfconverter/tests/test_client.py::TC_ValidatePaths::test_006_same_output_name_raises_badpath FAILED [ 50%]
+qubespdfconverter/tests/test_client.py::TC_ValidatePaths::test_007_same_stem_in_other_directories_is_allowed PASSED [100%]
+
+=================================== FAILURES ===================================
+__________ TC_ValidatePaths.test_006_same_output_name_raises_badpath ___________
+
+self = <qubespdfconverter.tests.test_client.TC_ValidatePaths testMethod=test_006_same_output_name_raises_badpath>
+
+    def test_006_same_output_name_raises_badpath(self):
+        docx = self._touch("report.docx")
+        xlsx = self._touch("report.xlsx")
+>       with self.assertRaises(BadPath):
+E       AssertionError: BadPath not raised
+
+qubespdfconverter/tests/test_client.py:491: AssertionError
+=========================== short test summary info ============================
+FAILED qubespdfconverter/tests/test_client.py::TC_ValidatePaths::test_006_same_output_name_raises_badpath
+========================= 1 failed, 1 passed in 0.07s ==========================
+............................F........................................... [ 73%]
+..........................                                               [100%]
+=================================== FAILURES ===================================
+__________ TC_ValidatePaths.test_006_same_output_name_raises_badpath ___________
+
+self = <qubespdfconverter.tests.test_client.TC_ValidatePaths testMethod=test_006_same_output_name_raises_badpath>
+
+    def test_006_same_output_name_raises_badpath(self):
+        docx = self._touch("report.docx")
+        xlsx = self._touch("report.xlsx")
+>       with self.assertRaises(BadPath):
+E       AssertionError: BadPath not raised
+
+qubespdfconverter/tests/test_client.py:491: AssertionError
+--------------------------- Captured stderr teardown ---------------------------
+ /tmp/tmp729sen7s/test.pdf...0/?
+=========================== short test summary info ============================
+FAILED qubespdfconverter/tests/test_client.py::TC_ValidatePaths::test_006_same_output_name_raises_badpath
+1 failed, 97 passed, 1 deselected in 0.30s
+pre-fix FAIL (as expected)
+-- applying patches
+commits 048fb01a97e2bd8b0a180522605f569f4ce7c4c3 d76e29bee28f5f7cf72600a94e7ff1b3716bd79f 
+tree 56e4131c8b07383934077409883cbc9d23a3893c
+-- after the fixes
+============================= test session starts ==============================
+platform linux -- Python 3.12.3, pytest-9.2.0, pluggy-1.7.0 -- /tmp/qv/venv/bin/python
+PyQt6 6.12.2 -- Qt runtime 6.12.1 -- Qt compiled 6.12.0
+rootdir: /tmp/tmp.46PbNm3jK9/qubes-app-linux-pdf-converter
+plugins: asyncio-1.5.0, qt-4.5.0, platformdirs-4.16.0, mock-3.17.0, anyio-4.16.0
+asyncio: mode=Mode.STRICT, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collecting ... collected 2 items
+
+qubespdfconverter/tests/test_client.py::TC_ValidatePaths::test_006_same_output_name_raises_badpath PASSED [ 50%]
+qubespdfconverter/tests/test_client.py::TC_ValidatePaths::test_007_same_stem_in_other_directories_is_allowed PASSED [100%]
+
+============================== 2 passed in 0.05s ===============================
+........................................................................ [ 73%]
+..........................                                               [100%]
+98 passed, 1 deselected in 0.23s
+post-fix PASS
+
+== qubes-app-linux-img-converter
+-- before the fixes (base 75af5cf5c3730aafe678cc93c7e44d24e08b316d)
+ok: a failed save passes the error on
+FAIL: a failed save leaves no file in the wallpaper directory
+ok: a failed save passes the error on with --output
+ok: a file named with --output is left alone
+ok: a good image is saved and the unsupported desktop reported
+pre-fix FAIL (as expected)
+-- applying patches
+commits 1e49dbf7c4bedb014be58206318c717cea936f19 
+tree 929efd191a26168849a885ba11850a5c54ed6b25
+-- after the fixes
+ok: a failed save passes the error on
+ok: a failed save leaves no file in the wallpaper directory
+ok: a failed save passes the error on with --output
+ok: a file named with --output is left alone
+ok: a good image is saved and the unsupported desktop reported
+post-fix PASS
+
+== qubes-desktop-linux-manager
+-- before the fixes (base 29328b587ebcd80ad524d02ff3253600e35747ee)
+applied only the test patch 0002-Test-updater-output-that-can-t-be-handled.patch
+applied only the test patch 0005-Test-targets-that-deny-a-device.patch
+============================= test session starts ==============================
+platform linux -- Python 3.12.3, pytest-9.2.0, pluggy-1.7.0 -- /tmp/qv/venv/bin/python
+PyQt6 6.12.2 -- Qt runtime 6.12.1 -- Qt compiled 6.12.0
+rootdir: /tmp/tmp.46PbNm3jK9/qubes-desktop-linux-manager
+plugins: asyncio-1.5.0, qt-4.5.0, platformdirs-4.16.0, mock-3.17.0, anyio-4.16.0
+asyncio: mode=Mode.STRICT, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collecting ... collected 7 items
+
+qui/updater/tests/test_progress_page.py::test_read_stderrs_after_unusable_lines FAILED [ 14%]
+qui/updater/tests/test_progress_page.py::test_read_stdouts_after_non_utf8_line FAILED [ 28%]
+qui/tests/test_device_input_warning.py::test_attach_widgets_respect_denied_devices[AttachWidget] PASSED [ 42%]
+qui/tests/test_device_input_warning.py::test_attach_widgets_respect_denied_devices[DetachAndAttachWidget] FAILED [ 57%]
+qui/tests/test_device_input_warning.py::test_attach_widgets_respect_denied_devices[AttachDisposableWidget] FAILED [ 71%]
+qui/tests/test_device_input_warning.py::test_attach_widgets_respect_denied_devices[DetachAndAttachDisposableWidget] FAILED [ 85%]
+qui/tests/test_device_input_warning.py::test_denied_list_of_disposable_template_is_refreshed FAILED [100%]
+
+=================================== FAILURES ===================================
+____________________ test_read_stderrs_after_unusable_lines ____________________
+
+progress_page = <qui.updater.progress_page.ProgressPage object at 0x7dc5f6f275f0>
+updateable_vms_list = <qui.updater.utils.ListWrapper object at 0x7dc5e8004fb0>
+
+    @patch("gi.repository.GLib.idle_add", lambda func, *args: func(*args))
+    def test_read_stderrs_after_unusable_lines(progress_page, updateable_vms_list):
+        rows = {row.name: row for row in updateable_vms_list}
+        first = updateable_vms_list[0]
+        proc = Mock()
+        proc.stderr.readline = AsyncMock(
+            side_effect=[
+                b"\xff\xfe not utf-8\n",
+                b"no-such-qube updating 5.0\n",
+                f"{first.name} updating 7.0\n".encode(),
+                b"",
+            ]
+        )
+    
+>       run_coroutine(progress_page.read_stderrs(proc, rows))
+
+qui/updater/tests/test_progress_page.py:515: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+qui/updater/tests/conftest.py:38: in run_coroutine
+    return loop.run_until_complete(coroutine)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/tmp/qv/venv/lib/python3.12/site-packages/gbulb/glib_events.py:868: in run_until_complete
+    return future.result()
+           ^^^^^^^^^^^^^^^
+qui/updater/progress_page.py:267: in read_stderrs
+    self.handle_err_line(untrusted_line, rows)
+qui/updater/progress_page.py:270: in handle_err_line
+    line = self._sanitize_line(untrusted_line)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+untrusted_line = b'\xff\xfe not utf-8\n'
+
+    @staticmethod
+    def _sanitize_line(untrusted_line: bytes) -> str:
+        ansi_escape = re.compile(r"(\x9B|\x1B\[)[0-?]*[ -/]*[@-~]")
+>       line = ansi_escape.sub("", untrusted_line.decode())
+                                   ^^^^^^^^^^^^^^^^^^^^^^^
+E       UnicodeDecodeError: 'utf-8' codec can't decode byte 0xff in position 0: invalid start byte
+
+qui/updater/progress_page.py:318: UnicodeDecodeError
+____________________ test_read_stdouts_after_non_utf8_line _____________________
+
+progress_page = <qui.updater.progress_page.ProgressPage object at 0x7dc5e696fef0>
+updateable_vms_list = <qui.updater.utils.ListWrapper object at 0x7dc5e6999670>
+
+    def test_read_stdouts_after_non_utf8_line(progress_page, updateable_vms_list):
+        rows = {row.name: row for row in updateable_vms_list}
+        proc = Mock()
+        proc.stdout.readline = AsyncMock(side_effect=[b"\xff\xfe not utf-8\n", b""])
+    
+>       run_coroutine(progress_page.read_stdouts(proc, rows))
+
+qui/updater/tests/test_progress_page.py:525: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+qui/updater/tests/conftest.py:38: in run_coroutine
+    return loop.run_until_complete(coroutine)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/tmp/qv/venv/lib/python3.12/site-packages/gbulb/glib_events.py:868: in run_until_complete
+    return future.result()
+           ^^^^^^^^^^^^^^^
+qui/updater/progress_page.py:298: in read_stdouts
+    line = self._sanitize_line(untrusted_line)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+untrusted_line = b'\xff\xfe not utf-8\n'
+
+    @staticmethod
+    def _sanitize_line(untrusted_line: bytes) -> str:
+        ansi_escape = re.compile(r"(\x9B|\x1B\[)[0-?]*[ -/]*[@-~]")
+>       line = ansi_escape.sub("", untrusted_line.decode())
+                                   ^^^^^^^^^^^^^^^^^^^^^^^
+E       UnicodeDecodeError: 'utf-8' codec can't decode byte 0xff in position 0: invalid start byte
+
+qui/updater/progress_page.py:318: UnicodeDecodeError
+______ test_attach_widgets_respect_denied_devices[DetachAndAttachWidget] _______
+
+widget_class = <class 'qui.devices.actionable_widgets.DetachAndAttachWidget'>
+
+    @pytest.mark.parametrize(
+        "widget_class",
+        [
+            actionable_widgets.AttachWidget,
+            actionable_widgets.DetachAndAttachWidget,
+            actionable_widgets.AttachDisposableWidget,
+            actionable_widgets.DetachAndAttachDisposableWidget,
+        ],
+    )
+    def test_attach_widgets_respect_denied_devices(widget_class):
+        """A target that denies the device interface is not clickable."""
+        device = make_device([SMART_CARD])
+    
+>       assert widget_class(make_denying_vm("dvm", SMART_CARD), device).actionable is False
+E       AssertionError: assert True is False
+E        +  where True = <actionable_widgets.DetachAndAttachWidget object at 0x7dc5e6d4c040 (qui+devices+actionable_widgets+DetachAndAttachWidget at 0x22c93510)>.actionable
+E        +    where <actionable_widgets.DetachAndAttachWidget object at 0x7dc5e6d4c040 (qui+devices+actionable_widgets+DetachAndAttachWidget at 0x22c93510)> = <class 'qui.devices.actionable_widgets.DetachAndAttachWidget'>(<qui.devices.backend.VM object at 0x7dc5e6960290>, <qui.devices.backend.Device object at 0x7dc5e23cf320>)
+E        +      where <qui.devices.backend.VM object at 0x7dc5e6960290> = make_denying_vm('dvm', 'u0b0000')
+
+qui/tests/test_device_input_warning.py:162: AssertionError
+______ test_attach_widgets_respect_denied_devices[AttachDisposableWidget] ______
+
+widget_class = <class 'qui.devices.actionable_widgets.AttachDisposableWidget'>
+
+    @pytest.mark.parametrize(
+        "widget_class",
+        [
+            actionable_widgets.AttachWidget,
+            actionable_widgets.DetachAndAttachWidget,
+            actionable_widgets.AttachDisposableWidget,
+            actionable_widgets.DetachAndAttachDisposableWidget,
+        ],
+    )
+    def test_attach_widgets_respect_denied_devices(widget_class):
+        """A target that denies the device interface is not clickable."""
+        device = make_device([SMART_CARD])
+    
+>       assert widget_class(make_denying_vm("dvm", SMART_CARD), device).actionable is False
+E       AssertionError: assert True is False
+E        +  where True = <actionable_widgets.AttachDisposableWidget object at 0x7dc5f7d6c780 (qui+devices+actionable_widgets+AttachDisposableWidget at 0x22c93510)>.actionable
+E        +    where <actionable_widgets.AttachDisposableWidget object at 0x7dc5f7d6c780 (qui+devices+actionable_widgets+AttachDisposableWidget at 0x22c93510)> = <class 'qui.devices.actionable_widgets.AttachDisposableWidget'>(<qui.devices.backend.VM object at 0x7dc5f8a14830>, <qui.devices.backend.Device object at 0x7dc5e23e79b0>)
+E        +      where <qui.devices.backend.VM object at 0x7dc5f8a14830> = make_denying_vm('dvm', 'u0b0000')
+
+qui/tests/test_device_input_warning.py:162: AssertionError
+_ test_attach_widgets_respect_denied_devices[DetachAndAttachDisposableWidget] __
+
+widget_class = <class 'qui.devices.actionable_widgets.DetachAndAttachDisposableWidget'>
+
+    @pytest.mark.parametrize(
+        "widget_class",
+        [
+            actionable_widgets.AttachWidget,
+            actionable_widgets.DetachAndAttachWidget,
+            actionable_widgets.AttachDisposableWidget,
+            actionable_widgets.DetachAndAttachDisposableWidget,
+        ],
+    )
+    def test_attach_widgets_respect_denied_devices(widget_class):
+        """A target that denies the device interface is not clickable."""
+        device = make_device([SMART_CARD])
+    
+>       assert widget_class(make_denying_vm("dvm", SMART_CARD), device).actionable is False
+E       AssertionError: assert True is False
+E        +  where True = <actionable_widgets.DetachAndAttachDisposableWidget object at 0x7dc5e7f40080 (qui+devices+actionable_widgets+DetachAndAttachDisposableWidget at 0x22d3b1d0)>.actionable
+E        +    where <actionable_widgets.DetachAndAttachDisposableWidget object at 0x7dc5e7f40080 (qui+devices+actionable_widgets+DetachAndAttachDisposableWidget at 0x22d3b1d0)> = <class 'qui.devices.actionable_widgets.DetachAndAttachDisposableWidget'>(<qui.devices.backend.VM object at 0x7dc5f8c35af0>, <qui.devices.backend.Device object at 0x7dc5e23ab920>)
+E        +      where <qui.devices.backend.VM object at 0x7dc5f8c35af0> = make_denying_vm('dvm', 'u0b0000')
+
+qui/tests/test_device_input_warning.py:162: AssertionError
+_____________ test_denied_list_of_disposable_template_is_refreshed _____________
+
+    def test_denied_list_of_disposable_template_is_refreshed():
+        """A change of devices_denied reaches a template that is not attachable."""
+        tray = mock.Mock(vms=set())
+        qube = make_qube("dvm")
+        template = backend.VM(qube)
+        tray.dispvm_templates = {template}
+        qube.devices_denied = SMART_CARD
+    
+        DevicesTray.vm_denied_changed(tray, qube, "property-set:devices_denied")
+    
+>       assert make_device([SMART_CARD]).is_valid_for_vm(template) is False
+E       AssertionError: assert True is False
+E        +  where True = is_valid_for_vm(<qui.devices.backend.VM object at 0x7dc5e23cc380>)
+E        +    where is_valid_for_vm = <qui.devices.backend.Device object at 0x7dc5e23d1040>.is_valid_for_vm
+E        +      where <qui.devices.backend.Device object at 0x7dc5e23d1040> = make_device(['u0b0000'])
+
+qui/tests/test_device_input_warning.py:176: AssertionError
+=========================== short test summary info ============================
+FAILED qui/updater/tests/test_progress_page.py::test_read_stderrs_after_unusable_lines
+FAILED qui/updater/tests/test_progress_page.py::test_read_stdouts_after_non_utf8_line
+FAILED qui/tests/test_device_input_warning.py::test_attach_widgets_respect_denied_devices[DetachAndAttachWidget]
+FAILED qui/tests/test_device_input_warning.py::test_attach_widgets_respect_denied_devices[AttachDisposableWidget]
+FAILED qui/tests/test_device_input_warning.py::test_attach_widgets_respect_denied_devices[DetachAndAttachDisposableWidget]
+FAILED qui/tests/test_device_input_warning.py::test_denied_list_of_disposable_template_is_refreshed
+========================= 6 failed, 1 passed in 0.27s ==========================
+...........FFFF......................................................... [ 49%]
+.............FF......................................................... [ 98%]
+..                                                                       [100%]
+=================================== FAILURES ===================================
+______ test_attach_widgets_respect_denied_devices[DetachAndAttachWidget] _______
+
+widget_class = <class 'qui.devices.actionable_widgets.DetachAndAttachWidget'>
+
+    @pytest.mark.parametrize(
+        "widget_class",
+        [
+            actionable_widgets.AttachWidget,
+            actionable_widgets.DetachAndAttachWidget,
+            actionable_widgets.AttachDisposableWidget,
+            actionable_widgets.DetachAndAttachDisposableWidget,
+        ],
+    )
+    def test_attach_widgets_respect_denied_devices(widget_class):
+        """A target that denies the device interface is not clickable."""
+        device = make_device([SMART_CARD])
+    
+>       assert widget_class(make_denying_vm("dvm", SMART_CARD), device).actionable is False
+E       AssertionError: assert True is False
+E        +  where True = <actionable_widgets.DetachAndAttachWidget object at 0x7eabdc497e00 (qui+devices+actionable_widgets+DetachAndAttachWidget at 0x9cf0b10)>.actionable
+E        +    where <actionable_widgets.DetachAndAttachWidget object at 0x7eabdc497e00 (qui+devices+actionable_widgets+DetachAndAttachWidget at 0x9cf0b10)> = <class 'qui.devices.actionable_widgets.DetachAndAttachWidget'>(<qui.devices.backend.VM object at 0x7eabd718ed50>, <qui.devices.backend.Device object at 0x7eabd716ce00>)
+E        +      where <qui.devices.backend.VM object at 0x7eabd718ed50> = make_denying_vm('dvm', 'u0b0000')
+
+qui/tests/test_device_input_warning.py:162: AssertionError
+______ test_attach_widgets_respect_denied_devices[AttachDisposableWidget] ______
+
+widget_class = <class 'qui.devices.actionable_widgets.AttachDisposableWidget'>
+
+    @pytest.mark.parametrize(
+        "widget_class",
+        [
+            actionable_widgets.AttachWidget,
+            actionable_widgets.DetachAndAttachWidget,
+            actionable_widgets.AttachDisposableWidget,
+            actionable_widgets.DetachAndAttachDisposableWidget,
+        ],
+    )
+    def test_attach_widgets_respect_denied_devices(widget_class):
+        """A target that denies the device interface is not clickable."""
+        device = make_device([SMART_CARD])
+    
+>       assert widget_class(make_denying_vm("dvm", SMART_CARD), device).actionable is False
+E       AssertionError: assert True is False
+E        +  where True = <actionable_widgets.AttachDisposableWidget object at 0x7eabdaf4f280 (qui+devices+actionable_widgets+AttachDisposableWidget at 0x9e5f540)>.actionable
+E        +    where <actionable_widgets.AttachDisposableWidget object at 0x7eabdaf4f280 (qui+devices+actionable_widgets+AttachDisposableWidget at 0x9e5f540)> = <class 'qui.devices.actionable_widgets.AttachDisposableWidget'>(<qui.devices.backend.VM object at 0x7eabd7118290>, <qui.devices.backend.Device object at 0x7eabd7021280>)
+E        +      where <qui.devices.backend.VM object at 0x7eabd7118290> = make_denying_vm('dvm', 'u0b0000')
+
+qui/tests/test_device_input_warning.py:162: AssertionError
+_ test_attach_widgets_respect_denied_devices[DetachAndAttachDisposableWidget] __
+
+widget_class = <class 'qui.devices.actionable_widgets.DetachAndAttachDisposableWidget'>
+
+    @pytest.mark.parametrize(
+        "widget_class",
+        [
+            actionable_widgets.AttachWidget,
+            actionable_widgets.DetachAndAttachWidget,
+            actionable_widgets.AttachDisposableWidget,
+            actionable_widgets.DetachAndAttachDisposableWidget,
+        ],
+    )
+    def test_attach_widgets_respect_denied_devices(widget_class):
+        """A target that denies the device interface is not clickable."""
+        device = make_device([SMART_CARD])
+    
+>       assert widget_class(make_denying_vm("dvm", SMART_CARD), device).actionable is False
+E       AssertionError: assert True is False
+E        +  where True = <actionable_widgets.DetachAndAttachDisposableWidget object at 0x7eabdc4f94c0 (qui+devices+actionable_widgets+DetachAndAttachDisposableWidget at 0x9e61520)>.actionable
+E        +    where <actionable_widgets.DetachAndAttachDisposableWidget object at 0x7eabdc4f94c0 (qui+devices+actionable_widgets+DetachAndAttachDisposableWidget at 0x9e61520)> = <class 'qui.devices.actionable_widgets.DetachAndAttachDisposableWidget'>(<qui.devices.backend.VM object at 0x7eabd7135bb0>, <qui.devices.backend.Device object at 0x7eabd71cf5c0>)
+E        +      where <qui.devices.backend.VM object at 0x7eabd7135bb0> = make_denying_vm('dvm', 'u0b0000')
+
+qui/tests/test_device_input_warning.py:162: AssertionError
+_____________ test_denied_list_of_disposable_template_is_refreshed _____________
+
+    def test_denied_list_of_disposable_template_is_refreshed():
+        """A change of devices_denied reaches a template that is not attachable."""
+        tray = mock.Mock(vms=set())
+        qube = make_qube("dvm")
+        template = backend.VM(qube)
+        tray.dispvm_templates = {template}
+        qube.devices_denied = SMART_CARD
+    
+        DevicesTray.vm_denied_changed(tray, qube, "property-set:devices_denied")
+    
+>       assert make_device([SMART_CARD]).is_valid_for_vm(template) is False
+E       AssertionError: assert True is False
+E        +  where True = is_valid_for_vm(<qui.devices.backend.VM object at 0x7eabd710a9f0>)
+E        +    where is_valid_for_vm = <qui.devices.backend.Device object at 0x7eabdafe7e00>.is_valid_for_vm
+E        +      where <qui.devices.backend.Device object at 0x7eabdafe7e00> = make_device(['u0b0000'])
+
+qui/tests/test_device_input_warning.py:176: AssertionError
+____________________ test_read_stderrs_after_unusable_lines ____________________
+
+progress_page = <qui.updater.progress_page.ProgressPage object at 0x7eabcfd27170>
+updateable_vms_list = <qui.updater.utils.ListWrapper object at 0x7eabcfd270e0>
+
+    @patch("gi.repository.GLib.idle_add", lambda func, *args: func(*args))
+    def test_read_stderrs_after_unusable_lines(progress_page, updateable_vms_list):
+        rows = {row.name: row for row in updateable_vms_list}
+        first = updateable_vms_list[0]
+        proc = Mock()
+        proc.stderr.readline = AsyncMock(
+            side_effect=[
+                b"\xff\xfe not utf-8\n",
+                b"no-such-qube updating 5.0\n",
+                f"{first.name} updating 7.0\n".encode(),
+                b"",
+            ]
+        )
+    
+>       run_coroutine(progress_page.read_stderrs(proc, rows))
+
+qui/updater/tests/test_progress_page.py:515: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+qui/updater/tests/conftest.py:38: in run_coroutine
+    return loop.run_until_complete(coroutine)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/tmp/qv/venv/lib/python3.12/site-packages/gbulb/glib_events.py:868: in run_until_complete
+    return future.result()
+           ^^^^^^^^^^^^^^^
+qui/updater/progress_page.py:267: in read_stderrs
+    self.handle_err_line(untrusted_line, rows)
+qui/updater/progress_page.py:270: in handle_err_line
+    line = self._sanitize_line(untrusted_line)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+untrusted_line = b'\xff\xfe not utf-8\n'
+
+    @staticmethod
+    def _sanitize_line(untrusted_line: bytes) -> str:
+        ansi_escape = re.compile(r"(\x9B|\x1B\[)[0-?]*[ -/]*[@-~]")
+>       line = ansi_escape.sub("", untrusted_line.decode())
+                                   ^^^^^^^^^^^^^^^^^^^^^^^
+E       UnicodeDecodeError: 'utf-8' codec can't decode byte 0xff in position 0: invalid start byte
+
+qui/updater/progress_page.py:318: UnicodeDecodeError
+____________________ test_read_stdouts_after_non_utf8_line _____________________
+
+progress_page = <qui.updater.progress_page.ProgressPage object at 0x7eabcfc3dbb0>
+updateable_vms_list = <qui.updater.utils.ListWrapper object at 0x7eabcfc3d6a0>
+
+    def test_read_stdouts_after_non_utf8_line(progress_page, updateable_vms_list):
+        rows = {row.name: row for row in updateable_vms_list}
+        proc = Mock()
+        proc.stdout.readline = AsyncMock(side_effect=[b"\xff\xfe not utf-8\n", b""])
+    
+>       run_coroutine(progress_page.read_stdouts(proc, rows))
+
+qui/updater/tests/test_progress_page.py:525: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+qui/updater/tests/conftest.py:38: in run_coroutine
+    return loop.run_until_complete(coroutine)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/tmp/qv/venv/lib/python3.12/site-packages/gbulb/glib_events.py:868: in run_until_complete
+    return future.result()
+           ^^^^^^^^^^^^^^^
+qui/updater/progress_page.py:298: in read_stdouts
+    line = self._sanitize_line(untrusted_line)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+untrusted_line = b'\xff\xfe not utf-8\n'
+
+    @staticmethod
+    def _sanitize_line(untrusted_line: bytes) -> str:
+        ansi_escape = re.compile(r"(\x9B|\x1B\[)[0-?]*[ -/]*[@-~]")
+>       line = ansi_escape.sub("", untrusted_line.decode())
+                                   ^^^^^^^^^^^^^^^^^^^^^^^
+E       UnicodeDecodeError: 'utf-8' codec can't decode byte 0xff in position 0: invalid start byte
+
+qui/updater/progress_page.py:318: UnicodeDecodeError
+=========================== short test summary info ============================
+FAILED qui/tests/test_device_input_warning.py::test_attach_widgets_respect_denied_devices[DetachAndAttachWidget]
+FAILED qui/tests/test_device_input_warning.py::test_attach_widgets_respect_denied_devices[AttachDisposableWidget]
+FAILED qui/tests/test_device_input_warning.py::test_attach_widgets_respect_denied_devices[DetachAndAttachDisposableWidget]
+FAILED qui/tests/test_device_input_warning.py::test_denied_list_of_disposable_template_is_refreshed
+FAILED qui/updater/tests/test_progress_page.py::test_read_stderrs_after_unusable_lines
+FAILED qui/updater/tests/test_progress_page.py::test_read_stdouts_after_non_utf8_line
+6 failed, 140 passed in 4.01s
+pre-fix FAIL (as expected)
+-- applying patches
+commits a5439cb2abbc5512650a161d9bac07a8545b1eea dccedfa77e3f48c1e4026972670eb9cfede9c2a1 0f837b515fc564fe676791710ed832e4688105a4 11ebc1428190a789b3d93a106a97f8b8a62f3349 0c00d9cd2b0307bb85d8ba14695de253690bfe24 
+tree 458d1e0fd00ff3c64952274c2aba84fc8d426ea3
+-- after the fixes
+============================= test session starts ==============================
+platform linux -- Python 3.12.3, pytest-9.2.0, pluggy-1.7.0 -- /tmp/qv/venv/bin/python
+PyQt6 6.12.2 -- Qt runtime 6.12.1 -- Qt compiled 6.12.0
+rootdir: /tmp/tmp.46PbNm3jK9/qubes-desktop-linux-manager
+plugins: asyncio-1.5.0, qt-4.5.0, platformdirs-4.16.0, mock-3.17.0, anyio-4.16.0
+asyncio: mode=Mode.STRICT, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collecting ... collected 7 items
+
+qui/updater/tests/test_progress_page.py::test_read_stderrs_after_unusable_lines PASSED [ 14%]
+qui/updater/tests/test_progress_page.py::test_read_stdouts_after_non_utf8_line PASSED [ 28%]
+qui/tests/test_device_input_warning.py::test_attach_widgets_respect_denied_devices[AttachWidget] PASSED [ 42%]
+qui/tests/test_device_input_warning.py::test_attach_widgets_respect_denied_devices[DetachAndAttachWidget] PASSED [ 57%]
+qui/tests/test_device_input_warning.py::test_attach_widgets_respect_denied_devices[AttachDisposableWidget] PASSED [ 71%]
+qui/tests/test_device_input_warning.py::test_attach_widgets_respect_denied_devices[DetachAndAttachDisposableWidget] PASSED [ 85%]
+qui/tests/test_device_input_warning.py::test_denied_list_of_disposable_template_is_refreshed PASSED [100%]
+
+============================== 7 passed in 0.18s ===============================
+........................................................................ [ 49%]
+........................................................................ [ 98%]
+..                                                                       [100%]
+146 passed in 3.97s
+post-fix PASS
+
+== qubes-manager
+-- before the fixes (base a12e503d527ddbf4d9214bf6b39f5b1d9ec801d9)
+applied only the test patch 0002-tests-cancel-a-running-backup-while-the-message-box-.patch
+============================= test session starts ==============================
+platform linux -- Python 3.12.3, pytest-9.2.0, pluggy-1.7.0 -- /tmp/qv/venv/bin/python
+PyQt6 6.12.2 -- Qt runtime 6.12.1 -- Qt compiled 6.12.0
+rootdir: /tmp/tmp.46PbNm3jK9/qubes-manager
+plugins: asyncio-1.5.0, qt-4.5.0, platformdirs-4.16.0, mock-3.17.0, anyio-4.16.0
+asyncio: mode=Mode.STRICT, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collecting ... collected 2 items
+
+qubesmanager/tests/test_backup.py::test_25_cancel_in_progress_ignores_thread_result FAILED [ 50%]
+qubesmanager/tests/test_backup.py::test_26_cancel_of_finished_backup_does_not_poweroff FAILED [100%]
+
+=================================== FAILURES ===================================
+_______________ test_25_cancel_in_progress_ignores_thread_result _______________
+
+mock_write = <MagicMock name='write_backup_profile' id='130929854720352'>
+mock_warning = <MagicMock name='warning' id='130929851759936'>
+mock_finished = <MagicMock name='backup_finished' id='130929851811600'>
+backup_dlg = <qubesmanager.backup.BackupVMsWindow object at 0x77147ba62210>
+
+    @mock.patch('qubesmanager.backup.BackupVMsWindow.backup_finished')
+    @mock.patch('PyQt6.QtWidgets.QMessageBox.warning')
+    @mock.patch('qubesmanager.backup_utils.write_backup_profile')
+    def test_25_cancel_in_progress_ignores_thread_result(
+            mock_write, mock_warning, mock_finished, backup_dlg):
+        cancel_running_backup(backup_dlg, mock_warning, b'0\x00')
+    
+        mock_warning.assert_called_once()
+>       mock_finished.assert_not_called()
+E       AssertionError: Expected 'backup_finished' to not have been called. Called 1 times.
+E       Calls: [call()].
+
+qubesmanager/tests/test_backup.py:518: AssertionError
+_____________ test_26_cancel_of_finished_backup_does_not_poweroff ______________
+
+mock_write = <MagicMock name='write_backup_profile' id='130929852669376'>
+mock_warning = <MagicMock name='warning' id='130929840514512'>
+mock_system = <MagicMock name='system' id='130929840518352'>
+backup_dlg = <qubesmanager.backup.BackupVMsWindow object at 0x77147b4dafd0>
+
+    @mock.patch('os.system')
+    @mock.patch('PyQt6.QtWidgets.QMessageBox.warning')
+    @mock.patch('qubesmanager.backup_utils.write_backup_profile')
+    def test_26_cancel_of_finished_backup_does_not_poweroff(
+            mock_write, mock_warning, mock_system, backup_dlg):
+        backup_dlg.turn_off_checkbox.setChecked(True)
+        # qubesd no longer knows the backup, because it has just finished
+        cancel_running_backup(
+            backup_dlg, mock_warning,
+            b'2\x00QubesException\x00\x00Backup operation not running\x00')
+    
+        assert mock_warning.call_count == 2
+>       mock_system.assert_not_called()
+E       AssertionError: Expected 'system' to not have been called. Called 1 times.
+E       Calls: [call('systemctl poweroff')].
+
+qubesmanager/tests/test_backup.py:533: AssertionError
+=========================== short test summary info ============================
+FAILED qubesmanager/tests/test_backup.py::test_25_cancel_in_progress_ignores_thread_result
+FAILED qubesmanager/tests/test_backup.py::test_26_cancel_of_finished_backup_does_not_poweroff
+============================== 2 failed in 0.28s ===============================
+................FF...................................................... [ 16%]
+...................................................................s.... [ 33%]
+........................................................................ [ 49%]
+........................................................................ [ 66%]
+........................................................................ [ 82%]
+........................................................................ [ 99%]
+..                                                                       [100%]
+=================================== FAILURES ===================================
+_______________ test_25_cancel_in_progress_ignores_thread_result _______________
+
+mock_write = <MagicMock name='write_backup_profile' id='139210762801168'>
+mock_warning = <MagicMock name='warning' id='139210749482800'>
+mock_finished = <MagicMock name='backup_finished' id='139210749486592'>
+backup_dlg = <qubesmanager.backup.BackupVMsWindow object at 0x7e9c875e9770>
+
+    @mock.patch('qubesmanager.backup.BackupVMsWindow.backup_finished')
+    @mock.patch('PyQt6.QtWidgets.QMessageBox.warning')
+    @mock.patch('qubesmanager.backup_utils.write_backup_profile')
+    def test_25_cancel_in_progress_ignores_thread_result(
+            mock_write, mock_warning, mock_finished, backup_dlg):
+        cancel_running_backup(backup_dlg, mock_warning, b'0\x00')
+    
+        mock_warning.assert_called_once()
+>       mock_finished.assert_not_called()
+E       AssertionError: Expected 'backup_finished' to not have been called. Called 1 times.
+E       Calls: [call()].
+
+qubesmanager/tests/test_backup.py:518: AssertionError
+_____________ test_26_cancel_of_finished_backup_does_not_poweroff ______________
+
+mock_write = <MagicMock name='write_backup_profile' id='139210749400496'>
+mock_warning = <MagicMock name='warning' id='139210759784064'>
+mock_system = <MagicMock name='system' id='139210759787856'>
+backup_dlg = <qubesmanager.backup.BackupVMsWindow object at 0x7e9c87720e10>
+
+    @mock.patch('os.system')
+    @mock.patch('PyQt6.QtWidgets.QMessageBox.warning')
+    @mock.patch('qubesmanager.backup_utils.write_backup_profile')
+    def test_26_cancel_of_finished_backup_does_not_poweroff(
+            mock_write, mock_warning, mock_system, backup_dlg):
+        backup_dlg.turn_off_checkbox.setChecked(True)
+        # qubesd no longer knows the backup, because it has just finished
+        cancel_running_backup(
+            backup_dlg, mock_warning,
+            b'2\x00QubesException\x00\x00Backup operation not running\x00')
+    
+        assert mock_warning.call_count == 2
+>       mock_system.assert_not_called()
+E       AssertionError: Expected 'system' to not have been called. Called 1 times.
+E       Calls: [call('systemctl poweroff')].
+
+qubesmanager/tests/test_backup.py:533: AssertionError
+=========================== short test summary info ============================
+FAILED qubesmanager/tests/test_backup.py::test_25_cancel_in_progress_ignores_thread_result
+FAILED qubesmanager/tests/test_backup.py::test_26_cancel_of_finished_backup_does_not_poweroff
+2 failed, 431 passed, 1 skipped in 42.37s
+pre-fix FAIL (as expected)
+-- applying patches
+commits 0d959f778cfa15d61a40f5fb95c67c3bac7ced6b b931ca57b99683ad06bb004f0ef34792b47c906a 
+tree 5bb6f277aad6a87cd8f69007290b5d777267e1e1
+-- after the fixes
+============================= test session starts ==============================
+platform linux -- Python 3.12.3, pytest-9.2.0, pluggy-1.7.0 -- /tmp/qv/venv/bin/python
+PyQt6 6.12.2 -- Qt runtime 6.12.1 -- Qt compiled 6.12.0
+rootdir: /tmp/tmp.46PbNm3jK9/qubes-manager
+plugins: asyncio-1.5.0, qt-4.5.0, platformdirs-4.16.0, mock-3.17.0, anyio-4.16.0
+asyncio: mode=Mode.STRICT, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collecting ... collected 2 items
+
+qubesmanager/tests/test_backup.py::test_25_cancel_in_progress_ignores_thread_result PASSED [ 50%]
+qubesmanager/tests/test_backup.py::test_26_cancel_of_finished_backup_does_not_poweroff PASSED [100%]
+
+============================== 2 passed in 0.24s ===============================
+........................................................................ [ 16%]
+...................................................................s.... [ 33%]
+........................................................................ [ 49%]
+........................................................................ [ 66%]
+........................................................................ [ 82%]
+........................................................................ [ 99%]
+..                                                                       [100%]
+433 passed, 1 skipped in 40.90s
+post-fix PASS
+
+ALL CHECKS PASSED

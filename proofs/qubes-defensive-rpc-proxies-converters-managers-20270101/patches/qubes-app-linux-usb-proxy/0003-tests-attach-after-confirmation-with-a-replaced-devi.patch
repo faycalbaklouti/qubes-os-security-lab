@@ -1,0 +1,71 @@
+From a7dbb67264c0ed24196e7a4a5f3c659976ac9c45 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 00:13:00 +0000
+Subject: [PATCH 3/3] tests: attach after confirmation with a replaced device
+
+Cover attach_and_notify() when the device on the port stays the same
+and when it is replaced while the confirmation dialog is open.
+---
+ qubesusbproxy/tests.py | 49 ++++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 49 insertions(+)
+
+diff --git a/qubesusbproxy/tests.py b/qubesusbproxy/tests.py
+index d5c8811..a915915 100644
+--- a/qubesusbproxy/tests.py
++++ b/qubesusbproxy/tests.py
+@@ -886,6 +886,55 @@ class TC_30_USBProxy_core3(qubes.tests.QubesTestCase):
+                 self.ext.on_qdb_change(back, None, None)
+             resolver.assert_called_once_with(self.ext, {"1-1": {front: assmnt}})
+ 
++    @unittest.mock.patch(
++        "qubes.ext.utils.confirm_device_attachment", new_callable=AsyncMock
++    )
++    def test_017_ask_device_unchanged(self, confirm):
++        back, front = self.added_assign_setup()
++        exp_dev = qubesusbproxy.core3ext.USBDevice(Port(back, "1-1", "usb"))
++        assmnt = DeviceAssignment(exp_dev, mode="ask-to-attach")
++        back.devices["usb"]._exposed.append(exp_dev)
++        front.fire_event_async = AsyncMock()
++        confirm.return_value = "front-vm\n"
++
++        loop = asyncio.get_event_loop()
++        with mock.patch.object(
++            self.ext, "on_device_attach_usb", new_callable=AsyncMock
++        ) as attach:
++            loop.run_until_complete(self.ext.attach_and_notify(front, assmnt))
++        attach.assert_called_once()
++        self.assertEqual(attach.call_args[0][2].device_id, exp_dev.device_id)
++        front.fire_event_async.assert_called_once()
++
++    @unittest.mock.patch(
++        "qubes.ext.utils.confirm_device_attachment", new_callable=AsyncMock
++    )
++    def test_018_ask_device_replaced(self, confirm):
++        back, front = self.added_assign_setup()
++        exp_dev = qubesusbproxy.core3ext.USBDevice(Port(back, "1-1", "usb"))
++        assmnt = DeviceAssignment(exp_dev, mode="ask-to-attach")
++        back.devices["usb"]._exposed.append(exp_dev)
++        front.fire_event_async = AsyncMock()
++
++        async def replace_device(_device, _frontends):
++            back.untrusted_qdb._data["/qubes-usb-devices/1-1/desc"] = (
++                b"1a0a:beef Other\x20Device"
++            )
++            back.devices["usb"]._exposed[:] = [
++                qubesusbproxy.core3ext.USBDevice(Port(back, "1-1", "usb"))
++            ]
++            return "front-vm\n"
++
++        confirm.side_effect = replace_device
++
++        loop = asyncio.get_event_loop()
++        with mock.patch.object(
++            self.ext, "on_device_attach_usb", new_callable=AsyncMock
++        ) as attach:
++            loop.run_until_complete(self.ext.attach_and_notify(front, assmnt))
++        attach.assert_not_called()
++        front.fire_event_async.assert_not_called()
++
+     def test_020_on_startup_multiple_assignments_including_full(self):
+         back, front = self.added_assign_setup()
+ 

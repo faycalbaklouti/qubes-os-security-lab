@@ -1,0 +1,31 @@
+From 1e49dbf7c4bedb014be58206318c717cea936f19 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 00:22:00 +0000
+Subject: [PATCH] Remove the new wallpaper file if saving fails
+
+mkstemp() creates the file in the wallpaper directory before the image
+is written. When saving failed, for example on a full disk, an empty
+wallpaper-*.png stayed there. Remove it and pass the error on. A file
+that the user named with the output option is left alone.
+---
+ qvm-set-wallpaper | 7 ++++++-
+ 1 file changed, 6 insertions(+), 1 deletion(-)
+
+diff --git a/qvm-set-wallpaper b/qvm-set-wallpaper
+index b6e10c9..793d9bb 100755
+--- a/qvm-set-wallpaper
++++ b/qvm-set-wallpaper
+@@ -105,7 +105,12 @@ def main() -> None:
+         os.close(fd)
+ 
+     # force the output format, whatever the extension of dst
+-    image.save('png:' + dst)
++    try:
++        image.save('png:' + dst)
++    except Exception:  # pylint: disable=broad-except
++        if not args.output:
++            os.remove(dst)
++        raise
+ 
+     try:
+         supported = set_wallpaper(dst)
