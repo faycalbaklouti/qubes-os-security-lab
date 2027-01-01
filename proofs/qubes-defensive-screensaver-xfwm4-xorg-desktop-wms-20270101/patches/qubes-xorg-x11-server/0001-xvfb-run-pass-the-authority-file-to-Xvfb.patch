@@ -1,0 +1,74 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 04:35:18 +0000
+Subject: [PATCH] xvfb-run: pass the authority file to Xvfb
+
+xvfb-run made a cookie and put it in an authority file, but started Xvfb
+with only XAUTHORITY set. The server ignores that variable and reads
+its authority file from -auth, so the display stayed open to every
+local user, and to any network peer when TCP listening is on.
+
+Pass -auth with a file of its own that already holds the cookie when the
+server starts. With auto-display the display number is not known
+until the server is running, and a server that finds an empty file
+accepts every client, so xvfb-run cannot fill it afterwards.
+
+Also accept auto-display as a long option. The usage text lists it but
+getopt rejected it. The checksum file follows the edited script.
+---
+ xvfb-run.sh        | 18 +++++++++++++-----
+ xvfb-run.sh.sha512 |  2 +-
+ 2 files changed, 14 insertions(+), 6 deletions(-)
+
+diff --git a/xvfb-run.sh b/xvfb-run.sh
+index dec7dfc..69b2bac 100644
+--- a/xvfb-run.sh
++++ b/xvfb-run.sh
+@@ -101,7 +101,7 @@ find_free_servernum() {
+ 
+ # Parse the command line.
+ ARGS=$(getopt --options +ade:f:hn:lp:s:w: \
+-       --long auto-servernum,error-file:,auth-file:,help,server-num:,listen-tcp,xauth-protocol:,server-args:,wait: \
++       --long auto-servernum,auto-display,error-file:,auth-file:,help,server-num:,listen-tcp,xauth-protocol:,server-args:,wait: \
+        --name "$PROGNAME" -- "$@")
+ GETOPT_STATUS=$?
+ 
+@@ -155,19 +155,27 @@ if [ -z "$AUTHFILE" ]; then
+     AUTHFILE=$(mktemp -p "$XVFB_RUN_TMPDIR" Xauthority.XXXXXX)
+ fi
+ 
+-# Start Xvfb.
++# Start Xvfb. The server checks the cookie only when it is given an authority
++# file with -auth; it ignores the XAUTHORITY variable, which is for clients.
++# The server gets a file of its own, complete before it starts: the display
++# number is not known yet with --auto-display, and a server that finds the file
++# empty accepts every client.
+ MCOOKIE=$(mcookie)
++SERVERAUTH=$(mktemp -p "$XVFB_RUN_TMPDIR" Xserverauth.XXXXXX)
++xauth -f "$SERVERAUTH" source - << EOF >>"$ERRORFILE" 2>&1
++add :0 $XAUTHPROTO $MCOOKIE
++EOF
+ 
+ if [ -z "$AUTO_DISPLAY" ]; then
+   # Old style using a pre-computed SERVERNUM
+-  XAUTHORITY=$AUTHFILE Xvfb ":$SERVERNUM" $XVFBARGS $LISTENTCP >>"$ERRORFILE" \
+-  2>&1 &
++  XAUTHORITY=$AUTHFILE Xvfb ":$SERVERNUM" $XVFBARGS $LISTENTCP \
++  -auth "$SERVERAUTH" >>"$ERRORFILE" 2>&1 &
+   XVFBPID=$!
+ else
+   # New style using Xvfb to provide a free display
+   PIDFILE=$(mktemp -p "$XVFB_RUN_TMPDIR" pid.XXXXXX)
+   SERVERNUM=$(XAUTHORITY=$AUTHFILE Xvfb -displayfd 1 $XVFBARGS $LISTENTCP \
+-  2>"$ERRORFILE" & echo $! > $PIDFILE)
++  -auth "$SERVERAUTH" 2>"$ERRORFILE" & echo $! > $PIDFILE)
+   XVFBPID=$(cat $PIDFILE)
+ fi
+ sleep "$STARTWAIT"
+diff --git a/xvfb-run.sh.sha512 b/xvfb-run.sh.sha512
+index 14ded4c..f5e88cf 100644
+--- a/xvfb-run.sh.sha512
++++ b/xvfb-run.sh.sha512
+@@ -1 +1 @@
+-c81488f4e711c2ac38bb39a2c8411174c5a7dc8da3676f3de6350bfce875a77bd58385cc99b954b165fc3178ff479a480d73d934fc94485c4687732634535728
++a98f34436ad209eaaa4cbc7707abccf56697ee9c865d5067458b5e0ac754129528d3d0027860b55fc8597d793d045ca1696b1c9dee5965924b20877e98948386

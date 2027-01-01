@@ -1,0 +1,64 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 04:55:12 +0000
+Subject: [PATCH 1/3] Do not report a failed lock as active
+
+The listener marked itself active even when the manager could not grab
+the input devices, so later lock requests were refused and the screen
+stayed unlocked. Only record the state when activation succeeded.
+Upstream master has this check since e89fd941.
+---
+ ...report-a-failed-activation-as-active.patch | 31 +++++++++++++++++++
+ xfce4-screensaver.spec.in                     |  1 +
+ 2 files changed, 32 insertions(+)
+ create mode 100644 0004-listener-do-not-report-a-failed-activation-as-active.patch
+
+diff --git a/0004-listener-do-not-report-a-failed-activation-as-active.patch b/0004-listener-do-not-report-a-failed-activation-as-active.patch
+new file mode 100644
+index 0000000..0c829e0
+--- /dev/null
++++ b/0004-listener-do-not-report-a-failed-activation-as-active.patch
+@@ -0,0 +1,31 @@
++From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
++From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
++Date: Fri, 1 Jan 2027 04:55:12 +0000
++Subject: [PATCH] listener: do not report a failed activation as active
++
++gs_listener_activate_saver() ignored the result of the active-changed
++handler. When the manager could not grab the input devices and stayed
++inactive, the listener still marked itself active and emitted
++ActiveChanged(true). Every later lock request was then refused as
++"already active", so the screen stayed unlocked.
++
++Only record the new state when the activation succeeded. Deactivation
++still always clears it, so both sides agree again.
++
++Upstream master has this check since e89fd941, as part of a larger
++change to the activation signals.
++---
++ src/gs-listener-dbus.c | 4 ++++
++ 1 file changed, 4 insertions(+)
++
++diff --git a/src/gs-listener-dbus.c b/src/gs-listener-dbus.c
++index a9b7462..e6872c4 100644
++--- a/src/gs-listener-dbus.c
+++++ b/src/gs-listener-dbus.c
++@@ -386,2 +386,6 @@ gs_listener_activate_saver (GSListener *listener,
++     g_signal_emit (listener, signals[ACTIVE_CHANGED], 0, active, &res);
+++    if (active && !res) {
+++        gs_debug ("Unable to activate the saver, not reporting it as active");
+++        return FALSE;
+++    }
++     listener_set_active_internal (listener, active);
+diff --git a/xfce4-screensaver.spec.in b/xfce4-screensaver.spec.in
+index 26a421e..1aafca5 100644
+--- a/xfce4-screensaver.spec.in
++++ b/xfce4-screensaver.spec.in
+@@ -14,6 +14,7 @@ Source0:        https://archive.xfce.org/src/apps/%{name}/%{majorver}/%{name}-%{
+ Patch1: 0001-manager-Use-only-one-permanent-window-as-overlay.patch
+ Patch2: 0002-manager-Grab-devices-on-overlay-when-recreating-wind.patch
+ Patch3: 0003-manager-Fix-keyboard-leak-when-recreating-windows.patch
++Patch4: 0004-listener-do-not-report-a-failed-activation-as-active.patch
+ 
+ BuildRequires: make
+ BuildRequires:  gcc-c++

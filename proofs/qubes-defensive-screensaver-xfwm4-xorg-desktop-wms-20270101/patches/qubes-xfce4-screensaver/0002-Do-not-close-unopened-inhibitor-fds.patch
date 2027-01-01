@@ -1,0 +1,70 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 04:55:12 +0000
+Subject: [PATCH 2/3] Do not close unopened inhibitor fds
+
+The inhibitor file descriptors started at 0 instead of -1, so releasing
+an inhibitor that logind never granted closed file descriptor 0.
+---
+ ...close-descriptors-that-were-never-op.patch | 39 +++++++++++++++++++
+ xfce4-screensaver.spec.in                     |  1 +
+ 2 files changed, 40 insertions(+)
+ create mode 100644 0005-listener-do-not-close-descriptors-that-were-never-op.patch
+
+diff --git a/0005-listener-do-not-close-descriptors-that-were-never-op.patch b/0005-listener-do-not-close-descriptors-that-were-never-op.patch
+new file mode 100644
+index 0000000..78ece86
+--- /dev/null
++++ b/0005-listener-do-not-close-descriptors-that-were-never-op.patch
+@@ -0,0 +1,39 @@
++From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
++From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
++Date: Fri, 1 Jan 2027 04:55:12 +0000
++Subject: [PATCH] listener: do not close descriptors that were never opened
++
++The logind sleep inhibitor and the per-client session inhibitors start
++out as 0 (zeroed memory), not -1, so the "not acquired" checks never
++fire. When logind refuses the Inhibit call, or is not running, the
++next release closes file descriptor 0 instead. The sleep inhibitor is
++also not cleared after closing, so a second release closes a stale
++number that may belong to another file by then.
++
++Start all of them at -1 and clear the sleep inhibitor after closing it.
++---
++ src/gs-listener-dbus.c | 5 ++++-
++ 1 file changed, 4 insertions(+), 1 deletion(-)
++
++diff --git a/src/gs-listener-dbus.c b/src/gs-listener-dbus.c
++index e6872c4..c8bbb56 100644
++--- a/src/gs-listener-dbus.c
+++++ b/src/gs-listener-dbus.c
++@@ -573,4 +573,4 @@ remove_sleep_inhibit (GSListener *listener) {
++         gs_debug ("Can't close file descriptor");
++-        return;
++     }
+++    listener->priv->sleep_inhibitor = -1;
++ }
++@@ -818,2 +818,3 @@ listener_add_ck_ref_entry (GSListener     *listener,
++     entry = g_new0 (GSListenerRefEntry, 1);
+++    entry->fd = -1;
++     entry->entry_type = entry_type;
++@@ -894,2 +895,3 @@ listener_dbus_add_ref_entry (GSListener     *listener,
++     entry = g_new0 (GSListenerRefEntry, 1);
+++    entry->fd = -1;
++     entry->entry_type = entry_type;
++@@ -2204,2 +2206,3 @@ gs_listener_init (GSListener *listener) {
++ #endif
+++    listener->priv->sleep_inhibitor = -1;
++     listener->priv->prefs = gs_prefs_new();
+diff --git a/xfce4-screensaver.spec.in b/xfce4-screensaver.spec.in
+index 1aafca5..e1e4aae 100644
+--- a/xfce4-screensaver.spec.in
++++ b/xfce4-screensaver.spec.in
+@@ -15,6 +15,7 @@ Patch1: 0001-manager-Use-only-one-permanent-window-as-overlay.patch
+ Patch2: 0002-manager-Grab-devices-on-overlay-when-recreating-wind.patch
+ Patch3: 0003-manager-Fix-keyboard-leak-when-recreating-windows.patch
+ Patch4: 0004-listener-do-not-report-a-failed-activation-as-active.patch
++Patch5: 0005-listener-do-not-close-descriptors-that-were-never-op.patch
+ 
+ BuildRequires: make
+ BuildRequires:  gcc-c++

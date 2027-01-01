@@ -1,0 +1,59 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 04:55:12 +0000
+Subject: [PATCH 3/3] Only ever grow the lock overlay
+
+screen_size_changed() could shrink the overlay in one dimension when
+the screen grew in the other. The overlay is meant to only grow.
+---
+ 0006-manager-only-ever-grow-the-overlay.patch | 28 +++++++++++++++++++
+ xfce4-screensaver.spec.in                     |  1 +
+ 2 files changed, 29 insertions(+)
+ create mode 100644 0006-manager-only-ever-grow-the-overlay.patch
+
+diff --git a/0006-manager-only-ever-grow-the-overlay.patch b/0006-manager-only-ever-grow-the-overlay.patch
+new file mode 100644
+index 0000000..4ca4850
+--- /dev/null
++++ b/0006-manager-only-ever-grow-the-overlay.patch
+@@ -0,0 +1,28 @@
++From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
++From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
++Date: Fri, 1 Jan 2027 04:55:12 +0000
++Subject: [PATCH] manager: only ever grow the overlay
++
++The overlay is created at 7680x4320 and is meant to be resized only
++upwards, so the desktop never shows through while monitors change.
++But when only one dimension of the new screen is larger,
++screen_size_changed() resized to the screen size in both dimensions,
++which shrinks the other one. A screen of 11520x2160 shrank the overlay
++height from 4320 to 2160.
++
++Resize to the larger of the screen and overlay size in each dimension.
++---
++ src/gs-manager.c | 4 +++-
++ 1 file changed, 3 insertions(+), 1 deletion(-)
++
++diff --git a/src/gs-manager.c b/src/gs-manager.c
++index f49baee..7fd1791 100644
++--- a/src/gs-manager.c
+++++ b/src/gs-manager.c
++@@ -451,3 +451,5 @@ screen_size_changed (GdkScreen *screen,
++     if (screen_width > window_width || screen_height > window_height) {
++-        gtk_window_resize (GTK_WINDOW (manager->priv->overlay), screen_width, screen_height);
+++        gtk_window_resize (GTK_WINDOW (manager->priv->overlay),
+++                           MAX (screen_width, window_width),
+++                           MAX (screen_height, window_height));
++     }
+diff --git a/xfce4-screensaver.spec.in b/xfce4-screensaver.spec.in
+index e1e4aae..3d8c090 100644
+--- a/xfce4-screensaver.spec.in
++++ b/xfce4-screensaver.spec.in
+@@ -16,6 +16,7 @@ Patch2: 0002-manager-Grab-devices-on-overlay-when-recreating-wind.patch
+ Patch3: 0003-manager-Fix-keyboard-leak-when-recreating-windows.patch
+ Patch4: 0004-listener-do-not-report-a-failed-activation-as-active.patch
+ Patch5: 0005-listener-do-not-close-descriptors-that-were-never-op.patch
++Patch6: 0006-manager-only-ever-grow-the-overlay.patch
+ 
+ BuildRequires: make
+ BuildRequires:  gcc-c++
