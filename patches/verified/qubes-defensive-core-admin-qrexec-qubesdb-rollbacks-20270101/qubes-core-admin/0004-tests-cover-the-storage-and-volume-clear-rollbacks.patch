@@ -1,0 +1,143 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 08:04:05 +0000
+Subject: [PATCH 4/4] tests: cover the storage and volume clear rollbacks
+
+Check that a failed start_encrypted() stops the volume, that a failed
+admin.vm.volume.Clear ends the import, and that on_domain_stopped()
+survives an error from storage.stop().
+---
+ qubes/tests/api_admin.py  | 34 +++++++++++++++++++++++++++
+ qubes/tests/storage.py    | 49 +++++++++++++++++++++++++++++++++++++++
+ qubes/tests/vm/qubesvm.py | 16 +++++++++++++
+ 3 files changed, 99 insertions(+)
+
+diff --git a/qubes/tests/api_admin.py b/qubes/tests/api_admin.py
+index d0313b42..c7596dea 100644
+--- a/qubes/tests/api_admin.py
++++ b/qubes/tests/api_admin.py
+@@ -5637,6 +5637,40 @@ running and private volume snapshots are disabled. Backup will fail!\n"
+         self.assertEqual(self.vm.storage.mock_calls, [])
+         self.assertFalse(self.app.save.called)
+ 
++    def test_812_vm_volume_clear_touch_fails(self):
++        with tempfile.TemporaryDirectory() as tmpdir:
++            tmpfile = os.path.join(tmpdir, "missing-dir", "testfile")
++
++            async def coroutine_mock(*args, **kwargs):
++                return tmpfile
++
++            self.vm.volumes = unittest.mock.MagicMock()
++            volumes_conf = {
++                "keys.return_value": ["root", "private", "volatile", "kernel"],
++                "__getitem__.return_value.size": 0xDEADBEEF,
++            }
++            self.vm.volumes.configure_mock(**volumes_conf)
++            self.vm.storage = unittest.mock.Mock()
++            storage_conf = {
++                "import_data.side_effect": coroutine_mock,
++                "import_data_end.side_effect": self.dummy_coro,
++            }
++            self.vm.storage.configure_mock(**storage_conf)
++            self.app.domains["test-vm1"].fire_event = self.emitter.fire_event
++            with self.assertRaises(FileNotFoundError):
++                self.call_mgmt_func(
++                    b"admin.vm.volume.Clear", b"test-vm1", b"private"
++                )
++            self.assertEqual(
++                self.vm.storage.mock_calls,
++                [
++                    unittest.mock.call.import_data("private", 0xDEADBEEF),
++                    unittest.mock.call.import_data_end("private", False),
++                ],
++            )
++            self.assertEventFired(self.emitter, "domain-volume-import-end")
++            self.assertFalse(self.app.save.called)
++
+     def test_900_current_state_default(self):
+         vm = self.app.domains["test-vm1"]
+         value = self.call_mgmt_func(b"admin.vm.CurrentState", vm.name.encode())
+diff --git a/qubes/tests/storage.py b/qubes/tests/storage.py
+index 4804e791..fdf393e3 100644
+--- a/qubes/tests/storage.py
++++ b/qubes/tests/storage.py
+@@ -244,3 +244,52 @@ class TC_10_Storage(QubesTestCase):
+         storage = self.get_storage(qubes.storage.Storage.AVAILABLE_FRONTENDS)
+         with self.assertRaises(IndexError):
+             storage.unused_frontend()
++
++
++class TC_11_EphemeralVolume(QubesTestCase):
++    """Rollback of :py:meth:`qubes.storage.Volume.start_encrypted`"""
++
++    PATH = "/dev/mapper/test-volatile@crypt"
++
++    def setUp(self):
++        super().setUp()
++        self.volume = unittest.mock.Mock(spec=qubes.storage.Volume)
++        self.volume.block_device.return_value.path = "/dev/test/volatile"
++        self.volume.stop_encrypted = unittest.mock.AsyncMock()
++        self.cryptsetup = unittest.mock.AsyncMock()
++        patcher = unittest.mock.patch("qubes.utils.cryptsetup", self.cryptsetup)
++        patcher.start()
++        self.addCleanup(patcher.stop)
++        patcher = unittest.mock.patch("os.path.exists", return_value=False)
++        patcher.start()
++        self.addCleanup(patcher.stop)
++
++    def start_encrypted(self):
++        return self.loop.run_until_complete(
++            qubes.storage.Volume.start_encrypted(self.volume, self.PATH)
++        )
++
++    def test_000_start_encrypted_stops_volume_on_open_failure(self):
++        self.cryptsetup.side_effect = qubes.exc.QubesException("open failed")
++        with self.assertRaises(qubes.exc.QubesException):
++            self.start_encrypted()
++        self.volume.start.assert_called_once_with()
++        self.volume.stop_encrypted.assert_called_once_with(self.PATH)
++
++    def test_001_start_encrypted_stops_volume_on_zeroing_failure(self):
++        with unittest.mock.patch(
++            "qubes.utils.run_program",
++            side_effect=qubes.exc.QubesException("dd failed"),
++        ), unittest.mock.patch("qubes.storage._am_root", False):
++            with self.assertRaises(qubes.exc.QubesException):
++                self.start_encrypted()
++        self.assertEqual(self.cryptsetup.call_args.args[-3], "open")
++        self.volume.stop_encrypted.assert_called_once_with(self.PATH)
++
++    def test_002_start_encrypted_keeps_volume_started(self):
++        with unittest.mock.patch(
++            "qubes.utils.run_program"
++        ) as run_program, unittest.mock.patch("qubes.storage._am_root", False):
++            self.start_encrypted()
++        run_program.assert_called_once()
++        self.volume.stop_encrypted.assert_not_called()
+diff --git a/qubes/tests/vm/qubesvm.py b/qubes/tests/vm/qubesvm.py
+index 58d7dd7f..35e6fec7 100644
+--- a/qubes/tests/vm/qubesvm.py
++++ b/qubes/tests/vm/qubesvm.py
+@@ -3550,6 +3550,22 @@ class TC_90_QubesVM(QubesVMTestsMixin, qubes.tests.QubesTestCase):
+                 "Failed to remove log file %s: %s", path, unittest.mock.ANY
+             )
+ 
++    def test_736_domain_stopped_storage_stop_fails(self):
++        vm = self.get_vm()
++        vm.storage = unittest.mock.Mock()
++        vm.storage.stop = unittest.mock.AsyncMock(
++            side_effect=PermissionError("cannot remove state file")
++        )
++        vm._qdb_connection = unittest.mock.Mock()
++        vm.fire_event = unittest.mock.Mock()
++        self.loop.run_until_complete(vm.on_domain_stopped("domain-stopped"))
++        vm.storage.stop.assert_awaited_once_with()
++        self.assertIsNone(vm._qdb_connection)
++        vm.fire_event.assert_any_call("property-reset:xid", name="xid")
++        vm.fire_event.assert_any_call(
++            "property-reset:start_time", name="start_time"
++        )
++
+     def test_735_remove_from_disk_logs_feature_false(self):
+         """no-logs-cleanup set to false still removes the logs."""
+         mock_remove_logs = self._test_remove_from_disk_logs(False)

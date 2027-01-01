@@ -1,0 +1,101 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 08:06:46 +0000
+Subject: [PATCH 4/4] tests: cover the object, property and power state cache
+ fixes
+
+Check the refresh after a pool was removed, the property cache after a
+set, a reset and setting the default, and the power state after a failed
+shutdown.
+---
+ qubesadmin/tests/app.py     | 34 ++++++++++++++++++++++++++++++++++
+ qubesadmin/tests/events.py  | 11 +++++++++++
+ qubesadmin/tests/storage.py | 11 +++++++++++
+ 3 files changed, 56 insertions(+)
+
+diff --git a/qubesadmin/tests/app.py b/qubesadmin/tests/app.py
+index 5a777bc..435d0ef 100644
+--- a/qubesadmin/tests/app.py
++++ b/qubesadmin/tests/app.py
+@@ -1448,3 +1448,37 @@ class TC_30_ContainerCacheInvalidation(qubesadmin.tests.QubesTestCase):
+                               [mock.call(first_vm.tags),
+                                mock.call(second_vm.tags)])
+         self.assertEqual(self.app.actual_calls, [])
++
++
++class TC_31_PropertyCache(qubesadmin.tests.QubesTestCase):
++    def setUp(self) -> None:
++        super().setUp()
++        self.app.cache_enabled = True
++        self.vm = self.app.domains.get_blind('test-vm')
++        self.get_call = ('test-vm', 'admin.vm.property.Get', 'netvm', None)
++        self.vm._properties_cache['netvm'] = (False, 'old-netvm')
++        self.vm._properties_cache['label'] = (False, 'red')
++        self.app.expected_calls[self.get_call] = \
++            b'0\0default=False type=vm new-netvm'
++
++    def test_000_set_drops_cached_value(self) -> None:
++        self.app.expected_calls[
++            ('test-vm', 'admin.vm.property.Set', 'netvm', b'new-netvm')] = \
++            b'0\0'
++        self.vm.netvm = 'new-netvm'
++        self.assertEqual(self.vm.netvm, 'new-netvm')
++        self.assertIn(self.get_call, self.app.actual_calls)
++
++    def test_001_reset_drops_cached_value(self) -> None:
++        self.app.expected_calls[
++            ('test-vm', 'admin.vm.property.Reset', 'netvm', None)] = b'0\0'
++        del self.vm.netvm
++        self.assertEqual(self.vm.netvm, 'new-netvm')
++        self.assertIn(self.get_call, self.app.actual_calls)
++
++    def test_002_default_drops_cached_value(self) -> None:
++        self.app.expected_calls[
++            ('test-vm', 'admin.vm.property.Reset', 'netvm', None)] = b'0\0'
++        self.vm.netvm = qubesadmin.DEFAULT
++        self.assertEqual(self.vm.netvm, 'new-netvm')
++        self.assertIn(self.get_call, self.app.actual_calls)
+diff --git a/qubesadmin/tests/events.py b/qubesadmin/tests/events.py
+index 0fa3801..30e782b 100644
+--- a/qubesadmin/tests/events.py
++++ b/qubesadmin/tests/events.py
+@@ -332,6 +332,17 @@ class TC_10_FeatureTagEvents(qubesadmin.tests.QubesTestCase):
+         self.assertEqual(self.read_snapshot(self.vm), ('old', False))
+         self.assertEqual(self.app.actual_calls, [])
+ 
++    def test_failed_shutdown_drops_cached_power_state(self) -> None:
++        self.app.cache_enabled = True
++        # pylint: disable=protected-access
++        for state in ('Paused', 'Suspended', 'Running'):
++            with self.subTest(state=state):
++                self.vm._power_state_cache = state
++                self.dispatcher.handle('test-vm', 'domain-pre-shutdown')
++                self.assertEqual(self.vm._power_state_cache, 'Halting')
++                self.dispatcher.handle('test-vm', 'domain-shutdown-failed')
++                self.assertIsNone(self.vm._power_state_cache)
++
+     def test_reconnection_invalidates_before_callbacks(self) -> None:
+         flow = []
+         def record_reconnection(_subject: QubesVM | None, _event: str) -> None:
+diff --git a/qubesadmin/tests/storage.py b/qubesadmin/tests/storage.py
+index 96e73cd..72113d2 100644
+--- a/qubesadmin/tests/storage.py
++++ b/qubesadmin/tests/storage.py
+@@ -214,6 +214,17 @@ class TestPool(qubesadmin.tests.QubesTestCase):
+         self.assertEqual(seen, set(['file', 'lvm']))
+         self.assertAllCalled()
+ 
++    def test_001_list_after_removal(self):
++        key = ('dom0', 'admin.pool.List', None, None)
++        self.app.expected_calls[key] = b'0\x00file\nlvm\n'
++        lvm = self.app.pools['lvm']
++        self.assertEqual(self.app.pools['file'].name, 'file')
++        self.app.expected_calls[key] = b'0\x00file\n'
++        self.app.pools.refresh_cache(force=True)
++        self.assertEqual(list(self.app.pools.keys()), ['file'])
++        self.assertIsNot(self.app.pools.get_blind('lvm'), lvm)
++        self.assertAllCalled()
++
+     def test_010_config(self):
+         self.app.expected_calls[('dom0', 'admin.pool.List', None, None)] = \
+             b'0\x00file\nlvm\n'

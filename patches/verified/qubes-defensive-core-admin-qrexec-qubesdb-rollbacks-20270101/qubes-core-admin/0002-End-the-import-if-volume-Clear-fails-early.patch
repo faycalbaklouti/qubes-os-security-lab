@@ -1,0 +1,32 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 08:04:05 +0000
+Subject: [PATCH 2/4] End the import if volume Clear fails early
+
+admin.vm.volume.Clear creates the import volume and touches its path
+before it calls import_data_end(). When touching the path failed,
+nothing removed the import volume and no import-end event went out.
+
+Call import_data_end() with success=False in that case.
+---
+ qubes/api/admin.py | 6 +++++-
+ 1 file changed, 5 insertions(+), 1 deletion(-)
+
+diff --git a/qubes/api/admin.py b/qubes/api/admin.py
+index d40a9e24..fdd5b5a2 100644
+--- a/qubes/api/admin.py
++++ b/qubes/api/admin.py
+@@ -705,8 +705,12 @@ class QubesAdminAPI(qubes.api.AbstractQubesAPI):
+         self.dest.fire_event(
+             "domain-volume-import-begin", volume=self.arg, size=size
+         )
+-        pathlib.Path(path).touch()
+         try:
++            try:
++                pathlib.Path(path).touch()
++            except:
++                await self.dest.storage.import_data_end(self.arg, False)
++                raise
+             await self.dest.storage.import_data_end(self.arg, True)
+         except:
+             self.dest.fire_event(

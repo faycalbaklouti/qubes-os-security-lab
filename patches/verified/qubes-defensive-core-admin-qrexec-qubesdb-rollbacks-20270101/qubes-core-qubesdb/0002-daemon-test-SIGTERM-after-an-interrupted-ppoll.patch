@@ -1,0 +1,128 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 08:10:18 +0000
+Subject: [PATCH 2/2] daemon: test SIGTERM after an interrupted ppoll
+
+Include the daemon source with the libvchan.h header and the local vchan
+stubs of the test, interrupt ppoll() with a timer and send SIGTERM
+afterwards. Run it with "make -C tests check".
+---
+ tests/Makefile                | 17 +++++++
+ tests/test-mainloop-sigterm.c | 84 +++++++++++++++++++++++++++++++++++
+ 2 files changed, 101 insertions(+)
+ create mode 100644 tests/Makefile
+ create mode 100644 tests/test-mainloop-sigterm.c
+
+diff --git a/tests/Makefile b/tests/Makefile
+new file mode 100644
+index 0000000..1a64cef
+--- /dev/null
++++ b/tests/Makefile
+@@ -0,0 +1,17 @@
++CFLAGS += -g -Wall -Werror
++CFLAGS += -I../fuzz
++CFLAGS += -I../daemon
++CFLAGS += -I../include
++# the daemon source is included by the test, which then has no main() to clash
++CFLAGS += -DFUZZING_BUILD_MODE_UNSAFE_FOR_PRODUCTION=1
++
++all: test-mainloop-sigterm
++
++check: test-mainloop-sigterm
++	./test-mainloop-sigterm
++
++test-mainloop-sigterm: test-mainloop-sigterm.c ../daemon/db-daemon.c ../daemon/buffer.c ../daemon/db-cmds.c ../daemon/db-core.c
++	$(CC) $(CFLAGS) -o $@ test-mainloop-sigterm.c ../daemon/buffer.c ../daemon/db-cmds.c ../daemon/db-core.c
++
++clean:
++	rm -f test-mainloop-sigterm
+diff --git a/tests/test-mainloop-sigterm.c b/tests/test-mainloop-sigterm.c
+new file mode 100644
+index 0000000..16eb995
+--- /dev/null
++++ b/tests/test-mainloop-sigterm.c
+@@ -0,0 +1,84 @@
++/*
++ * Checks that mainloop() of qubesdb-daemon still terminates on SIGTERM after
++ * its ppoll() was interrupted by another signal.
++ *
++ * The daemon source is included to reach the static mainloop(). The vchan
++ * library is replaced by the stubs below, and the daemon has no vchan
++ * connection and no clients, so ppoll() only wakes up for a signal.
++ *
++ * Exit status: 0 on success, 1 when SIGTERM was never acted upon, 2 on a
++ * setup error.
++ */
++#define _GNU_SOURCE 1
++#include <signal.h>
++#include <sys/time.h>
++#include <unistd.h>
++
++#include "../daemon/db-daemon.c"
++
++libvchan_t *libvchan_server_init(int domain, int port, size_t read_min, size_t write_min) { return NULL; }
++libvchan_t *libvchan_client_init(int domain, int port) { return NULL; }
++int libvchan_write(libvchan_t *ctrl, const void *data, size_t size) { return -1; }
++int libvchan_send(libvchan_t *ctrl, const void *data, size_t size) { return -1; }
++int libvchan_read(libvchan_t *ctrl, void *data, size_t size) { return -1; }
++int libvchan_recv(libvchan_t *ctrl, void *data, size_t size) { return -1; }
++int libvchan_wait(libvchan_t *ctrl) { return -1; }
++void libvchan_close(libvchan_t *ctrl) {}
++EVTCHN libvchan_fd_for_select(libvchan_t *ctrl) { return -1; }
++int libvchan_is_open(libvchan_t *ctrl) { return VCHAN_DISCONNECTED; }
++int libvchan_data_ready(libvchan_t *ctrl) { return 0; }
++int libvchan_buffer_space(libvchan_t *ctrl) { return 0; }
++void libvchan_register_logger(void (*logger)(int, const char *)) {}
++
++/* The first alarm only interrupts ppoll(). The second one makes the daemon
++ * receive SIGTERM. The daemon has to stop by then; if it is still running
++ * after MAX_ALARMS alarms, it ignores SIGTERM. */
++#define MAX_ALARMS 6
++static volatile sig_atomic_t alarms;
++
++static void alarm_handler(int sig) {
++    (void)sig;
++    alarms++;
++    if (alarms == 2)
++        raise(SIGTERM);
++    if (alarms == MAX_ALARMS) {
++        static const char msg[] = "FAIL: mainloop did not stop after SIGTERM\n";
++        (void)!write(2, msg, sizeof(msg) - 1);
++        _exit(1);
++    }
++}
++
++int main(void) {
++    struct db_daemon_data d = { 0 };
++    int rw_pipe[2], ro_pipe[2];
++    struct sigaction action = { .sa_handler = sigterm_handler };
++    struct itimerval timer = {
++        .it_interval = { 0, 100000 },
++        .it_value = { 0, 100000 },
++    };
++
++    if (pipe(rw_pipe) || pipe(ro_pipe)) {
++        perror("pipe");
++        return 2;
++    }
++    d.rw_socket_fd = rw_pipe[0];
++    d.ro_socket_fd = ro_pipe[0];
++
++    if (sigaction(SIGTERM, &action, NULL)) {
++        perror("sigaction");
++        return 2;
++    }
++    /* no SA_RESTART: ppoll() has to fail with EINTR */
++    action.sa_handler = alarm_handler;
++    if (sigaction(SIGALRM, &action, NULL) || setitimer(ITIMER_REAL, &timer, NULL)) {
++        perror("alarm setup");
++        return 2;
++    }
++
++    if (!mainloop(&d)) {
++        fprintf(stderr, "mainloop failed\n");
++        return 2;
++    }
++    puts("PASS: mainloop stopped on SIGTERM");
++    return 0;
++}

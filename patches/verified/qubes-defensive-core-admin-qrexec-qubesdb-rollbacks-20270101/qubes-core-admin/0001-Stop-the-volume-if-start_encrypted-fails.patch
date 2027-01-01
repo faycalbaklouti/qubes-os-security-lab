@@ -1,0 +1,75 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 08:04:05 +0000
+Subject: [PATCH 1/4] Stop the volume if start_encrypted fails
+
+Volume.start_encrypted() starts the volume, opens the dm-crypt mapping
+and overwrites the start of it. When the open or the overwrite failed,
+the volume stayed started and the mapping stayed open, so the next start
+of the qube found a leftover device.
+
+Call stop_encrypted() on failure. It closes the mapping if it exists and
+stops the volume.
+---
+ qubes/storage/__init__.py | 47 ++++++++++++++++++++++-----------------
+ 1 file changed, 26 insertions(+), 21 deletions(-)
+
+diff --git a/qubes/storage/__init__.py b/qubes/storage/__init__.py
+index 912d05f6..ad2e0022 100644
+--- a/qubes/storage/__init__.py
++++ b/qubes/storage/__init__.py
+@@ -235,28 +235,33 @@ class Volume:
+         if must_stop:
+             await qubes.utils.cryptsetup("--", "close", name)
+         await qubes.utils.coro_maybe(self.start())
+-        await qubes.utils.cryptsetup(
+-            "--key-file=/dev/urandom",
+-            "--cipher=aes-xts-plain64",
+-            "--key-size=256",
+-            "--type=plain",
+-            "--",
+-            "open",
+-            self.block_device().path,
+-            name,
+-        )
+-        if _am_root:
+-            with open(path, "wb+") as clearer:
+-                clearer.write(_big_buffer)
+-        else:
+-            await qubes.utils.run_program(
+-                "dd",
+-                "if=/dev/zero",
+-                "of=" + path,
+-                "count=1",
+-                "bs=" + str(BYTES_TO_ZERO),
+-                sudo=True,
++        try:
++            await qubes.utils.cryptsetup(
++                "--key-file=/dev/urandom",
++                "--cipher=aes-xts-plain64",
++                "--key-size=256",
++                "--type=plain",
++                "--",
++                "open",
++                self.block_device().path,
++                name,
+             )
++            if _am_root:
++                with open(path, "wb+") as clearer:
++                    clearer.write(_big_buffer)
++            else:
++                await qubes.utils.run_program(
++                    "dd",
++                    "if=/dev/zero",
++                    "of=" + path,
++                    "count=1",
++                    "bs=" + str(BYTES_TO_ZERO),
++                    sudo=True,
++                )
++        except BaseException:
++            # do not leave the mapping open and the volume started
++            await qubes.utils.async_shield(self.stop_encrypted(path))
++            raise
+ 
+     async def stop_encrypted(self, name):
+         """

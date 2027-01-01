@@ -1,0 +1,29 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 08:04:05 +0000
+Subject: [PATCH 3/4] Finish domain-stopped if storage.stop() fails
+
+on_domain_stopped() caught only StoragePoolException from
+storage.stop(). Any other error, such as one from removing a state file,
+ended the handler early. The handler then skipped dropping the qubesdb
+connection and firing the property-reset events, and it aborted the
+other domain-stopped handlers.
+
+Log every error and carry on.
+---
+ qubes/vm/qubesvm.py | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/qubes/vm/qubesvm.py b/qubes/vm/qubesvm.py
+index 2162041f..d9f2bd7c 100644
+--- a/qubes/vm/qubesvm.py
++++ b/qubes/vm/qubesvm.py
+@@ -2011,7 +2011,7 @@ class QubesVM(qubes.vm.mix.net.NetVMMixin, qubes.vm.LocalVM):
+         """Cleanup after domain was stopped"""
+         try:
+             await self.storage.stop()
+-        except qubes.exc.StoragePoolException:
++        except Exception:  # pylint: disable=broad-except
+             self.log.exception("Failed to stop storage")
+         self._qdb_connection = None
+         self.fire_event("property-reset:xid", name="xid")

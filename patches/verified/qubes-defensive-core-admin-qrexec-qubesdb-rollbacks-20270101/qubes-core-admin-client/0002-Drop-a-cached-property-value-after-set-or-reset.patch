@@ -1,0 +1,45 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 08:06:46 +0000
+Subject: [PATCH 2/4] Drop a cached property value after set or reset
+
+Features and tags update their cache in place when a write succeeds
+(record_value, record_membership). PropertyHolder did not touch its
+cache, so with the cache enabled a read right after a set or a reset
+returned the old value until the event arrived, and for good when the
+events connection was down.
+
+Drop the cached entry after the call succeeds, so the next read asks
+qubesd.
+---
+ qubesadmin/base.py | 3 +++
+ 1 file changed, 3 insertions(+)
+
+diff --git a/qubesadmin/base.py b/qubesadmin/base.py
+index 90a7e95..dbad073 100644
+--- a/qubesadmin/base.py
++++ b/qubesadmin/base.py
+@@ -404,6 +404,7 @@ class PropertyHolder:
+             except (qubesadmin.exc.QubesDaemonNoResponseError,
+                     qubesadmin.exc.QubesVMNotFoundError):
+                 raise qubesadmin.exc.QubesPropertyAccessError(key)
++            self._properties_cache.pop(key, None)
+         else:
+             # Dynamic import because qubesadmin.vm imports base.py
+             from qubesadmin.vm import QubesVM
+@@ -420,6 +421,7 @@ class PropertyHolder:
+             except (qubesadmin.exc.QubesDaemonNoResponseError,
+                     qubesadmin.exc.QubesVMNotFoundError):
+                 raise qubesadmin.exc.QubesPropertyAccessError(key)
++            self._properties_cache.pop(key, None)
+ 
+     def __delattr__(self, name: str) -> None:
+         if name.startswith('_') or name in self._local_properties():
+@@ -433,6 +435,7 @@ class PropertyHolder:
+         except (qubesadmin.exc.QubesDaemonNoResponseError,
+                 qubesadmin.exc.QubesVMNotFoundError):
+             raise qubesadmin.exc.QubesPropertyAccessError(name)
++        self._properties_cache.pop(name, None)
+ 
+ WrapperObjectsCollectionKey: TypeAlias = int | str
+ T = TypeVar('T')

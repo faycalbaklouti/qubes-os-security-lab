@@ -1,0 +1,28 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 08:07:24 +0000
+Subject: [PATCH 1/2] policy: reload the policy when the inotify queue
+ overflows
+
+PolicyWatcher reacted only to create, delete, modify and move events.
+When the kernel queue overflowed, pyinotify called its default handler,
+which only logs a warning. The daemon then kept the policy it had loaded
+before the lost events.
+
+Treat an overflow as a change, so the next request reloads the policy.
+---
+ qrexec/policy/utils.py | 4 ++++
+ 1 file changed, 4 insertions(+)
+
+diff --git a/qrexec/policy/utils.py b/qrexec/policy/utils.py
+index 77e365d..29a27d4 100644
+--- a/qrexec/policy/utils.py
++++ b/qrexec/policy/utils.py
+@@ -124,3 +124,7 @@ class PolicyWatcher(pyinotify.ProcessEvent):
+ 
+     def process_IN_MOVED_FROM(self, _):
+         self.cache.outdated = True
++
++    def process_IN_Q_OVERFLOW(self, _):
++        # events were lost, so any file may have changed
++        self.cache.outdated = True
