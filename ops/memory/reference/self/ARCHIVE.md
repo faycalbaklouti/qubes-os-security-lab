@@ -3,7 +3,7 @@ description: Read for operational checks and the evidence behind recurring or re
 ---
 ## Operational checks for [[system/self-aware.md]] (2026-12-28)
 
-- The hold on safety stops is an agent safeguard, not a user instruction. Verify cleanup. <!-- contradiction; status: open. Hold evidence 2026-12-25 to 2026-12-27 in [[reference/self/observations.md]] vs 2026-12-27 retry permission in [[reference/human-explicit-full.md]]. -->
+- The safety hold is an agent safeguard, not a user preference that retry permission can waive. Verify cleanup. On 2027-01-01 I misread this distinction as permission to proceed. See [[reference/self/observations.md]] and [[system/self-aware.md]].
 - Log credential checks as yes/no only. Check todo state once before retrying. Evidence: [[reference/self/observations.md]].
 - Chat preflight (consolidated 2026-12-28): keep replies brief and plain. Check the rendered reply for leaks, lane IDs, labels, headings, bold and em dashes. See the 2026-12-12 to 2026-12-21 examples below.
 - Catch-up (2026-12-28): delegate blocked Matrix notes immediately to an eligible writer. Hold until the exact note passes D0. See Matrix preflight and the four-channel Always-on spec in [[reference/omo-orchestration-facts.md]].

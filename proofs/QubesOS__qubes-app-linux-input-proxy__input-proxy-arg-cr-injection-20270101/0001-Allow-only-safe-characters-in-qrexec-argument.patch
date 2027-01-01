@@ -1,0 +1,64 @@
+From 354c9110cb70b871bcab9bfd8f0473f5b1a799e7 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 19:02:54 +0000
+Subject: [PATCH 1/2] Allow only safe characters in qrexec argument
+
+The device controls some of the values read from sysfs, for example the
+serial number (UNIQ). A carriage return in it is not a line terminator
+for grep, but systemd does treat it as one when it reads the result as
+EnvironmentFile. A serial like "s1\rQREXEC_ARG=+usb-..." therefore
+replaced the whole QREXEC_ARG, including the physical port, and
+"\rTARGET_DOMAIN=..." replaced the target domain.
+
+Replace every character outside [A-Za-z0-9_.-] in port, product and
+serial with '_'. This includes the ':' that was already replaced, so
+arguments of devices with ordinary values stay the same.
+---
+ qubes-rpc/input-proxy-arg | 11 +++++++++--
+ 1 file changed, 9 insertions(+), 2 deletions(-)
+
+diff --git a/qubes-rpc/input-proxy-arg b/qubes-rpc/input-proxy-arg
+index 2d05701..adc1e34 100644
+--- a/qubes-rpc/input-proxy-arg
++++ b/qubes-rpc/input-proxy-arg
+@@ -1,5 +1,8 @@
+ #!/bin/bash
+ 
++# the [^...] patterns below must match bytes, not locale-dependent ranges
++export LC_ALL=C
++
+ dev="$1"
+ output="$2"
+ 
+@@ -11,6 +14,10 @@ product="$(grep ^PRODUCT= "$sysfs_path")"
+ product="${product#*=}"
+ product="${product//\"/}"
+ product="${product//\//-}"
++# the output is read by systemd as EnvironmentFile and used as a qrexec
++# argument: allow only characters that are safe in both, the device controls
++# some of these values (for example the serial number)
++product="${product//[^A-Za-z0-9_.-]/_}"
+ 
+ port="$(grep ^PHYS= "$sysfs_path")"
+ # by default include also physical port (if known), but allow opt-out
+@@ -18,7 +25,7 @@ if [ -n "$port" ] && ! [ -e /run/qubes-service/input-proxy-exclude-port ]; then
+     port="${port#*=}"
+     port="${port//\"/}"
+     port="${port%/*}"
+-    port="${port//:/_}"
++    port="${port//[^A-Za-z0-9_.-]/_}"
+     # separate port from device with '+'
+     port="${port}+"
+ else
+@@ -31,7 +38,7 @@ if [ -n "$uniq" ] && ! [ -e /run/qubes-service/input-proxy-exclude-serial ]; the
+     uniq="${uniq#*=}"
+     uniq="${uniq//\"/}"
+     uniq="${uniq%/*}"
+-    uniq="${uniq//:/_}"
++    uniq="${uniq//[^A-Za-z0-9_.-]/_}"
+     # separate serial from device with '+'
+     uniq="+${uniq}"
+ else
+-- 
+2.43.0
+
