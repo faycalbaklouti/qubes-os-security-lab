@@ -1,0 +1,102 @@
+From 1583d831422b0f386fadc4082496d2a8d4550ecc Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 13:30:35 +0000
+Subject: [PATCH 2/2] tests: check which hosts updates-blacklist refuses
+
+Match loopback spellings and repository hosts against the patterns of
+network/updates-blacklist with grep, which reads POSIX basic regular
+expressions as tinyproxy does. The repository hosts include names and
+numbers that only look like loopback. A grep error fails the test
+instead of counting as no match.
+---
+ qubesagent/test_updates_blacklist.py | 68 ++++++++++++++++++++++++++++
+ rpm_spec/core-agent.spec.in          |  1 +
+ 2 files changed, 69 insertions(+)
+ create mode 100644 qubesagent/test_updates_blacklist.py
+
+diff --git a/qubesagent/test_updates_blacklist.py b/qubesagent/test_updates_blacklist.py
+new file mode 100644
+index 0000000..5dcb0f3
+--- /dev/null
++++ b/qubesagent/test_updates_blacklist.py
+@@ -0,0 +1,68 @@
++import os
++import subprocess
++import unittest
++
++BLACKLIST = os.path.join(os.path.dirname(__file__), '..', 'network',
++                         'updates-blacklist')
++
++# Hosts as tinyproxy passes them to the filter: no brackets around IPv6.
++LOOPBACK = (
++    '127.0.0.1', '127.0.0.2', '127.1', '127.255.255.254',
++    'localhost', 'LOCALHOST', 'localhost.', 'localhost.localdomain',
++    'localhost6', 'foo.localhost', 'ip6-localhost', 'ip6-loopback',
++    '0.0.0.0', '0', '0x7f.1', '0x7f000001', '0177.0.0.1', '2130706433',
++    '::1', '0:0:0:0:0:0:0:1', '::', '::ffff:127.0.0.1', '::ffff:7f00:1',
++    '::127.0.0.1', '::7f00:1', '::ffff:0.0.0.0', '::ffff:0:0',
++    '127.0.0.1.', '0x7f.0x0.0x0.0x1', '017700000001', '0x7fffffff',
++    '2147483647', '2130706432', '0x0', '00',
++)
++ALLOWED = (
++    '203.0.113.7', '192.0.2.1', 'mirror.example.org', 'deb.debian.org',
++    '0ace.example.org', '127example.org', 'example.org',
++    '2001:db8::1', '::ffff:192.0.2.1', '::2', '::ffff:0:1',
++    # names that only start like a loopback spelling
++    '127.mirror.example.org', '127.deb.example.org', '0xfeed.de', '0x.cafe',
++    'localhost-mirror.example.org', 'localhost.example.org',
++    'ip6-localhost-mirror.example.org', 'ip6-loopback-mirror.example.org',
++    # numbers that are not in 127.0.0.0/8: 126.255.255.255, 128.0.0.0,
++    # 192.0.2.10 as one number, in hex and octal, 203.0.113.7
++    '126.255.255.255', '128.0.0.0', '2130706431', '2147483648',
++    '3221225994', '0xc000020a', '030000001012', '0xcb007107', '0x7effffff',
++    '0x80000000', '017677777777', '0300.0.2.10', '192.0.522',
++)
++
++
++class TestUpdatesBlacklist(unittest.TestCase):
++    """tinyproxy matches each line as a case-insensitive POSIX basic regular
++    expression against the host of a request, before it is resolved."""
++
++    @classmethod
++    def setUpClass(cls):
++        with open(BLACKLIST) as f:
++            lines = [line.rstrip('\n') for line in f]
++        cls.patterns = [line for line in lines
++                        if line and not line.startswith('#')]
++
++    def is_filtered(self, host):
++        cmd = ['grep', '-q', '-i']
++        for pattern in self.patterns:
++            cmd += ['-e', pattern]
++        result = subprocess.run(cmd, input=host + '\n', text=True,
++                                check=False)
++        # grep exits with 1 when nothing matches and with 2 on an error, for
++        # example a pattern that is not a valid regular expression
++        self.assertIn(result.returncode, (0, 1))
++        return result.returncode == 0
++
++    def test_000_proxy_address(self):
++        self.assertTrue(self.is_filtered('10.137.255.254'))
++
++    def test_010_loopback_filtered(self):
++        for host in LOOPBACK:
++            with self.subTest(host=host):
++                self.assertTrue(self.is_filtered(host))
++
++    def test_020_repositories_allowed(self):
++        for host in ALLOWED:
++            with self.subTest(host=host):
++                self.assertFalse(self.is_filtered(host))
+diff --git a/rpm_spec/core-agent.spec.in b/rpm_spec/core-agent.spec.in
+index 1da12f4..acb3c46 100644
+--- a/rpm_spec/core-agent.spec.in
++++ b/rpm_spec/core-agent.spec.in
+@@ -1104,6 +1104,7 @@ rm -f %{name}-%{version}
+ %{python3_sitelib}/qubesagent/test_tools.py*
+ %{python3_sitelib}/qubesagent/test_getimgrgba.py*
+ %{python3_sitelib}/qubesagent/test_qubes_iptables.py*
++%{python3_sitelib}/qubesagent/test_updates_blacklist.py*
+ 
+ %dir /usr/share/qubes/mime-override
+ /usr/share/qubes/mime-override/globs

@@ -1,0 +1,95 @@
+From a19fb9618a8335d1a302cb88a1cbaa30880e3797 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 13:26:34 +0000
+Subject: [PATCH 4/4] tests: qrexec-daemon survives more clients than it has
+ slots
+
+Connect more clients than MAX_FDS to the daemon socket, next to one
+that was admitted first. Check that the daemon closes the extra ones,
+then serves the admitted client and a new one once the slots are free.
+---
+ qrexec/tests/socket/daemon.py | 51 ++++++++++++++++++++++++++++++++++-
+ qrexec/tests/socket/qrexec.py |  1 +
+ 2 files changed, 51 insertions(+), 1 deletion(-)
+
+diff --git a/qrexec/tests/socket/daemon.py b/qrexec/tests/socket/daemon.py
+index ab49f95..1a03106 100644
+--- a/qrexec/tests/socket/daemon.py
++++ b/qrexec/tests/socket/daemon.py
+@@ -35,7 +35,11 @@ import psutil
+ from qrexec.tests.socket import qrexec
+ from qrexec.tests.socket import util
+ 
+-from qrexec.tests.socket.qrexec import QREXEC_PROTOCOL_V2, QREXEC_PROTOCOL_V3
++from qrexec.tests.socket.qrexec import (
++    MAX_FDS,
++    QREXEC_PROTOCOL_V2,
++    QREXEC_PROTOCOL_V3,
++)
+ 
+ ROOT_PATH = os.path.abspath(
+     os.path.join(os.path.dirname(__file__), "..", "..", "..")
+@@ -462,6 +466,51 @@ requested_target=anotherdomain
+         client = self.connect_client()
+         client.handshake(QREXEC_PROTOCOL_V3)
+ 
++    def test_too_many_clients(self):
++        agent = self.start_daemon_with_agent()
++        agent.handshake()
++        daemon = psutil.Process(self.daemon.pid)
++
++        # This client is admitted before the others and must survive them.
++        admitted = self.connect_client()
++        admitted.conn.settimeout(10)
++        admitted.handshake(QREXEC_PROTOCOL_V3)
++        used_fds = daemon.num_fds()
++
++        # The daemon keeps one slot per file descriptor, MAX_FDS in total, and
++        # some of those descriptors are not clients.  It sends a hello to each
++        # client it accepts and closes the ones it has no slot for.
++        clients = [self.connect_client() for _ in range(MAX_FDS + 10)]
++        dropped = 0
++        for client in clients:
++            client.conn.settimeout(10)
++            if not client.recvall(8):
++                dropped += 1
++        self.assertGreater(dropped, 0)
++        for client in clients:
++            client.close()
++
++        # The daemon frees the slot of a client after it noticed the hangup,
++        # so new clients have to wait for that.
++        util.wait_until(
++            lambda: self.daemon.poll() is None and daemon.num_fds() <= used_fds,
++            "qrexec-daemon to free the slots of the closed clients",
++            n_tries=100,
++        )
++
++        # Still serving the client admitted before and new clients, as the
++        # daemon did not exit.
++        cmd = b"DEFAULT:echo Hello world"
++        admitted.send_message(
++            qrexec.MSG_JUST_EXEC,
++            struct.pack("<LL", self.domain + 1, 0) + cmd + b"\0",
++        )
++        message_type, _data = admitted.recv_message()
++        self.assertEqual(message_type, qrexec.MSG_JUST_EXEC)
++        client = self.connect_client()
++        client.handshake(QREXEC_PROTOCOL_V3)
++        self.assertIsNone(self.daemon.poll())
++
+     def test_restart_agent(self):
+         agent = self.start_daemon_with_agent()
+         agent.handshake()
+diff --git a/qrexec/tests/socket/qrexec.py b/qrexec/tests/socket/qrexec.py
+index 20c195a..0252583 100644
+--- a/qrexec/tests/socket/qrexec.py
++++ b/qrexec/tests/socket/qrexec.py
+@@ -43,6 +43,7 @@ QREXEC_EXIT_PROBLEM = 125
+ QREXEC_EXIT_REQUEST_REFUSED = 126
+ QREXEC_EXIT_SERVICE_NOT_FOUND = 127
+ MAX_SERVICE_NAME_LEN = 65000
++MAX_FDS = 256
+ 
+ 
+ class QrexecClient:

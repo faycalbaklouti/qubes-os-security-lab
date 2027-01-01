@@ -1,0 +1,30 @@
+From 883cabf3a00b0c61793ee793a7258fb78c5f358f Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 13:12:40 +0000
+Subject: [PATCH 3/4] daemon: drop a client when there are too many, do not
+ exit
+
+clients[] is indexed by file descriptor, so a client whose descriptor is
+MAX_CLIENTS or more has no slot. qrexec-daemon used to exit in that
+case, so one excess client took the daemon down for the whole domain.
+Close the new connection and keep serving the others.
+---
+ daemon/qrexec-daemon.c | 5 +++--
+ 1 file changed, 3 insertions(+), 2 deletions(-)
+
+diff --git a/daemon/qrexec-daemon.c b/daemon/qrexec-daemon.c
+index 0a77df4..87857a3 100644
+--- a/daemon/qrexec-daemon.c
++++ b/daemon/qrexec-daemon.c
+@@ -519,8 +519,9 @@ static void handle_new_client(void)
+ {
+     int fd = do_accept(qrexec_daemon_unix_socket_fd);
+     if (fd >= MAX_CLIENTS) {
+-        LOG(ERROR, "too many clients ?");
+-        exit(1);
++        LOG(ERROR, "too many clients, dropping fd %d", fd);
++        close(fd);
++        return;
+     }
+ 
+     if (send_client_hello(fd) < 0) {

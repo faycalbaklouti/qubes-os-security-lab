@@ -1,0 +1,194 @@
+From 37ce47eb947824ae4a9778a8e96118a1f612dda3 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 13:12:35 +0000
+Subject: [PATCH 2/4] tests: check that qubesd_call2() closes its socket once
+
+Run qubesd_call() on a socket pair that already holds the canned reply
+of a stand-in qubesd: one valid reply and two truncated ones. Fail
+unless the descriptor is closed exactly once, and unless a truncated
+reply gives NULL with errno EPROTO. "make -C libqrexec check" builds and
+runs it, and run-tests calls that target.
+---
+ .gitignore             |   1 +
+ libqrexec/Makefile     |   8 ++-
+ libqrexec/test-ioall.c | 126 +++++++++++++++++++++++++++++++++++++++++
+ run-tests              |   2 +-
+ 4 files changed, 135 insertions(+), 2 deletions(-)
+ create mode 100644 libqrexec/test-ioall.c
+
+diff --git a/.gitignore b/.gitignore
+index 991b9ad..1ee7afa 100644
+--- a/.gitignore
++++ b/.gitignore
+@@ -10,6 +10,7 @@ build/
+ /agent/qrexec-agent
+ /daemon/qrexec-client
+ /daemon/qrexec-daemon
++/libqrexec/test-ioall
+ /agent/qrexec-client-vm.1.gz
+ /qrexec.egg-info
+ *.patch
+diff --git a/libqrexec/Makefile b/libqrexec/Makefile
+index 7d0b6ce..2fbd481 100644
+--- a/libqrexec/Makefile
++++ b/libqrexec/Makefile
+@@ -26,7 +26,13 @@ libqrexec-utils.so: libqrexec-utils.so.$(SO_VER)
+ %.a:
+ 	$(AR) rcs $@ $^
+ clean:
+-	rm -f -- *.o *~ *.a *.so *.so.* *.o.dep *.gcda *.gcno
++	rm -f -- *.o *~ *.a *.so *.so.* *.o.dep *.gcda *.gcno test-ioall
++
++check: test-ioall
++	./test-ioall
++
++test-ioall: test-ioall.c ioall.o log.o
++	$(CC) $(CFLAGS) -o $@ $^ -Wl,--wrap=close -Wl,--wrap=socket -Wl,--wrap=connect
+ 
+ install:
+ 	install -d -m 0755 $(DESTDIR)$(LIBDIR)
+diff --git a/libqrexec/test-ioall.c b/libqrexec/test-ioall.c
+new file mode 100644
+index 0000000..fc436c5
+--- /dev/null
++++ b/libqrexec/test-ioall.c
+@@ -0,0 +1,126 @@
++/*
++ * The Qubes OS Project, http://www.qubes-os.org
++ *
++ * This program is free software; you can redistribute it and/or
++ * modify it under the terms of the GNU General Public License
++ * as published by the Free Software Foundation; either version 2
++ * of the License, or (at your option) any later version.
++ *
++ * This program is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++ * GNU General Public License for more details.
++ *
++ * You should have received a copy of the GNU General Public License
++ * along with this program; if not, write to the Free Software
++ * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
++ *
++ */
++
++/*
++ * qubesd_call2() must close its socket exactly once and report a truncated
++ * reply as EPROTO.  The socket it opens is one end of a socket pair that
++ * already holds the canned reply of a stand-in qubesd, so nothing waits for
++ * a peer.  Built with -Wl,--wrap=close,socket,connect, see "make check".
++ */
++
++#include <errno.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++#include <sys/socket.h>
++#include <unistd.h>
++
++#include "libqrexec-utils.h"
++
++int __real_close(int fd);
++int __wrap_close(int fd);
++int __real_connect(int fd, const struct sockaddr *addr, socklen_t len);
++int __wrap_connect(int fd, const struct sockaddr *addr, socklen_t len);
++int __wrap_socket(int domain, int type, int protocol);
++
++static const char *canned_reply;
++static size_t canned_reply_len;
++static int qubesd_peer = -1;
++/* The descriptor qubesd_call2() connects, and how often it was closed. */
++static int connected_fd = -1;
++static int connected_fd_closes;
++
++/* Hand out a socket whose peer has already sent the reply and hung up. */
++int __wrap_socket(int domain, int type, int protocol)
++{
++    int sv[2];
++    if (socketpair(domain, type, protocol, sv))
++        return -1;
++    if ((canned_reply_len && write(sv[1], canned_reply, canned_reply_len) !=
++                 (ssize_t)canned_reply_len) ||
++        shutdown(sv[1], SHUT_WR)) {
++        perror("canned reply");
++        exit(2);
++    }
++    qubesd_peer = sv[1];
++    return sv[0];
++}
++
++/* qubesd_call2() uses a fixed socket path: there is no one to connect to. */
++int __wrap_connect(int fd, const struct sockaddr *addr, socklen_t len)
++{
++    (void)addr;
++    (void)len;
++    connected_fd = fd;
++    return 0;
++}
++
++int __wrap_close(int fd)
++{
++    if (fd == connected_fd)
++        connected_fd_closes++;
++    return __real_close(fd);
++}
++
++static int call(const char *reply, size_t reply_len, int expect_ok)
++{
++    char *buf;
++    size_t out_len = 123;
++    int err, ret = 0;
++
++    canned_reply = reply;
++    canned_reply_len = reply_len;
++    connected_fd = -1;
++    connected_fd_closes = 0;
++    errno = 0;
++    buf = qubesd_call("dom0", "admin.vm.List", "", &out_len);
++    err = errno;
++    __real_close(qubesd_peer);
++
++    if (connected_fd_closes != 1) {
++        fprintf(stderr, "reply of %zu bytes: qubesd socket closed %d times\n",
++                reply_len, connected_fd_closes);
++        ret = 1;
++    }
++    if (expect_ok) {
++        if (buf == NULL || out_len != reply_len || memcmp(buf, reply, reply_len)) {
++            fprintf(stderr, "reply of %zu bytes: unexpected result\n", reply_len);
++            ret = 1;
++        }
++    } else if (buf != NULL || out_len != 0 || err != EPROTO) {
++        fprintf(stderr, "reply of %zu bytes: got %s, length %zu, errno %d, "
++                "want NULL, length 0, EPROTO\n",
++                reply_len, buf ? "a buffer" : "NULL", out_len, err);
++        ret = 1;
++    }
++    free(buf);
++    return ret;
++}
++
++int main(void)
++{
++    int ret = 0;
++
++    ret |= call("0", 2, 1);
++    ret |= call("", 0, 0);
++    ret |= call("0", 1, 0);
++    if (ret == 0)
++        puts("qubesd_call2 closes its socket once and flags truncation: OK");
++    return ret;
++}
+diff --git a/run-tests b/run-tests
+index 9e465ab..30164fe 100755
+--- a/run-tests
++++ b/run-tests
+@@ -27,7 +27,7 @@ if pkg-config vchan-socket; then
+         export CFLAGS="--coverage -DCOVERAGE"
+         export LDFLAGS=--coverage
+     fi
+-    make -C libqrexec BACKEND_VMM=socket clean all
++    make -C libqrexec BACKEND_VMM=socket clean all check
+     make -C agent BACKEND_VMM=socket clean all
+     make -C daemon BACKEND_VMM=socket clean all
+ else

@@ -1,0 +1,106 @@
+From 29d7a476eff8cb1ee13b672a18b55d07775945c5 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 13:30:10 +0000
+Subject: [PATCH 1/2] tinyproxy: refuse loopback spellings, listen on 127.0.0.1
+ only
+
+The updates proxy filters requests by the host string, before name
+resolution. updates-blacklist only held 10.137.255.254 and 127.0.0.1, so
+a qube allowed to use qubes.UpdatesProxy could still reach services of
+the update qube that listen on loopback only, with localhost, 127.0.0.2,
+127.1, 0.0.0.0, [::1] and the like. CONNECT to ports 443 and 873 had the
+same hole.
+
+Add patterns for 127.0.0.0/8 and 0.0.0.0 as one number in decimal, hex
+or octal, or as 2 to 4 parts. Add the localhost names of /etc/hosts,
+*.localhost, and the IPv6 loopback and unspecified addresses with their
+IPv4-mapped forms. The patterns match the whole host. Names like
+127.mirror.example.org or localhost.example.org stay reachable, and so
+do numbers outside 127.0.0.0/8. Names that resolve to loopback through
+DNS are not covered.
+
+Also make tinyproxy listen on 127.0.0.1 only. qubes.UpdatesProxy
+connects to that address, and nothing else needs the port.
+---
+ network/tinyproxy-updates.conf |  5 ++++
+ network/updates-blacklist      | 52 ++++++++++++++++++++++++++++++++--
+ 2 files changed, 55 insertions(+), 2 deletions(-)
+
+diff --git a/network/tinyproxy-updates.conf b/network/tinyproxy-updates.conf
+index 57b84a6..5c474cd 100644
+--- a/network/tinyproxy-updates.conf
++++ b/network/tinyproxy-updates.conf
+@@ -16,6 +16,9 @@ PidFile "/var/run/tinyproxy-updates/tinyproxy.pid"
+ MaxClients 50
+ DisableViaHeader Yes
+ 
++# The only client is the qubes.UpdatesProxy service, which connects to
++# 127.0.0.1.  Do not accept connections on the addresses of downstream qubes.
++Listen 127.0.0.1
+ Allow 127.0.0.1
+ Allow 10.137.0.0/16
+ 
+@@ -27,4 +30,6 @@ ConnectPort 873
+ # case. This error page contains a magic string which is used in Whonix to
+ # detect whether proxy is torified or not.
+ # See https://github.com/qubesos/qubes-issues/issues/1482 for details
++# The same list blocks loopback, so that requests cannot reach services of
++# this qube that listen on 127.0.0.1 only.
+ Filter "/etc/tinyproxy/updates-blacklist"
+diff --git a/network/updates-blacklist b/network/updates-blacklist
+index f79e43a..d38e116 100644
+--- a/network/updates-blacklist
++++ b/network/updates-blacklist
+@@ -1,2 +1,50 @@
+-10.137.255.254
+-127.0.0.1
++# Hosts the updates proxy refuses to connect to.  Used by the Filter option of
++# tinyproxy-updates.conf: one POSIX basic regular expression per line, matched
++# case-insensitively against the host of the request before it is resolved.
++
++# Address of the updates proxy, see tinyproxy-updates.conf.
++^10\.137\.255\.254\.*$
++
++# Loopback (and 0.0.0.0, which reaches it) in every spelling the resolver
++# accepts, so that a qube cannot talk to services of the update qube that
++# listen on loopback only.  Numeric hosts are matched as a whole, so that
++# names like 127.mirror.example.org or 0xfeed.de and addresses of other
++# hosts, like 203.0.113.7 as 3405803783, stay reachable.
++# 0.0.0.0 in any radix, as 1 to 4 parts: 0, 0x0, 0.0.0.0
++^0[0x]*\(\.0[0x]*\)\{0,3\}\.*$
++# 127.0.0.0/8 as 2 to 4 parts, the first one 127, 0177 or 0x7f: 127.1, 0x7f.1
++^127\(\.[0-9][0-9a-fx]*\)\{1,3\}\.*$
++^00*177\(\.[0-9][0-9a-fx]*\)\{1,3\}\.*$
++^0x0*7f\(\.[0-9][0-9a-fx]*\)\{1,3\}\.*$
++# 127.0.0.0/8 as one number: 0x7f000001, 017700000001 and 2130706433, that is
++# 2130706432 to 2147483647
++^0x0*7f[0-9a-f]\{6\}\.*$
++^00*177[0-7]\{8\}\.*$
++^213070643[2-9]\.*$
++^21307064[4-9][0-9]\.*$
++^2130706[5-9][0-9]\{2\}\.*$
++^213070[7-9][0-9]\{3\}\.*$
++^21307[1-9][0-9]\{4\}\.*$
++^2130[89][0-9]\{5\}\.*$
++^213[1-9][0-9]\{6\}\.*$
++^214[0-6][0-9]\{6\}\.*$
++^2147[0-3][0-9]\{5\}\.*$
++^21474[0-7][0-9]\{4\}\.*$
++^214748[0-2][0-9]\{3\}\.*$
++^2147483[0-5][0-9]\{2\}\.*$
++^21474836[0-3][0-9]\.*$
++^214748364[0-7]\.*$
++# localhost names of /etc/hosts, and *.localhost
++^localhost\.*$
++^localhost\.localdomain\.*$
++^localhost[46]\.*$
++^localhost[46]\.localdomain[46]\.*$
++^ip6-localhost\.*$
++^ip6-loopback\.*$
++\.localhost\.*$
++# IPv6 ::1 and ::, also as IPv4-mapped (::ffff:127.0.0.1) or IPv4-compatible
++# (::127.0.0.1) addresses, in dotted or hexadecimal form
++^[0:]*:0*1$
++^[0:]*:\(ffff:\)\{0,1\}[0:.]*$
++^[0:]*:\(ffff:\)\{0,1\}127\.
++^[0:]*:\(ffff:\)\{0,1\}7f[0-9a-f][0-9a-f]:
