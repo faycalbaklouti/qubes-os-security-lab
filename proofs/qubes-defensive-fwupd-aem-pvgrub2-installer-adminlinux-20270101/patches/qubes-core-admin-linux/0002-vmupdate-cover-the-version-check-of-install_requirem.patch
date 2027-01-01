@@ -1,0 +1,69 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 05:17:00 +0000
+Subject: [PATCH 2/3] vmupdate: cover the version check of
+ install_requirements()
+
+---
+ vmupdate/tests/test_package_manager.py | 52 ++++++++++++++++++++++++++
+ 1 file changed, 52 insertions(+)
+ create mode 100644 vmupdate/tests/test_package_manager.py
+
+diff --git a/vmupdate/tests/test_package_manager.py b/vmupdate/tests/test_package_manager.py
+new file mode 100644
+index 0000000..320fdf1
+--- /dev/null
++++ b/vmupdate/tests/test_package_manager.py
+@@ -0,0 +1,52 @@
++# coding=utf-8
++#
++# The Qubes OS Project, http://www.qubes-os.org
++#
++# This program is free software; you can redistribute it and/or
++# modify it under the terms of the GNU General Public License
++# as published by the Free Software Foundation; either version 2
++# of the License, or (at your option) any later version.
++#
++# This program is distributed in the hope that it will be useful,
++# but WITHOUT ANY WARRANTY; without even the implied warranty of
++# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++# GNU General Public License for more details.
++#
++# You should have received a copy of the GNU General Public License
++# along with this program; if not, write to the Free Software
++# Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301,
++# USA.
++import logging
++from unittest.mock import patch
++
++import pytest
++
++from vmupdate.agent.source.common.package_manager import (
++    AgentType,
++    PackageManager,
++)
++from vmupdate.agent.source.common.process_result import ProcessResult
++
++
++@pytest.mark.parametrize(
++    "required, installed, upgraded",
++    [
++        ("4.7.0", "4.14.0-1.el8", False),
++        ("4.14.2", "4.14.2-1.el8", False),
++        ("4.14.2", "4.9.0-3.el8", True),
++        ("4.14.2", "4.14.1-5.el8", True),
++    ],
++)
++def test_install_requirements_compares_versions(required, installed, upgraded):
++    manager = PackageManager(logging.NullHandler(), logging.INFO, AgentType.VM)
++    manager.package_manager = "dnf"
++    with patch.object(
++        PackageManager, "get_action", return_value=["upgrade"]
++    ), patch.object(
++        PackageManager, "run_cmd", return_value=ProcessResult()
++    ) as run_cmd:
++        manager.install_requirements({"rpm": required}, {"rpm": [installed]})
++    if upgraded:
++        run_cmd.assert_called_once_with(["dnf", "-q", "-y", "upgrade", "rpm"])
++    else:
++        run_cmd.assert_not_called()
