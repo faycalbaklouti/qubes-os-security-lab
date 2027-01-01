@@ -1432,3 +1432,6 @@
 - 2027-01-01 12:37 UTC (posted manually by the user, own GitHub client) opened https://github.com/QubesOS/qubes-core-admin-linux/pull/260
 - 2027-01-01 | `QubesOS/qubes-desktop-linux-xfce4-xfwm4#29` | Closed low-priority `[sec:low]` PR per standing no-minor-PRs rule (patch/proof remain linked on `#11532` and tracker `7709b55d3942`)
 - 2027-01-01 | `QubesOS/qubes-core-admin-linux#260` | Closed low-priority unreleased-branch `[sec:low]` draft PR per standing no-minor-PRs rule (patch/proof remain linked on `#11533` and tracker `d02a73dd0dd6`)
+
+- 2027-01-01T19:43:39Z | QubesOS/qubes-issues#11534 | https://github.com/QubesOS/qubes-issues/issues/11534 | USB keyboard serial with a carriage return spoofs the physical port in input-proxy policy [sec:mid] | proof bc493c14214d
+- 2027-01-01T19:43:39Z | QubesOS/qubes-app-linux-input-proxy#46 | https://github.com/QubesOS/qubes-app-linux-input-proxy/pull/46 | Allow only safe characters in qrexec argument [sec:mid] | Fixes QubesOS/qubes-issues#11534 | signed head 4b1cbaa6a8d4 | proof bc493c14214d
