@@ -1,14 +1,14 @@
 ---
 description: Agreements - standing working agreements with my person, with how often each was broken
 ---
-- [global] Keep the omo goal running until the work is finished. Do not let it pause or become blocked. <!-- id: 02db676de3; by: agent; n: 3; since: 2026-12-14; last: 2026-12-23; status: needs-human -->
+- [global] Keep the omo goal running until the work is finished. Do not let it pause or become blocked. <!-- id: 02db676de3; by: agent; n: 4; since: 2026-12-14; last: 2026-12-29; status: needs-human -->
 - [global] Disclose all models and steps in issues and PRs. In the qubes-guid FocusIn proof, credit Claude Sonnet 5.5 for the patch and all texts and Gemini 4 Neon for the reproducer script, live verification harness and run orchestration. <!-- id: 09ec23e95a; by: agent; n: 27; since: 2026-12-14; last: 2027-01-01; status: needs-human -->
 - [global] No embargo for our findings: treat them as public from the start. Xen security reports may go to security@xenproject.org, but the mail must remind them there is no embargo and the repo is public; never promise private-first reporting. <!-- id: 35da59a2a1; by: agent; n: 2; since: 2026-12-14; last: 2026-12-17; status: active -->
 - [global] Never duplicate submissions. Before queuing, drafting or posting, check our tracker, ACTIONS.md, lore, GitHub timelines, open and closed issues and PRs, and merged fixes by us or others. Reuse or report matches. <!-- id: 789edded14; by: agent; n: 8; since: 2026-12-14; last: 2026-12-28; status: needs-human -->
 - [global] Scaling through remote machines is allowed (use remote for fan-out if necessary), but back up the remote transcripts just like the local ones. <!-- id: d5f7e73ef4; by: agent; n: 3; since: 2026-12-14; last: 2026-12-14; status: needs-human -->
 - [global] During this Anthropic outage, remove all hard Claude dependencies, use either Astra or Sol in Claude’s place, and prevent automatic switches or fallbacks from returning work to Claude. <!-- id: 3395637a66; by: agent; n: 3; since: 2026-12-22; last: 2026-12-23; status: needs-human -->
 - [project] File only verified QSB issues with severity and evidence of impact in a common configuration. Hold uncertain cases. Recheck all posts. Use Opus 5.5 this round to check open issues for false claims, wrong grades and inadequate testing. <!-- id: 065c1dcbb4; by: agent; n: 16; since: 2026-12-23; last: 2026-12-29; status: needs-human -->
-- [project] Keep Qubes reproduction steps and proof READMEs self-contained. Link required helpers directly. Where a helper name is unnecessary, describe its behavior in plain prose instead of exposing an unlinked name or internal run prefix. <!-- id: 0056694721; by: agent; n: 4; since: 2026-12-24; last: 2026-12-29; status: needs-human -->
+- [project] Keep Qubes reproduction steps and proof READMEs self-contained. Link required helpers directly. Where a helper name is unnecessary, describe its behavior in plain prose instead of exposing an unlinked name or internal run prefix. <!-- id: 0056694721; by: agent; n: 6; since: 2026-12-24; last: 2026-12-29; status: needs-human -->
 - [project] For the independent review of Qubes #11460–#11465, use only the supplied observations. Do not browse, fetch reports, reproduce failures, analyze exploitability, infer impact, draft public prose or post. <!-- id: 0d5a131b20; by: agent; n: 2; since: 2026-12-24; last: 2026-12-24; status: active -->
 - [project] On ovhvm1 remove temp files, USB policies and test qubes immediately. Shut down and remove all `th-*`. For Track A use `ta-`, `qvm-shutdown --wait` and `qvm-remove -f`. Kill and remove `e2e-nf-rc` and `e2e-nb-rc`; verify with `qvm-ls`. <!-- id: 32994e9db2; by: agent; n: 8; since: 2026-12-24; last: 2026-12-25; status: needs-human -->
 - [project] For the internal model-routing verdict, use only the supplied verified facts and exact post-change file:line references. Do not use tools, read or edit files, perform another review, consult agents or communicate externally. <!-- id: 34f9829740; by: agent; n: 3; since: 2026-12-24; last: 2026-12-24; status: needs-human -->
@@ -679,6 +679,7 @@ description: Agreements - standing working agreements with my person, with how o
 <!-- agreement-event: 82c0186973b06ae19c5683c4ddadec2a8b4a1c08ffa0c0b80408f099b4fdb8e9 -->
 <!-- agreement-event: 82c6a24324019ce87a043b7febbf561db848c42c6a75b27f917cce922efaaa3b -->
 <!-- agreement-event: 8305be9c851ca81a6928c69420427bd2fe2ad4a2104cc0566d7a62cea240cb20 -->
+<!-- agreement-event: 83f50e5a77fa99ce2c9589b42ca8b7a27fad75825409e0ca5798a7de05a3dc41 -->
 <!-- agreement-event: 8425fa3ffc205344cb41249ed897356829aa6f6056698a2af00dc55017ce106a -->
 <!-- agreement-event: 84625b46b5c3321be1988deb8e6ba8e0f22d9b1aeba8b99780f496d0d13a78db -->
 <!-- agreement-event: 848e46950fa821f1a649579ba6130baf76a5a4e22c1ebac4ea8dd321e08e72d3 -->
@@ -921,6 +922,7 @@ description: Agreements - standing working agreements with my person, with how o
 <!-- agreement-event: b572ade1592484f3e5f49aab3f009e742c21b456f3b32fa13e307f0c503468f2 -->
 <!-- agreement-event: b57958bee71e722429e4ef00a11c60c47e4add0ee9cef7c20461c9daddf5ae12 -->
 <!-- agreement-event: b5a1d829a8d1c15258c607c6d9c629daf6ec361d730af52a2c322cf803cd181d -->
+<!-- agreement-event: b5a91545fd932ff9e837e981c7e556aff5d973b134bd18b293848f1d4346b0dd -->
 <!-- agreement-event: b5e39be303907ed3dcfcf4712f4372f845bc7520f57fe3145b4b8e3e4884d1ce -->
 <!-- agreement-event: b6038f79bf328455e42e4dcb17526aa0ed3f9282c20838a6961f70c2ec8f0196 -->
 <!-- agreement-event: b68cf5197358316da24fb885e96bcd9d12327bbefd4d4f2e5d38c9af33a63c1e -->
@@ -1156,6 +1158,7 @@ description: Agreements - standing working agreements with my person, with how o
 <!-- agreement-event: e5a5e1813905c27972bda3344b75cd593ddf339591a54367db07829d67145b4a -->
 <!-- agreement-event: e5b5cf81fdfe1c2eb47e6476003a28fe02cccf9c9c2ae58667b027eeb0ce69a8 -->
 <!-- agreement-event: e5d9f43ecf990227dba1169f6181df6521480284f421950c60f96e7138e2615f -->
+<!-- agreement-event: e61520199abbcf902650826a8a394d202d2f6e8467f6fa652ddbd172fa7a1772 -->
 <!-- agreement-event: e640d999aa841e8d40f1a75917ac9c7c6107878d11b4715e7932ac70c67fcc8f -->
 <!-- agreement-event: e650762d0cd600aa60f09e7a9e7ee9d5bbe1af7b6c6db5b019e8399f4a0f9ab1 -->
 <!-- agreement-event: e67bbecc34777f1649665653690b7d38a01ba3b9825a7397da31098e1d1534d9 -->
