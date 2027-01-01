@@ -1,0 +1,41 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 23:20:00 +0000
+Subject: [PATCH] Accept the waiting state only for a server
+
+The value 2 in the shared ring means "no client yet", and only the
+server reads it that way, from cli_live. A client that read 2 from
+srv_live took it for a server that is still starting. It then skipped
+the @releaseDomain watch and the event channel check, so a blocking
+call kept waiting after the server domain was gone.
+
+The server owns srv_live and can write any value there. Count 2 as
+waiting only when we are the server.
+---
+ vchan/io.c | 6 ++++--
+ 1 file changed, 4 insertions(+), 2 deletions(-)
+
+diff --git a/vchan/io.c b/vchan/io.c
+index c05f93d..d82d604 100644
+--- a/vchan/io.c
++++ b/vchan/io.c
+@@ -152,7 +152,8 @@ static void libvchan__arm_death_watch(libvchan_t *ctrl) {
+     char **vec;
+ 
+     if (!ctrl->death_xs || ctrl->death_watch_armed ||
+-            libxenvchan_is_open(ctrl->xenvchan) == 2)
++            (ctrl->xenvchan->is_server &&
++             libxenvchan_is_open(ctrl->xenvchan) == 2))
+         return;
+     /* drop events queued so far (one fires right after xs_watch) */
+     while ((vec = xs_check_watch(ctrl->death_xs)))
+@@ -467,7 +468,8 @@ int libvchan_is_open(libvchan_t *ctrl) {
+         return VCHAN_DISCONNECTED;
+ 
+     ret = libxenvchan_is_open(ctrl->xenvchan);
+-    if (ret == 2) {
++    /* "no client yet" is a state of the server only */
++    if (ret == 2 && ctrl->xenvchan->is_server) {
+         if (!libvchan__check_domain_alive(ctrl->xc_handle, ctrl->remote_domain))
+             return VCHAN_DISCONNECTED;
+         return VCHAN_WAITING;

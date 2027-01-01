@@ -1,0 +1,82 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 23:41:00 +0000
+Subject: [PATCH] xside: recheck override-redirect windows on work area change
+
+The size limit for override-redirect windows and the rule to keep their
+frame on screen were applied only when the qube creates, maps or
+configures a window. When the work area got smaller afterwards, for
+example by unplugging a monitor, a mapped override-redirect window kept
+its old geometry. It could exceed the 90% limit of the smaller work
+area, with the right and bottom edges of its frame pushed off the
+screen while the top and left edges stayed visible.
+
+Run the same checks over all override-redirect windows after
+update_work_area().
+---
+ gui-daemon/xside.c | 30 +++++++++++++++++++++++++++++-
+ 1 file changed, 29 insertions(+), 1 deletion(-)
+
+diff --git a/gui-daemon/xside.c b/gui-daemon/xside.c
+index 29766fa..724255b 100644
+--- a/gui-daemon/xside.c
++++ b/gui-daemon/xside.c
+@@ -120,6 +120,7 @@ static void inter_appviewer_lock(Ghandles *g, int mode);
+ static void release_mapped_mfns(Ghandles * g, struct windowdata *vm_window);
+ static void print_backtrace(void);
+ static void parse_cmdline_prop(Ghandles *g);
++static void recheck_override_redirect_windows(Ghandles *g);
+ 
+ static void show_message(Ghandles *g, const char *prefix, const char *msg,
+                          gint timeout)
+@@ -808,6 +809,7 @@ static void reload(Ghandles * g) {
+     g->root_width = _VIRTUALX(attr.width);
+     g->root_height = attr.height;
+     update_work_area(g);
++    recheck_override_redirect_windows(g);
+ }
+ 
+ /* find if window (given by id) is managed by this guid */
+@@ -2503,6 +2505,30 @@ static Bool note_queued_grab(Display * dpy, XEvent * ev, XPointer arg)
+     return False;
+ }
+ 
++/* A smaller work area can leave an override-redirect window too big or with
++ * its frame off the screen: check them again like MSG_CONFIGURE does. */
++static void recheck_override_redirect_windows(Ghandles *g)
++{
++    struct genlist *iter;
++
++    list_for_each(iter, g->wid2windowdata) {
++        struct windowdata *vm_window = iter->data;
++        int override_redirect, moved;
++
++        if (!vm_window->override_redirect)
++            continue;
++        override_redirect = validate_override_redirect(g, vm_window, true);
++        moved = override_redirect && force_on_screen(
++                g, vm_window, override_redirect_padding, __func__);
++        if (vm_window->override_redirect != override_redirect) {
++            vm_window->override_redirect = override_redirect;
++            moveresize_vm_window(g, vm_window, true);
++        } else if (moved) {
++            moveresize_vm_window(g, vm_window, false);
++        }
++    }
++}
++
+ static void send_keymap_notify(Ghandles * g, bool focused)
+ {
+     struct msg_hdr hdr;
+@@ -2951,8 +2977,10 @@ static void process_xevent_propertynotify(Ghandles *g, const XPropertyEvent *con
+     struct msg_window_flags msg;
+ 
+     if (ev->window == g->root_win) {
+-        if (ev->state == PropertyNewValue)
++        if (ev->state == PropertyNewValue) {
+             update_work_area(g);
++            recheck_override_redirect_windows(g);
++        }
+         return;
+     }
+     CHECK_NONMANAGED_WINDOW(g, ev->window);

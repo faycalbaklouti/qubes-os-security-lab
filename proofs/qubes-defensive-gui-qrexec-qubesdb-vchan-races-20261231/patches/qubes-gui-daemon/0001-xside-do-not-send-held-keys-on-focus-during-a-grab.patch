@@ -1,0 +1,131 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 23:40:00 +0000
+Subject: [PATCH] xside: do not send held keys on focus during a grab
+
+send_keymap_notify(g, true) sends the whole keymap, including the keys
+that the user holds down for another client, for example a screen
+locker that has the keyboard grab. Three paths asked for that without
+looking at the grab or at where the focus is now.
+
+When the focus moved to a qube's window during a grab,
+process_xevent_focus() noted the grab but still passed focused=true.
+
+A FocusIn can also be handled late. It can wait behind a FocusOut in
+the X queue or in the events_max_delay queue, and the focus is
+elsewhere by then. The FocusOut(NotifyGrab) of a new grab waited in
+that queue too, so the grab was not known either. A grab that starts
+while the FocusIn is unread, with the focus staying in the qube's
+window, leaves its FocusOut(NotifyGrab) behind the FocusIn in the same
+way.
+
+XEMBED_FOCUS_IN passed true for any window.
+
+Record the grab state when the event arrives. Pass it on from both
+focus handlers, and send the keys for XEMBED_FOCUS_IN only to a docked
+window. send_keymap_notify() sends the whole keymap only if one of our
+windows still has the focus and nobody holds the grab. It also notes
+the focus events that Xlib has queued by then, without removing them.
+---
+ gui-daemon/xside.c | 54 +++++++++++++++++++++++++++++++++++++---------
+ 1 file changed, 44 insertions(+), 10 deletions(-)
+
+diff --git a/gui-daemon/xside.c b/gui-daemon/xside.c
+index 34f298e..29766fa 100644
+--- a/gui-daemon/xside.c
++++ b/gui-daemon/xside.c
+@@ -2480,12 +2480,51 @@ static void handle_configure_from_vm(Ghandles * g, struct windowdata *vm_window)
+     }
+ }
+ 
++/* Record keyboard grab state for the purpose of adjusting
++ * MSG_KEYMAP_NOTIFY. This runs when the event arrives, because the event
++ * can wait in the queue of events_max_delay and the grab must be known
++ * meanwhile.
++ */
++static void update_keyboard_grab_state(Ghandles * g, const XFocusChangeEvent * ev)
++{
++    if (ev->mode == NotifyGrab || ev->mode == NotifyWhileGrabbed)
++        g->keyboard_grabbed_by_other = true;
++    else if (ev->type == FocusIn)
++        g->keyboard_grabbed_by_other = false;
++}
++
++/* XCheckIfEvent() callback: note the grab state of every focus event that
++ * Xlib has queued, and never take an event out of the queue. */
++static Bool note_queued_grab(Display * dpy, XEvent * ev, XPointer arg)
++{
++    (void) dpy;
++    if (ev->type == FocusIn || ev->type == FocusOut)
++        update_keyboard_grab_state((Ghandles *) arg, &ev->xfocus);
++    return False;
++}
++
+ static void send_keymap_notify(Ghandles * g, bool focused)
+ {
+     struct msg_hdr hdr;
+     struct msg_keymap_notify keymap = { { 0 } };
+     _Static_assert(sizeof(g->pressed_keys) == sizeof(keymap.keys));
+ 
++    if (focused) {
++        Window focus_win;
++        int revert_to;
++        XEvent queued;
++
++        /* The event behind this call can be old: send the keys only if one
++         * of our windows still has the focus and nobody holds the grab.
++         * XGetInputFocus() reads the events that the server sent until now,
++         * so a grab that started after this event is queued by now. */
++        XGetInputFocus(g->display, &focus_win, &revert_to);
++        XCheckIfEvent(g->display, &queued, note_queued_grab, (XPointer) g);
++        if (g->keyboard_grabbed_by_other ||
++            !list_lookup(g->wid2windowdata, focus_win))
++            focused = false;
++    }
++
+     if (focused) {
+         XQueryKeymap(g->display, keymap.keys);
+         /* synchronize local state too */
+@@ -2576,14 +2615,6 @@ static void process_xevent_focus(Ghandles * g, const XFocusChangeEvent * ev)
+     struct msg_focus k;
+     CHECK_NONMANAGED_WINDOW(g, ev->window);
+ 
+-    /* Record keyboard grab state for the purpose of adjusting
+-     * MSG_KEYMAP_NOTIFY
+-     */
+-    if (ev->mode == NotifyGrab || ev->mode == NotifyWhileGrabbed)
+-        g->keyboard_grabbed_by_other = true;
+-    else if (ev->type == FocusIn)
+-        g->keyboard_grabbed_by_other = false;
+-
+     /* Ignore everything other than normal, non-temporary focus change. In
+      * practice it ignores NotifyGrab and NotifyUngrab. VM does not have any
+      * way to grab focus in dom0, so it shouldn't care about those events. Grab
+@@ -2594,7 +2625,7 @@ static void process_xevent_focus(Ghandles * g, const XFocusChangeEvent * ev)
+         return;
+ 
+     if (ev->type == FocusIn) {
+-        send_keymap_notify(g, true);
++        send_keymap_notify(g, !g->keyboard_grabbed_by_other);
+     }
+     hdr.type = MSG_FOCUS;
+     hdr.window = vm_window->remote_winid;
+@@ -3005,7 +3036,8 @@ static void process_xevent_xembed(Ghandles * g, const XClientMessageEvent * ev)
+         struct msg_hdr hdr;
+         struct msg_focus k;
+ 
+-        send_keymap_notify(g, true);
++        send_keymap_notify(g, vm_window->is_docked &&
++                           !g->keyboard_grabbed_by_other);
+         hdr.type = MSG_FOCUS;
+         hdr.window = vm_window->remote_winid;
+         k.type = FocusIn;
+@@ -3244,6 +3276,8 @@ static void process_xevent(Ghandles * g)
+ {
+     XEvent event_buffer;
+     XNextEvent(g->display, &event_buffer);
++    if (event_buffer.type == FocusIn || event_buffer.type == FocusOut)
++        update_keyboard_grab_state(g, &event_buffer.xfocus);
+     if (g->ebuf_max_delay > 0) {
+         switch (event_buffer.type) {
+         case ConfigureNotify:

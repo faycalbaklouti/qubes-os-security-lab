@@ -1,0 +1,45 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 23:11:00 +0000
+Subject: [PATCH] client: do not die of SIGPIPE when the daemon is gone
+
+send_command_to_daemon() reconnects when the write fails with EPIPE,
+for example after the daemon restarted. A program that keeps the
+default SIGPIPE action never got there, because write() on a closed
+socket killed it first. Use send() with MSG_NOSIGNAL, so that the
+reconnect code runs.
+---
+ client/qdb-client.c | 6 +++---
+ 1 file changed, 3 insertions(+), 3 deletions(-)
+
+diff --git a/client/qdb-client.c b/client/qdb-client.c
+index 21343fa..62c3986 100644
+--- a/client/qdb-client.c
++++ b/client/qdb-client.c
+@@ -230,7 +230,7 @@ static int send_command_to_daemon(qdb_handle_t h, struct qdb_hdr *hdr,
+     }
+     /* This function writes at most QDB_MAX_DATA bytes (3k) at once,
+      * which is atomic on Linux */
+-    if (write(h->fd, hdr, sizeof(*hdr)) < (int)sizeof(*hdr)) {
++    if (send(h->fd, hdr, sizeof(*hdr), MSG_NOSIGNAL) < (int)sizeof(*hdr)) {
+         /* some fatal error on previous command (and daemon closed connection)
+          * perhaps? or daemon has restarted */
+         if (errno == EPIPE) {
+@@ -244,7 +244,7 @@ static int send_command_to_daemon(qdb_handle_t h, struct qdb_hdr *hdr,
+                 return 0;
+             }
+             /* try again, then send the payload below */
+-            if (write(h->fd, hdr, sizeof(*hdr)) < (int)sizeof(*hdr))
++            if (send(h->fd, hdr, sizeof(*hdr), MSG_NOSIGNAL) < (int)sizeof(*hdr))
+                 return 0;
+         } else {
+             /* other write error */
+@@ -252,7 +252,7 @@ static int send_command_to_daemon(qdb_handle_t h, struct qdb_hdr *hdr,
+             return 0;
+         }
+     }
+-    if (data && write(h->fd, data, hdr->data_len) < hdr->data_len) {
++    if (data && send(h->fd, data, hdr->data_len, MSG_NOSIGNAL) < hdr->data_len) {
+         /* no recovery after header send, daemon most likely closed connection
+          * in reaction to our data */
+         return 0;

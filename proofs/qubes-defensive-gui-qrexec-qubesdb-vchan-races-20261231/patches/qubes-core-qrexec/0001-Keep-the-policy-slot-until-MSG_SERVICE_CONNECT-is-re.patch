@@ -1,0 +1,70 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 23:50:00 +0000
+Subject: [PATCH] Keep the policy slot until MSG_SERVICE_CONNECT is read
+
+The forked policy child of an allowed call between two qubes writes
+MSG_SERVICE_CONNECT to the daemon's socket and exits at once. The daemon
+reads that message in a later loop iteration than the one that accepts
+the connection. If SIGCHLD arrives in between, reap_children() frees the
+slot, and the daemon drops the call as "not requested or already
+handled".
+
+Keep the slot when a child exits successfully while its connect is
+still pending, and release it when the connect arrives.
+---
+ daemon/qrexec-daemon.c | 22 ++++++++++++++++++----
+ 1 file changed, 18 insertions(+), 4 deletions(-)
+
+diff --git a/daemon/qrexec-daemon.c b/daemon/qrexec-daemon.c
+index 0a77df4..26d39c3 100644
+--- a/daemon/qrexec-daemon.c
++++ b/daemon/qrexec-daemon.c
+@@ -557,6 +557,14 @@ static void release_vchan_port(int port, int expected_remote_id)
+     }
+ }
+ 
++static void release_policy_pending(int i)
++{
++    policy_pending[i].pid = 0;
++    while (policy_pending_max > 0 &&
++            policy_pending[policy_pending_max].pid == 0)
++        policy_pending_max--;
++}
++
+ static int handle_cmdline_body_from_client(int fd, struct msg_header *hdr)
+ {
+     struct exec_params *params = NULL;
+@@ -613,6 +621,9 @@ static int handle_cmdline_body_from_client(int fd, struct msg_header *hdr)
+             goto terminate;
+         }
+         policy_pending[i].response_sent = RESPONSE_ALLOW;
++        /* the child is gone already, see reap_children() */
++        if (policy_pending[i].pid == -1)
++            release_policy_pending(i);
+     } else {
+         if (hdr->type != MSG_JUST_EXEC && hdr->type != MSG_EXEC_CMDLINE) {
+             // Sending such a message would just cause the agent to terminate.
+@@ -832,15 +843,18 @@ static void reap_children(void)
+                         policy_pending[i].response_sent = RESPONSE_DENY;
+                         send_service_refused(vchan, &policy_pending[i].params);
+                     }
++                } else if (policy_pending[i].response_sent == RESPONSE_PENDING) {
++                    /* The child wrote MSG_SERVICE_CONNECT and exited without
++                     * waiting, but we may not have read the message yet. Keep
++                     * the slot for it. */
++                    policy_pending[i].pid = -1;
++                    break;
+                 } else {
+                     policy_pending[i].response_sent = RESPONSE_ALLOW;
+                 }
+                 /* in case of allowed calls, we will do the rest in
+                  * MSG_SERVICE_CONNECT from client handler */
+-                policy_pending[i].pid = 0;
+-                while (policy_pending_max > 0 &&
+-                        policy_pending[policy_pending_max].pid == 0)
+-                    policy_pending_max--;
++                release_policy_pending(i);
+                 break;
+             }
+         }

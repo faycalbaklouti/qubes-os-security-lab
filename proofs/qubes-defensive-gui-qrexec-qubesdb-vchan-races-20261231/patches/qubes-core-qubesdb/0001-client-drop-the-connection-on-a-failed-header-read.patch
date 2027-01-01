@@ -1,0 +1,58 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 23:10:00 +0000
+Subject: [PATCH] client: drop the connection on a failed header read
+
+get_response() dropped the socket only on a clean EOF. After a read
+error such as ECONNRESET, or a short read, it returned failure but
+left the dead socket marked as connected. The next command then wrote
+to it, or read the rest of the old reply as the answer to the new
+command. Treat every failed header read like EOF, so that the next
+command reconnects.
+
+A read that a signal interrupted lost no data, so retry it instead.
+---
+ client/qdb-client.c | 26 ++++++++++++--------------
+ 1 file changed, 12 insertions(+), 14 deletions(-)
+
+diff --git a/client/qdb-client.c b/client/qdb-client.c
+index ec8d94c..21343fa 100644
+--- a/client/qdb-client.c
++++ b/client/qdb-client.c
+@@ -327,24 +327,22 @@ static int get_response(qdb_handle_t h, struct qdb_hdr *hdr) {
+         if (!ReadFile(h->read_pipe, hdr, sizeof(*hdr), &len, NULL))
+             return 0;
+ #else
+-        len = read(h->fd, hdr, sizeof(*hdr));
++        do {
++            len = read(h->fd, hdr, sizeof(*hdr));
++        } while (len < 0 && errno == EINTR);
+ #endif
+-        if (len <= 0) {
+-            if (len == 0) {
+-                h->connected = 0;
++        if (len < (int)sizeof(*hdr)) {
++            /* EOF, read error or partial read: the reply stream cannot be
++             * trusted anymore, so reconnect on the next command */
++            h->connected = 0;
+ #ifdef _WIN32
+-                CloseHandle(h->read_pipe);
+-                h->read_pipe = INVALID_HANDLE_VALUE;
++            CloseHandle(h->read_pipe);
++            h->read_pipe = INVALID_HANDLE_VALUE;
+ #else
+-                close(h->fd);
+-                h->fd = -1;
++            close(h->fd);
++            h->fd = -1;
+ #endif
+-                errno = EPIPE;
+-            }
+-            return 0;
+-        }
+-        if (len < (int)sizeof(*hdr)) {
+-            /* partial read?! */
++            errno = EPIPE;
+             return 0;
+         }
+         if (hdr->type == QDB_RESP_WATCH) {

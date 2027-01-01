@@ -1,0 +1,31 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 23:42:00 +0000
+Subject: [PATCH] pulse: stop when the recording vchan is closed too
+
+The daemon watches the recording vchan only after it has connected to
+the audio server. Until then, only check_vchan_eof_timer() can notice
+that the qube closed it, and that timer looked at the playback vchan
+alone. Say the recording vchan connects and closes before the playback
+one finishes connecting. The daemon then never connects to the audio
+server and never exits, so the qube has no audio until someone
+restarts it.
+
+Check both vchans in the timer.
+---
+ pulse/pacat-simple-vchan.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/pulse/pacat-simple-vchan.c b/pulse/pacat-simple-vchan.c
+index c1b8351..b9bde5d 100644
+--- a/pulse/pacat-simple-vchan.c
++++ b/pulse/pacat-simple-vchan.c
+@@ -896,7 +896,7 @@ static void check_vchan_eof_timer(pa_mainloop_api*a, pa_time_event* e,
+     struct timeval restart_tv;
+     assert(u);
+ 
+-    if (!libvchan_is_open(u->play_ctrl)) {
++    if (!libvchan_is_open(u->play_ctrl) || !libvchan_is_open(u->rec_ctrl)) {
+         pacat_log("vchan_is_eof (timer)");
+         quit(u, 0);
+         return;

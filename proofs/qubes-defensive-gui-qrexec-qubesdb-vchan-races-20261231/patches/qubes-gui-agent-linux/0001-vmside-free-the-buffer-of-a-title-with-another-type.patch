@@ -1,0 +1,29 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 23:30:00 +0000
+Subject: [PATCH] vmside: free the buffer of a title with another type
+
+get_net_wmname() asks for _NET_WM_NAME as UTF8_STRING. When a window
+sets the property with another type, such as STRING, Xlib still
+returns an allocated buffer, but the function returned without freeing
+it. Every title update of such a window leaked one allocation in
+qubes-gui. Free the buffer in that case too.
+---
+ gui-agent/vmside.c | 4 +++-
+ 1 file changed, 3 insertions(+), 1 deletion(-)
+
+diff --git a/gui-agent/vmside.c b/gui-agent/vmside.c
+index c40c604..99069b4 100644
+--- a/gui-agent/vmside.c
++++ b/gui-agent/vmside.c
+@@ -737,7 +737,9 @@ static int get_net_wmname(Ghandles * g, XID window, char *outbuf, size_t bufsize
+             if (g->log_level > 0)
+                 fprintf(stderr, "get_net_wmname(0x%lx): unexpected property type: 0x%lx\n",
+                         window, type_return);
+-            /* property_data not filled in this case */
++            /* Xlib allocates a buffer for any existing property, even when
++             * its type is not the requested one */
++            XFree(property_data);
+             return 0;
+         }
+         if (format_return != 8) {
