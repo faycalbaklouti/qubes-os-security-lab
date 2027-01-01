@@ -1,0 +1,28 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 22:06:00 +0000
+Subject: [PATCH 06/11] Wait for a netvm which is still starting
+
+is_running() is true as soon as libvirt has created the domain, before
+its QubesDB is up. A second qube starting at the same time did not wait
+for the netvm and failed in domain-pre-spawn, writing to a QubesDB that
+did not exist yet. Check the power state instead: start() returns at
+once for a running qube and waits for startup_lock otherwise.
+---
+ qubes/vm/qubesvm.py | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/qubes/vm/qubesvm.py b/qubes/vm/qubesvm.py
+index 2162041..521b77b 100644
+--- a/qubes/vm/qubesvm.py
++++ b/qubes/vm/qubesvm.py
+@@ -1609,7 +1609,8 @@ class QubesVM(qubes.vm.mix.net.NetVMMixin, qubes.vm.LocalVM):
+                 if self.netvm is not None:
+                     # pylint: disable = no-member
+                     if self.netvm.qid != 0:
+-                        if not self.netvm.is_running():
++                        # a starting netvm is_running(); start() waits for it
++                        if self.netvm.get_power_state() != "Running":
+                             await self.netvm.start(
+                                 start_guid=start_guid,
+                                 notify_function=notify_function,

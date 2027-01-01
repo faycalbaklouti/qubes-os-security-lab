@@ -1,0 +1,48 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 22:09:00 +0000
+Subject: [PATCH 09/11] tests: lifecycle waiters fail when the qube stops
+
+---
+ qubes/tests/vm/qubesvm.py | 28 ++++++++++++++++++++++++++++
+ 1 file changed, 28 insertions(+)
+
+diff --git a/qubes/tests/vm/qubesvm.py b/qubes/tests/vm/qubesvm.py
+index c743fe8..2f6f0c0 100644
+--- a/qubes/tests/vm/qubesvm.py
++++ b/qubes/tests/vm/qubesvm.py
+@@ -3767,6 +3767,34 @@ class TC_90_QubesVM(QubesVMTestsMixin, qubes.tests.QubesTestCase):
+         """Simulate libvirt lifecycle changes with events."""
+         self.loop.run_until_complete(self._test_850_lifecycle_change())
+ 
++    async def _test_851_lifecycle_stopped(self):
++        vm = self.get_vm(cls=qubes.vm.appvm.AppVM)
++
++        async def wait_for_event(event):
++            async with vm.change_libvirt_state(event=event):
++                pass
++
++        events = ("STARTED", "SUSPENDED", "PMSUSPENDED", "RESUMED")
++        waiting = [asyncio.create_task(wait_for_event(e)) for e in events]
++        await asyncio.sleep(0)
++        vm.end_lifecycle_waiter(event="STOPPED")
++        async with asyncio.timeout(1):
++            results = await asyncio.gather(*waiting, return_exceptions=True)
++        for result in results:
++            self.assertIsInstance(result, qubes.exc.QubesVMNotRunningError)
++
++        # the waiter of a cancelled caller stays behind
++        waiting = asyncio.create_task(wait_for_event("RESUMED"))
++        await asyncio.sleep(0)
++        waiting.cancel()
++        await asyncio.gather(waiting, return_exceptions=True)
++        with self.assertNoLogs("asyncio"):
++            vm.end_lifecycle_waiter(event="STOPPED")
++
++    def test_851_lifecycle_stopped(self):
++        """A stopped qube fails the waiters of the states of a running one."""
++        self.loop.run_until_complete(self._test_851_lifecycle_stopped())
++
+     def test_860_start_waits_for_starting_netvm(self):
+         """A qube waits for a netvm which is starting."""
+         netvm = self.get_vm(qid=2, name="netvm", provides_network=True)

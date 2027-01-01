@@ -1,0 +1,63 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 22:12:00 +0000
+Subject: [PATCH 1/2] Keep qubes-firewall running when nft fails
+
+handle_addr() only caught a failing nft call on the path of rules that
+parse. When the rules could not be parsed, the fallback that drops all
+traffic was not guarded, and update_connected_ips() was not guarded at
+all, so a failing nft call ended qubes-firewall. Log the error and go
+on, the rules of the address stay as they were.
+---
+ qubesagent/firewall.py | 22 +++++++++++++++-------
+ 1 file changed, 15 insertions(+), 7 deletions(-)
+
+diff --git a/qubesagent/firewall.py b/qubesagent/firewall.py
+index aaf26ca..843d877 100755
+--- a/qubesagent/firewall.py
++++ b/qubesagent/firewall.py
+@@ -333,21 +333,24 @@ class FirewallWorker(object):
+                 'Failed to parse rules for {} ({}), blocking traffic'.format(
+                     addr, str(e)
+                 ))
+-            self.apply_rules(addr, [{'action': 'drop'}])
++            self.block_addr(addr)
+         except RuleApplyError as e:
+             self.log_error(
+                 'Failed to apply rules for {} ({}), blocking traffic'.format(
+                     addr, str(e))
+             )
+             # retry with fallback rules
+-            try:
+-                self.apply_rules(addr, [{'action': 'drop'}])
+-            except RuleApplyError:
+-                self.log_error(
+-                    'Failed to block traffic for {}'.format(addr))
++            self.block_addr(addr)
+ 
+         self.update_handled(addr)
+ 
++    def block_addr(self, addr):
++        try:
++            self.apply_rules(addr, [{'action': 'drop'}])
++        except RuleApplyError:
++            self.log_error(
++                'Failed to block traffic for {}'.format(addr))
++
+     @staticmethod
+     def dns_addresses(family=None):
+         with open('/etc/resolv.conf') as resolv:
+@@ -520,7 +523,12 @@ class NftablesWorker(FirewallWorker):
+                 orule=orule,
+             )
+ 
+-        self.run_nft(nft_input)
++        try:
++            self.run_nft(nft_input)
++        except RuleApplyError as e:
++            self.log_error(
++                'Failed to update connected IPs of IPv{} ({})'.format(
++                    family, str(e)))
+ 
+     def prepare_rules(self, chain, rules, family):
+         """

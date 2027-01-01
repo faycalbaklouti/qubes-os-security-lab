@@ -1,0 +1,37 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 22:04:00 +0000
+Subject: [PATCH 04/11] Don't wait for a preloaded disposable that was removed
+
+When a requested preloaded disposable fails to start, it is removed but
+preload_complete is never set. get_preload() waited for the whole
+timeout (1.2 * qrexec_timeout, 72 seconds by default) before falling
+back to a new disposable. Set the event when the domain is removed, and
+fall back when the preload did not complete.
+---
+ qubes/vm/dispvm.py | 5 +++++
+ 1 file changed, 5 insertions(+)
+
+diff --git a/qubes/vm/dispvm.py b/qubes/vm/dispvm.py
+index c8a3f9d..68b4d03 100644
+--- a/qubes/vm/dispvm.py
++++ b/qubes/vm/dispvm.py
+@@ -1070,6 +1070,9 @@ class DispVM(qubes.vm.qubesvm.QubesVM):
+                 )
+                 async with asyncio.timeout(timeout):
+                     await self.preload_complete.wait()
++            if not self.features.get("preload-dispvm-completed", False):
++                self.log.warning("Requested preloaded qube failed to preload")
++                return False
+             if self.is_paused():
+                 await self.unpause()
+             else:
+@@ -1157,6 +1160,8 @@ class DispVM(qubes.vm.qubesvm.QubesVM):
+         if self not in self.app.domains:
+             return
+         del self.app.domains[self]
++        # Release get_preload(), which can't wait for a removed qube.
++        self.preload_complete.set()
+         await self.remove_from_disk()
+         self.app.save()
+ 

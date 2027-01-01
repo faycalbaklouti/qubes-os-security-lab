@@ -1,0 +1,34 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 22:10:00 +0000
+Subject: [PATCH 10/11] Forget a removed LVM snapshot volume
+
+A volume that is only a snapshot or volatile, like the root and private
+volumes of a disposable, has no LV under its own name while the qube is
+stopped. ThinVolume.remove() returned before dropping it from the pool's
+volume cache, so every removed disposable stayed in that cache until
+qubesd restarted.
+---
+ qubes/storage/lvm.py | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/qubes/storage/lvm.py b/qubes/storage/lvm.py
+index 0418c61..24ae162 100644
+--- a/qubes/storage/lvm.py
++++ b/qubes/storage/lvm.py
+@@ -559,13 +559,13 @@ class ThinVolume(qubes.storage.Volume):
+             pass
+ 
+         await self._remove_revisions(self.revisions.keys())
++        # pylint: disable=protected-access
++        self.pool._volume_objects_cache.pop(self.vid, None)
+         if not os.path.exists(self.path):
+             return
+         cmd = ["remove", self._vid_current]
+         await qubes_lvm_coro(cmd, self.log)
+         await reset_cache_coro()
+-        # pylint: disable=protected-access
+-        self.pool._volume_objects_cache.pop(self.vid, None)
+ 
+     async def export(self):
+         """Returns an object that can be `open()`."""

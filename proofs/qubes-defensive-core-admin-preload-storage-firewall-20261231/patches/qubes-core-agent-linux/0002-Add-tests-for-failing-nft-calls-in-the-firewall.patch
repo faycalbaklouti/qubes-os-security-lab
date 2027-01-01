@@ -1,0 +1,45 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 22:13:00 +0000
+Subject: [PATCH 2/2] Add tests for failing nft calls in the firewall
+
+---
+ qubesagent/test_firewall.py | 18 ++++++++++++++++++
+ 1 file changed, 18 insertions(+)
+
+diff --git a/qubesagent/test_firewall.py b/qubesagent/test_firewall.py
+index a1a8dfe..795b463 100644
+--- a/qubesagent/test_firewall.py
++++ b/qubesagent/test_firewall.py
+@@ -492,6 +492,14 @@ class TestNftablesWorker(TestCase, WorkerCommon):
+              '--proto', 'icmpv6', '--icmpv6-type', '128'],
+         ])
+ 
++    def test_014_update_connected_ips_nft_error(self):
++        self.obj.qdb.entries['/connected-ips'] = b'10.137.0.1'
++        with patch.object(self.obj, 'run_nft',
++                side_effect=qubesagent.firewall.RuleApplyError('nft failed')):
++            with patch.object(self.obj, 'log_error') as mock_log_error:
++                self.obj.update_connected_ips(4)
++        mock_log_error.assert_called_once()
++
+ class TestFirewallWorker(TestCase):
+     def setUp(self):
+         self.obj = FirewallWorker()
+@@ -616,6 +624,16 @@ class TestFirewallWorker(TestCase):
+         self.assertEqual(self.obj.rules['10.137.0.4'], [{'action': 'drop'}])
+         self.assertEqual(self.obj.qdb.entries['/qubes-firewall-handled/10.137.0.4'], '1')
+ 
++    def test_handle_addr_block_fails(self):
++        # keep going and report the address as handled, even when blocking
++        # failed after the rules could not be parsed or applied
++        for addr in ('10.137.0.2', '10.137.0.3'):
++            with patch.object(self.obj, 'apply_rules',
++                    side_effect=qubesagent.firewall.RuleApplyError('failed')):
++                self.obj.handle_addr(addr)
++            self.assertEqual(
++                self.obj.qdb.entries['/qubes-firewall-handled/' + addr], '1')
++
+     @patch('os.path.isfile')
+     @patch('os.access')
+     @patch('subprocess.call')

@@ -1,0 +1,39 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 22:08:00 +0000
+Subject: [PATCH 08/11] Fail pending lifecycle waiters when a qube stops
+
+suspend(), pause(), unpause() and resume() wait for a libvirt event
+without a timeout. When the qube stops instead, for example if it halts
+or crashes while suspending, libvirt sends only the stopped event. The
+call never returned, and neither did internal.SuspendPre, which waits
+for all qubes to suspend. Raise QubesVMNotRunningError in those waiters.
+---
+ qubes/vm/qubesvm.py | 10 ++++++++++
+ 1 file changed, 10 insertions(+)
+
+diff --git a/qubes/vm/qubesvm.py b/qubes/vm/qubesvm.py
+index 521b77b..cfd118f 100644
+--- a/qubes/vm/qubesvm.py
++++ b/qubes/vm/qubesvm.py
+@@ -1814,10 +1814,20 @@ class QubesVM(qubes.vm.mix.net.NetVMMixin, qubes.vm.LocalVM):
+     ):
+         """
+         Set power state waiter's result.
++
++        A stopped qube can't reach another state, so ``STOPPED`` also fails
++        the waiters of the states a running qube changes to.
+         """
++        if event == "STOPPED":
++            for running in ("STARTED", "SUSPENDED", "PMSUSPENDED", "RESUMED"):
++                self.end_lifecycle_waiter(
++                    running, qubes.exc.QubesVMNotRunningError(self)
++                )
+         if self._lifecycle_waiter[event] is not None:
+             if exc:
+                 self._lifecycle_waiter[event].set_exception(exc)
++                # The caller may be gone, don't let asyncio log it unretrieved.
++                self._lifecycle_waiter[event].exception()
+             else:
+                 self._lifecycle_waiter[event].set_result(None)
+             self._lifecycle_waiter[event] = None

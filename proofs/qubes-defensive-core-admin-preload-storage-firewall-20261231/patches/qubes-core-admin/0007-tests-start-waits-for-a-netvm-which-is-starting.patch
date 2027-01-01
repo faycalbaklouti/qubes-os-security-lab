@@ -1,0 +1,32 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 22:07:00 +0000
+Subject: [PATCH 07/11] tests: start() waits for a netvm which is starting
+
+---
+ qubes/tests/vm/qubesvm.py | 15 +++++++++++++++
+ 1 file changed, 15 insertions(+)
+
+diff --git a/qubes/tests/vm/qubesvm.py b/qubes/tests/vm/qubesvm.py
+index 58d7dd7..c743fe8 100644
+--- a/qubes/tests/vm/qubesvm.py
++++ b/qubes/tests/vm/qubesvm.py
+@@ -3766,3 +3766,18 @@ class TC_90_QubesVM(QubesVMTestsMixin, qubes.tests.QubesTestCase):
+     def test_850_lifecycle_change(self):
+         """Simulate libvirt lifecycle changes with events."""
+         self.loop.run_until_complete(self._test_850_lifecycle_change())
++
++    def test_860_start_waits_for_starting_netvm(self):
++        """A qube waits for a netvm which is starting."""
++        netvm = self.get_vm(qid=2, name="netvm", provides_network=True)
++        vm = self.get_vm(qid=3, name="vm")
++        vm.netvm = netvm
++        vm.storage = unittest.mock.Mock(verify=unittest.mock.AsyncMock())
++        vm.fire_event_async = unittest.mock.AsyncMock()
++        vm.request_mem = unittest.mock.Mock(side_effect=ValueError)
++        netvm.is_running = lambda: True
++        netvm.get_power_state = lambda: "Transient"
++        netvm.start = unittest.mock.AsyncMock()
++        with self.assertRaises(ValueError):
++            self.loop.run_until_complete(vm.start())
++        netvm.start.assert_awaited_once()
