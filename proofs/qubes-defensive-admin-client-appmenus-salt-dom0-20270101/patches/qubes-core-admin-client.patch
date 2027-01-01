@@ -1,0 +1,119 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 03:03:00 +0000
+Subject: [PATCH] Keep tilde in the sanitized backup restore log
+
+sanitize_log() allowed bytes 0x20 to 0x7d, so "~" in the restore log of
+a paranoid-mode restore was replaced with ".". Allow the whole printable
+ASCII range, which ends at 0x7e.
+---
+ qubesadmin/backup/dispvm.py | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/qubesadmin/backup/dispvm.py b/qubesadmin/backup/dispvm.py
+index df04676..f10ddc9 100644
+--- a/qubesadmin/backup/dispvm.py
++++ b/qubesadmin/backup/dispvm.py
+@@ -275,7 +275,7 @@ class RestoreInDisposableVM:
+     def sanitize_log(untrusted_log: bytes) -> bytes:
+         """Replace characters potentially dangerouns to terminal in
+         a backup log"""
+-        allowed_set = set(range(0x20, 0x7e))
++        allowed_set = set(range(0x20, 0x7f))
+         allowed_set.update({0x0a})
+         return bytes(c if c in allowed_set else ord('.') for c in untrusted_log)
+ 
+
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 03:06:00 +0000
+Subject: [PATCH] tests: cover printable ASCII in backup log sanitizing
+
+---
+ qubesadmin/tests/backup/dispvm.py | 6 ++++++
+ 1 file changed, 6 insertions(+)
+
+diff --git a/qubesadmin/tests/backup/dispvm.py b/qubesadmin/tests/backup/dispvm.py
+index d1f7e83..63f364e 100644
+--- a/qubesadmin/tests/backup/dispvm.py
++++ b/qubesadmin/tests/backup/dispvm.py
+@@ -304,6 +304,12 @@ class TC_00_RestoreInDispVM(qubesadmin.tests.QubesTestCase):
+             b'\033[0;33m\xff\xfe\x80')
+         self.assertEqual(sanitized, b'.[0;33m...')
+ 
++    def test_071_sanitize_log_printable_ascii(self):
++        printable = bytes(range(0x20, 0x7f))
++        self.assertEqual(RestoreInDisposableVM.sanitize_log(printable),
++                         printable)
++        self.assertEqual(RestoreInDisposableVM.sanitize_log(b'\x7f'), b'.')
++
+     def test_080_extract_log(self):
+         self.app.expected_calls[('dom0', 'admin.vm.List', None, None)] = (
+             b'0\0dom0 class=AdminVM state=Running\n'
+
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 03:15:00 +0000
+Subject: [PATCH] Fix DeviceInfo.subdevices
+
+The property read dev.parent_device.port.port_id for every device of
+the backend domain. parent_device is None for a device without a
+parent, and a Port, which has no "port" attribute, for a child device.
+So the property raised AttributeError in both cases.
+
+Compare the parent's port_id and devclass with the device instead.
+---
+ qubesadmin/device_protocol.py | 4 +++-
+ 1 file changed, 3 insertions(+), 1 deletion(-)
+
+diff --git a/qubesadmin/device_protocol.py b/qubesadmin/device_protocol.py
+index ddbc21b..3a5efef 100644
+--- a/qubesadmin/device_protocol.py
++++ b/qubesadmin/device_protocol.py
+@@ -1080,7 +1080,9 @@ class DeviceInfo(VirtualDevice):
+             dev
+             for devclass in self.backend_domain.devices.keys()
+             for dev in self.backend_domain.devices[devclass]
+-            if dev.parent_device.port.port_id == self.port_id
++            if dev.parent_device is not None
++            and (dev.parent_device.port_id, dev.parent_device.devclass)
++            == (self.port_id, self.devclass)
+         ]
+ 
+     @property
+
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 03:18:00 +0000
+Subject: [PATCH] tests: cover DeviceInfo.subdevices
+
+---
+ qubesadmin/tests/devices.py | 15 +++++++++++++++
+ 1 file changed, 15 insertions(+)
+
+diff --git a/qubesadmin/tests/devices.py b/qubesadmin/tests/devices.py
+index 9eacc04..bccd9b4 100644
+--- a/qubesadmin/tests/devices.py
++++ b/qubesadmin/tests/devices.py
+@@ -537,6 +537,21 @@ class TC_00_DeviceCollection(qubesadmin.tests.QubesTestCase):
+         )
+         self.assertAllCalled()
+ 
++    def test_086_subdevices(self):
++        self.app.expected_calls[
++            ('dom0', 'admin.deviceclass.List', None, None)] = b'0\0test\n'
++        self.app.expected_calls[
++            ('test-vm', 'admin.vm.device.test.Available', None, None)] = (
++            serialized_test_device +
++            b"\ndev2 port_id='dev2' devclass='test' vendor='itl'"
++            b" product='test-device' manufacturer='itl'"
++            b" backend_domain='test-vm' interfaces='?******'"
++            b" parent_port_id='dev1' parent_devclass='test'\n")
++        dev = self.vm.devices['test']['dev1']
++        self.assertEqual([d.port_id for d in dev.subdevices], ['dev2'])
++        self.assertEqual(self.vm.devices['test']['dev2'].subdevices, [])
++        self.assertAllCalled()
++
+     def test_100_cache_invalidate(self):
+         # this also enables caching
+         dispatcher = EventsDispatcher(self.app)

@@ -1,0 +1,34 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 03:51:00 +0000
+Subject: [PATCH] Pass non-ASCII script text through ssh-wrapper
+
+The heredoc given by salt-ssh was encoded as strict ASCII, so any
+non-ASCII character in a Salt command ended the wrapper with an
+unhandled UnicodeEncodeError instead of running it in the qube. Encode
+the argument back to the bytes the shell received.
+---
+ ssh-wrapper | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/ssh-wrapper b/ssh-wrapper
+index 0872710..cb54749 100755
+--- a/ssh-wrapper
++++ b/ssh-wrapper
+@@ -21,6 +21,7 @@
+ # 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
+ #
+ import argparse
++import os
+ import subprocess
+ import sys
+ 
+@@ -33,7 +34,7 @@ def ssh(args):
+     if args[1] == '/bin/sh':
+         stdin_data = sys.stdin.buffer.read()
+     elif args[1].startswith(start_string) and args[1].endswith(end_string):
+-        stdin_data = args[1].encode('ascii', 'strict')
++        stdin_data = os.fsencode(args[1])
+         if stdin_data.find((end_string + '\n').encode()) != -1:
+             raise ValueError('input is not single heredoc')
+         stdin_data = stdin_data[len(start_string):1 - len(end_string)]

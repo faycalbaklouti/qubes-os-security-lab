@@ -1,0 +1,120 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 03:27:00 +0000
+Subject: [PATCH] Do not emit an empty Categories entry
+
+sanitise_categories() appended a semicolon to the joined list. When no
+category was allowed it returned just a semicolon, and
+create_template() then wrote a Categories line that began with an empty
+entry. End each allowed category with a semicolon instead. An empty
+list now gives an empty string.
+---
+ qubesappmenus/receive.py | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/qubesappmenus/receive.py b/qubesappmenus/receive.py
+index 67dfe5d..4fb2fa2 100755
+--- a/qubesappmenus/receive.py
++++ b/qubesappmenus/receive.py
+@@ -118,7 +118,7 @@ def sanitise_categories(untrusted_value):
+     untrusted_categories = (c.strip() for c in untrusted_value.split(';') if c)
+     categories = (c for c in untrusted_categories if c in CATEGORIES_WHITELIST)
+ 
+-    return ';'.join(categories) + ';'
++    return ''.join(c + ';' for c in categories)
+ 
+ 
+ def get_appmenus(vm):
+
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 03:30:00 +0000
+Subject: [PATCH] tests: cover empty Categories after sanitizing
+
+---
+ qubesappmenus/tests.py | 6 ++++++
+ 1 file changed, 6 insertions(+)
+
+diff --git a/qubesappmenus/tests.py b/qubesappmenus/tests.py
+index 1083f79..1c15570 100644
+--- a/qubesappmenus/tests.py
++++ b/qubesappmenus/tests.py
+@@ -645,6 +645,12 @@ class TC_00_Appmenus(unittest.TestCase):
+         }
+         self.assertEqual(expected_appmenus, appmenus)
+ 
++    def test_101_sanitise_categories(self):
++        sanitise = qubesappmenus.receive.sanitise_categories
++        self.assertEqual(sanitise('Utility;Bogus;Core;'), 'Utility;Core;')
++        self.assertEqual(sanitise('Bogus;'), '')
++        self.assertEqual(sanitise(''), '')
++
+     def test_110_create_template(self):
+         values = {
+             'Name': 'Document Viewer',
+
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 03:33:00 +0000
+Subject: [PATCH] Accept digits, dots and hyphens in locale keys
+
+line_rx only allowed letters, "@" and "_" inside the brackets of a
+localized key, so "Comment[es_419]=..." or "Name[zh_CN.UTF-8]=..." did
+not match at the start of the line. Because the regexp is applied with
+search(), it then matched a later "<name>:<key>=<value>" sequence inside
+the value and created an application entry from it. Accept the full
+locale syntax so such keys are parsed as a key and skipped.
+---
+ qubesappmenus/receive.py | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/qubesappmenus/receive.py b/qubesappmenus/receive.py
+index 4fb2fa2..3f78689 100755
+--- a/qubesappmenus/receive.py
++++ b/qubesappmenus/receive.py
+@@ -160,7 +160,7 @@ def get_appmenus(vm):
+     appmenus = {}
+     line_rx = re.compile(
+         r"([a-zA-Z0-9._-]+?)(?:\.desktop)?:"
+-        r"([a-zA-Z0-9-]+(?:\[[a-zA-Z@_]+\])?)\s*=\s*(.*)")
++        r"([a-zA-Z0-9-]+(?:\[[a-zA-Z0-9@_.-]+\])?)\s*=\s*(.*)")
+     ignore_rx = re.compile(r"\A.*([a-zA-Z0-9._-]+.desktop):(#.*|\s*)\Z")
+     for untrusted_line in untrusted_appmenulist:
+         # Ignore blank lines and comments
+
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 03:36:00 +0000
+Subject: [PATCH] tests: cover localized keys with digits in appmenus input
+
+---
+ qubesappmenus/tests.py | 16 ++++++++++++++++
+ 1 file changed, 16 insertions(+)
+
+diff --git a/qubesappmenus/tests.py b/qubesappmenus/tests.py
+index 1c15570..d2463b2 100644
+--- a/qubesappmenus/tests.py
++++ b/qubesappmenus/tests.py
+@@ -651,6 +651,22 @@ class TC_00_Appmenus(unittest.TestCase):
+         self.assertEqual(sanitise('Bogus;'), '')
+         self.assertEqual(sanitise(''), '')
+ 
++    def test_102_get_appmenus_localized_key(self):
++        untrusted_input = (
++            b'real.desktop:Name=Real\n'
++            b'real.desktop:Comment[es_419]=Open phantom:Name=Injected\n'
++            b'real.desktop:Name[zh_CN.UTF-8]=phantom2:Name=Injected\n'
++        )
++        def _run(service, **kwargs):
++            p = types.SimpleNamespace(
++                stdout=io.BytesIO(untrusted_input),
++                wait=lambda: None,
++                returncode=0)
++            return p
++        vm = TestVM('test-vm', klass='TemplateVM', run_service=_run)
++        self.assertEqual(qubesappmenus.receive.get_appmenus(vm),
++                         {'real': {'Name': 'Real'}})
++
+     def test_110_create_template(self):
+         values = {
+             'Name': 'Document Viewer',

@@ -1,0 +1,64 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 03:39:00 +0000
+Subject: [PATCH] Strip every color sequence from qubes-dom0-update output
+
+_sanitize_output() only removed a color sequence at the very start or
+very end of the output. A reset sequence followed by a newline was not
+at the end, so the escape character was replaced with "_" and the text
+"_[0m" reached the package list parser as a token. Remove all SGR
+sequences instead.
+---
+ _modules/qubes_dom0_update.py | 9 +--------
+ 1 file changed, 1 insertion(+), 8 deletions(-)
+
+diff --git a/_modules/qubes_dom0_update.py b/_modules/qubes_dom0_update.py
+index 0eea556..2111cf2 100644
+--- a/_modules/qubes_dom0_update.py
++++ b/_modules/qubes_dom0_update.py
+@@ -187,14 +187,7 @@ def _sanitize_output(output):
+     if output is None:
+         return None
+     # drop coloring sequences added by qubes-dom0-update (if any)
+-    if output.startswith("\033[0;"):
+-        output = output[7:]
+-    if output.startswith("\033[1m"):
+-        output = output[4:]
+-    if output.startswith("\033[34m"):
+-        output = output[5:]
+-    if output.endswith("\033[0m"):
+-        output = output[:-4]
++    output = re.sub(r"\033\[[0-9;]*m", "", output)
+     output = output[:300000] # arbitrary limit
+     allowed_chars = string.printable
+     return "".join((c if c in allowed_chars else "_") for c in output)
+
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 03:42:00 +0000
+Subject: [PATCH] Format the latest_version() error message
+
+CommandExecutionError takes a message and an optional info argument, so
+passing the format arguments as extra parameters raised TypeError
+instead of reporting the failed qubes-dom0-update call. Format the
+message before raising, as the other error sites do.
+---
+ _modules/qubes_dom0_update.py | 5 ++---
+ 1 file changed, 2 insertions(+), 3 deletions(-)
+
+diff --git a/_modules/qubes_dom0_update.py b/_modules/qubes_dom0_update.py
+index 2111cf2..1c4cb6a 100644
+--- a/_modules/qubes_dom0_update.py
++++ b/_modules/qubes_dom0_update.py
+@@ -548,9 +548,8 @@ def latest_version(*names, **kwargs):
+         # skip 'Check first if ...' phase (see commit 7d69fa24fbfdf73aee0d47a488853632ad4503a2)
+         raise CommandExecutionError(
+             "Problem encountered getting latest version for the "
+-            "following package(s): %s. Stderr follows: \n%s",
+-            ", ".join(names),
+-            out["stderr"]
++            "following package(s): %s. Stderr follows: \n%s"
++            % (", ".join(names), out["stderr"])
+         )
+     else:
+         # Sort by version number (highest to lowest) for loop below
