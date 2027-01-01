@@ -1,0 +1,61 @@
+From fd8d268c82dce0b86863445606c2e439a62bac78 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 19:15:33 +0000
+Subject: [PATCH 1/2] usbproxy: validate the port id in device-get and the
+ policy file
+
+on_device_list_usb() only lists QubesDB entries that look like a USB
+port name, but on_device_get_usb() took any port_id and looked up
+"/qubes-usb-devices/<port_id>" without a trailing slash. A hub has no
+entry of its own, so its id matched the entries of the devices behind
+it, and an attach would unbind the hub in the backend.
+
+A port id with an upper case letter also ended up in the name of the
+runtime qrexec policy file, and one invalid file name there makes qrexec
+deny every call.
+
+Check the port id against the same pattern in both places, and add the
+slash to the QubesDB lookup.
+---
+ qubesusbproxy/core3ext.py | 14 ++++++++++----
+ 1 file changed, 10 insertions(+), 4 deletions(-)
+
+diff --git a/qubesusbproxy/core3ext.py b/qubesusbproxy/core3ext.py
+index 331d520..e916fc0 100644
+--- a/qubesusbproxy/core3ext.py
++++ b/qubesusbproxy/core3ext.py
+@@ -107,7 +107,7 @@ import qubes.vm.adminvm
+ 
+ RUNTIME_POLICY_DIR = "/run/qubes/policy.d"
+ 
+-usb_device_re = re.compile(r"^[0-9]+-[0-9]+(_[0-9]+)*$")
++usb_device_re = re.compile(r"\A[0-9]+-[0-9]+(_[0-9]+)*\Z")
+ # should match valid VM name
+ usb_connected_to_re = re.compile(rb"^[a-zA-Z][a-zA-Z0-9_.-]*$")
+ usb_device_hw_ident_re = re.compile(r"^[0-9a-f]{4}:[0-9a-f]{4} ")
+@@ -499,6 +499,8 @@ def allow_usb_service(port_id, source, target):
+     Allow *source* to call qubes.USB+*port_id* on *target* while the
+     context is active.
+     """
++    if not usb_device_re.match(port_id.replace(".", "_")):
++        raise QubesUSBException(f"Invalid USB port id: {port_id!r}")
+     # no VM names here: one invalid file name makes qrexec deny every call
+     path = os.path.join(
+         RUNTIME_POLICY_DIR, f"50-usb-proxy-{port_id}-{uuid.uuid4().hex}.policy"
+@@ -641,9 +643,13 @@ class USBDeviceExtension(qubes.ext.Extension):
+         if not vm.is_running() or vm.untrusted_qdb is None:
+             return
+ 
+-        if vm.untrusted_qdb.list(
+-            "/qubes-usb-devices/" + port_id.replace(".", "_")
+-        ):
++        qdb_ident = port_id.replace(".", "_")
++        if not usb_device_re.match(qdb_ident):
++            return
++
++        # with the trailing slash, a hub ("1-2") doesn't match its children
++        # ("1-2_1")
++        if vm.untrusted_qdb.list(f"/qubes-usb-devices/{qdb_ident}/"):
+             yield USBDevice(Port(vm, port_id, "usb"))
+ 
+     @staticmethod

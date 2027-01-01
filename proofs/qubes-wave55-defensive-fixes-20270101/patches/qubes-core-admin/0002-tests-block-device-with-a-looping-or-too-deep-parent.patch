@@ -1,0 +1,91 @@
+From 33c5f00f01f5d3a3af236d401d195150dd45a202 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 19:12:28 +0000
+Subject: [PATCH 2/2] tests: block device with a looping or too deep parent
+ chain
+
+Also check that a partition still resolves its parent.
+---
+ qubes/tests/devices_block.py | 69 ++++++++++++++++++++++++++++++++++++
+ 1 file changed, 69 insertions(+)
+
+diff --git a/qubes/tests/devices_block.py b/qubes/tests/devices_block.py
+index 0274f01..7b5bd88 100644
+--- a/qubes/tests/devices_block.py
++++ b/qubes/tests/devices_block.py
+@@ -468,6 +468,75 @@ class TC_00_Block(qubes.tests.QubesTestCase):
+         self.assertEqual(device_info.parent_device, parent)
+         self.assertEqual(device_info.device_id, "0000:0000::?******:_1.0_")
+ 
++    def _vm_with_block_devices(self, parents):
++        """Backend with block devices; parents maps port_id -> parent"""
++        qdb = {}
++        for port_id, parent in parents.items():
++            qdb[f"/qubes-block-devices/{port_id}"] = b""
++            qdb[f"/qubes-block-devices/{port_id}/desc"] = b"Test_ (device)"
++            qdb[f"/qubes-block-devices/{port_id}/size"] = b"1024000"
++            qdb[f"/qubes-block-devices/{port_id}/mode"] = b"w"
++            if parent is not None:
++                qdb[f"/qubes-block-devices/{port_id}/parent"] = parent.encode()
++        vm = TestVM(qdb)
++        vm.devices["block"] = mock.MagicMock()
++        vm.devices["block"].__getitem__.side_effect = (
++            lambda port_id: self.ext.device_get(vm, port_id)
++        )
++        return vm
++
++    def test_014_device_id_parent_partition(self):
++        vm = self._vm_with_block_devices({"sda": None, "sda1": "sda"})
++        device = self.ext.device_get(vm, "sda1")
++        self.assertEqual(device.parent_device.port_id, "sda")
++        self.assertEqual(device.device_id, ":None:1")
++
++    def test_015_device_id_parent_self_loop(self):
++        vm = self._vm_with_block_devices({"sda": "sda"})
++        device = self.ext.device_get(vm, "sda")
++        self.assertEqual(device.device_id, ":None")
++        self.assertIsNone(device.parent_device)
++
++    def test_016_device_id_parent_cycle(self):
++        vm = self._vm_with_block_devices({"sda": "sdb", "sdb": "sda"})
++        for port_id in ("sda", "sdb"):
++            device = self.ext.device_get(vm, port_id)
++            self.assertEqual(device.device_id, ":None")
++            self.assertIsNone(device.parent_device)
++
++    def test_017_device_id_parent_cycle_not_through_self(self):
++        vm = self._vm_with_block_devices(
++            {"sda": "sdb", "sdb": "sdc", "sdc": "sdb"}
++        )
++        device = self.ext.device_get(vm, "sda")
++        self.assertEqual(device.device_id, ":None")
++        self.assertIsNone(device.parent_device)
++
++    def test_018_device_id_parent_chain_too_deep(self):
++        depth = 16
++        parents = {f"loop{i}": f"loop{i + 1}" for i in range(depth)}
++        parents[f"loop{depth}"] = None
++        vm = self._vm_with_block_devices(parents)
++        device = self.ext.device_get(vm, "loop0")
++        self.assertEqual(device.device_id, ":0")
++        self.assertIsNone(device.parent_device)
++
++    def test_019_device_id_parent_chain_read_once(self):
++        depth = 8
++        parents = {f"loop{i}": f"loop{i + 1}" for i in range(depth)}
++        parents[f"loop{depth}"] = None
++        vm = self._vm_with_block_devices(parents)
++        vm.untrusted_qdb.read = mock.Mock(wraps=vm.untrusted_qdb.read)
++        device = self.ext.device_get(vm, "loop0")
++        self.assertEqual(device.device_id, ":8:7:6:5:4:3:2:1:0")
++        parent_reads = [
++            call
++            for call in vm.untrusted_qdb.read.call_args_list
++            if call.args[0].endswith("/parent")
++        ]
++        # one read per device, not one more scan of the chain per parent
++        self.assertEqual(len(parent_reads), depth + 1)
++
+     def test_020_find_unused_frontend(self):
+         vm = TestVM({}, domain_xml=domain_xml_template.format(""))
+         frontend = self.ext.find_unused_frontend(vm)

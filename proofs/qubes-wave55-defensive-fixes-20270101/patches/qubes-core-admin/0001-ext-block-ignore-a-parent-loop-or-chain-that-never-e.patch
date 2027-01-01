@@ -1,0 +1,190 @@
+From 896a8b0069b9211b287c0c932727857e60416b97 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 19:12:28 +0000
+Subject: [PATCH 1/2] ext/block: ignore a parent loop or chain that never ends
+
+A backend qube publishes the parent of each block device itself. A
+device that is its own parent, two devices that are each other's
+parent, or a very long chain made BlockDevice.device_id recurse until
+RecursionError, after about 2900 QubesDB requests. The error also
+unwound device_list_change() before it updated the device cache, so
+every later change repeated the same work.
+
+Treat such a device as having no parent. Read the chain once, so
+resolving device_id costs one QubesDB read per device in it.
+---
+ qubes/ext/block.py | 109 ++++++++++++++++++++++++++++++++-------------
+ 1 file changed, 78 insertions(+), 31 deletions(-)
+
+diff --git a/qubes/ext/block.py b/qubes/ext/block.py
+index e807b18..fe32e41 100644
+--- a/qubes/ext/block.py
++++ b/qubes/ext/block.py
+@@ -25,7 +25,7 @@ import asyncio
+ import re
+ import string
+ import sys
+-from typing import Optional, List
++from typing import Optional, List, Tuple
+ 
+ import lxml.etree
+ 
+@@ -45,6 +45,10 @@ device_re = re.compile(r"\A[a-z0-9/-]{1,64}\Z")
+ desc_re = re.compile(r"\A.{1,255}\Z")
+ mode_re = re.compile(r"\A[rw]\Z")
+ 
++# partition -> disk -> (USB device) is the usual depth, leave room for
++# stacked devices
++MAX_PARENT_DEPTH = 8
++
+ SYSTEM_DISKS = ("xvda", "xvdb", "xvdc")
+ # xvdd is considered system disk only if vm.kernel is set
+ SYSTEM_DISKS_DOM0_KERNEL = SYSTEM_DISKS + ("xvdd",)
+@@ -72,7 +76,6 @@ class BlockDevice(qubes.device_protocol.DeviceInfo):
+         # lazy loading
+         self._mode: Optional[str] = None
+         self._size: Optional[int] = None
+-        self._interface_num: Optional[str] = None
+ 
+     @property
+     def name(self):
+@@ -201,6 +204,62 @@ class BlockDevice(qubes.device_protocol.DeviceInfo):
+         """
+         return [qubes.device_protocol.DeviceInterface("******", "block")]
+ 
++    def _read_parent(self, port_id: str):
++        """
++        Read and sanitize the parent of a device published by the backend.
++
++        Return (parent_ident, separator, interface_num) or None if the device
++        has no parent.
++        """
++        untrusted_parent_info = self.backend_domain.untrusted_qdb.read(
++            f"/qubes-block-devices/{port_id}/parent"
++        )
++        if untrusted_parent_info is None:
++            return None
++        # '4-4.1:1.0' -> parent_ident='4-4.1', interface_num='1.0'
++        # 'sda' -> parent_ident='sda', interface_num=''
++        parent_ident, sep, interface_num = self._sanitize(
++            untrusted_parent_info,
++            safe_chars=self.DEVICE_ID_SAFE_CHARS,
++        ).partition(":")
++        if not parent_ident:
++            return None
++        return parent_ident, sep, interface_num
++
++    def _read_parent_chain(self) -> List[Tuple[str, str, str, str]]:
++        """
++        Read this device and its block parents, nearest first, in one pass.
++
++        Return (port_id, parent_ident, separator, interface_num) for each of
++        them; parent_ident is empty if the device has no parent.
++
++        The backend can publish any parent, including a device itself, a loop
++        of devices and a very long chain; resolving such a chain recursed
++        until the stack was exhausted. Treat it as no parent at all.
++        """
++        no_parent = [(self.port_id, "", "", "")]
++        if not self.backend_domain or not self.backend_domain.is_running():
++            return no_parent
++        chain = []
++        seen = set()
++        port_id = self.port_id
++        while True:
++            seen.add(port_id)
++            parent = self._read_parent(port_id)
++            if parent is None:
++                chain.append((port_id, "", "", ""))
++                return chain
++            parent_ident, sep, _ = parent
++            chain.append((port_id, *parent))
++            if len(chain) > MAX_PARENT_DEPTH or (
++                not sep and parent_ident in seen
++            ):
++                return no_parent
++            if sep:
++                # the parent is an USB device, the chain ends there
++                return chain
++            port_id = parent_ident
++
+     @property
+     def parent_device(self) -> Optional[qubes.device_protocol.DeviceInfo]:
+         """
+@@ -210,22 +269,10 @@ class BlockDevice(qubes.device_protocol.DeviceInfo):
+         partition of an usb stick), the parent device id should be here.
+         """
+         if self._parent is None:
+-            if not self.backend_domain or not self.backend_domain.is_running():
+-                return None
+-            untrusted_parent_info = self.backend_domain.untrusted_qdb.read(
+-                f"/qubes-block-devices/{self.port_id}/parent"
+-            )
+-            if untrusted_parent_info is None:
+-                return None
+-            # '4-4.1:1.0' -> parent_ident='4-4.1', interface_num='1.0'
+-            # 'sda' -> parent_ident='sda', interface_num=''
+-            parent_ident, sep, interface_num = self._sanitize(
+-                untrusted_parent_info,
+-                safe_chars=self.DEVICE_ID_SAFE_CHARS,
+-            ).partition(":")
+-            devclass = "usb" if sep == ":" else "block"
++            _, parent_ident, sep, _ = self._read_parent_chain()[0]
+             if not parent_ident:
+                 return None
++            devclass = "usb" if sep == ":" else "block"
+             try:
+                 self._parent = self.backend_domain.devices[devclass][
+                     parent_ident
+@@ -236,7 +283,6 @@ class BlockDevice(qubes.device_protocol.DeviceInfo):
+                         self.backend_domain, parent_ident, devclass=devclass
+                     )
+                 )
+-            self._interface_num = interface_num
+         return self._parent
+ 
+     @property
+@@ -272,28 +318,29 @@ class BlockDevice(qubes.device_protocol.DeviceInfo):
+         """
+         Get identification of a device not related to port.
+         """
+-        parent_identity = ""
+-        p = self.parent_device
+-        if p is not None and p.backend_domain:
+-            p_info = p.backend_domain.devices[p.devclass][p.port_id]
+-            parent_identity = p_info.device_id
+-            if p.devclass == "usb":
+-                parent_identity = f"{parent_identity}"
+-        if self._interface_num:
++        chain = self._read_parent_chain()
++        device_id = ""
++        _, parent_ident, sep, _ = chain[-1]
++        if sep:
++            usb_device = self.backend_domain.devices["usb"][parent_ident]
++            device_id = usb_device.device_id
++        for port_id, _, _, interface_num in reversed(chain):
+             # device interface number (not partition)
+-            self_id = self._interface_num
+-        else:
+-            self_id = str(self._get_possible_partition_number())
+-        return f"{parent_identity}:{self_id}"
++            self_id = interface_num or str(
++                self._get_possible_partition_number(port_id)
++            )
++            device_id = f"{device_id}:{self_id}"
++        return device_id
+ 
+-    def _get_possible_partition_number(self) -> Optional[int]:
++    @staticmethod
++    def _get_possible_partition_number(port_id: str) -> Optional[int]:
+         """
+         If the device is partition return partition number.
+ 
+         The behavior is undefined for the rest block devices.
+         """
+         # partition number: 'xxxxx12' -> '12' (partition)
+-        numbers = re.findall(r"\d+$", self.port_id)
++        numbers = re.findall(r"\d+$", port_id)
+         return int(numbers[-1]) if numbers else None
+ 
+     @staticmethod

@@ -1,0 +1,129 @@
+Verification log - defensive-bundle (round 2)
+PYTHONPATH for qubes/qrexec imports: qubes-core-admin (fixed tree) + /srv/bundles-20270101/w55-qsb-hunt/qubes-core-qrexec
+Not a live Qubes test: unit/scratch checks only (no dom0, no physical USB, importer failure simulated with 'false').
+Host: Python 3.12.3, pytest 7.4.4, gpg (GnuPG) 2.4.4, git version 2.43.0
+
+### core-admin: base block.py + new tests (expected: 015-018 red; 014 and 019 green: base reads each device once)
+$ cd qubes-core-admin; git checkout -q HEAD~2 -- qubes/ext/block.py; PYTHONPATH=/srv/bundles-20270101/w55-qsb-hunt/qubes-core-qrexec python3 -m pytest -p no:cacheprovider qubes/tests/devices_block.py -q -k 'test_014 or test_015 or test_016 or test_017 or test_018 or test_019' 2>&1 | grep -E '^E  |^FAILED|passed|failed'; git checkout -q HEAD -- qubes/ext/block.py; git status --short
+E   RecursionError: maximum recursion depth exceeded
+E   RecursionError: maximum recursion depth exceeded
+E   RecursionError: maximum recursion depth exceeded
+E       AssertionError: ':16:15:14:13:12:11:10:9:8:7:6:5:4:3:2:1:0' != ':0'
+E       - :16:15:14:13:12:11:10:9:8:7:6:5:4:3:2:1:0
+E       + :0
+FAILED qubes/tests/devices_block.py::TC_00_Block::test_015_device_id_parent_self_loop
+FAILED qubes/tests/devices_block.py::TC_00_Block::test_016_device_id_parent_cycle
+FAILED qubes/tests/devices_block.py::TC_00_Block::test_017_device_id_parent_cycle_not_through_self
+FAILED qubes/tests/devices_block.py::TC_00_Block::test_018_device_id_parent_chain_too_deep
+4 failed, 2 passed, 56 deselected, 1 warning in 0.52s
+[exit 0]
+
+### core-admin: round-1 fix (45 reads) + new tests: only the read-count test 019 is red
+$ cd qubes-core-admin; git checkout -q 02d6b55 -- qubes/ext/block.py; PYTHONPATH=/srv/bundles-20270101/w55-qsb-hunt/qubes-core-qrexec python3 -m pytest -p no:cacheprovider qubes/tests/devices_block.py -q 2>&1 | grep -E '^E  |^FAILED|passed|failed'; git checkout -q HEAD -- qubes/ext/block.py; git status --short
+E       AssertionError: 45 != 9
+FAILED qubes/tests/devices_block.py::TC_00_Block::test_019_device_id_parent_chain_read_once
+1 failed, 61 passed, 1 warning in 4.63s
+[exit 0]
+
+### core-admin: HEAD full block module
+$ cd qubes-core-admin; PYTHONPATH=/srv/bundles-20270101/w55-qsb-hunt/qubes-core-qrexec python3 -m pytest -p no:cacheprovider qubes/tests/devices_block.py -q 2>&1 | tail -2
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+62 passed, 1 warning in 3.73s
+[exit 0]
+
+$ cd qubes-core-admin; PYTHONPATH=/srv/bundles-20270101/w55-qsb-hunt/qubes-core-qrexec pylint --rcfile=.pylintrc qubes/ext/block.py 2>&1 | tail -3; black -l 80 --check qubes/ext/block.py 2>&1 | tail -1; git diff --check HEAD~2 && echo diff-check-clean
+------------------------------------
+Your code has been rated at 10.00/10
+
+1 file would be left unchanged.
+diff-check-clean
+[exit 0]
+
+### usb-proxy: base core3ext.py + new tests (expected: 043 044 046 red, 045 green)
+$ cd qubes-app-linux-usb-proxy; git checkout -q HEAD~2 -- qubesusbproxy/core3ext.py; PYTHONPATH=qubes-core-admin:/srv/bundles-20270101/w55-qsb-hunt/qubes-core-qrexec python3 -m pytest -p no:cacheprovider qubesusbproxy/tests.py -q -k TC_30 2>&1 | grep -E '^FAILED|passed|failed'; git checkout -q HEAD -- qubesusbproxy/core3ext.py; git status --short
+FAILED qubesusbproxy/tests.py::TC_30_USBProxy_core3::test_043_device_get_hub_prefix
+FAILED qubesusbproxy/tests.py::TC_30_USBProxy_core3::test_044_device_get_invalid_port_id
+FAILED qubesusbproxy/tests.py::TC_30_USBProxy_core3::test_046_allow_usb_service_invalid_port_id
+3 failed, 19 passed, 17 deselected, 5 warnings in 1.61s
+[exit 0]
+
+### usb-proxy: HEAD unit class
+$ cd qubes-app-linux-usb-proxy; PYTHONPATH=qubes-core-admin:/srv/bundles-20270101/w55-qsb-hunt/qubes-core-qrexec python3 -m pytest -p no:cacheprovider qubesusbproxy/tests.py -q -k TC_30 2>&1 | tail -2
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+22 passed, 17 deselected, 5 warnings in 1.49s
+[exit 0]
+
+$ cd qubes-app-linux-usb-proxy; git diff --check HEAD~2 && echo diff-check-clean; git diff HEAD~2 -- qubesusbproxy/core3ext.py | grep -c 'deny every call'
+diff-check-clean
+1
+[exit 0]
+
+### split-gpg2: base __init__.py + new tests (expected: 014 016 017 red, 013 015 green)
+$ cd qubes-app-linux-split-gpg2; git checkout -q HEAD~2 -- splitgpg2/__init__.py; python3 -m unittest -v splitgpg2.test_server.TC_Config 2>&1 | grep -E '^(FAIL|ERROR|OK|Ran|FAILED|AssertionError)|\.\.\. '; git checkout -q HEAD -- splitgpg2/__init__.py; git status --short
+test_000_basic (splitgpg2.test_server.TC_Config.test_000_basic) ... ok
+test_001_per_client_gpghome (splitgpg2.test_server.TC_Config.test_001_per_client_gpghome) ... ok
+test_002_invalid (splitgpg2.test_server.TC_Config.test_002_invalid) ... Invalid value 'invalid literal for int() with base 10: 'False'' for 'autoaccept' config option
+test_003_option_typo (splitgpg2.test_server.TC_Config.test_003_option_typo) ... ok
+test_004_multiple_files (splitgpg2.test_server.TC_Config.test_004_multiple_files) ... /usr/lib/python3.12/tempfile.py:1157: ResourceWarning: Implicitly cleaning up <TemporaryDirectory '/tmp/tmpi67ipbj5'>
+test_010_gpghome (splitgpg2.test_server.TC_Config.test_010_gpghome) ... ok
+Test that secret subkeys, but not primary keys, are exported. ... ok
+Test that a secret subkey removed from the source keyring is also ... FAIL
+Test that the subkey-only keyring isn't created again when the source ... ok
+Test that the subkey-only keyring is created while other servers ... FAIL
+Test that a keyring left incomplete by a failed import is not ... FAIL
+FAIL: test_014_subkey_removed_from_source (splitgpg2.test_server.TC_Config.test_014_subkey_removed_from_source)
+AssertionError: True is not false
+FAIL: test_016_keyring_created_with_lock_held (splitgpg2.test_server.TC_Config.test_016_keyring_created_with_lock_held)
+AssertionError: False is not true : no lock file
+FAIL: test_017_failed_import_tried_again (splitgpg2.test_server.TC_Config.test_017_failed_import_tried_again)
+AssertionError: False is not true
+Ran 11 tests in 0.423s
+FAILED (failures=3)
+[exit 0]
+
+### split-gpg2: round-1 fix (stamp written even after a failed import) + new tests: 017 red
+$ cd qubes-app-linux-split-gpg2; git checkout -q 11b7862 -- splitgpg2/__init__.py; python3 -m unittest splitgpg2.test_server.TC_Config 2>&1 | grep -E '^(FAIL|ERROR|OK|Ran|FAILED|AssertionError)'; git checkout -q HEAD -- splitgpg2/__init__.py; git status --short
+FAIL: test_017_failed_import_tried_again (splitgpg2.test_server.TC_Config.test_017_failed_import_tried_again)
+AssertionError: False is not true
+Ran 11 tests in 0.391s
+FAILED (failures=1)
+[exit 0]
+
+### split-gpg2: HEAD full suite (run 1, run 2)
+$ cd qubes-app-linux-split-gpg2; ./run-tests.sh 2>&1 | grep -E '^(FAIL|ERROR:|OK|Ran|FAILED)'
+Ran 31 tests in 11.786s
+OK (skipped=1)
+[exit 0]
+
+$ cd qubes-app-linux-split-gpg2; ./run-tests.sh 2>&1 | grep -E '^(FAIL|ERROR:|OK|Ran|FAILED)'
+Ran 31 tests in 13.605s
+OK (skipped=1)
+[exit 0]
+
+$ cd qubes-app-linux-split-gpg2; git diff --check HEAD~2 && echo diff-check-clean; pylint --disable=all --enable=E,W splitgpg2/__init__.py 2>&1 | tail -3; mypy splitgpg2/__init__.py 2>&1 | tail -1
+diff-check-clean
+--------------------------------------------------------------------
+Your code has been rated at 10.00/10 (previous run: 10.00/10, +0.00)
+
+Success: no issues found in 1 source file
+[exit 0]
+
+### per-commit git diff --check, authors, trailers
+$ for r in qubes-core-admin qubes-app-linux-usb-proxy qubes-app-linux-split-gpg2; do cd $r; for c in HEAD~1 HEAD; do git diff --check $c~1 $c && echo $r $c diff-check-clean; done; git log --format='%h %an <%ae> | %cn <%ce>' HEAD~2..HEAD; git log HEAD~2..HEAD --format=%B | grep -ciE 'signed-off-by|co-authored-by'; git status --short; done
+qubes-core-admin HEAD~1 diff-check-clean
+qubes-core-admin HEAD diff-check-clean
+33c5f00 faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com> | faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+896a8b0 faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com> | faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+0
+qubes-app-linux-usb-proxy HEAD~1 diff-check-clean
+qubes-app-linux-usb-proxy HEAD diff-check-clean
+c004c74 faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com> | faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+fd8d268 faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com> | faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+0
+qubes-app-linux-split-gpg2 HEAD~1 diff-check-clean
+qubes-app-linux-split-gpg2 HEAD diff-check-clean
+7334a69 faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com> | faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+6cab20a faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com> | faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+0
+[exit 0]
+
