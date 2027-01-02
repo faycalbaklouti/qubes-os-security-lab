@@ -1,0 +1,261 @@
+=== ENVIRONMENT ===
+$ cat /etc/qubes-release && rpm -q qubes-core-admin-client
+Qubes release 4.3.2 (R4.3)
+qubes-core-admin-client-4.3.35-1.fc41.noarch
+$ sha256sum /usr/lib/python3.13/site-packages/qubesadmin/tools/qvm_template_postprocess.py
+74b1e2d5eb89768e8a5926ac9a88da28bf34adcb8d3abff311770da8c39981f8  /usr/lib/python3.13/site-packages/qubesadmin/tools/qvm_template_postprocess.py
+$ qvm-prefs ta-t305-tpl installed_by_rpm False >/dev/null 2>&1 || true
+$ qvm-remove -f ta-t305-tpl >/dev/null 2>&1 || true
+$ qvm-create --class TemplateVM --label gray --property netvm='' ta-t305-tpl
+=== PHASE: BEFORE_STOCK_4.3 ===
+$ qvm-features ta-t305-tpl 'boot-mode.active' 'pwn'
+$ qvm-features ta-t305-tpl 'boot-mode.kernelopts.pwn' 'mitigations=off'
+$ qvm-features ta-t305-tpl 'boot-mode.name.pwn' 'pwn'
+$ qvm-features ta-t305-tpl 'boot-mode.default-user.pwn' 'root'
+$ qvm-features ta-t305-tpl 'supported-rpc.evil.Service' '1'
+$ qvm-features ta-t305-tpl 'gui' '1'
+$ qvm-features ta-t305-tpl 'os' 'Linux'
+$ qvm-features ta-t305-tpl 'apparmor' '1'
+$ qvm-features ta-t305-tpl 'audio-model' 'ich6'
+$ qvm-features ta-t305-tpl 'timezone' 'localtime'
+$ qvm-features ta-t305-tpl 'anon-timezone' '1'
+$ qvm-features ta-t305-tpl 'service.custom-admin' '1'
+$ qvm-features ta-t305-tpl 'vm-config.admin-opt' 'keep-me'
+$ truncate -s 10M /tmp/t305-pkgdir/root.img && touch /tmp/t305-pkgdir/vm-whitelisted-appmenus.list /tmp/t305-pkgdir/whitelisted-appmenus.list /tmp/t305-pkgdir/netvm-whitelisted-appmenus.list
+[A] Case 1 (guest-requestable values + admin features) before post-install:
+$ qvm-features ta-t305-tpl | sort
+anon-timezone               1
+apparmor                    1
+audio-model                 ich6
+boot-mode.active            pwn
+boot-mode.default-user.pwn  root
+boot-mode.kernelopts.pwn    mitigations=off
+boot-mode.name.pwn          pwn
+gui                         1
+os                          Linux
+service.custom-admin        1
+supported-rpc.evil.Service  1
+timezone                    localtime
+vm-config.admin-opt         keep-me
+$ qvm-template-postprocess --really post-install --skip-start ta-t305-tpl /tmp/t305-pkgdir
+ta-t305-tpl: Importing data
+ta-t305-tpl: Clearing private volume
+fstrim: /tmp: the discard operation is not supported
+POST_INSTALL_CASE1_RC=0
+[A] Case 1 features AFTER post-install:
+$ qvm-features ta-t305-tpl | sort
+anon-timezone               1
+apparmor                    1
+audio-model                 ich6
+boot-mode.active            pwn
+boot-mode.default-user.pwn  root
+boot-mode.kernelopts.pwn    mitigations=off
+boot-mode.name.pwn          pwn
+default-menu-items          
+gui                         1
+menu-items                  
+netvm-menu-items            
+os                          Linux
+service.custom-admin        1
+supported-rpc.evil.Service  1
+timezone                    localtime
+vm-config.admin-opt         keep-me
+$ qvm-features ta-t305-tpl apparmor ''
+$ qvm-features ta-t305-tpl audio-model ac97
+$ qvm-features ta-t305-tpl timezone 3600
+$ qvm-features ta-t305-tpl boot-mode.active pwn2
+$ truncate -s 10M /tmp/t305-pkgdir/root.img && touch /tmp/t305-pkgdir/vm-whitelisted-appmenus.list /tmp/t305-pkgdir/whitelisted-appmenus.list /tmp/t305-pkgdir/netvm-whitelisted-appmenus.list
+[B] Case 2 (admin-only apparmor='', audio-model=ac97, timezone=3600 + boot-mode.active=pwn2):
+$ qvm-template-postprocess --really post-install --skip-start ta-t305-tpl /tmp/t305-pkgdir
+ta-t305-tpl: Importing data
+ta-t305-tpl: Clearing private volume
+fstrim: /tmp: the discard operation is not supported
+POST_INSTALL_CASE2_RC=0
+[B] Case 2 features AFTER post-install:
+$ qvm-features ta-t305-tpl | sort
+anon-timezone               1
+apparmor                    
+audio-model                 ac97
+boot-mode.active            pwn2
+boot-mode.default-user.pwn  root
+boot-mode.kernelopts.pwn    mitigations=off
+boot-mode.name.pwn          pwn
+default-menu-items          
+gui                         1
+menu-items                  
+netvm-menu-items            
+os                          Linux
+service.custom-admin        1
+supported-rpc.evil.Service  1
+timezone                    3600
+vm-config.admin-opt         keep-me
+=== APPLYING PATCHED reset_requested_features TO INSTALLED 4.3 qvm_template_postprocess.py ===
+$ python3 -m py_compile /usr/lib/python3.13/site-packages/qubesadmin/tools/qvm_template_postprocess.py && sha256sum /usr/lib/python3.13/site-packages/qubesadmin/tools/qvm_template_postprocess.py
+bab12d516442a514bf397db4833677c2e2c3706c7028a719cf7384b37eef221c  /usr/lib/python3.13/site-packages/qubesadmin/tools/qvm_template_postprocess.py
+=== PHASE: AFTER_PATCHED_4.3 ===
+$ qvm-features ta-t305-tpl 'boot-mode.active' 'pwn'
+$ qvm-features ta-t305-tpl 'boot-mode.kernelopts.pwn' 'mitigations=off'
+$ qvm-features ta-t305-tpl 'boot-mode.name.pwn' 'pwn'
+$ qvm-features ta-t305-tpl 'boot-mode.default-user.pwn' 'root'
+$ qvm-features ta-t305-tpl 'supported-rpc.evil.Service' '1'
+$ qvm-features ta-t305-tpl 'gui' '1'
+$ qvm-features ta-t305-tpl 'os' 'Linux'
+$ qvm-features ta-t305-tpl 'apparmor' '1'
+$ qvm-features ta-t305-tpl 'audio-model' 'ich6'
+$ qvm-features ta-t305-tpl 'timezone' 'localtime'
+$ qvm-features ta-t305-tpl 'anon-timezone' '1'
+$ qvm-features ta-t305-tpl 'service.custom-admin' '1'
+$ qvm-features ta-t305-tpl 'vm-config.admin-opt' 'keep-me'
+$ truncate -s 10M /tmp/t305-pkgdir/root.img && touch /tmp/t305-pkgdir/vm-whitelisted-appmenus.list /tmp/t305-pkgdir/whitelisted-appmenus.list /tmp/t305-pkgdir/netvm-whitelisted-appmenus.list
+[A] Case 1 (guest-requestable values + admin features) before post-install:
+$ qvm-features ta-t305-tpl | sort
+anon-timezone               1
+apparmor                    1
+audio-model                 ich6
+boot-mode.active            pwn
+boot-mode.default-user.pwn  root
+boot-mode.kernelopts.pwn    mitigations=off
+boot-mode.name.pwn          pwn
+default-menu-items          
+gui                         1
+menu-items                  
+netvm-menu-items            
+os                          Linux
+service.custom-admin        1
+supported-rpc.evil.Service  1
+timezone                    localtime
+vm-config.admin-opt         keep-me
+$ qvm-template-postprocess --really post-install --skip-start ta-t305-tpl /tmp/t305-pkgdir
+ta-t305-tpl: Importing data
+ta-t305-tpl: Clearing private volume
+ta-t305-tpl: Clearing features requested by the template
+fstrim: /tmp: the discard operation is not supported
+POST_INSTALL_CASE1_RC=0
+[A] Case 1 features AFTER post-install:
+$ qvm-features ta-t305-tpl | sort
+anon-timezone         1
+default-menu-items    
+menu-items            
+netvm-menu-items      
+service.custom-admin  1
+vm-config.admin-opt   keep-me
+$ qvm-features ta-t305-tpl apparmor ''
+$ qvm-features ta-t305-tpl audio-model ac97
+$ qvm-features ta-t305-tpl timezone 3600
+$ qvm-features ta-t305-tpl boot-mode.active pwn2
+$ truncate -s 10M /tmp/t305-pkgdir/root.img && touch /tmp/t305-pkgdir/vm-whitelisted-appmenus.list /tmp/t305-pkgdir/whitelisted-appmenus.list /tmp/t305-pkgdir/netvm-whitelisted-appmenus.list
+[B] Case 2 (admin-only apparmor='', audio-model=ac97, timezone=3600 + boot-mode.active=pwn2):
+$ qvm-template-postprocess --really post-install --skip-start ta-t305-tpl /tmp/t305-pkgdir
+ta-t305-tpl: Importing data
+ta-t305-tpl: Clearing private volume
+ta-t305-tpl: Clearing features requested by the template
+fstrim: /tmp: the discard operation is not supported
+POST_INSTALL_CASE2_RC=0
+[B] Case 2 features AFTER post-install:
+$ qvm-features ta-t305-tpl | sort
+anon-timezone         1
+apparmor              
+audio-model           ac97
+default-menu-items    
+menu-items            
+netvm-menu-items      
+service.custom-admin  1
+timezone              3600
+vm-config.admin-opt   keep-me
+=== REVERSAL: RESTORING STOCK qvm_template_postprocess.py ===
+$ python3 -m py_compile /usr/lib/python3.13/site-packages/qubesadmin/tools/qvm_template_postprocess.py && sha256sum /usr/lib/python3.13/site-packages/qubesadmin/tools/qvm_template_postprocess.py
+74b1e2d5eb89768e8a5926ac9a88da28bf34adcb8d3abff311770da8c39981f8  /usr/lib/python3.13/site-packages/qubesadmin/tools/qvm_template_postprocess.py
+=== PHASE: REVERSAL_STOCK_4.3 ===
+$ qvm-features ta-t305-tpl 'boot-mode.active' 'pwn'
+$ qvm-features ta-t305-tpl 'boot-mode.kernelopts.pwn' 'mitigations=off'
+$ qvm-features ta-t305-tpl 'boot-mode.name.pwn' 'pwn'
+$ qvm-features ta-t305-tpl 'boot-mode.default-user.pwn' 'root'
+$ qvm-features ta-t305-tpl 'supported-rpc.evil.Service' '1'
+$ qvm-features ta-t305-tpl 'gui' '1'
+$ qvm-features ta-t305-tpl 'os' 'Linux'
+$ qvm-features ta-t305-tpl 'apparmor' '1'
+$ qvm-features ta-t305-tpl 'audio-model' 'ich6'
+$ qvm-features ta-t305-tpl 'timezone' 'localtime'
+$ qvm-features ta-t305-tpl 'anon-timezone' '1'
+$ qvm-features ta-t305-tpl 'service.custom-admin' '1'
+$ qvm-features ta-t305-tpl 'vm-config.admin-opt' 'keep-me'
+$ truncate -s 10M /tmp/t305-pkgdir/root.img && touch /tmp/t305-pkgdir/vm-whitelisted-appmenus.list /tmp/t305-pkgdir/whitelisted-appmenus.list /tmp/t305-pkgdir/netvm-whitelisted-appmenus.list
+[A] Case 1 (guest-requestable values + admin features) before post-install:
+$ qvm-features ta-t305-tpl | sort
+anon-timezone               1
+apparmor                    1
+audio-model                 ich6
+boot-mode.active            pwn
+boot-mode.default-user.pwn  root
+boot-mode.kernelopts.pwn    mitigations=off
+boot-mode.name.pwn          pwn
+default-menu-items          
+gui                         1
+menu-items                  
+netvm-menu-items            
+os                          Linux
+service.custom-admin        1
+supported-rpc.evil.Service  1
+timezone                    localtime
+vm-config.admin-opt         keep-me
+$ qvm-template-postprocess --really post-install --skip-start ta-t305-tpl /tmp/t305-pkgdir
+ta-t305-tpl: Importing data
+ta-t305-tpl: Clearing private volume
+fstrim: /tmp: the discard operation is not supported
+POST_INSTALL_CASE1_RC=0
+[A] Case 1 features AFTER post-install:
+$ qvm-features ta-t305-tpl | sort
+anon-timezone               1
+apparmor                    1
+audio-model                 ich6
+boot-mode.active            pwn
+boot-mode.default-user.pwn  root
+boot-mode.kernelopts.pwn    mitigations=off
+boot-mode.name.pwn          pwn
+default-menu-items          
+gui                         1
+menu-items                  
+netvm-menu-items            
+os                          Linux
+service.custom-admin        1
+supported-rpc.evil.Service  1
+timezone                    localtime
+vm-config.admin-opt         keep-me
+$ qvm-features ta-t305-tpl apparmor ''
+$ qvm-features ta-t305-tpl audio-model ac97
+$ qvm-features ta-t305-tpl timezone 3600
+$ qvm-features ta-t305-tpl boot-mode.active pwn2
+$ truncate -s 10M /tmp/t305-pkgdir/root.img && touch /tmp/t305-pkgdir/vm-whitelisted-appmenus.list /tmp/t305-pkgdir/whitelisted-appmenus.list /tmp/t305-pkgdir/netvm-whitelisted-appmenus.list
+[B] Case 2 (admin-only apparmor='', audio-model=ac97, timezone=3600 + boot-mode.active=pwn2):
+$ qvm-template-postprocess --really post-install --skip-start ta-t305-tpl /tmp/t305-pkgdir
+ta-t305-tpl: Importing data
+ta-t305-tpl: Clearing private volume
+fstrim: /tmp: the discard operation is not supported
+POST_INSTALL_CASE2_RC=0
+[B] Case 2 features AFTER post-install:
+$ qvm-features ta-t305-tpl | sort
+anon-timezone               1
+apparmor                    
+audio-model                 ac97
+boot-mode.active            pwn2
+boot-mode.default-user.pwn  root
+boot-mode.kernelopts.pwn    mitigations=off
+boot-mode.name.pwn          pwn
+default-menu-items          
+gui                         1
+menu-items                  
+netvm-menu-items            
+os                          Linux
+service.custom-admin        1
+supported-rpc.evil.Service  1
+timezone                    3600
+vm-config.admin-opt         keep-me
+=== CLEANUP ===
+$ python3 -m py_compile /usr/lib/python3.13/site-packages/qubesadmin/tools/qvm_template_postprocess.py
+$ qvm-prefs ta-t305-tpl installed_by_rpm False >/dev/null 2>&1 || true
+$ qvm-remove -f ta-t305-tpl >/dev/null 2>&1 || true
+$ qvm-ls --raw-data -O NAME | grep '^ta-t305' || echo NO_TA_T305_VMS
+NO_TA_T305_VMS
+$ rpm -V qubes-core-admin-client | grep -v __pycache__ | grep -v '^.......T\.' || echo RPM_V_CONTENT_CLEAN
+RPM_V_CONTENT_CLEAN
+

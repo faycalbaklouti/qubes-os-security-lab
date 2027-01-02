@@ -1,0 +1,132 @@
+From ee58948c46c9fbe36c9fcff456f6a5deb116134f Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Sat, 2 Jan 2027 15:18:22 +0000
+Subject: [PATCH] qvm-template: reset requested features on reinstall
+
+Reinstalling a template is the recommended way to get it back to a
+clean state after a possible compromise. Besides the volumes, dom0
+also keeps what the old template asked it to set with
+qubes.FeaturesRequest: boot modes (kernel options and default user),
+os, apparmor and so on. They apply to the new template and to the
+qubes based on it. The new template often cannot undo them: dom0
+ignores a request that would remove all boot modes, for example.
+
+Remove them right after importing the root image and before starting
+the template. The new template requests the features it needs again,
+and template.conf still sets its own afterwards. Other features, like
+service.*, stay. So do apparmor, audio-model and timezone when their
+value is not what a request sets (ac97, for example): an
+administrator chose it.
+
+Follow-up to fdc632c (reset private volume on reinstall).
+---
+ doc/manpages/qvm-template.rst                 | 10 ++++++
+ .../tests/tools/qvm_template_postprocess.py   |  6 ++++
+ qubesadmin/tools/qvm_template_postprocess.py  | 35 +++++++++++++++++++
+ 3 files changed, 51 insertions(+)
+
+diff --git a/doc/manpages/qvm-template.rst b/doc/manpages/qvm-template.rst
+index a7a3082..6a61193 100644
+--- a/doc/manpages/qvm-template.rst
++++ b/doc/manpages/qvm-template.rst
+@@ -141,6 +141,16 @@ See Section `Template Spec`_ for an explanation of *TEMPLATESPEC*.
+ 
+ Reinstall/downgrade/upgrade template packages.
+ 
++Features that a template can ask dom0 to set with ``qubes.FeaturesRequest``
++(for example boot modes, ``os``, ``gui`` and ``supported-*``) are removed,
++including ones that an administrator set by hand, with two exceptions.
++``anon-timezone`` is kept on purpose: removing it would expose the system
++timezone to the qube. ``apparmor``, ``audio-model`` and ``timezone`` are
++removed only when they have the value that such a request sets
++(``1``, ``ich6`` and ``localtime``), so other values stay. The new template
++requests its own features when its ``qubes.PostInstall`` service runs;
++``--skip-start`` skips that.
++
+ See Section `Template Spec`_ for an explanation of *TEMPLATESPEC*.
+ 
+ .. option:: -h, --help
+diff --git a/qubesadmin/tests/tools/qvm_template_postprocess.py b/qubesadmin/tests/tools/qvm_template_postprocess.py
+index 2e9d22a..d801b22 100644
+--- a/qubesadmin/tests/tools/qvm_template_postprocess.py
++++ b/qubesadmin/tests/tools/qvm_template_postprocess.py
+@@ -463,6 +463,8 @@ class TC_00_qvm_template_postprocess(qubesadmin.tests.QubesTestCase):
+             mock_import_root_img, mock_import_appmenus):
+         self.app.expected_calls[('dom0', 'admin.vm.List', None, None)] = \
+             b'0\0test-vm class=TemplateVM state=Halted\n'
++        self.app.expected_calls[
++            ('test-vm', 'admin.vm.feature.List', None, None)] = b'0\0'
+         self.app.add_new_vm = mock.Mock()
+ 
+         self.app.expected_calls[
+@@ -508,6 +510,8 @@ class TC_00_qvm_template_postprocess(qubesadmin.tests.QubesTestCase):
+             mock_import_root_img, mock_import_appmenus):
+         self.app.expected_calls[('dom0', 'admin.vm.List', None, None)] = \
+             b'0\0test-vm class=TemplateVM state=Halted\n'
++        self.app.expected_calls[
++            ('test-vm', 'admin.vm.feature.List', None, None)] = b'0\0'
+         self.app.expected_calls[
+             ('test-vm', 'admin.vm.property.Set', 'installed_by_rpm', b'True')] \
+             = b'0\0'
+@@ -540,6 +544,8 @@ class TC_00_qvm_template_postprocess(qubesadmin.tests.QubesTestCase):
+         """Shutdown timeout, then the qube halts before the kill: no error."""
+         self.app.expected_calls[('dom0', 'admin.vm.List', None, None)] = \
+             b'0\0test-vm class=TemplateVM state=Halted\n'
++        self.app.expected_calls[
++            ('test-vm', 'admin.vm.feature.List', None, None)] = b'0\0'
+         self.app.add_new_vm = mock.Mock()
+ 
+         self.app.expected_calls[
+diff --git a/qubesadmin/tools/qvm_template_postprocess.py b/qubesadmin/tools/qvm_template_postprocess.py
+index 321eca1..dc6e8b8 100644
+--- a/qubesadmin/tools/qvm_template_postprocess.py
++++ b/qubesadmin/tools/qvm_template_postprocess.py
+@@ -153,6 +153,39 @@ def reset_private_img(vm):
+     vm.volumes['private'].clear_data()
+ 
+ 
++# Features that a template asks dom0 to set for it with qubes.FeaturesRequest
++# (qubes-core-admin: ext/core_features.py, windows.py, supported_features.py,
++# services.py; the Whonix extension). The reinstalled template asks for its own,
++# so none of the old ones can stay. Except anon-timezone: a template can only
++# switch it on, to hide the timezone from itself.
++REQUESTED_FEATURES = (
++    'gui', 'gui-emulated', 'no-monitor-layout', 'os', 'os-distribution',
++    'os-distribution-like', 'os-eol', 'os-version', 'qrexec',
++    'qubes-agent-version', 'qubes-firewall', 'rpc-clipboard',
++    'stubdom-qrexec', 'vmexec', 'whonix-gw', 'whonix-ws',
++)
++REQUESTED_FEATURE_PREFIXES = (
++    'boot-mode.', 'supported-feature.', 'supported-rpc.', 'supported-service.',
++)
++# A request sets these to one value only. An administrator can choose another
++# one (apparmor off, audio-model ac97, timezone 3600), and it stays.
++REQUESTED_FEATURE_VALUES = {
++    'apparmor': '1', 'audio-model': 'ich6', 'timezone': 'localtime',
++}
++
++
++def reset_requested_features(vm: qubesadmin.vm.QubesVM) -> None:
++    '''Remove features requested by the old template from dom0'''
++    for feature in list(vm.features):
++        if feature in REQUESTED_FEATURE_VALUES:
++            remove = vm.features[feature] == REQUESTED_FEATURE_VALUES[feature]
++        else:
++            remove = (feature in REQUESTED_FEATURES
++                      or feature.startswith(REQUESTED_FEATURE_PREFIXES))
++        if remove:
++            del vm.features[feature]
++
++
+ def import_appmenus(vm, source_dir, skip_generate=True):
+     """Import appmenus settings into VM object (later: GUI VM)
+ 
+@@ -302,6 +335,8 @@ async def post_install(args):
+     if not vm_created:
+         vm.log.info('Clearing private volume')
+         reset_private_img(vm)
++        vm.log.info('Clearing features requested by the template')
++        reset_requested_features(vm)
+     vm.installed_by_rpm = not args.no_installed_by_rpm
+     # do not generate actual menu entries, if post-install service will be
+     # executed anyway
