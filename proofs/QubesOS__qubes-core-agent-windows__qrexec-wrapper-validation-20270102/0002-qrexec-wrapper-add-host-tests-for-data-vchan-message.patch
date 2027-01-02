@@ -1,0 +1,1452 @@
+From 33ea70022b1c3946e727f0e5514c6ceee33ed03e Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Sat, 2 Jan 2027 16:28:20 +0000
+Subject: [PATCH 2/2] qrexec-wrapper: add host tests for data vchan messages
+
+The tests build qrexec-wrapper.c with a host compiler against small
+stand-ins for the Windows and qubes-windows-utils headers and run under
+ASan and UBSan. Run them with: make -C tests/qrexec-wrapper
+---
+ tests/qrexec-wrapper/.gitignore            |    1 +
+ tests/qrexec-wrapper/Makefile              |   30 +
+ tests/qrexec-wrapper/shim/exec.h           |   15 +
+ tests/qrexec-wrapper/shim/libvchan.h       |   18 +
+ tests/qrexec-wrapper/shim/log.h            |   28 +
+ tests/qrexec-wrapper/shim/qrexec.h         |   36 +
+ tests/qrexec-wrapper/shim/qubes-io.h       |    8 +
+ tests/qrexec-wrapper/shim/shlwapi.h        |    3 +
+ tests/qrexec-wrapper/shim/strsafe.h        |    8 +
+ tests/qrexec-wrapper/shim/vchan-common.h   |   10 +
+ tests/qrexec-wrapper/shim/windows.h        |   78 ++
+ tests/qrexec-wrapper/test-qrexec-wrapper.c | 1110 ++++++++++++++++++++
+ 12 files changed, 1345 insertions(+)
+ create mode 100644 tests/qrexec-wrapper/.gitignore
+ create mode 100644 tests/qrexec-wrapper/Makefile
+ create mode 100644 tests/qrexec-wrapper/shim/exec.h
+ create mode 100644 tests/qrexec-wrapper/shim/libvchan.h
+ create mode 100644 tests/qrexec-wrapper/shim/log.h
+ create mode 100644 tests/qrexec-wrapper/shim/qrexec.h
+ create mode 100644 tests/qrexec-wrapper/shim/qubes-io.h
+ create mode 100644 tests/qrexec-wrapper/shim/shlwapi.h
+ create mode 100644 tests/qrexec-wrapper/shim/strsafe.h
+ create mode 100644 tests/qrexec-wrapper/shim/vchan-common.h
+ create mode 100644 tests/qrexec-wrapper/shim/windows.h
+ create mode 100644 tests/qrexec-wrapper/test-qrexec-wrapper.c
+
+diff --git a/tests/qrexec-wrapper/.gitignore b/tests/qrexec-wrapper/.gitignore
+new file mode 100644
+index 0000000..84c048a
+--- /dev/null
++++ b/tests/qrexec-wrapper/.gitignore
+@@ -0,0 +1 @@
++/build/
+diff --git a/tests/qrexec-wrapper/Makefile b/tests/qrexec-wrapper/Makefile
+new file mode 100644
+index 0000000..77dc46c
+--- /dev/null
++++ b/tests/qrexec-wrapper/Makefile
+@@ -0,0 +1,30 @@
++# SPDX-License-Identifier: GPL-2.0-or-later
++#
++# Host unit tests for src/qrexec-wrapper/qrexec-wrapper.c, no Windows needed.
++#
++#   make -C tests/qrexec-wrapper
++#   make -C tests/qrexec-wrapper SRC_DIR=/path/to/another/src/qrexec-wrapper
++#
++# The test includes the wrapper source itself and replaces the Windows and
++# qubes-windows-utils headers with the stand-ins in shim/. It is built twice
++# and run under AddressSanitizer and UndefinedBehaviorSanitizer: without asserts,
++# like the shipped binary, and with them, like a Debug build. The binaries are
++# built on every run, so SRC_DIR can change between runs.
++
++SRC_DIR ?= ../../src/qrexec-wrapper
++CFLAGS ?= -std=gnu11 -g -O1 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer
++BUILD ?= build
++
++TEST_DEFS = -DWRAPPER_SOURCE='"$(SRC_DIR)/qrexec-wrapper.c"' -Ishim -I$(SRC_DIR)
++
++.PHONY: test clean
++
++test:
++	mkdir -p $(BUILD)
++	$(CC) $(CFLAGS) -DNDEBUG $(TEST_DEFS) -o $(BUILD)/test-release test-qrexec-wrapper.c
++	$(CC) $(CFLAGS) $(TEST_DEFS) -o $(BUILD)/test-asserts test-qrexec-wrapper.c
++	@echo "== without asserts"; $(BUILD)/test-release; status=$$?; \
++	echo "== with asserts"; $(BUILD)/test-asserts || status=1; exit $$status
++
++clean:
++	rm -rf $(BUILD)
+diff --git a/tests/qrexec-wrapper/shim/exec.h b/tests/qrexec-wrapper/shim/exec.h
+new file mode 100644
+index 0000000..3bec9bd
+--- /dev/null
++++ b/tests/qrexec-wrapper/shim/exec.h
+@@ -0,0 +1,15 @@
++/* SPDX-License-Identifier: GPL-2.0-or-later */
++
++/* Host stand-in for qubes-windows-utils' exec.h: declarations only, the test defines these functions. */
++
++#pragma once
++#include <windows.h>
++
++#define QUBES_ARGUMENT_SEPARATOR L'|'
++
++DWORD CreatePipedProcessAsCurrentUser(WCHAR *commandLine, BOOL interactive, HANDLE pipeStdin, HANDLE pipeStdout, HANDLE pipeStderr, HANDLE *process);
++DWORD CreatePipedProcessAsUser(const WCHAR *userName, const WCHAR *userPassword, WCHAR *commandLine, BOOL interactive, HANDLE pipeStdin, HANDLE pipeStdout, HANDLE pipeStderr, HANDLE *process);
++DWORD CreateNormalProcessAsUser(const WCHAR *userName, const WCHAR *userPassword, WCHAR *commandLine, BOOL runInteractively, HANDLE *process);
++DWORD CreateNormalProcessAsCurrentUser(WCHAR *commandLine, HANDLE *process);
++PWSTR GetArgument(void);
++DWORD CreatePublicPipeSecurityDescriptor(PSECURITY_DESCRIPTOR *securityDescriptor, PACL *acl);
+diff --git a/tests/qrexec-wrapper/shim/libvchan.h b/tests/qrexec-wrapper/shim/libvchan.h
+new file mode 100644
+index 0000000..30e702c
+--- /dev/null
++++ b/tests/qrexec-wrapper/shim/libvchan.h
+@@ -0,0 +1,18 @@
++/* SPDX-License-Identifier: GPL-2.0-or-later */
++
++/* Host stand-in for qubes-core-vchan-xen's libvchan.h (Windows), only what qrexec-wrapper.c calls. */
++
++#pragma once
++#include <windows.h>
++
++typedef HANDLE EVTCHN;
++typedef struct libvchan libvchan_t; // defined by the test: a scripted peer
++typedef void libvchan_logger_t(int logLevel, const char *function, const WCHAR *format, va_list args);
++
++void libvchan_register_logger(libvchan_logger_t *logger, int logLevel);
++libvchan_t *libvchan_server_init(int domain, int port, size_t readMin, size_t writeMin);
++libvchan_t *libvchan_client_init(int domain, int port);
++int libvchan_wait(libvchan_t *ctrl);
++void libvchan_close(libvchan_t *ctrl);
++EVTCHN libvchan_fd_for_select(libvchan_t *ctrl);
++int libvchan_is_open(libvchan_t *ctrl);
+diff --git a/tests/qrexec-wrapper/shim/log.h b/tests/qrexec-wrapper/shim/log.h
+new file mode 100644
+index 0000000..2eb67d9
+--- /dev/null
++++ b/tests/qrexec-wrapper/shim/log.h
+@@ -0,0 +1,28 @@
++/* SPDX-License-Identifier: GPL-2.0-or-later */
++
++/* Host stand-in for qubes-windows-utils' log.h. The test defines _LogFormat and friends. */
++
++#pragma once
++#include <windows.h>
++
++enum
++{
++    LOG_LEVEL_ERROR = 1,
++    LOG_LEVEL_WARNING = 2,
++    LOG_LEVEL_INFO = 3,
++    LOG_LEVEL_DEBUG = 4,
++    LOG_LEVEL_VERBOSE = 5
++};
++
++void _LogFormat(int level, BOOL raw, const char *functionName, const WCHAR *format, ...);
++int LogGetLevel(void);
++DWORD _win_perror(const char *functionName, const WCHAR *prefix);
++DWORD _win_perror2(const char *functionName, DWORD errorCode, const WCHAR *prefix);
++
++#define LogVerbose(format, ...)     _LogFormat(LOG_LEVEL_VERBOSE, FALSE, __FUNCTION__, L##format, ##__VA_ARGS__)
++#define LogDebug(format, ...)       _LogFormat(LOG_LEVEL_DEBUG,   FALSE, __FUNCTION__, L##format, ##__VA_ARGS__)
++#define LogInfo(format, ...)        _LogFormat(LOG_LEVEL_INFO,    FALSE, __FUNCTION__, L##format, ##__VA_ARGS__)
++#define LogWarning(format, ...)     _LogFormat(LOG_LEVEL_WARNING, FALSE, __FUNCTION__, L##format, ##__VA_ARGS__)
++#define LogError(format, ...)       _LogFormat(LOG_LEVEL_ERROR,   FALSE, __FUNCTION__, L##format, ##__VA_ARGS__)
++#define win_perror(prefix) _win_perror(__FUNCTION__, L##prefix)
++#define win_perror2(error, prefix) _win_perror2(__FUNCTION__, error, L##prefix)
+diff --git a/tests/qrexec-wrapper/shim/qrexec.h b/tests/qrexec-wrapper/shim/qrexec.h
+new file mode 100644
+index 0000000..e5dd03a
+--- /dev/null
++++ b/tests/qrexec-wrapper/shim/qrexec.h
+@@ -0,0 +1,36 @@
++/* SPDX-License-Identifier: GPL-2.0-or-later */
++
++/*
++ * Host stand-in for qubes-windows-utils' qrexec.h: the data vchan protocol,
++ * with the same values as the original.
++ */
++
++#pragma once
++#include <windows.h>
++
++#define QREXEC_PROTOCOL_VERSION 2
++#define MAX_DATA_CHUNK 4096
++
++enum
++{
++    MSG_HELLO = 0x300,
++};
++
++struct msg_header
++{
++    uint32_t type;
++    uint32_t len;
++};
++
++struct peer_info
++{
++    uint32_t version;
++};
++
++enum
++{
++    MSG_DATA_STDIN = 0x190,
++    MSG_DATA_STDOUT,
++    MSG_DATA_STDERR,
++    MSG_DATA_EXIT_CODE,
++};
+diff --git a/tests/qrexec-wrapper/shim/qubes-io.h b/tests/qrexec-wrapper/shim/qubes-io.h
+new file mode 100644
+index 0000000..f7ce85a
+--- /dev/null
++++ b/tests/qrexec-wrapper/shim/qubes-io.h
+@@ -0,0 +1,8 @@
++/* SPDX-License-Identifier: GPL-2.0-or-later */
++
++/* Host stand-in for qubes-windows-utils' qubes-io.h. */
++
++#pragma once
++#include <windows.h>
++
++BOOL QioWriteBuffer(HANDLE file, const void *buffer, DWORD bufferSize);
+diff --git a/tests/qrexec-wrapper/shim/shlwapi.h b/tests/qrexec-wrapper/shim/shlwapi.h
+new file mode 100644
+index 0000000..eba3050
+--- /dev/null
++++ b/tests/qrexec-wrapper/shim/shlwapi.h
+@@ -0,0 +1,3 @@
++/* SPDX-License-Identifier: GPL-2.0-or-later */
++
++/* The wrapper includes <shlwapi.h> but uses nothing from it. */
+diff --git a/tests/qrexec-wrapper/shim/strsafe.h b/tests/qrexec-wrapper/shim/strsafe.h
+new file mode 100644
+index 0000000..89a4997
+--- /dev/null
++++ b/tests/qrexec-wrapper/shim/strsafe.h
+@@ -0,0 +1,8 @@
++/* SPDX-License-Identifier: GPL-2.0-or-later */
++
++/* Host stand-in for <strsafe.h>. */
++
++#pragma once
++#include <windows.h>
++
++HRESULT StringCbVPrintfW(WCHAR *destination, size_t cbDestination, const WCHAR *format, va_list args);
+diff --git a/tests/qrexec-wrapper/shim/vchan-common.h b/tests/qrexec-wrapper/shim/vchan-common.h
+new file mode 100644
+index 0000000..891d744
+--- /dev/null
++++ b/tests/qrexec-wrapper/shim/vchan-common.h
+@@ -0,0 +1,10 @@
++/* SPDX-License-Identifier: GPL-2.0-or-later */
++
++/* Host stand-in for qubes-windows-utils' vchan-common.h. The test defines these on top of its scripted vchan. */
++
++#pragma once
++#include <libvchan.h>
++
++int VchanGetReadBufferSize(libvchan_t *vchan);
++BOOL VchanSendBuffer(libvchan_t *vchan, const void *data, size_t size, const WCHAR *what);
++BOOL VchanReceiveBuffer(libvchan_t *vchan, void *data, size_t size, const WCHAR *what);
+diff --git a/tests/qrexec-wrapper/shim/windows.h b/tests/qrexec-wrapper/shim/windows.h
+new file mode 100644
+index 0000000..a80d82d
+--- /dev/null
++++ b/tests/qrexec-wrapper/shim/windows.h
+@@ -0,0 +1,78 @@
++/* SPDX-License-Identifier: GPL-2.0-or-later */
++
++/*
++ * Host stand-in for the parts of <windows.h> that qrexec-wrapper.c uses.
++ * Only the declarations are here, the test defines the functions.
++ */
++
++#pragma once
++#include <stdarg.h>
++#include <stddef.h>
++#include <stdint.h>
++#include <stdlib.h>
++#include <string.h>
++#include <wchar.h>
++
++typedef int BOOL;
++typedef uint32_t DWORD; // unsigned long is 32 bits on Windows
++typedef uint32_t ULONG;
++typedef uint8_t BYTE;
++typedef BYTE *PBYTE;
++typedef wchar_t WCHAR;
++typedef WCHAR *PWSTR;
++typedef void *PVOID;
++typedef void *HANDLE;
++typedef void *PSECURITY_DESCRIPTOR;
++typedef void *PACL;
++typedef long HRESULT;
++typedef struct _CRITICAL_SECTION { int unused; } CRITICAL_SECTION;
++typedef struct _SECURITY_ATTRIBUTES
++{
++    DWORD nLength;
++    void *lpSecurityDescriptor;
++    BOOL bInheritHandle;
++} SECURITY_ATTRIBUTES;
++
++#define TRUE 1
++#define FALSE 0
++#define WINAPI
++#define INFINITE 0xFFFFFFFFu
++#define WAIT_OBJECT_0 0
++#define WAIT_TIMEOUT 258
++#define WAIT_FAILED 0xFFFFFFFFu
++#define HANDLE_FLAG_INHERIT 1
++
++#define ERROR_SUCCESS 0
++#define ERROR_INVALID_FUNCTION 1
++#define ERROR_INVALID_HANDLE 6
++#define ERROR_NOT_ENOUGH_MEMORY 8
++#define ERROR_INVALID_PARAMETER 87
++#define ERROR_BROKEN_PIPE 109
++#define ERROR_UNIDENTIFIED_ERROR 1287
++
++#define ZeroMemory(p, n) memset((p), 0, (n))
++#define UNREFERENCED_PARAMETER(p) ((void)(p))
++
++// SAL annotations
++#define _In_
++#define _In_opt_
++#define _Out_
++#define _Inout_
++#define _Ret_maybenull_
++#define _In_reads_bytes_opt_(n)
++#define _Inout_updates_bytes_(n)
++
++static inline void InitializeCriticalSection(CRITICAL_SECTION *cs) { (void)cs; }
++static inline void EnterCriticalSection(CRITICAL_SECTION *cs) { (void)cs; }
++static inline void LeaveCriticalSection(CRITICAL_SECTION *cs) { (void)cs; }
++static inline int _wtoi(const WCHAR *s) { return (int)wcstol(s, NULL, 10); }
++
++BOOL CreatePipe(HANDLE *readPipe, HANDLE *writePipe, SECURITY_ATTRIBUTES *sa, DWORD size);
++BOOL SetHandleInformation(HANDLE handle, DWORD mask, DWORD flags);
++BOOL CloseHandle(HANDLE handle);
++HANDLE CreateThread(void *sa, size_t stackSize, DWORD (WINAPI *start)(PVOID), PVOID param, DWORD flags, DWORD *id);
++DWORD WaitForMultipleObjects(DWORD count, const HANDLE *handles, BOOL waitAll, DWORD timeout);
++DWORD WaitForSingleObject(HANDLE handle, DWORD timeout);
++BOOL GetExitCodeProcess(HANDLE process, DWORD *exitCode);
++BOOL ReadFile(HANDLE file, void *buffer, DWORD size, DWORD *read, void *overlapped);
++DWORD GetLastError(void);
+diff --git a/tests/qrexec-wrapper/test-qrexec-wrapper.c b/tests/qrexec-wrapper/test-qrexec-wrapper.c
+new file mode 100644
+index 0000000..4b37a14
+--- /dev/null
++++ b/tests/qrexec-wrapper/test-qrexec-wrapper.c
+@@ -0,0 +1,1110 @@
++/* SPDX-License-Identifier: GPL-2.0-or-later */
++
++/*
++ * Host unit tests for src/qrexec-wrapper/qrexec-wrapper.c, see the Makefile.
++ *
++ * The wrapper source is included as a whole, so the code under test is the code
++ * that ships. What it takes from Windows, libvchan and qubes-windows-utils is
++ * replaced by the fakes below: a vchan peer that plays back a script, a child
++ * stdin pipe that records what is written to it and a logger that records what
++ * would reach the log file.
++ *
++ * Every case runs in a process of its own, because the wrapper keeps
++ * per-connection state in statics (one connection per process in real life).
++ * Cases called fix-* fail without the fix, cases called keep-* pass either way.
++ * Output: one "CASE <name> PASS|FAIL" line per case.
++ */
++
++#include <limits.h>
++#include <stdio.h>
++#include <sys/wait.h>
++#include <unistd.h>
++
++#include <windows.h>
++#include <libvchan.h>
++#include <log.h>
++#include <qrexec.h>
++#include <vchan-common.h>
++#include "qrexec-wrapper.h"
++
++#define ARRAY_SIZE(a) (sizeof(a) / sizeof((a)[0]))
++#define FAKE_STDIN ((HANDLE)0x5d1) // the child's stdin pipe, the write end
++#define FAKE_PIPE ((HANDLE)0x919e)
++#define FAKE_EVENT ((HANDLE)0xe7e7)
++#define FAKE_PROCESS ((HANDLE)0x9909)
++#define FAKE_STDOUT_THREAD ((HANDLE)0x7d01)
++#define FAKE_STDERR_THREAD ((HANDLE)0x7d02)
++#define MAX_LOG_RECORDS 64
++#define MAX_LOG_TEXT (2 * MAX_DATA_CHUNK)
++#define MSG_UNKNOWN 0x999
++
++static int g_failures;
++
++#define CHECK(condition) \
++    do \
++    { \
++        if (!(condition)) \
++        { \
++            fprintf(stderr, "    check failed, line %d: %s\n", __LINE__, #condition); \
++            g_failures++; \
++        } \
++    } while (0)
++
++static void HarnessError(const char *what)
++{
++    fprintf(stderr, "    test harness error: %s\n", what);
++    _exit(99);
++}
++
++/* The peer of the data vchan. */
++struct libvchan
++{
++    uint8_t rx[4 * MAX_DATA_CHUNK]; // what the peer sent
++    size_t rxLen;
++    size_t rxPos;
++    uint8_t tx[4 * MAX_DATA_CHUNK]; // what the wrapper sent to the peer
++    size_t txLen;
++    int blockedReads; // reads of bytes the peer didn't send, the real vchan blocks forever on them
++    int open;
++};
++
++static struct libvchan g_vchan;
++static CHILD_STATE g_child;
++
++static uint8_t g_stdinData[4 * MAX_DATA_CHUNK]; // what was written to the child's stdin
++static size_t g_stdinLen;
++static int g_invalidWrites; // writes to a handle that isn't open
++static BOOL g_childClosedStdin; // the child doesn't read its stdin any more
++static int g_closedHandles;
++static int g_waitCalls;
++static int g_threadsCreated;
++static int g_sendCalls;
++static int g_failSendCall; // the call of VchanSendBuffer() that reports an error after it wrote its bytes, or 0
++static DWORD g_lastError;
++static const WCHAR *g_args[5]; // what wmain() gets from GetArgument()
++static int g_argIndex;
++
++struct logRecord
++{
++    int level;
++    char text[MAX_LOG_TEXT];
++};
++
++static struct logRecord g_log[MAX_LOG_RECORDS]; // what the default log level (info) writes
++static int g_logCount;
++
++/*
++ * Formats like the Windows CRT does for wide format strings: %s is a wide
++ * string and %S a narrow one, read up to its terminator. Only what the
++ * wrapper's messages use is supported.
++ */
++static void FormatLog(char *out, size_t size, const WCHAR *format, va_list args)
++{
++    size_t n = 0;
++    char number[32];
++
++#define PUT(c) \
++    do \
++    { \
++        if (n + 1 >= size) \
++            HarnessError("log record too long"); \
++        out[n++] = (char)(c); \
++    } while (0)
++
++    for (const WCHAR *f = format; *f; f++)
++    {
++        if (*f != L'%')
++        {
++            PUT(*f);
++            continue;
++        }
++
++        f++;
++        while (*f == L'l') // long is 32 bits on Windows, like int
++            f++;
++
++        const char *text = number;
++        switch (*f)
++        {
++        case L'%':
++            strcpy(number, "%");
++            break;
++        case L'd':
++            snprintf(number, sizeof(number), "%d", va_arg(args, int));
++            break;
++        case L'u':
++            snprintf(number, sizeof(number), "%u", va_arg(args, unsigned int));
++            break;
++        case L'x':
++            snprintf(number, sizeof(number), "%x", va_arg(args, unsigned int));
++            break;
++        case L'p':
++            snprintf(number, sizeof(number), "%p", va_arg(args, void *));
++            break;
++        case L's':
++        {
++            const WCHAR *s = va_arg(args, const WCHAR *);
++            for (s = s ? s : L"(null)"; *s; s++)
++                PUT(*s < 0x80 ? *s : '?');
++            continue;
++        }
++        case L'S':
++        {
++            const char *s = va_arg(args, const char *);
++            for (s = s ? s : "(null)"; *s; s++)
++                PUT(*s);
++            continue;
++        }
++        default:
++            HarnessError("unsupported format specifier");
++        }
++
++        for (; *text; text++)
++            PUT(*text);
++    }
++    out[n] = '\0';
++#undef PUT
++}
++
++void _LogFormat(int level, BOOL raw, const char *functionName, const WCHAR *format, ...)
++{
++    char scratch[MAX_LOG_TEXT];
++    va_list args;
++
++    (void)raw;
++    (void)functionName;
++
++    // format everything, so that the arguments of messages below the default level are read too
++    va_start(args, format);
++    FormatLog(scratch, sizeof(scratch), format, args);
++    va_end(args);
++
++    if (level > LOG_LEVEL_INFO)
++        return;
++
++    if (g_logCount == MAX_LOG_RECORDS)
++        HarnessError("too many log records");
++    g_log[g_logCount].level = level;
++    strcpy(g_log[g_logCount].text, scratch);
++    g_logCount++;
++}
++
++int LogGetLevel(void)
++{
++    return LOG_LEVEL_INFO;
++}
++
++DWORD GetLastError(void)
++{
++    return g_lastError;
++}
++
++DWORD _win_perror(const char *functionName, const WCHAR *prefix)
++{
++    DWORD error = GetLastError();
++
++    _LogFormat(LOG_LEVEL_ERROR, FALSE, functionName, L"%s failed with error 0x%x", prefix, error);
++    return error;
++}
++
++DWORD _win_perror2(const char *functionName, DWORD errorCode, const WCHAR *prefix)
++{
++    g_lastError = errorCode;
++    return _win_perror(functionName, prefix);
++}
++
++int VchanGetReadBufferSize(libvchan_t *vchan)
++{
++    return (int)(vchan->rxLen - vchan->rxPos);
++}
++
++BOOL VchanReceiveBuffer(libvchan_t *vchan, void *data, size_t size, const WCHAR *what)
++{
++    (void)what;
++
++    if (size > vchan->rxLen - vchan->rxPos)
++    {
++        vchan->blockedReads++;
++        return FALSE;
++    }
++
++    memcpy(data, vchan->rx + vchan->rxPos, size);
++    vchan->rxPos += size;
++    return TRUE;
++}
++
++BOOL VchanSendBuffer(libvchan_t *vchan, const void *data, size_t size, const WCHAR *what)
++{
++    (void)what;
++
++    if (size > sizeof(vchan->tx) - vchan->txLen)
++        HarnessError("too much sent to the peer");
++
++    memcpy(vchan->tx + vchan->txLen, data, size);
++    vchan->txLen += size;
++
++    // the real vchan moves its write index first and notifies the peer after, and reports an error if that fails
++    return ++g_sendCalls != g_failSendCall;
++}
++
++int libvchan_is_open(libvchan_t *vchan)
++{
++    return vchan->open;
++}
++
++EVTCHN libvchan_fd_for_select(libvchan_t *vchan)
++{
++    (void)vchan;
++    return FAKE_EVENT;
++}
++
++BOOL QioWriteBuffer(HANDLE file, const void *buffer, DWORD bufferSize)
++{
++    if (file != FAKE_STDIN) // WriteFile fails on NULL
++    {
++        g_invalidWrites++;
++        g_lastError = ERROR_INVALID_HANDLE;
++        return FALSE;
++    }
++
++    if (g_childClosedStdin)
++    {
++        g_lastError = ERROR_BROKEN_PIPE;
++        return FALSE;
++    }
++
++    if (bufferSize > sizeof(g_stdinData) - g_stdinLen)
++        HarnessError("too much written to stdin");
++
++    memcpy(g_stdinData + g_stdinLen, buffer, bufferSize);
++    g_stdinLen += bufferSize;
++    return TRUE;
++}
++
++BOOL CloseHandle(HANDLE handle)
++{
++    (void)handle;
++    g_closedHandles++;
++    return TRUE;
++}
++
++/*
++ * The event loops ask once for the vchan to be ready and once more after the
++ * peer has hung up.
++ */
++static void WaitForTheVchan(void)
++{
++    if (++g_waitCalls > 2)
++        HarnessError("the event loop didn't stop");
++    if (g_waitCalls == 2)
++        g_vchan.open = 0;
++}
++
++DWORD WaitForMultipleObjects(DWORD count, const HANDLE *handles, BOOL waitAll, DWORD timeout)
++{
++    (void)waitAll;
++    (void)timeout;
++
++    for (DWORD i = 0; i < count; i++)
++    {
++        for (DWORD j = i + 1; j < count; j++)
++        {
++            if (handles[i] == handles[j])
++                HarnessError("the same handle twice in a wait, Windows refuses that");
++        }
++    }
++
++    WaitForTheVchan();
++    return WAIT_OBJECT_0;
++}
++
++DWORD WaitForSingleObject(HANDLE handle, DWORD timeout)
++{
++    (void)handle;
++    (void)timeout;
++
++    WaitForTheVchan();
++    return WAIT_OBJECT_0;
++}
++
++PWSTR GetArgument(void)
++{
++    return (PWSTR)g_args[g_argIndex++];
++}
++
++libvchan_t *libvchan_server_init(int domain, int port, size_t readMin, size_t writeMin)
++{
++    (void)domain;
++    (void)port;
++    (void)readMin;
++    (void)writeMin;
++    return &g_vchan;
++}
++
++libvchan_t *libvchan_client_init(int domain, int port)
++{
++    (void)domain;
++    (void)port;
++    return &g_vchan;
++}
++
++int libvchan_wait(libvchan_t *vchan)
++{
++    (void)vchan;
++    return 0;
++}
++
++void libvchan_close(libvchan_t *vchan)
++{
++    vchan->open = 0;
++}
++
++BOOL CreatePipe(HANDLE *readPipe, HANDLE *writePipe, SECURITY_ATTRIBUTES *sa, DWORD size)
++{
++    (void)sa;
++    (void)size;
++    *readPipe = FAKE_PIPE;
++    *writePipe = FAKE_STDIN;
++    return TRUE;
++}
++
++BOOL SetHandleInformation(HANDLE handle, DWORD mask, DWORD flags)
++{
++    (void)handle;
++    (void)mask;
++    (void)flags;
++    return TRUE;
++}
++
++HANDLE CreateThread(void *sa, size_t stackSize, DWORD (WINAPI *start)(PVOID), PVOID param, DWORD flags, DWORD *id)
++{
++    (void)sa;
++    (void)stackSize;
++    (void)start;
++    (void)param;
++    (void)flags;
++    (void)id;
++    return g_threadsCreated++ ? FAKE_STDERR_THREAD : FAKE_STDOUT_THREAD;
++}
++
++DWORD CreatePipedProcessAsCurrentUser(WCHAR *commandLine, BOOL interactive, HANDLE pipeStdin, HANDLE pipeStdout, HANDLE pipeStderr, HANDLE *process)
++{
++    (void)commandLine;
++    (void)interactive;
++    (void)pipeStdin;
++    (void)pipeStdout;
++    (void)pipeStderr;
++    *process = FAKE_PROCESS;
++    return ERROR_SUCCESS;
++}
++
++DWORD CreatePublicPipeSecurityDescriptor(PSECURITY_DESCRIPTOR *securityDescriptor, PACL *acl)
++{
++    *securityDescriptor = NULL;
++    *acl = NULL;
++    return ERROR_SUCCESS;
++}
++
++void libvchan_register_logger(libvchan_logger_t *logger, int logLevel) { (void)logger; (void)logLevel; }
++BOOL GetExitCodeProcess(HANDLE process, DWORD *exitCode) { (void)process; (void)exitCode; return FALSE; }
++BOOL ReadFile(HANDLE file, void *buffer, DWORD size, DWORD *read, void *overlapped) { (void)file; (void)buffer; (void)size; (void)overlapped; *read = 0; return FALSE; }
++HRESULT StringCbVPrintfW(WCHAR *destination, size_t cbDestination, const WCHAR *format, va_list args) { (void)destination; (void)cbDestination; (void)format; (void)args; return -1; }
++DWORD CreatePipedProcessAsUser(const WCHAR *userName, const WCHAR *userPassword, WCHAR *commandLine, BOOL interactive, HANDLE pipeStdin, HANDLE pipeStdout, HANDLE pipeStderr, HANDLE *process) { (void)userName; (void)userPassword; (void)commandLine; (void)interactive; (void)pipeStdin; (void)pipeStdout; (void)pipeStderr; (void)process; return ERROR_INVALID_FUNCTION; }
++DWORD CreateNormalProcessAsUser(const WCHAR *userName, const WCHAR *userPassword, WCHAR *commandLine, BOOL runInteractively, HANDLE *process) { (void)userName; (void)userPassword; (void)commandLine; (void)runInteractively; (void)process; return ERROR_INVALID_FUNCTION; }
++DWORD CreateNormalProcessAsCurrentUser(WCHAR *commandLine, HANDLE *process) { (void)commandLine; (void)process; return ERROR_INVALID_FUNCTION; }
++
++/*
++ * The wrapper doesn't clear its buffer. Clear it here, so that no case depends on what the allocator leaves in
++ * fresh memory: AddressSanitizer fills it with 0xbe, the Windows heap doesn't.
++ */
++#define malloc(size) calloc(1, (size))
++#include WRAPPER_SOURCE
++#undef malloc
++
++/*
++ * A connection, seen from the wrapper: we are the qrexec service (the wrapper
++ * is the vchan client) or the qrexec client (the wrapper is the vchan server).
++ * stdinOpen is FALSE when there is no local process to write to.
++ */
++static void Setup(BOOL isVchanServer, BOOL stdinOpen)
++{
++    memset(&g_vchan, 0, sizeof(g_vchan));
++    g_vchan.open = 1;
++    memset(&g_child, 0, sizeof(g_child));
++    g_child.Vchan = &g_vchan;
++    g_child.IsVchanServer = isVchanServer;
++    if (stdinOpen)
++        g_child.Stdin.WriteEndpoint = FAKE_STDIN;
++
++    g_stdinLen = 0;
++    g_invalidWrites = 0;
++    g_closedHandles = 0;
++    g_waitCalls = 0;
++    g_threadsCreated = 0;
++    g_sendCalls = 0;
++    g_failSendCall = 0;
++    g_logCount = 0;
++    g_childClosedStdin = FALSE;
++    g_argIndex = 0;
++    g_exitCodeReceived = FALSE;
++}
++
++static void PeerSendRaw(const void *data, size_t size)
++{
++    if (size > sizeof(g_vchan.rx) - g_vchan.rxLen)
++        HarnessError("too much sent by the peer");
++
++    if (size > 0)
++        memcpy(g_vchan.rx + g_vchan.rxLen, data, size);
++    g_vchan.rxLen += size;
++}
++
++static void PeerSend(uint32_t type, const void *data, uint32_t len)
++{
++    struct msg_header header = { type, len };
++
++    PeerSendRaw(&header, sizeof(header));
++    PeerSendRaw(data, len);
++}
++
++static void PeerSendHello(uint32_t version)
++{
++    struct peer_info info = { version };
++
++    PeerSend(MSG_HELLO, &info, sizeof(info));
++}
++
++/* Handles messages like the loops in EventLoop() and wmain() do. */
++static DWORD Pump(void)
++{
++    DWORD status = ERROR_SUCCESS;
++
++    for (int i = 0; status == ERROR_SUCCESS && VchanGetReadBufferSize(&g_vchan) > 0; i++)
++    {
++        if (i > 1000)
++            HarnessError("no progress");
++        status = HandleDataMessage(&g_child);
++    }
++    return status;
++}
++
++/* The real entry point, with the service or the client role, and the command line to run. */
++static DWORD RunWrapper(const WCHAR *flags, const WCHAR *commandLine)
++{
++    WCHAR *argv[] = { L"qrexec-wrapper.exe", NULL };
++
++    g_args[0] = L"0";
++    g_args[1] = L"513";
++    g_args[2] = L"(null)";
++    g_args[3] = flags;
++    g_args[4] = commandLine;
++    return (DWORD)wmain(1, argv);
++}
++
++static int SentCount(uint32_t type)
++{
++    int count = 0;
++    size_t pos = 0;
++    struct msg_header header;
++
++    while (pos + sizeof(header) <= g_vchan.txLen)
++    {
++        memcpy(&header, g_vchan.tx + pos, sizeof(header));
++        count += header.type == type;
++        pos += sizeof(header) + header.len;
++    }
++    return count;
++}
++
++static BOOL StdinIs(const char *expected)
++{
++    return g_stdinLen == strlen(expected) && memcmp(g_stdinData, expected, g_stdinLen) == 0;
++}
++
++static int LogCount(int worstLevel)
++{
++    int count = 0;
++
++    for (int i = 0; i < g_logCount; i++)
++        count += g_log[i].level <= worstLevel;
++    return count;
++}
++
++static int LogCountAt(int level)
++{
++    int count = 0;
++
++    for (int i = 0; i < g_logCount; i++)
++        count += g_log[i].level == level;
++    return count;
++}
++
++static void CheckWarnedOnce(void)
++{
++    CHECK(LogCountAt(LOG_LEVEL_WARNING) == 1);
++    CHECK(LogCountAt(LOG_LEVEL_ERROR) == 0);
++}
++
++static BOOL EndsWith(const char *text, const char *suffix)
++{
++    size_t n = strlen(text);
++    size_t m = strlen(suffix);
++
++    return n >= m && strcmp(text + n - m, suffix) == 0;
++}
++
++static const char *FindLog(const char *text)
++{
++    for (int i = 0; i < g_logCount; i++)
++    {
++        if (strstr(g_log[i].text, text))
++            return g_log[i].text;
++    }
++    return NULL;
++}
++
++/* Whatever the peer sent, the log holds printable ASCII and one line per record. */
++static void CheckLogIsPlain(void)
++{
++    for (int i = 0; i < g_logCount; i++)
++    {
++        for (const char *c = g_log[i].text; *c; c++)
++        {
++            if (*c < ' ' || *c > '~')
++            {
++                fprintf(stderr, "    log record %d holds byte 0x%02x\n", i, (unsigned char)*c);
++                g_failures++;
++                break;
++            }
++        }
++    }
++}
++
++/* Service: what the client may send. */
++
++static void KeepServiceForwardsStdin(void)
++{
++    Setup(FALSE, TRUE);
++    PeerSend(MSG_DATA_STDIN, "hello", 5);
++
++    CHECK(Pump() == ERROR_SUCCESS);
++    CHECK(StdinIs("hello"));
++    CHECK(LogCount(LOG_LEVEL_WARNING) == 0);
++}
++
++// QWT clients send their output as MSG_DATA_STDOUT, see QubesOS/qubes-issues#7917
++static void KeepServiceAcceptsStdoutAsStdin(void)
++{
++    Setup(FALSE, TRUE);
++    PeerSend(MSG_DATA_STDOUT, "abc", 3);
++
++    CHECK(Pump() == ERROR_SUCCESS);
++    CHECK(StdinIs("abc"));
++    CHECK(LogCount(LOG_LEVEL_WARNING) == 0);
++}
++
++static void KeepStdinEofClosesThePipe(void)
++{
++    Setup(FALSE, TRUE);
++    PeerSend(MSG_DATA_STDIN, NULL, 0);
++
++    CHECK(Pump() == ERROR_SUCCESS);
++    CHECK(g_child.Stdin.WriteEndpoint == NULL);
++    CHECK(g_closedHandles == 1);
++}
++
++// QWT clients send it when their process ends
++static void KeepServiceAcceptsStderrEof(void)
++{
++    Setup(FALSE, TRUE);
++    PeerSend(MSG_DATA_STDERR, NULL, 0);
++
++    CHECK(Pump() == ERROR_SUCCESS);
++    CHECK(g_child.Stdin.WriteEndpoint == FAKE_STDIN);
++    CHECK(LogCount(LOG_LEVEL_INFO) == 0);
++}
++
++static void FixServiceDropsClientStderr(void)
++{
++    static const char stderrData[] = "client text\n[20270102.000000.000-1-E] forged line\x1b[2J";
++
++    Setup(FALSE, TRUE);
++    PeerSend(MSG_DATA_STDERR, stderrData, sizeof(stderrData) - 1);
++    PeerSend(MSG_DATA_STDIN, "after", 5);
++
++    CHECK(Pump() == ERROR_SUCCESS);
++    CHECK(FindLog("client text") == NULL);
++    CHECK(FindLog("forged line") == NULL);
++    CHECK(StdinIs("after")); // the dropped message left the stream in sync
++    CheckLogIsPlain();
++}
++
++static void FixServiceWarnsOnceAboutClientStderr(void)
++{
++    Setup(FALSE, TRUE);
++    for (int i = 0; i < 50; i++)
++        PeerSend(MSG_DATA_STDERR, "x", 1);
++    PeerSend(MSG_DATA_STDIN, "ok", 2);
++
++    CHECK(Pump() == ERROR_SUCCESS);
++    CheckWarnedOnce();
++    CHECK(StdinIs("ok"));
++}
++
++static void FixServiceRejectsClientExitCode(void)
++{
++    int code = 0;
++
++    Setup(FALSE, TRUE);
++    PeerSend(MSG_DATA_EXIT_CODE, &code, sizeof(code));
++
++    CHECK(Pump() != ERROR_SUCCESS);
++    CHECK(!g_exitCodeReceived);
++}
++
++/* Client: what the service may send. */
++
++static void KeepClientForwardsStdout(void)
++{
++    Setup(TRUE, TRUE);
++    PeerSend(MSG_DATA_STDOUT, "data", 4);
++
++    CHECK(Pump() == ERROR_SUCCESS);
++    CHECK(StdinIs("data"));
++    CHECK(LogCount(LOG_LEVEL_WARNING) == 0);
++}
++
++static void KeepStdoutEofClosesThePipe(void)
++{
++    Setup(TRUE, TRUE);
++    PeerSend(MSG_DATA_STDOUT, NULL, 0);
++
++    CHECK(Pump() == ERROR_SUCCESS);
++    CHECK(g_child.Stdin.WriteEndpoint == NULL);
++}
++
++static void KeepClientAcceptsStderrEof(void)
++{
++    Setup(TRUE, TRUE);
++    PeerSend(MSG_DATA_STDERR, NULL, 0);
++
++    CHECK(Pump() == ERROR_SUCCESS);
++    CHECK(LogCount(LOG_LEVEL_INFO) == 0);
++}
++
++static void FixClientDropsServerStdin(void)
++{
++    Setup(TRUE, TRUE);
++    PeerSend(MSG_DATA_STDIN, "from-service", 12);
++    PeerSend(MSG_DATA_STDOUT, "ok", 2);
++
++    CHECK(Pump() == ERROR_SUCCESS);
++    CHECK(StdinIs("ok")); // only the stdout message got through
++    CheckWarnedOnce();
++}
++
++static void FixClientDropsServerStdinEof(void)
++{
++    Setup(TRUE, TRUE);
++    PeerSend(MSG_DATA_STDIN, NULL, 0);
++    PeerSend(MSG_DATA_STDOUT, "ok", 2);
++
++    CHECK(Pump() == ERROR_SUCCESS);
++    CHECK(StdinIs("ok")); // the pipe is still open
++    CheckWarnedOnce();
++}
++
++static void KeepClientLogsServiceStderr(void)
++{
++    Setup(TRUE, TRUE);
++    PeerSend(MSG_DATA_STDERR, "error: no such file", 19);
++
++    CHECK(Pump() == ERROR_SUCCESS);
++    CHECK(LogCount(LOG_LEVEL_INFO) == 1);
++    CHECK(FindLog("error: no such file") != NULL);
++    CHECK(g_stdinLen == 0); // stderr is not input for the local process
++}
++
++static void KeepClientLogsPrintableStderrAsIs(void)
++{
++    char printable[95 + 6 + 1];
++    size_t len = 0;
++
++    for (char c = ' '; c <= '~'; c++)
++        printable[len++] = c;
++    memcpy(printable + len, "%s%n%d", 6); // not a format string
++    len += 6;
++    printable[len] = '\0';
++
++    Setup(TRUE, TRUE);
++    PeerSend(MSG_DATA_STDERR, printable, (uint32_t)len);
++
++    CHECK(Pump() == ERROR_SUCCESS);
++    CHECK(FindLog(printable) != NULL);
++}
++
++static void FixClientReplacesUnprintableStderr(void)
++{
++    // escape first, then newline, CR, escape, NUL, DEL, a UTF-8 letter, tab, bell and backspace, newline last
++    static const char payload[] = "\x1b[0mok:\n\r\x1b[31mred\0nul\x7f\xc3\xa9\t\a\bend\n";
++
++    Setup(TRUE, TRUE);
++    PeerSend(MSG_DATA_STDERR, payload, sizeof(payload) - 1);
++
++    CHECK(Pump() == ERROR_SUCCESS);
++    CHECK(LogCount(LOG_LEVEL_INFO) == 1);
++    CHECK(FindLog("_[0mok:___[31mred_nul______end_") != NULL);
++    CheckLogIsPlain();
++}
++
++static void FixClientStderrOfMaximumSize(void)
++{
++    static char payload[MAX_DATA_CHUNK];
++    int count = 0;
++
++    memset(payload, 'A', sizeof(payload));
++    Setup(TRUE, TRUE);
++    PeerSend(MSG_DATA_STDERR, payload, sizeof(payload));
++
++    CHECK(Pump() == ERROR_SUCCESS);
++    CHECK(LogCount(LOG_LEVEL_INFO) == 1);
++    for (const char *c = g_log[0].text; *c; c++)
++        count += *c == 'A';
++    CHECK(count == MAX_DATA_CHUNK);
++    CHECK(strlen(g_log[0].text) < MAX_DATA_CHUNK + 64);
++}
++
++static void FixClientStderrDoesNotLeakEarlierData(void)
++{
++    Setup(TRUE, TRUE);
++    PeerSend(MSG_DATA_STDOUT, "SECRET-TOKEN-1234", 17);
++    PeerSend(MSG_DATA_STDERR, "ok", 2);
++
++    CHECK(Pump() == ERROR_SUCCESS);
++    CHECK(LogCountAt(LOG_LEVEL_INFO) == 1);
++    CHECK(EndsWith(g_log[0].text, "ok"));
++}
++
++/* Exit code. */
++
++static void KeepClientAcceptsExitCode(void)
++{
++    static const int codes[] = { 0, 3, 255, 256, -1, INT_MIN };
++
++    for (size_t i = 0; i < ARRAY_SIZE(codes); i++)
++    {
++        Setup(TRUE, TRUE);
++        PeerSend(MSG_DATA_EXIT_CODE, &codes[i], sizeof(codes[i]));
++
++        CHECK(Pump() == ERROR_SUCCESS);
++        CHECK(g_exitCodeReceived);
++        CHECK(VchanGetReadBufferSize(&g_vchan) == 0);
++    }
++}
++
++static void FixClientRejectsExitCodeOfWrongLength(void)
++{
++    static const uint8_t payload[MAX_DATA_CHUNK];
++    static const uint32_t lengths[] = { 0, 1, 3, 5, 8, MAX_DATA_CHUNK };
++
++    for (size_t i = 0; i < ARRAY_SIZE(lengths); i++)
++    {
++        Setup(TRUE, TRUE);
++        PeerSend(MSG_DATA_EXIT_CODE, payload, lengths[i]);
++
++        CHECK(Pump() != ERROR_SUCCESS);
++        CHECK(!g_exitCodeReceived);
++        CHECK(g_vchan.blockedReads == 0);
++    }
++}
++
++/* Handshake. */
++
++static void KeepServiceAnswersHelloOnce(void)
++{
++    Setup(FALSE, TRUE);
++    PeerSendHello(QREXEC_PROTOCOL_VERSION);
++
++    CHECK(Pump() == ERROR_SUCCESS);
++    CHECK(SentCount(MSG_HELLO) == 1);
++}
++
++static void KeepClientDoesNotAnswerHello(void)
++{
++    Setup(TRUE, TRUE);
++    PeerSendHello(QREXEC_PROTOCOL_VERSION);
++
++    CHECK(Pump() == ERROR_SUCCESS);
++    CHECK(SentCount(MSG_HELLO) == 0);
++}
++
++static void KeepOldProtocolVersionIsRejected(void)
++{
++    Setup(FALSE, TRUE);
++    PeerSendHello(QREXEC_PROTOCOL_VERSION - 1);
++
++    CHECK(Pump() != ERROR_SUCCESS);
++}
++
++static void FixHelloOfWrongLengthIsRejected(void)
++{
++    // a valid version first, so that only the length can be wrong
++    static const uint8_t payload[8] = { QREXEC_PROTOCOL_VERSION, 0, 0, 0, 0xaa, 0xaa, 0xaa, 0xaa };
++    static const uint32_t lengths[] = { 0, 1, 3, 5, 8 };
++
++    for (size_t i = 0; i < ARRAY_SIZE(lengths); i++)
++    {
++        Setup(FALSE, TRUE);
++        PeerSend(MSG_HELLO, payload, lengths[i]);
++
++        CHECK(Pump() != ERROR_SUCCESS);
++        CHECK(g_vchan.blockedReads == 0);
++        CHECK(SentCount(MSG_HELLO) == 0);
++    }
++}
++
++static void FixHelloReplayIsRejected(void)
++{
++    Setup(FALSE, TRUE);
++    PeerSendHello(QREXEC_PROTOCOL_VERSION);
++    PeerSend(MSG_DATA_STDIN, "a", 1);
++    PeerSendHello(QREXEC_PROTOCOL_VERSION);
++    PeerSend(MSG_DATA_STDIN, "b", 1);
++
++    CHECK(Pump() != ERROR_SUCCESS);
++    CHECK(SentCount(MSG_HELLO) == 1);
++    CHECK(StdinIs("a"));
++}
++
++/* No pipe to write to. */
++
++static void FixDataAfterStdinEofIsDropped(void)
++{
++    Setup(FALSE, TRUE);
++    PeerSend(MSG_DATA_STDIN, NULL, 0);
++    PeerSend(MSG_DATA_STDIN, "late", 4);
++    PeerSend(MSG_DATA_STDOUT, "later", 5);
++
++    CHECK(Pump() == ERROR_SUCCESS);
++    CHECK(g_invalidWrites == 0);
++    CHECK(g_stdinLen == 0);
++    CHECK(VchanGetReadBufferSize(&g_vchan) == 0);
++}
++
++// no local process, as for a "(null)" command line
++static void FixNoLocalProcessDropsStdout(void)
++{
++    int code = 7;
++
++    Setup(TRUE, FALSE);
++    PeerSend(MSG_DATA_STDOUT, "data", 4);
++    PeerSend(MSG_DATA_STDERR, "note", 4);
++    PeerSend(MSG_DATA_STDOUT, NULL, 0);
++    PeerSend(MSG_DATA_EXIT_CODE, &code, sizeof(code));
++
++    CHECK(Pump() == ERROR_SUCCESS);
++    CHECK(g_invalidWrites == 0);
++    CHECK(FindLog("note") != NULL);
++    CHECK(g_exitCodeReceived);
++}
++
++/* The event loop. */
++
++static void SetupEventLoop(void)
++{
++    Setup(FALSE, TRUE);
++    g_child.Process = FAKE_PROCESS;
++    g_child.StdoutThread = FAKE_STDOUT_THREAD;
++    g_child.StderrThread = FAKE_STDERR_THREAD;
++}
++
++static void KeepEventLoopHandlesABurst(void)
++{
++    SetupEventLoop();
++    PeerSend(MSG_DATA_STDIN, "a", 1);
++    PeerSend(MSG_DATA_STDIN, "b", 1);
++    PeerSend(MSG_DATA_STDIN, "c", 1);
++
++    EventLoop(&g_child);
++    CHECK(StdinIs("abc"));
++}
++
++static void FixEventLoopStopsAtTheFirstError(void)
++{
++    SetupEventLoop();
++    PeerSend(MSG_UNKNOWN, NULL, 0);
++    PeerSend(MSG_DATA_STDIN, "late", 4);
++
++    CHECK(EventLoop(&g_child) == ERROR_INVALID_PARAMETER);
++    CHECK(g_waitCalls == 1);
++    CHECK(g_stdinLen == 0);
++}
++
++/* The whole wrapper, up to what it sends when it's done. */
++
++static void FixHelloIsSentOnce(void)
++{
++    Setup(FALSE, FALSE);
++
++    CHECK(VchanSendHello(&g_vchan));
++    CHECK(VchanSendHello(&g_vchan));
++    CHECK(SentCount(MSG_HELLO) == 1);
++}
++
++static void FixHelloIsNotSentAgainAfterAFailedSend(void)
++{
++    Setup(FALSE, FALSE);
++    g_failSendCall = 2; // the body of the HELLO is in the ring, but the send reports an error
++
++    CHECK(!VchanSendHello(&g_vchan));
++    CHECK(!VchanSendHello(&g_vchan));
++    CHECK(SentCount(MSG_HELLO) == 1);
++}
++
++static void FixCleanupSendsNoSecondHelloOrExitCodeAfterAFailedHello(void)
++{
++    Setup(FALSE, FALSE);
++    g_failSendCall = 2;
++    PeerSendHello(QREXEC_PROTOCOL_VERSION);
++
++    CHECK(RunWrapper(L"2", L"cmd.exe") == ERROR_INVALID_FUNCTION);
++    CHECK(SentCount(MSG_HELLO) == 1);
++    CHECK(SentCount(MSG_DATA_EXIT_CODE) == 0);
++}
++
++static void FixServiceSendsOneHelloWhenTheChildStopsReading(void)
++{
++    Setup(FALSE, FALSE);
++    g_childClosedStdin = TRUE;
++    PeerSendHello(QREXEC_PROTOCOL_VERSION);
++    PeerSend(MSG_DATA_STDIN, "data", 4);
++
++    CHECK(RunWrapper(L"2", L"cmd.exe") == ERROR_BROKEN_PIPE);
++    CHECK(SentCount(MSG_HELLO) == 1);
++    CHECK(SentCount(MSG_DATA_EXIT_CODE) == 1);
++}
++
++static void FixClientSendsOneHelloWhenTheChildStopsReading(void)
++{
++    Setup(TRUE, FALSE);
++    g_childClosedStdin = TRUE;
++    PeerSendHello(QREXEC_PROTOCOL_VERSION);
++    PeerSend(MSG_DATA_STDOUT, "data", 4);
++
++    CHECK(RunWrapper(L"3", L"cmd.exe") == ERROR_BROKEN_PIPE);
++    CHECK(SentCount(MSG_HELLO) == 1);
++}
++
++// the data is followed by EOF, which the old event loop let hide the error
++static void KeepServiceSendsOneHelloWhenTheChildStopsReadingBeforeEof(void)
++{
++    Setup(FALSE, FALSE);
++    g_childClosedStdin = TRUE;
++    PeerSendHello(QREXEC_PROTOCOL_VERSION);
++    PeerSend(MSG_DATA_STDIN, "data", 4);
++    PeerSend(MSG_DATA_STDIN, NULL, 0);
++
++    RunWrapper(L"2", L"cmd.exe");
++    CHECK(SentCount(MSG_HELLO) == 1);
++}
++
++// no local process: the service's stdout is dropped and the exit code ends the session
++static void FixNoLocalProcessSessionEndsWithSuccess(void)
++{
++    int code = 7;
++
++    Setup(TRUE, FALSE);
++    PeerSendHello(QREXEC_PROTOCOL_VERSION);
++    PeerSend(MSG_DATA_STDOUT, "data", 4);
++    PeerSend(MSG_DATA_EXIT_CODE, &code, sizeof(code));
++
++    CHECK(RunWrapper(L"1", L"(null)") == ERROR_SUCCESS);
++}
++
++struct testCase
++{
++    const char *name;
++    void (*run)(void);
++};
++
++static const struct testCase g_cases[] = {
++    { "keep-service-forwards-stdin", KeepServiceForwardsStdin },
++    { "keep-service-accepts-stdout-as-stdin", KeepServiceAcceptsStdoutAsStdin },
++    { "keep-stdin-eof-closes-the-pipe", KeepStdinEofClosesThePipe },
++    { "keep-service-accepts-stderr-eof", KeepServiceAcceptsStderrEof },
++    { "fix-service-drops-client-stderr", FixServiceDropsClientStderr },
++    { "fix-service-warns-once-about-client-stderr", FixServiceWarnsOnceAboutClientStderr },
++    { "fix-service-rejects-client-exit-code", FixServiceRejectsClientExitCode },
++    { "keep-client-forwards-stdout", KeepClientForwardsStdout },
++    { "keep-stdout-eof-closes-the-pipe", KeepStdoutEofClosesThePipe },
++    { "keep-client-accepts-stderr-eof", KeepClientAcceptsStderrEof },
++    { "fix-client-drops-server-stdin", FixClientDropsServerStdin },
++    { "fix-client-drops-server-stdin-eof", FixClientDropsServerStdinEof },
++    { "keep-client-logs-service-stderr", KeepClientLogsServiceStderr },
++    { "keep-client-logs-printable-stderr-as-is", KeepClientLogsPrintableStderrAsIs },
++    { "fix-client-replaces-unprintable-stderr", FixClientReplacesUnprintableStderr },
++    { "fix-client-stderr-of-maximum-size", FixClientStderrOfMaximumSize },
++    { "fix-client-stderr-does-not-leak-earlier-data", FixClientStderrDoesNotLeakEarlierData },
++    { "keep-client-accepts-exit-code", KeepClientAcceptsExitCode },
++    { "fix-client-rejects-exit-code-of-wrong-length", FixClientRejectsExitCodeOfWrongLength },
++    { "keep-service-answers-hello-once", KeepServiceAnswersHelloOnce },
++    { "keep-client-does-not-answer-hello", KeepClientDoesNotAnswerHello },
++    { "keep-old-protocol-version-is-rejected", KeepOldProtocolVersionIsRejected },
++    { "fix-hello-of-wrong-length-is-rejected", FixHelloOfWrongLengthIsRejected },
++    { "fix-hello-replay-is-rejected", FixHelloReplayIsRejected },
++    { "fix-data-after-stdin-eof-is-dropped", FixDataAfterStdinEofIsDropped },
++    { "fix-no-local-process-drops-stdout", FixNoLocalProcessDropsStdout },
++    { "keep-event-loop-handles-a-burst", KeepEventLoopHandlesABurst },
++    { "fix-event-loop-stops-at-the-first-error", FixEventLoopStopsAtTheFirstError },
++    { "fix-hello-is-sent-once", FixHelloIsSentOnce },
++    { "fix-hello-is-not-sent-again-after-a-failed-send", FixHelloIsNotSentAgainAfterAFailedSend },
++    { "fix-cleanup-sends-no-second-hello-or-exit-code-after-a-failed-hello", FixCleanupSendsNoSecondHelloOrExitCodeAfterAFailedHello },
++    { "fix-service-sends-one-hello-when-the-child-stops-reading", FixServiceSendsOneHelloWhenTheChildStopsReading },
++    { "fix-client-sends-one-hello-when-the-child-stops-reading", FixClientSendsOneHelloWhenTheChildStopsReading },
++    { "keep-service-sends-one-hello-when-the-child-stops-reading-before-eof", KeepServiceSendsOneHelloWhenTheChildStopsReadingBeforeEof },
++    { "fix-no-local-process-session-ends-with-success", FixNoLocalProcessSessionEndsWithSuccess },
++};
++
++static BOOL RunCase(const struct testCase *testCase)
++{
++    int wstatus;
++    pid_t pid;
++
++    fflush(stdout);
++    fflush(stderr);
++    pid = fork();
++    if (pid < 0)
++        HarnessError("fork failed");
++
++    if (pid == 0)
++    {
++        testCase->run();
++        _exit(g_failures ? 1 : 0);
++    }
++
++    if (waitpid(pid, &wstatus, 0) != pid)
++        HarnessError("waitpid failed");
++
++    if (WIFEXITED(wstatus) && WEXITSTATUS(wstatus) == 0)
++    {
++        printf("CASE %s PASS\n", testCase->name);
++        return TRUE;
++    }
++
++    if (WIFSIGNALED(wstatus))
++        printf("CASE %s FAIL (signal %d)\n", testCase->name, WTERMSIG(wstatus));
++    else
++        printf("CASE %s FAIL (exit status %d)\n", testCase->name, WEXITSTATUS(wstatus));
++    return FALSE;
++}
++
++int main(void)
++{
++    int failed = 0;
++
++    for (size_t i = 0; i < ARRAY_SIZE(g_cases); i++)
++        failed += !RunCase(&g_cases[i]);
++
++    printf("%zu cases, %d failed\n", ARRAY_SIZE(g_cases), failed);
++    return failed ? 1 : 0;
++}

@@ -1,0 +1,229 @@
+From 0a40c6cc74e2f49b1034548a2379c35cbd78cccd Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Sat, 2 Jan 2027 16:28:20 +0000
+Subject: [PATCH 1/2] qrexec-wrapper: reject unexpected data vchan messages
+
+A client could get any bytes into the service side's log by sending them
+as MSG_DATA_STDERR, which the wrapper logged unchanged. QSB-087 fixed
+this for Linux, the Windows wrapper never got the fix.
+
+The wrapper now drops stderr from a client and MSG_DATA_STDIN from a
+service, and logs stderr as printable ASCII only. It rejects a second
+MSG_HELLO, an exit code from a client, and a MSG_HELLO or exit code of
+the wrong length. The event loop stops at the first error, and the
+wrapper sends MSG_HELLO only once, also when it reports that error. Data
+for a closed or missing stdin is dropped instead of ending the
+connection.
+---
+ src/qrexec-wrapper/qrexec-wrapper.c | 93 ++++++++++++++++++++++-------
+ 1 file changed, 71 insertions(+), 22 deletions(-)
+
+diff --git a/src/qrexec-wrapper/qrexec-wrapper.c b/src/qrexec-wrapper/qrexec-wrapper.c
+index fbff606..666a96e 100644
+--- a/src/qrexec-wrapper/qrexec-wrapper.c
++++ b/src/qrexec-wrapper/qrexec-wrapper.c
+@@ -385,25 +385,35 @@ BOOL VchanSendExitCode(
+ }
+ 
+ /**
+- * @brief Send MSG_HELLO to the vchan peer.
++ * @brief Send MSG_HELLO to the vchan peer, once per connection.
+  * @param vchan Data vchan.
+- * @return TRUE on success.
++ * @return TRUE on success. Later calls send nothing and return the result of the first.
+  */
+ BOOL VchanSendHello(
+     _Inout_ libvchan_t *vchan
+     )
+ {
++    static BOOL tried = FALSE;
++    static BOOL sent = FALSE;
+     struct peer_info info;
+ 
+     assert(vchan);
+ 
++    // The peer takes one HELLO per connection, but wmain() sends one again when it reports an error. A send that
++    // failed may have reached the peer anyway (the vchan notifies it after writing), so it isn't repeated either.
++    if (tried)
++        return sent;
++    tried = TRUE;
++
+     info.version = QREXEC_PROTOCOL_VERSION;
+ 
+-    return VchanSendMessage(vchan, MSG_HELLO, &info, sizeof(info), L"hello");
++    sent = VchanSendMessage(vchan, MSG_HELLO, &info, sizeof(info), L"hello");
++    return sent;
+ }
+ 
+ /**
+  * @brief Read stdin/stdout/stderr from data vchan. Send to child's stdin or just log if stderr.
++ *        Data that the peer isn't supposed to send in its role, or that has no stdin to go to, is dropped.
+  * @param header Vchan message header that was already read.
+  * @param child Child state.
+  * @return Error code.
+@@ -413,7 +423,8 @@ DWORD HandleRemoteData(
+     _Inout_ PCHILD_STATE child
+     )
+ {
+-    static void *buffer = NULL;
++    static char *buffer = NULL;
++    static BOOL unexpectedLogged = FALSE;
+     DWORD status = ERROR_UNIDENTIFIED_ERROR;
+ 
+     assert(header);
+@@ -425,7 +436,7 @@ DWORD HandleRemoteData(
+     if (!buffer)
+     {
+         status = ERROR_NOT_ENOUGH_MEMORY;
+-        buffer = malloc(MAX_DATA_CHUNK);
++        buffer = malloc(MAX_DATA_CHUNK + 1); // room for the terminator of stderr data
+         if (!buffer)
+             goto cleanup;
+     }
+@@ -434,24 +445,39 @@ DWORD HandleRemoteData(
+     if (!VchanReceiveBuffer(child->Vchan, buffer, header->len, header->type == MSG_DATA_STDERR ? L"stderr data" : L"inbound data"))
+         goto cleanup;
+ 
+-    if (header->type != MSG_DATA_STDERR)
++    status = ERROR_SUCCESS;
++
++    // Only the service sends stderr and only the client sends stdin (stdout counts as stdin, see below).
++    // The data is read already, so dropping it keeps the stream in sync.
++    if ((child->IsVchanServer && header->type == MSG_DATA_STDIN) ||
++        (!child->IsVchanServer && header->type == MSG_DATA_STDERR))
+     {
+-        assert(child->Stdin.WriteEndpoint);
+-        LogVerbose("writing %d bytes of inbound data to child", header->len);
+-        if (!QioWriteBuffer(child->Stdin.WriteEndpoint, buffer, header->len))
++        if (!unexpectedLogged)
+         {
+-            status = win_perror("writing stdin data");
+-            goto cleanup;
++            LogWarning("msg 0x%x is not expected from the %s, dropping such data",
++                       header->type, child->IsVchanServer ? L"service" : L"client");
++            unexpectedLogged = TRUE;
+         }
+     }
+-    else
++    else if (header->type == MSG_DATA_STDERR)
+     {
+-        // write to log file (also to our stderr)
+-        // FIXME: is this unicode or ascii or what? assuming ascii
++        // This goes to the log file, or to our stderr if there is none. The peer is not trusted with the log format
++        // or the terminal: keep printable ASCII only, like do_replace_chars() in libqrexec but without its exceptions
++        // (\t \n \r \b \a).
++        for (DWORD i = 0; i < header->len; i++)
++        {
++            if (buffer[i] < ' ' || buffer[i] > '~')
++                buffer[i] = '_';
++        }
++        buffer[header->len] = '\0';
+         LogInfo("STDERR from vchan: %S", buffer);
+     }
+-
+-    status = ERROR_SUCCESS;
++    else if (child->Stdin.WriteEndpoint)
++    {
++        LogVerbose("writing %d bytes of inbound data to child", header->len);
++        if (!QioWriteBuffer(child->Stdin.WriteEndpoint, buffer, header->len))
++            status = win_perror("writing stdin data");
++    }
+ 
+ cleanup:
+     return status;
+@@ -459,16 +485,26 @@ cleanup:
+ 
+ /**
+  * @brief Handle MSG_DATA_EXIT_CODE (we're the vchan server). Just log it.
++ * @param header Vchan message header that was already read.
+  * @param child Child state.
+  * @return Error code.
+  */
+ DWORD HandleExitCode(
++    _In_ const struct msg_header *header,
+     _Inout_ PCHILD_STATE child
+     )
+ {
+     int code;
+ 
+-    assert(child && child->Vchan && child->IsVchanServer);
++    assert(header);
++    assert(child && child->Vchan);
++
++    // only the service sends the exit code, an int of any value (it's only logged)
++    if (!child->IsVchanServer || header->len != sizeof(code))
++    {
++        LogError("unexpected exit code message: len %d, vchan server %d", header->len, child->IsVchanServer);
++        return ERROR_INVALID_PARAMETER;
++    }
+ 
+     if (!VchanReceiveBuffer(child->Vchan, &code, sizeof(code), L"peer exit code"))
+         return ERROR_INVALID_FUNCTION;
+@@ -488,6 +524,7 @@ DWORD HandleDataMessage(
+     _Inout_ PCHILD_STATE child
+     )
+ {
++    static BOOL helloReceived = FALSE;
+     struct msg_header header;
+     struct peer_info peerInfo;
+ 
+@@ -512,10 +549,10 @@ DWORD HandleDataMessage(
+         return ERROR_INVALID_FUNCTION;
+     }
+ 
+-    // stdin and stdout messages are basically interchangeable depending on which role we're in (vchan server or client)
++    // stdin and stdout messages are basically interchangeable, except that a service doesn't send stdin
+     if (header.len == 0) // EOF
+     {
+-        if (header.type == MSG_DATA_STDIN || header.type == MSG_DATA_STDOUT)
++        if (header.type == MSG_DATA_STDOUT || (header.type == MSG_DATA_STDIN && !child->IsVchanServer))
+         {
+             LogDebug("EOF from vchan (msg 0x%x)", header.type);
+             ClosePipe(&child->Stdin);
+@@ -541,6 +578,14 @@ DWORD HandleDataMessage(
+     {
+     case MSG_HELLO:
+         LogVerbose("MSG_HELLO");
++        // the handshake is a single HELLO from each side
++        if (header.len != sizeof(peerInfo) || helloReceived)
++        {
++            LogError("unexpected MSG_HELLO: len %d, already received %d", header.len, helloReceived);
++            return ERROR_INVALID_PARAMETER;
++        }
++        helloReceived = TRUE;
++
+         if (!VchanReceiveBuffer(child->Vchan, &peerInfo, sizeof(peerInfo), L"peer info"))
+             return ERROR_INVALID_FUNCTION;
+ 
+@@ -573,7 +618,7 @@ DWORD HandleDataMessage(
+ 
+     case MSG_DATA_EXIT_CODE:
+         LogVerbose("MSG_DATA_EXIT_CODE");
+-        return HandleExitCode(child);
++        return HandleExitCode(&header, child);
+ 
+     default:
+         LogError("unknown message type: 0x%x", header.type);
+@@ -773,7 +818,10 @@ DWORD EventLoop(
+             {
+                 status = HandleDataMessage(child);
+                 if (status != ERROR_SUCCESS)
++                {
+                     run = FALSE;
++                    break;
++                }
+             }
+             break;
+         }
+@@ -991,8 +1039,9 @@ cleanup:
+             // send "exit code" (creation status really) if the io isn't piped or child creation failed
+             if (!piped || status != ERROR_SUCCESS)
+             {
+-                VchanSendHello(child->Vchan);
+-                VchanSendExitCode(child, status);
++                // the exit code comes after the HELLO, so it isn't sent when that failed
++                if (VchanSendHello(child->Vchan))
++                    VchanSendExitCode(child, status);
+             }
+             libvchan_close(child->Vchan);
+         }
