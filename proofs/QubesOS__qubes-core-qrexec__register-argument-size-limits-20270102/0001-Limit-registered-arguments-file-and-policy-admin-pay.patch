@@ -1,0 +1,132 @@
+From 5f31ba9b1e2a8c5d55587926a5d050fd10996cdd Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Sat, 2 Jan 2027 14:42:19 +0000
+Subject: [PATCH 1/2] Limit registered arguments file and policy admin payload
+
+policy.RegisterArgument adds a rule to 60-registered-arguments.policy
+for each new argument and never stops. qrexec-policy-daemon parses all
+policy again when it changes. A backend that keeps registering
+arguments fills the disk of dom0 and makes each reload slower.
+
+Refuse a registration that would take the file over 1 MiB, which is
+room for thousands of arguments. The script also logged the whole
+argument, up to 65000 bytes, of every valid request, refused or not.
+Log only its first 64 bytes.
+
+qubes-policy-admin read all of stdin before checking anything. Stop
+reading one byte past 1 MiB and refuse a longer payload.
+---
+ qrexec/policy/admin.py                 |  8 ++++++++
+ qrexec/tools/qubes_policy_admin.py     |  4 +++-
+ qubes-rpc-dom0/policy.RegisterArgument | 20 +++++++++++++++++---
+ 3 files changed, 28 insertions(+), 4 deletions(-)
+
+diff --git a/qrexec/policy/admin.py b/qrexec/policy/admin.py
+index 3582d9a..6cc07f2 100644
+--- a/qrexec/policy/admin.py
++++ b/qrexec/policy/admin.py
+@@ -31,6 +31,9 @@ from .parser import ValidateParser, FilePolicy, get_invalid_characters
+ from ..exc import PolicySyntaxError
+ from .. import RPCNAME_ALLOWED_CHARSET
+ 
++# A request payload is a token and a whole policy file.
++MAX_PAYLOAD_SIZE = 1024 * 1024
++
+ 
+ class PolicyAdminException(Exception):
+     """
+@@ -120,6 +123,11 @@ class PolicyAdmin:
+         Throws PolicyAdminException in case of user error.
+         """
+ 
++        if len(payload) > MAX_PAYLOAD_SIZE:
++            raise PolicyAdminProtocolException(
++                "Payload is larger than {} bytes".format(MAX_PAYLOAD_SIZE)
++            )
++
+         if not all(char in RPCNAME_ALLOWED_CHARSET for char in arg):
+             raise PolicyAdminProtocolException(
+                 'Invalid argument: "{}"\n'
+diff --git a/qrexec/tools/qubes_policy_admin.py b/qrexec/tools/qubes_policy_admin.py
+index d9c9522..4cf00d3 100644
+--- a/qrexec/tools/qubes_policy_admin.py
++++ b/qrexec/tools/qubes_policy_admin.py
+@@ -28,6 +28,7 @@ import sys
+ import logging
+ 
+ from ..policy.admin import (
++    MAX_PAYLOAD_SIZE,
+     PolicyAdmin,
+     PolicyAdminException,
+ )
+@@ -53,7 +54,8 @@ def main():
+     else:
+         service_name, argument = service_full_name, ""
+ 
+-    payload = sys.stdin.buffer.read()
++    # Read one byte past the limit, so that handle_request() sees it exceeded.
++    payload = sys.stdin.buffer.read(MAX_PAYLOAD_SIZE + 1)
+ 
+     admin = PolicyAdmin(policy_path)
+     try:
+diff --git a/qubes-rpc-dom0/policy.RegisterArgument b/qubes-rpc-dom0/policy.RegisterArgument
+index c1af9dd..f3e94bb 100755
+--- a/qubes-rpc-dom0/policy.RegisterArgument
++++ b/qubes-rpc-dom0/policy.RegisterArgument
+@@ -48,6 +48,8 @@ It will generate, for argument ``EXAMPLE``:
+     :caption: /etc/qubes/policy.d/60-registered-arguments.policy
+ 
+     example.Perform +EXAMPLE frontendvm backendvm allow
++
++Registering fails when this file would grow over ``MAX_POLICY_FILE_SIZE`` bytes.
+ """
+ import contextlib
+ import fcntl
+@@ -67,6 +69,12 @@ POLICY_RULE = '{service} +{argument} {frontend} {backend} allow\n'
+ # core-qrexec/qrexec-lib/qrexec.h
+ MAX_ARGUMENT_LEN = 65000
+ 
++# The policy is parsed again when it changes. A registration is ~100 bytes.
++MAX_POLICY_FILE_SIZE = 1024 * 1024
++
++# An argument can be 65000 bytes long, so log only the start of it.
++MAX_LOGGED_ARGUMENT_LEN = 64
++
+ # core-qrexec/daemon/qrexec-daemon.c
+ VALID_CHARS = set(map(ord, string.ascii_letters + string.digits + '-._+'))
+ 
+@@ -124,6 +132,7 @@ def main():
+     argument = untrusted_argument
+     del untrusted_argument
+     argument = argument.decode('ascii', errors='strict')
++    logged_argument = argument[:MAX_LOGGED_ARGUMENT_LEN]
+ 
+     logging.debug('%s %s → %s argument %s',
+             rpcname, frontend, backend, argument)
+@@ -134,7 +143,7 @@ def main():
+         for rule in policy.rules:
+             if rule.service == rpcname and rule.argument == "+" + argument:
+                 die('%s: %s → %s %s argument failed: argument already registered',
+-                    rpcname, frontend, backend, argument)
++                    rpcname, frontend, backend, logged_argument)
+         rule = POLICY_RULE.format(
+             service=rpcname,
+             argument=argument,
+@@ -144,10 +153,15 @@ def main():
+             Rule.from_line(policy, rule, filepath=POLICY_FILE, lineno=None)
+         except PolicySyntaxError as err:
+             die('%s: %s → %s %s argument failed: %s',
+-                rpcname, frontend, backend, argument, err)
++                rpcname, frontend, backend, logged_argument, err)
+         with open(str(POLICY_FILE), 'a') as file:
++            size = os.fstat(file.fileno()).st_size
++            if size + len(rule) > MAX_POLICY_FILE_SIZE:
++                die('%s: %s → %s %s argument failed: %s would exceed %d bytes',
++                    rpcname, frontend, backend, logged_argument, POLICY_FILE,
++                    MAX_POLICY_FILE_SIZE)
+             logging.warning('%s: %s → %s %s argument allowed',
+-                rpcname, frontend, backend, argument)
++                rpcname, frontend, backend, logged_argument)
+             logging.debug('%s: %s → %s %s adding rule %r',
+                 rpcname, frontend, backend, rule)
+             file.write(rule)
