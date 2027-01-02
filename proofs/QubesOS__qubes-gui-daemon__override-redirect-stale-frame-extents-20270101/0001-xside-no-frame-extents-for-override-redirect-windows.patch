@@ -1,0 +1,65 @@
+From fa5152419c54dee0501971b32e97985b5ae6158b Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 19:00:28 +0000
+Subject: [PATCH] xside: no frame extents for override-redirect windows
+
+_NET_FRAME_EXTENTS is set by the window manager when it frames a window,
+but it does not remove it when the window is unframed. A window can then
+be unmapped and mapped again as override-redirect with the old value
+still set. moveresize_vm_window() subtracted it, so the window ended up
+at work area position minus the frame size, partly outside the work
+area, although an override-redirect window has no frame.
+
+Read the extents only for a window that is not override-redirect, and
+check the type and format of the property. Free the reply whenever the
+property exists, also when it is rejected.
+---
+ gui-daemon/xside.c | 31 ++++++++++++++++++-------------
+ 1 file changed, 18 insertions(+), 13 deletions(-)
+
+diff --git a/gui-daemon/xside.c b/gui-daemon/xside.c
+index 29766fa..68880c6 100644
+--- a/gui-daemon/xside.c
++++ b/gui-daemon/xside.c
+@@ -2115,20 +2115,25 @@ static void moveresize_vm_window(Ghandles * g, struct windowdata *vm_window,
+     assert(!(vm_window->is_docked && apply_override_redirect));
+ 
+     if (!vm_window->is_docked) {
++        /* assume no border */
++        x = vm_window->x;
++        y = vm_window->y;
+         /* we have window content coordinates, but XMoveResizeWindow requires
+-         * left top *border* pixel coordinates (if any border is present). */
+-        ret = XGetWindowProperty(g->display, vm_window->local_winid,
+-                g->frame_extents, 0, desktop_coordinates_size,
+-                False, XA_CARDINAL, &act_type, &act_fmt, &nitems, &bytesleft,
+-                (unsigned char**)&frame_extents);
+-        if (ret == Success && nitems == desktop_coordinates_size) {
+-            x = vm_window->x - frame_extents[0];
+-            y = vm_window->y - frame_extents[2];
+-            XFree(frame_extents);
+-        } else {
+-            /* assume no border */
+-            x = vm_window->x;
+-            y = vm_window->y;
++         * left top *border* pixel coordinates (if any border is present).
++         * An override-redirect window has no border. */
++        if (!vm_window->override_redirect) {
++            frame_extents = NULL;
++            ret = XGetWindowProperty(g->display, vm_window->local_winid,
++                    g->frame_extents, 0, desktop_coordinates_size,
++                    False, XA_CARDINAL, &act_type, &act_fmt, &nitems,
++                    &bytesleft, (unsigned char**)&frame_extents);
++            if (ret == Success && act_type == XA_CARDINAL && act_fmt == 32 &&
++                    nitems == desktop_coordinates_size) {
++                x -= frame_extents[0];
++                y -= frame_extents[2];
++            }
++            if (frame_extents)
++                XFree(frame_extents);
+         }
+     } else
+         if (!XTranslateCoordinates(g->display, g->root_win,
+-- 
+2.43.0
+
