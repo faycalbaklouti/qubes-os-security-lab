@@ -1,0 +1,810 @@
+From 32c5fc3494c1d212a8639a130b50abaed800b894 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Sat, 2 Jan 2027 17:42:31 +0000
+Subject: [PATCH] file-receiver: add host tests for unpack.c
+
+Build the real unpack.c and filecopy.c on Linux against small stand-ins
+for the Win32 calls, and run them with the address and undefined
+behavior sanitizers. They check how the receiver uses the Win32 calls,
+not what Windows does. While the sender has stopped in the middle of a
+file, no other process can read, write, rename or delete it, and its
+final name does not exist yet. The temporary file is in the directory
+of the final name. A failed transfer leaves no file behind.
+
+They also check which names xutftowcsn() converts or refuses. Other
+cases are EOF in a name, in a header and between two entries, a read
+error, a file that already exists, and names that resolve to the
+incoming directory. The Makefile in tests/file-receiver builds and runs
+them.
+---
+ .gitignore                        |   1 +
+ tests/file-receiver/Makefile      |  25 ++
+ tests/file-receiver/test-unpack.c | 634 ++++++++++++++++++++++++++++++
+ tests/file-receiver/win32-stubs.h |  98 +++++
+ 4 files changed, 758 insertions(+)
+ create mode 100644 tests/file-receiver/Makefile
+ create mode 100644 tests/file-receiver/test-unpack.c
+ create mode 100644 tests/file-receiver/win32-stubs.h
+
+diff --git a/.gitignore b/.gitignore
+index 50faafc..779d24c 100644
+--- a/.gitignore
++++ b/.gitignore
+@@ -1 +1,2 @@
+ /qwt_version.h
++/tests/file-receiver/build/
+diff --git a/tests/file-receiver/Makefile b/tests/file-receiver/Makefile
+new file mode 100644
+index 0000000..28b17e8
+--- /dev/null
++++ b/tests/file-receiver/Makefile
+@@ -0,0 +1,25 @@
++# Host tests for file-receiver/unpack.c: "make check" builds the real unpack.c
++# and filecopy.c on Linux against the stand-ins in win32-stubs.h and runs them
++# with the address and undefined behavior sanitizers. SRC can point at another
++# checkout of src/qubes-rpc-services. It always builds again, the inputs are
++# too few to track.
++SRC ?= ../../src/qubes-rpc-services
++B ?= build
++HEADERS = windows.h shlwapi.h strsafe.h PathCch.h utf8-conv.h qubes-io.h log.h crc32.h
++# MSVC pragmas in the headers, int compared with size_t in xutftowcsn() and
++# arguments that the stand-ins ignore.
++CFLAGS += -std=gnu17 -g -Wall -Wextra -Werror -Wno-unknown-pragmas -Wno-sign-compare \
++	-Wno-unused-parameter -fsanitize=address,undefined -fno-sanitize-recover=all
++
++.PHONY: check clean
++
++check:
++	mkdir -p $(B)/inc
++	for h in $(HEADERS); do echo '#include "win32-stubs.h"' > $(B)/inc/$$h; done
++	$(CC) $(CFLAGS) -I. -I$(B)/inc -I$(SRC)/common -DUNPACK_C='"$(SRC)/file-receiver/unpack.c"' \
++		-o $(B)/test-unpack test-unpack.c $(SRC)/common/filecopy.c
++	# the tests leave the receiver's buffers to exit(), which they replace with longjmp()
++	ASAN_OPTIONS=detect_leaks=0 $(B)/test-unpack
++
++clean:
++	rm -rf $(B)
+diff --git a/tests/file-receiver/test-unpack.c b/tests/file-receiver/test-unpack.c
+new file mode 100644
+index 0000000..0704ec6
+--- /dev/null
++++ b/tests/file-receiver/test-unpack.c
+@@ -0,0 +1,634 @@
++// Host tests for file-receiver/unpack.c, see win32-stubs.h for what they cover.
++#include <dirent.h>
++#include <fcntl.h>
++#include <setjmp.h>
++#include <unistd.h>
++
++#include "win32-stubs.h"
++#include UNPACK_C
++
++#define CHECK(cond) \
++    do { if (!(cond)) { printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond); failed++; } } while (0)
++
++HANDLE g_stdin = (HANDLE)1;
++HANDLE g_stdout = (HANDLE)2;
++
++static int failed;
++static char root[] = "/tmp/qfr-XXXXXX"; // private, so that nothing outside of the incoming directory is shared
++static char incoming[64];
++static WCHAR incomingW[64];
++static uint8_t stream[4096];      // what the sending qube sends
++static size_t stream_len, stream_pos;
++static DWORD eof_error;           // how the end of the stream shows: no data, or this error
++static uint8_t reply[64];         // what the receiver sends back
++static size_t reply_len;
++static DWORD last_error;
++static uint32_t guids;            // the last GUID handed out, so temporary files are {00000001}, {00000002}...
++static int created_outside;       // files that the receiver created outside of the incoming directory
++static void (*on_stall)(void);    // called when the receiver waits for more data than was sent
++static jmp_buf finished;
++static int exit_code;
++
++// The one file that the receiver has open for writing, and how it was opened.
++static int open_fd = -1;
++static char open_path[512];
++static DWORD open_access, open_share;
++static int delete_pending;
++
++void test_exit(int code)
++{
++    exit_code = code;
++    longjmp(finished, 1);
++}
++
++DWORD GetLastError(void)
++{
++    return last_error;
++}
++
++static void host_path(const WCHAR *wide, char *path)
++{
++    for (; *wide; wide++)
++        *path++ = *wide == L'\\' ? '/' : (char)*wide;
++    *path = 0;
++}
++
++// Whether the file that the receiver has open can be opened once more with this access and sharing. Each
++// right is shared by the same bit of the sharing mode, and the same holds the other way round.
++static int sharing_allowed(DWORD access, DWORD share)
++{
++    static const DWORD rights[] = { GENERIC_READ, GENERIC_WRITE, DELETE };
++    for (size_t i = 0; i < ARRAYSIZE(rights); i++)
++        if (((access & rights[i]) && !(open_share & rights[i])) || ((open_access & rights[i]) && !(share & rights[i])))
++            return 0;
++    return 1;
++}
++
++HANDLE CreateFile(const WCHAR *path, DWORD access, DWORD share, void *security, DWORD disposition,
++                  DWORD attributes, HANDLE templateFile)
++{
++    char host[512];
++    host_path(path, host);
++    if (open_fd >= 0 && !strcmp(host, open_path) && !sharing_allowed(access, share))
++    {
++        last_error = ERROR_SHARING_VIOLATION;
++        return INVALID_HANDLE_VALUE;
++    }
++    if (disposition == CREATE_NEW)
++    {
++        size_t length = strlen(incoming);
++        created_outside += strncmp(host, incoming, length) != 0 || host[length] != '/';
++    }
++    int fd = open(host, disposition == CREATE_NEW ? O_WRONLY | O_CREAT | O_EXCL : O_RDONLY, 0600);
++    if (fd < 0)
++    {
++        last_error = errno == EEXIST ? ERROR_FILE_EXISTS : ERROR_ACCESS_DENIED;
++        return INVALID_HANDLE_VALUE;
++    }
++    if (disposition == CREATE_NEW)
++    {
++        CHECK(open_fd < 0); // the previous file was closed
++        open_fd = fd;
++        open_access = access;
++        open_share = share;
++        delete_pending = 0;
++        snprintf(open_path, sizeof open_path, "%s", host);
++    }
++    return (HANDLE)(intptr_t)(fd + 10);
++}
++
++BOOL SetFileInformationByHandle(HANDLE file, int infoClass, void *info, DWORD size)
++{
++    CHECK((int)(intptr_t)file - 10 == open_fd); // only the file that is being received is renamed or deleted
++    if (!(open_access & DELETE))
++    {
++        last_error = ERROR_ACCESS_DENIED;
++        return FALSE;
++    }
++    if (infoClass == FileDispositionInfo)
++    {
++        delete_pending = ((FILE_DISPOSITION_INFO *)info)->DeleteFile;
++        return TRUE;
++    }
++    CHECK(infoClass == FileRenameInfo);
++    FILE_RENAME_INFO *to = info;
++    CHECK(to->RootDirectory == NULL && to->FileNameLength > 0 && to->FileNameLength % sizeof(WCHAR) == 0);
++    // the new name follows the fixed fields and is not terminated
++    CHECK(size >= offsetof(FILE_RENAME_INFO, FileName) + to->FileNameLength);
++    WCHAR name[512];
++    char host_to[512];
++    wmemcpy(name, to->FileName, to->FileNameLength / sizeof(WCHAR));
++    name[to->FileNameLength / sizeof(WCHAR)] = 0;
++    host_path(name, host_to);
++    // link() fails if the file exists, like a rename without ReplaceIfExists
++    if (to->ReplaceIfExists ? rename(open_path, host_to) : link(open_path, host_to) || unlink(open_path))
++    {
++        last_error = errno == EEXIST ? ERROR_ALREADY_EXISTS : ERROR_ACCESS_DENIED;
++        return FALSE;
++    }
++    snprintf(open_path, sizeof open_path, "%s", host_to);
++    return TRUE;
++}
++
++BOOL CloseHandle(HANDLE handle)
++{
++    int fd = (int)(intptr_t)handle - 10;
++    if (fd < 0)
++        return TRUE;
++    close(fd);
++    if (fd == open_fd)
++    {
++        if (delete_pending)
++            unlink(open_path);
++        open_fd = -1;
++    }
++    return TRUE;
++}
++
++HRESULT CoCreateGuid(GUID *guid)
++{
++    guid->Data1 = ++guids;
++    return 0;
++}
++
++int StringFromGUID2(const GUID *guid, WCHAR *string, int cch)
++{
++    return swprintf(string, cch, L"{%08x}", guid->Data1) + 1;
++}
++
++BOOL ReadFile(HANDLE file, void *buffer, DWORD size, DWORD *done, void *overlapped)
++{
++    if (stream_pos == stream_len && on_stall)
++        on_stall();
++    size_t n = stream_len - stream_pos < size ? stream_len - stream_pos : size;
++    memcpy(buffer, stream + stream_pos, n);
++    stream_pos += n;
++    *done = (DWORD)n;
++    if (n == 0 && eof_error)
++    {
++        last_error = eof_error;
++        return FALSE;
++    }
++    return TRUE;
++}
++
++BOOL QioReadBuffer(HANDLE file, void *buffer, DWORD size)
++{
++    DWORD total = 0, n = 1;
++    while (total < size && n)
++    {
++        ReadFile(file, (BYTE *)buffer + total, size - total, &n, NULL);
++        total += n;
++    }
++    return total == size;
++}
++
++BOOL QioWriteBuffer(HANDLE file, const void *buffer, DWORD size)
++{
++    if (file != g_stdout)
++        return write((int)(intptr_t)file - 10, buffer, size) == (ssize_t)size;
++    memcpy(reply + reply_len, buffer, size);
++    reply_len += size;
++    return TRUE;
++}
++
++unsigned long Crc32_ComputeBuf(unsigned long crc, const void *buffer, size_t size)
++{
++    crc ^= 0xffffffff;
++    for (size_t i = 0; i < size; i++)
++    {
++        crc ^= ((const BYTE *)buffer)[i];
++        for (int bit = 0; bit < 8; bit++)
++            crc = (crc >> 1) ^ (0xedb88320 & -(crc & 1));
++    }
++    return crc ^ 0xffffffff;
++}
++
++HRESULT StringCchCopy(WCHAR *out, size_t cch, const WCHAR *from)
++{
++    if (wcslen(from) >= cch)
++        return -1;
++    wcscpy(out, from);
++    return 0;
++}
++
++// Resolves "." and ".." and repeated separators of an absolute path, like the PathCch functions do, which
++// keep a trailing separator.
++static void canonicalize(WCHAR *path)
++{
++    WCHAR copy[512], *kept[64], *segment, *state;
++    size_t n = 0;
++    int trailing = wcslen(path) > 0 && path[wcslen(path) - 1] == L'\\';
++    wcscpy(copy, path);
++    for (segment = wcstok(copy, L"\\", &state); segment; segment = wcstok(NULL, L"\\", &state))
++    {
++        if (!wcscmp(segment, L"."))
++            continue;
++        if (!wcscmp(segment, L".."))
++        {
++            if (n)
++                n--;
++        }
++        else
++            kept[n++] = segment;
++    }
++    wcscpy(path, n ? L"" : L"\\");
++    for (size_t i = 0; i < n; i++)
++    {
++        wcscat(path, L"\\");
++        wcscat(path, kept[i]);
++    }
++    if (trailing && n)
++        wcscat(path, L"\\");
++}
++
++HRESULT PathCchCombineEx(WCHAR *out, size_t cch, const WCHAR *base, const WCHAR *more, DWORD flags)
++{
++    swprintf(out, cch, L"%ls\\%ls", base, more);
++    canonicalize(out);
++    return 0;
++}
++
++HRESULT PathCchAppendEx(WCHAR *path, size_t cch, const WCHAR *more, DWORD flags)
++{
++    WCHAR base[512];
++    wcscpy(base, path);
++    return PathCchCombineEx(path, cch, base, more, flags);
++}
++
++HRESULT PathCchCanonicalizeEx(WCHAR *out, size_t cch, const WCHAR *path, DWORD flags)
++{
++    swprintf(out, cch, L"%ls", path);
++    canonicalize(out);
++    return 0;
++}
++
++// S_OK if the last element was removed, S_FALSE if only the root is left
++HRESULT PathCchRemoveFileSpec(WCHAR *path, size_t cch)
++{
++    WCHAR *last = wcsrchr(path, L'\\');
++    if (!last || last == path)
++        return 1;
++    *last = 0;
++    return 0;
++}
++
++// a prefix of whole path elements
++BOOL PathIsPrefix(const WCHAR *prefix, const WCHAR *path)
++{
++    size_t n = wcslen(prefix);
++    return wcsncmp(prefix, path, n) == 0 && (path[n] == 0 || path[n] == L'\\');
++}
++
++BOOL CreateDirectory(const WCHAR *path, void *security)
++{
++    char host[512];
++    host_path(path, host);
++    if (mkdir(host, 0700))
++    {
++        last_error = errno == EEXIST ? ERROR_ALREADY_EXISTS : ERROR_ACCESS_DENIED;
++        return FALSE;
++    }
++    return TRUE;
++}
++
++BOOL PathIsRelative(const WCHAR *path) { return TRUE; }
++BOOL PathIsDirectory(const WCHAR *path) { return FALSE; }
++BOOL CreateSymbolicLink(const WCHAR *link, const WCHAR *target, DWORD flags) { return FALSE; }
++
++static const char *path_of(const char *name)
++{
++    static char path[512];
++    snprintf(path, sizeof path, "%s/%s", incoming, name);
++    return path;
++}
++
++// the file in the incoming directory, or NULL if there is none
++static const char *contents(const char *name)
++{
++    static char text[64];
++    FILE *file = fopen(path_of(name), "r");
++    if (!file)
++        return NULL;
++    text[fread(text, 1, sizeof text - 1, file)] = 0;
++    fclose(file);
++    return text;
++}
++
++static void put(const char *name, const char *text)
++{
++    FILE *file = fopen(path_of(name), "w");
++    fputs(text, file);
++    fclose(file);
++}
++
++// the number of entries of a directory
++static int files_in(const char *dir)
++{
++    int n = 0;
++    DIR *d = opendir(dir);
++    while (readdir(d))
++        n++;
++    closedir(d);
++    return n - 2; // "." and ".."
++}
++
++static int files(void)
++{
++    return files_in(incoming);
++}
++
++// remove everything below dir
++static void clean(const char *dir)
++{
++    struct dirent *entry;
++    DIR *d = opendir(dir);
++    while ((entry = readdir(d)))
++    {
++        char path[512];
++        if (entry->d_name[0] == '.')
++            continue;
++        snprintf(path, sizeof path, "%s/%s", dir, entry->d_name);
++        if (unlink(path))
++        {
++            clean(path);
++            rmdir(path);
++        }
++    }
++    closedir(d);
++}
++
++static void reset(void)
++{
++    clean(incoming);
++    stream_len = 0;
++    guids = 0;
++    eof_error = 0;
++    on_stall = NULL;
++}
++
++static void add(const void *data, size_t size)
++{
++    memcpy(stream + stream_len, data, size);
++    stream_len += size;
++}
++
++// A file that announces size bytes and sends data, which may be less.
++static void entry(const char *name, uint64_t size, const char *data)
++{
++    struct file_header header = { .namelen = (UINT32)strlen(name), .mode = 0100644, .filelen = size };
++    add(&header, sizeof header);
++    add(name, strlen(name));
++    add(data, strlen(data));
++}
++
++static void dir_entry(const char *name)
++{
++    struct file_header header = { .namelen = (UINT32)strlen(name), .mode = 040755 };
++    add(&header, sizeof header);
++    add(name, strlen(name));
++}
++
++static void end_marker(void)
++{
++    struct file_header header = { 0 };
++    add(&header, sizeof header);
++}
++
++// Returns the status that the receiver sent back, which must also be its exit code.
++static uint32_t run(uint64_t *crc)
++{
++    struct result_header result;
++    stream_pos = reply_len = 0;
++    memset(reply, 0, sizeof reply);
++    errno = 0;
++    if (setjmp(finished) == 0)
++        exit_code = ReceiveFiles(incomingW);
++    CHECK(reply_len >= sizeof result);
++    memcpy(&result, reply, sizeof result);
++    CHECK(exit_code == (int)result.error_code);
++    CHECK(open_fd < 0); // no file is left open
++    if (crc)
++        *crc = result.crc32;
++    return result.error_code;
++}
++
++static void test_names(void)
++{
++    static const struct { const char *utf8; const WCHAR *wide; } good[] = {
++        { "a:b/c", L"a_b\\c" },
++        { "\xc3\xa9", L"\xe9" },
++        { "\xe2\x82\xac", L"\x20ac" },
++        { "\xf0\x9f\x98\x80", L"\xd83d\xde00" },
++        { "\xed\x9f\xbf", L"\xd7ff" }, // next to the surrogates
++        { "\xee\x80\x80", L"\xe000" },
++        { "\xe2\x80\xa9", L"\x2029" }, // next to the Bidi controls
++        { "\xe2\x80\xaf", L"\x202f" },
++        { "\xe2\x81\xa5", L"\x2065" },
++        { "\xe2\x81\xaa", L"\x206a" },
++    };
++    static const char *const bad[] = {
++        "\xd8\x9c", "\xe2\x80\x8e", "\xe2\x80\x8f", // Bidi controls
++        "\xe2\x80\xaa", "\xe2\x80\xab", "\xe2\x80\xac", "\xe2\x80\xad", "\xe2\x80\xae",
++        "\xe2\x81\xa6", "\xe2\x81\xa7", "\xe2\x81\xa8", "\xe2\x81\xa9",
++        "\xed\xa0\x80", "\xed\xbf\xbf", // surrogates
++        "\xc0\xaf", "\xc1\xbf", "\xe0\x80\xaf", "\xf0\x80\x80\xaf", // over-long
++        "\xf4\x90\x80\x80", "\x80", "\xff", "\xe2\x82", "caf\xe9.txt", // ill-formed
++    };
++    WCHAR out[64];
++    for (size_t i = 0; i < ARRAYSIZE(good); i++)
++        CHECK(xutftowcsn(out, good[i].utf8, ARRAYSIZE(out), -1) == (int)wcslen(good[i].wide) &&
++              !wcscmp(out, good[i].wide));
++    for (size_t i = 0; i < ARRAYSIZE(bad); i++)
++    {
++        wmemset(out, L'X', ARRAYSIZE(out) - 1);
++        out[ARRAYSIZE(out) - 1] = 0;
++        errno = 0;
++        CHECK(xutftowcsn(out, bad[i], ARRAYSIZE(out), -1) == -1 && errno == EILSEQ &&
++              wcslen(out) < ARRAYSIZE(out) - 1); // the output is terminated
++    }
++}
++
++static void test_receive(void)
++{
++    uint64_t crc;
++    reset();
++    entry("a.txt", 5, "hello");
++    entry("b.txt", 5, "world");
++    end_marker();
++    CHECK(run(&crc) == 0);
++    CHECK(!strcmp(contents("a.txt") ?: "", "hello") && !strcmp(contents("b.txt") ?: "", "world"));
++    CHECK(files() == 2 && crc == Crc32_ComputeBuf(0, stream, stream_len));
++}
++
++static char probe_dir[512];       // the directory that should hold the file, and the name that it gets
++static const char *probe_name;
++static int final_visible, root_files, temp_files, opened, denied;
++
++// Another process looks at the directory of the file while the sender has stopped: how many files are there,
++// and whether it can open each one to read, write, rename or delete it.
++static void probe(void)
++{
++    static const DWORD accesses[] = { GENERIC_READ, GENERIC_WRITE, DELETE };
++    struct dirent *entry;
++    DIR *dir = opendir(probe_dir);
++    final_visible = contents(probe_name) != NULL;
++    root_files = files();
++    temp_files = opened = denied = 0;
++    while ((entry = readdir(dir)))
++    {
++        WCHAR path[512];
++        if (entry->d_name[0] == '.')
++            continue;
++        temp_files++;
++        swprintf(path, ARRAYSIZE(path), L"%s/%s", probe_dir, entry->d_name);
++        for (size_t i = 0; i < ARRAYSIZE(accesses); i++)
++        {
++            HANDLE file = CreateFile(path, accesses[i], FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL,
++                                     OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
++            if (file != INVALID_HANDLE_VALUE)
++            {
++                opened++;
++                CloseHandle(file);
++            }
++            else if (GetLastError() == ERROR_SHARING_VIOLATION)
++                denied++;
++        }
++    }
++    closedir(dir);
++    on_stall = NULL;
++}
++
++static void test_staging(void)
++{
++    reset();
++    entry("a.txt", 10, "hello"); // the sender stops after half of the file
++    snprintf(probe_dir, sizeof probe_dir, "%s", incoming);
++    probe_name = "a.txt";
++    on_stall = probe;
++    CHECK(run(NULL) == EIO);
++    CHECK(!final_visible && temp_files == 1 && opened == 0 && denied == 3);
++    CHECK(files() == 0);
++}
++
++// The temporary file is in the directory of the final name, not in the incoming directory.
++static void test_nested(void)
++{
++    reset();
++    dir_entry("sub");
++    entry("sub/a.txt", 10, "hello"); // the sender stops after half of the file
++    snprintf(probe_dir, sizeof probe_dir, "%s", path_of("sub"));
++    probe_name = "sub/a.txt";
++    on_stall = probe;
++    CHECK(run(NULL) == EIO);
++    CHECK(!final_visible && root_files == 1 && temp_files == 1 && opened == 0 && denied == 3);
++    CHECK(files() == 1 && files_in(path_of("sub")) == 0);
++
++    reset();
++    dir_entry("sub");
++    entry("sub/a.txt", 5, "hello");
++    end_marker();
++    CHECK(run(NULL) == 0);
++    CHECK(!strcmp(contents("sub/a.txt") ?: "", "hello") && files() == 1 && files_in(path_of("sub")) == 1);
++}
++
++// A name that is the incoming directory itself must not put the temporary file into its parent directory. It is
++// refused before a temporary file exists. With a trailing separator the name is not refused at once, and the
++// temporary file is in the incoming directory until the rename fails.
++static void test_directory_name(void)
++{
++    static const struct { const char *name; int refused_at_once; } names[] = {
++        { ".", 1 }, { "a/..", 1 }, { "./", 0 }, { "a/../", 0 },
++    };
++    int before = created_outside;
++    for (size_t i = 0; i < ARRAYSIZE(names); i++)
++    {
++        reset();
++        entry(names[i].name, 5, "hello");
++        end_marker();
++        CHECK(run(NULL) == EEXIST && files() == 0);
++        CHECK(!names[i].refused_at_once || guids == 0);
++    }
++    CHECK(created_outside == before);
++}
++
++static void test_conflict(void)
++{
++    reset();
++    put("a.txt", "old");
++    entry("a.txt", 3, "new");
++    end_marker();
++    CHECK(run(NULL) == EEXIST);
++    CHECK(!strcmp(contents("a.txt") ?: "", "old") && files() == 1);
++}
++
++static void test_collision(void)
++{
++    reset();
++    put("{00000001}", "foreign"); // the name of the temporary file
++    entry("a.txt", 5, "hello");
++    end_marker();
++    CHECK(run(NULL) == EEXIST);
++    CHECK(!strcmp(contents("{00000001}") ?: "", "foreign") && files() == 1);
++}
++
++static void test_eof(void)
++{
++    static const DWORD ends[] = { 0, ERROR_BROKEN_PIPE };
++    struct file_header header = { .namelen = 5, .mode = 0100644 };
++    for (size_t i = 0; i < ARRAYSIZE(ends); i++)
++    {
++        reset();
++        eof_error = ends[i];
++        add(&header, sizeof header); // EOF in the middle of a name
++        add("ab", 2);
++        CHECK(run(NULL) == EIO);
++        reset();
++        eof_error = ends[i];
++        add(&header, 10); // EOF in the middle of a header
++        CHECK(run(NULL) == EIO);
++        reset();
++        eof_error = ends[i];
++        entry("a.txt", 5, "hello"); // EOF between two entries, without the end marker
++        CHECK(run(NULL) == 0 && files() == 1);
++    }
++    reset();
++    eof_error = ERROR_INVALID_HANDLE; // not an EOF at all
++    entry("a.txt", 5, "hello");
++    CHECK(run(NULL) == EIO);
++}
++
++static void test_unsafe_name(void)
++{
++    reset();
++    entry("a\xe2\x80\xaetxt", 5, "hello");
++    end_marker();
++    CHECK(run(NULL) == EINVAL && files() == 0);
++}
++
++int main(void)
++{
++    if (!mkdtemp(root))
++        return 2;
++    snprintf(incoming, sizeof incoming, "%s/in", root);
++    if (mkdir(incoming, 0700))
++        return 2;
++    mbstowcs(incomingW, incoming, ARRAYSIZE(incomingW));
++    for (WCHAR *c = incomingW; *c; c++)
++        if (*c == L'/')
++            *c = L'\\';
++    test_names();
++    test_receive();
++    test_staging();
++    test_nested();
++    test_directory_name();
++    test_conflict();
++    test_collision();
++    test_eof();
++    test_unsafe_name();
++    CHECK(created_outside == 0 && files_in(root) == 1);
++    clean(root);
++    rmdir(root);
++    printf("%s\n", failed ? "FAILED" : "all tests passed");
++    return failed != 0;
++}
+diff --git a/tests/file-receiver/win32-stubs.h b/tests/file-receiver/win32-stubs.h
+new file mode 100644
+index 0000000..8846b7f
+--- /dev/null
++++ b/tests/file-receiver/win32-stubs.h
+@@ -0,0 +1,98 @@
++// Stand-ins for the Win32 and qubes-windows-utils calls made by unpack.c and
++// filecopy.c, so that the real sources run on Linux. The tests built on them
++// check the logic of the receiver, not the behavior of Windows itself.
++#pragma once
++#include <errno.h>
++#include <limits.h>
++#include <stddef.h>
++#include <stdint.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++#include <sys/stat.h>
++#include <wchar.h>
++#undef S_IFLNK
++#undef S_ISLNK
++#undef S_ISREG
++#undef S_ISDIR
++
++typedef int BOOL;
++typedef unsigned char BOOLEAN, BYTE;
++typedef uint32_t DWORD, UINT32;
++typedef int64_t INT64;
++typedef uint64_t UINT64;
++typedef wchar_t WCHAR;
++typedef void *HANDLE;
++typedef long HRESULT;
++typedef struct { uint32_t Data1; } GUID;
++typedef struct { BOOLEAN DeleteFile; } FILE_DISPOSITION_INFO;
++typedef struct { BOOLEAN ReplaceIfExists; HANDLE RootDirectory; DWORD FileNameLength; WCHAR FileName[1]; } FILE_RENAME_INFO;
++
++#define TRUE 1
++#define FALSE 0
++#define IN
++#define OUT
++#define OPTIONAL
++#define DECLSPEC_NORETURN __attribute__((noreturn))
++#define UNREFERENCED_PARAMETER(p) ((void)(p))
++#define ARRAYSIZE(a) (sizeof(a) / sizeof((a)[0]))
++#define FAILED(hr) ((hr) < 0)
++#define SUCCEEDED(hr) ((hr) >= 0)
++#define MAX_PATH_LONG 32768
++#define MAX_PATH_LONG_WSIZE (MAX_PATH_LONG * sizeof(WCHAR))
++#define INVALID_HANDLE_VALUE ((HANDLE)-1)
++#define GENERIC_READ 1
++#define GENERIC_WRITE 2
++#define DELETE 4
++#define FILE_SHARE_READ 1
++#define FILE_SHARE_WRITE 2
++#define FILE_SHARE_DELETE 4
++#define CREATE_NEW 1
++#define OPEN_EXISTING 3
++#define FILE_ATTRIBUTE_NORMAL 0x80
++#define FileRenameInfo 3
++#define FileDispositionInfo 4
++#define PATHCCH_ALLOW_LONG_PATHS 1
++#define SYMBOLIC_LINK_FLAG_DIRECTORY 1
++#define SYMBOLIC_LINK_FLAG_ALLOW_UNPRIVILEGED_CREATE 2
++#define ERROR_ACCESS_DENIED 5
++#define ERROR_INVALID_HANDLE 6
++#define ERROR_SHARING_VIOLATION 32
++#define ERROR_FILE_EXISTS 80
++#define ERROR_BROKEN_PIPE 109
++#define ERROR_ALREADY_EXISTS 183
++#define ERROR_PRIVILEGE_NOT_HELD 1314
++
++#define LogVerbose(...) ((void)0)
++#define LogDebug(...) ((void)0)
++#define LogInfo(...) ((void)0)
++#define LogWarning(...) ((void)0)
++#define LogError(...) ((void)0)
++#define win_perror(msg) GetLastError()
++#define win_perror2(error, msg) ((void)(error))
++#define _wcsdup wcsdup
++#define exit test_exit
++
++void test_exit(int code) __attribute__((noreturn));
++DWORD GetLastError(void);
++HANDLE CreateFile(const WCHAR *path, DWORD access, DWORD share, void *security, DWORD disposition,
++                  DWORD attributes, HANDLE templateFile);
++BOOL CloseHandle(HANDLE handle);
++BOOL SetFileInformationByHandle(HANDLE file, int infoClass, void *info, DWORD size);
++HRESULT CoCreateGuid(GUID *guid);
++int StringFromGUID2(const GUID *guid, WCHAR *string, int cch);
++BOOL ReadFile(HANDLE file, void *buffer, DWORD size, DWORD *done, void *overlapped);
++BOOL QioReadBuffer(HANDLE file, void *buffer, DWORD size);
++BOOL QioWriteBuffer(HANDLE file, const void *buffer, DWORD size);
++unsigned long Crc32_ComputeBuf(unsigned long crc, const void *buffer, size_t size);
++HRESULT StringCchCopy(WCHAR *out, size_t cch, const WCHAR *from);
++HRESULT PathCchCombineEx(WCHAR *out, size_t cch, const WCHAR *base, const WCHAR *more, DWORD flags);
++HRESULT PathCchAppendEx(WCHAR *path, size_t cch, const WCHAR *more, DWORD flags);
++HRESULT PathCchCanonicalizeEx(WCHAR *out, size_t cch, const WCHAR *path, DWORD flags);
++HRESULT PathCchRemoveFileSpec(WCHAR *path, size_t cch);
++BOOL PathIsPrefix(const WCHAR *prefix, const WCHAR *path);
++BOOL CreateDirectory(const WCHAR *path, void *security);
++// not reached by the tests, only needed to link
++BOOL PathIsRelative(const WCHAR *path);
++BOOL PathIsDirectory(const WCHAR *path);
++BOOL CreateSymbolicLink(const WCHAR *link, const WCHAR *target, DWORD flags);

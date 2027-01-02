@@ -1,0 +1,279 @@
+From f3b199bd5cee379e5e327a72642978f8cf2ca570 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Sat, 2 Jan 2027 16:28:37 +0000
+Subject: [PATCH] file-receiver: stage incoming files, reject unsafe input
+
+file-receiver created a file under its final name and kept it open with
+FILE_SHARE_READ while it received it. The sending qube could stop in the
+middle of a file and wait until the user had opened it. Then it sent the
+rest, so the file changed after the user had looked at it. QSB-014
+describes this attack and fixes it in the Linux receiver with
+O_TMPFILE. Receive into a temporary file that other processes cannot
+open to read, write or delete it. Give the file its name when it is
+complete. The temporary file is beside the final one, so it gets the
+permissions of that directory, and the rename goes through the open
+handle. If copying or renaming fails, request deletion of the temporary
+file through the handle before reporting the error.
+
+Refuse file names with UTF-16 surrogates or Bidi controls, which can
+make a name look different from what it is. Refuse over-long and other
+ill-formed UTF-8 instead of converting each byte separately.
+
+An EOF inside a file name or a header counted as success. Report an
+error for it. EOF before the first byte of a header still ends the
+transfer normally.
+---
+ src/qubes-rpc-services/common/filecopy.h      |   2 -
+ src/qubes-rpc-services/file-receiver/unpack.c | 146 ++++++++++++++----
+ 2 files changed, 112 insertions(+), 36 deletions(-)
+
+diff --git a/src/qubes-rpc-services/common/filecopy.h b/src/qubes-rpc-services/common/filecopy.h
+index 8ff041f..e969ddb 100644
+--- a/src/qubes-rpc-services/common/filecopy.h
++++ b/src/qubes-rpc-services/common/filecopy.h
+@@ -25,8 +25,6 @@
+ #define PROGRESS_NOTIFY_DELTA (1*1000*1000)
+ #define FC_MAX_PATH 16384
+ 
+-#define LEGAL_EOF 31415926
+-
+ #include <windows.h>
+ 
+ struct file_header
+diff --git a/src/qubes-rpc-services/file-receiver/unpack.c b/src/qubes-rpc-services/file-receiver/unpack.c
+index 9768acc..84af465 100644
+--- a/src/qubes-rpc-services/file-receiver/unpack.c
++++ b/src/qubes-rpc-services/file-receiver/unpack.c
+@@ -49,6 +49,14 @@ UINT32 g_crc32 = 0;
+ extern HANDLE g_stdin;
+ extern HANDLE g_stdout;
+ 
++// Surrogates are not valid in UTF-8. The Bidi controls can make a file name
++// look different from what it is, for example by reversing its extension.
++static BOOL IsUnsafeCodePoint(int c)
++{
++    return (c >= 0xd800 && c <= 0xdfff) || c == 0x061c || c == 0x200e || c == 0x200f ||
++        (c >= 0x202a && c <= 0x202e) || (c >= 0x2066 && c <= 0x2069);
++}
++
+ // FIXME: see how this differs from ConvertUTF8ToUTF16 and possibly update the latter
+ static int xutftowcsn(wchar_t *wcs, const char *utfs, size_t wcslen, int utflen)
+ {
+@@ -90,6 +98,8 @@ static int xutftowcsn(wchar_t *wcs, const char *utfs, size_t wcslen, int utflen)
+             /* 2-byte utf-8 */
+             c = ((c & 0x1f) << 6);
+             c |= (utf[upos++] & 0x3f);
++            if (IsUnsafeCodePoint(c))
++                goto invalid;
+             assert(c <= WCHAR_MAX);
+             wcs[wpos++] = (wchar_t)c;
+         } else if (c >= 0xe0 && c < 0xf0 && upos + 1 < utflen &&
+@@ -100,6 +110,8 @@ static int xutftowcsn(wchar_t *wcs, const char *utfs, size_t wcslen, int utflen)
+             c = ((c & 0x0f) << 12);
+             c |= ((utf[upos++] & 0x3f) << 6);
+             c |= (utf[upos++] & 0x3f);
++            if (IsUnsafeCodePoint(c))
++                goto invalid;
+             assert(c <= WCHAR_MAX);
+             wcs[wpos++] = (wchar_t)c;
+         } else if (c >= 0xf0 && c < 0xf5 && upos + 2 < utflen &&
+@@ -119,20 +131,18 @@ static int xutftowcsn(wchar_t *wcs, const char *utfs, size_t wcslen, int utflen)
+             wcs[wpos++] = (wchar_t)(0xd800 | (c >> 10));
+             assert((0xdc00 | (c & 0x3ff)) <= WCHAR_MAX);
+             wcs[wpos++] = (wchar_t)(0xdc00 | (c & 0x3ff));
+-        } else if (c >= 0xa0) {
+-            /* invalid utf-8 byte, printable unicode char: convert 1:1 */
+-            assert(c <= WCHAR_MAX);
+-            wcs[wpos++] = (wchar_t)c;
+         } else {
+-            /* invalid utf-8 byte, non-printable unicode: convert to hex */
+-            static const char *hex = "0123456789abcdef";
+-            wcs[wpos++] = hex[c >> 4];
+-            if (wpos < wcslen)
+-                wcs[wpos++] = hex[c & 0x0f];
++            /* ill-formed, over-long or truncated utf-8 */
++            goto invalid;
+         }
+     }
+     wcs[wpos] = 0;
+     return wpos;
++
++invalid:
++    wcs[wpos] = 0;
++    errno = EILSEQ;
++    return -1;
+ }
+ 
+ static inline int xutftowcs_path_ex(wchar_t *wcs, const char *utf,
+@@ -192,9 +202,6 @@ void SendStatusAndCrc(IN UINT32 statusCode, IN const char *lastFileName OPTIONAL
+ DECLSPEC_NORETURN
+ void SendStatusAndExit(IN UINT32 statusCode, IN const char *lastFileName)
+ {
+-    if (statusCode == LEGAL_EOF)
+-        statusCode = 0;
+-
+     LogDebug("status %lu, last file %S", statusCode, lastFileName);
+     SendStatusAndCrc(statusCode, lastFileName);
+     CloseHandle(g_stdout);
+@@ -290,38 +297,95 @@ WCHAR* SanitizePath(IN const WCHAR* incomingDir, IN const char* untrustedPathUtf
+     return trustedPath;
+ }
+ 
++static UINT32 StatusFromWin32Error(IN DWORD error)
++{
++    if (error == ERROR_FILE_EXISTS || error == ERROR_ALREADY_EXISTS)
++        return EEXIST;
++    if (error == ERROR_ACCESS_DENIED)
++        return EACCES;
++    return EIO;
++}
++
+ void ProcessRegularFile(IN const WCHAR* incomingDir, IN const struct file_header *untrustedHeader,
+     IN const char *untrustedNameUtf8)
+ {
+     LogVerbose("start");
+     WCHAR* trustedPath = SanitizePath(incomingDir, untrustedNameUtf8, NULL);
+ 
+-    HANDLE outputFile = CreateFile(trustedPath, GENERIC_WRITE, FILE_SHARE_READ, NULL, CREATE_NEW, 0, NULL);
+-    if (INVALID_HANDLE_VALUE == outputFile)
+-    {
+-        // maybe some more complete error code translation needed here, but
+-        // anyway qfile-agent will handle only those listed below
+-        if (GetLastError() == ERROR_FILE_EXISTS)
+-            SendStatusAndExit(EEXIST, untrustedNameUtf8);
+-        else if (GetLastError() == ERROR_ACCESS_DENIED)
+-            SendStatusAndExit(EACCES, untrustedNameUtf8);
+-        else
+-            SendStatusAndExit(EIO, untrustedNameUtf8);
+-    }
++    // The temporary file goes to the parent directory of trustedPath, which is
++    // outside of the incoming directory if trustedPath is the directory itself.
++    if (PathIsPrefix(trustedPath, incomingDir))
++        SendStatusAndExit(EEXIST, untrustedNameUtf8);
+ 
+     g_totalBytesReceived += untrustedHeader->filelen;
+     if (g_bytesLimit && g_totalBytesReceived > g_bytesLimit)
+         SendStatusAndExit(EDQUOT, untrustedNameUtf8);
+ 
++    // Receive into a temporary file that others cannot open to read, write or
++    // delete it, and give it its name only when it is complete, like O_TMPFILE
++    // in qfile-unpacker. Otherwise the user could open the file while the
++    // sender stalls in the middle of it, and the rest of the data would arrive
++    // after the user has looked at it. The temporary file is beside the final
++    // one and gets the permissions that its directory gives to new files.
++    GUID guid;
++    WCHAR tempName[64];
++    if (FAILED(CoCreateGuid(&guid)) || !StringFromGUID2(&guid, tempName, ARRAYSIZE(tempName)))
++        SendStatusAndExit(EIO, untrustedNameUtf8);
++
++    WCHAR* tempPath = (WCHAR*)malloc(MAX_PATH_LONG_WSIZE);
++    if (!tempPath)
++        SendStatusAndExit(ENOMEM, untrustedNameUtf8);
++
++    HRESULT hresult = StringCchCopy(tempPath, MAX_PATH_LONG, trustedPath);
++    if (SUCCEEDED(hresult))
++        hresult = PathCchRemoveFileSpec(tempPath, MAX_PATH_LONG);
++    if (SUCCEEDED(hresult))
++        hresult = PathCchAppendEx(tempPath, MAX_PATH_LONG, tempName, PATHCCH_ALLOW_LONG_PATHS);
++    if (FAILED(hresult))
++    {
++        win_perror2(hresult, "building temporary file path");
++        SendStatusAndExit(EINVAL, untrustedNameUtf8);
++    }
++
++    // the new name of the file, which SetFileInformationByHandle() wants after the fixed fields
++    size_t nameSize = wcslen(trustedPath) * sizeof(WCHAR);
++    DWORD renameInfoSize = (DWORD)(sizeof(FILE_RENAME_INFO) + nameSize);
++    FILE_RENAME_INFO* renameInfo = (FILE_RENAME_INFO*)calloc(1, renameInfoSize);
++    if (!renameInfo)
++        SendStatusAndExit(ENOMEM, untrustedNameUtf8);
++    renameInfo->FileNameLength = (DWORD)nameSize;
++    memcpy(renameInfo->FileName, trustedPath, nameSize);
++
++    // DELETE is for renaming the file and removing it through the handle. Nothing
++    // is shared, so nobody else can read, write, rename or delete it in the meantime.
++    HANDLE outputFile = CreateFile(tempPath, GENERIC_WRITE | DELETE, 0, NULL, CREATE_NEW,
++        FILE_ATTRIBUTE_NORMAL, NULL);
++    if (INVALID_HANDLE_VALUE == outputFile)
++        SendStatusAndExit(StatusFromWin32Error(win_perror("CreateFile")), untrustedNameUtf8);
++
+     // receive file data from stdin
+     LogInfo("receiving file: '%s'", trustedPath);
+ 
+     FC_COPY_STATUS copyStatus = FcCopyFile(outputFile, g_stdin, untrustedHeader->filelen, &g_crc32, NULL);
+-    if (copyStatus != COPY_FILE_OK)
+-        SendStatusAndExit(EIO, untrustedNameUtf8);
++    UINT32 status = copyStatus == COPY_FILE_OK ? 0 : EIO;
++
++    // ReplaceIfExists is FALSE, so this fails if the file exists
++    if (status == 0 && !SetFileInformationByHandle(outputFile, FileRenameInfo, renameInfo, renameInfoSize))
++        status = StatusFromWin32Error(win_perror("SetFileInformationByHandle(FileRenameInfo)"));
++
++    if (status != 0)
++    {
++        FILE_DISPOSITION_INFO disposition = { TRUE };
++        if (!SetFileInformationByHandle(outputFile, FileDispositionInfo, &disposition, sizeof disposition))
++            win_perror("SetFileInformationByHandle(FileDispositionInfo)");
++        CloseHandle(outputFile);
++        SendStatusAndExit(status, untrustedNameUtf8);
++    }
+ 
+-    free(trustedPath);
+     CloseHandle(outputFile);
++    free(renameInfo);
++    free(tempPath);
++    free(trustedPath);
+     LogVerbose("end");
+ }
+ 
+@@ -404,7 +468,7 @@ void ProcessEntry(IN const WCHAR* incomingDir, IN const struct file_header *untr
+ 
+     nameSize = untrustedHeader->namelen;	/* sanitized above */
+     if (!ReadWithCrc(g_stdin, g_untrustedName, nameSize))
+-        SendStatusAndExit(LEGAL_EOF, NULL);	// hopefully remote has produced error message
++        SendStatusAndExit(EIO, NULL);
+ 
+     LogDebug("mode 0x%x", untrustedHeader->mode);
+ 
+@@ -427,14 +491,28 @@ int ReceiveFiles(IN const WCHAR* incomingDir)
+ 
+     /* initialize checksum */
+     g_crc32 = 0;
+-    while (ReadWithCrc(g_stdin, &untrustedHeader, sizeof untrustedHeader))
++    for (;;)
+     {
++        // EOF before the first byte of a header is the legal end of the transfer,
++        // EOF later in the header is an error. EOF is either ReadFile succeeding
++        // with no data or failing with ERROR_BROKEN_PIPE, as in qrexec-wrapper.c.
++        DWORD cbRead;
++        BOOL ok = ReadFile(g_stdin, &untrustedHeader, 1, &cbRead, NULL);
++        if (!ok && GetLastError() != ERROR_BROKEN_PIPE)
++        {
++            win_perror("ReadFile");
++            SendStatusAndExit(EIO, NULL);
++        }
++        if (cbRead == 0)
++            break;
++
++        if (!QioReadBuffer(g_stdin, (BYTE*)&untrustedHeader + 1, sizeof untrustedHeader - 1))
++            SendStatusAndExit(EIO, NULL);
++        g_crc32 = Crc32_ComputeBuf(g_crc32, &untrustedHeader, sizeof untrustedHeader);
++
+         /* check for end of transfer marker */
+         if (untrustedHeader.namelen == 0)
+-        {
+-            errno = 0;
+             break;
+-        }
+ 
+         ProcessEntry(incomingDir, &untrustedHeader);
+         g_totalFilesReceived++;
+@@ -442,6 +520,6 @@ int ReceiveFiles(IN const WCHAR* incomingDir)
+         if (g_filesLimit && g_totalFilesReceived > g_filesLimit)
+             SendStatusAndExit(EDQUOT, g_untrustedName);
+     }
+-    SendStatusAndCrc(errno, NULL);
+-    return errno;
++    SendStatusAndCrc(0, NULL);
++    return 0;
+ }
