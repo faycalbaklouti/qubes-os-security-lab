@@ -1,0 +1,178 @@
+From 5dc75078e6a0bfc0a4c5df24827812bea61f3c22 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Sat, 2 Jan 2027 16:35:43 +0000
+Subject: [PATCH] x86/spec-ctrl: Enable VERW for domains granted MMIO later
+
+spec-ctrl=unpriv-mmio makes Xen issue VERW on the way into domains that
+can reach MMIO, to clear stale fill buffer data (XSA-404).  The CPU must
+enumerate FB_CLEAR.  For MMIO, spec_ctrl_init_domain() decides from
+is_iommu_enabled(), i.e. from the creation flags alone.
+
+A domain created without an IOMMU can still be given MMIO ranges later,
+with XEN_DOMCTL_iomem_permission.  libxl does so for the device model
+stubdomain of a guest with PCI passthrough.  The stubdomain has no PCI
+devices of its own, so it is created without XEN_DOMCTL_CDF_iommu.
+libxl then grants it the BARs of the guest's devices.  The stubdomain
+can map them, and so issue the MMIO accesses the attacks need, but this
+option gives it no VERW.
+
+Enable VERW for a domain when it is about to be granted MMIO ranges.  Do
+that with the caps lock held, after the permission check and before the
+grant, so that concurrent grants to the same domain wait for the update.
+The hook does nothing when opt_verw_mmio is off, and makes no exception
+for the hardware domain, like spec_ctrl_init_domain().  The SRB_LOCK
+half of the option is not per-domain and needs no change.
+
+context_switch() merges the domain's scf into the per-CPU scf, but not
+for a vCPU that is already loaded on a CPU.  Send an IPI to the CPUs in
+the dirty mask of the domain.  The handler sets the flag in the per-CPU
+scf of a running vCPU.  It flushes a vCPU that is left loaded on an idle
+CPU instead, as the idle loop updates the per-CPU scf with interrupts
+enabled.  Move the merge in context_switch() to before interrupts are
+enabled again, so a context switch in progress can't overwrite the
+update.
+
+Pausing the domain would be simpler.  But the domctl runs without the
+domctl lock.  Pausing from it could then deadlock against a second
+control domain doing the same.  Pausing also freezes and thaws Viridian
+time.
+---
+ xen/arch/x86/domain.c            | 14 +++++++-----
+ xen/arch/x86/include/asm/iocap.h |  2 ++
+ xen/arch/x86/spec_ctrl.c         | 38 ++++++++++++++++++++++++++++++++
+ xen/common/domctl.c              |  3 +++
+ xen/include/asm-generic/iocap.h  |  2 ++
+ 5 files changed, 54 insertions(+), 5 deletions(-)
+
+diff --git a/xen/arch/x86/domain.c b/xen/arch/x86/domain.c
+index fb413d4ab2..4f380be41e 100644
+--- a/xen/arch/x86/domain.c
++++ b/xen/arch/x86/domain.c
+@@ -2101,6 +2101,15 @@ void context_switch(struct vcpu *prev, struct vcpu *next)
+     {
+         __context_switch();
+ 
++        /*
++         * Update the top-of-stack block with the new speculation settings.
++         * Interrupts are still off, so update_cpu_scf() can't run between
++         * reading nextd->arch.scf and storing info->scf.
++         */
++        info->scf =
++            (info->scf       & ~SCF_DOM_MASK) |
++            (nextd->arch.scf &  SCF_DOM_MASK);
++
+         /* Re-enable interrupts before restoring state which may fault. */
+         local_irq_enable();
+ 
+@@ -2118,11 +2127,6 @@ void context_switch(struct vcpu *prev, struct vcpu *next)
+          */
+         if ( opt_ibpb_ctxt_switch )
+             spec_ctrl_new_guest_context();
+-
+-        /* Update the top-of-stack block with the new speculation settings. */
+-        info->scf =
+-            (info->scf       & ~SCF_DOM_MASK) |
+-            (nextd->arch.scf &  SCF_DOM_MASK);
+     }
+ 
+     sched_context_switched(prev, next);
+diff --git a/xen/arch/x86/include/asm/iocap.h b/xen/arch/x86/include/asm/iocap.h
+index 53d87ae8a3..da5b713be0 100644
+--- a/xen/arch/x86/include/asm/iocap.h
++++ b/xen/arch/x86/include/asm/iocap.h
+@@ -12,6 +12,8 @@
+ 
+ #include <asm/p2m.h>
+ 
++void arch_iomem_permit(struct domain *d);
++
+ #define ioports_access_permitted(d, s, e)               \
+     rangeset_contains_range((d)->arch.ioport_caps, s, e)
+ 
+diff --git a/xen/arch/x86/spec_ctrl.c b/xen/arch/x86/spec_ctrl.c
+index ef198c2211..b2d646985e 100644
+--- a/xen/arch/x86/spec_ctrl.c
++++ b/xen/arch/x86/spec_ctrl.c
+@@ -6,6 +6,7 @@
+  */
+ #include <xen/errno.h>
+ #include <xen/init.h>
++#include <xen/iocap.h>
+ #include <xen/lib.h>
+ #include <xen/param.h>
+ #include <xen/warning.h>
+@@ -1963,6 +1964,43 @@ void spec_ctrl_init_domain(struct domain *d)
+         0;
+ }
+ 
++/*
++ * context_switch() merges a domain's scf into the per-CPU scf when it loads a
++ * vCPU, so a vCPU which is loaded already needs updating.  The idle loop
++ * changes the per-CPU scf with interrupts enabled, so flush a vCPU which is
++ * left loaded there instead.
++ */
++static void cf_check update_cpu_scf(void *arg)
++{
++    const struct domain *d = arg;
++    const struct vcpu *v = this_cpu(curr_vcpu);
++
++    if ( v->domain != d )
++        return;
++
++    if ( v == current )
++        get_cpu_info()->scf |= SCF_verw;
++    else
++        sync_local_execstate();
++}
++
++/*
++ * spec_ctrl_init_domain() enables VERW for MMIO from the creation flags, but
++ * a domain without an IOMMU can be granted MMIO ranges later, e.g. a device
++ * model stubdomain.
++ */
++void arch_iomem_permit(struct domain *d)
++{
++    if ( !opt_verw_mmio || (d->arch.scf & SCF_verw) )
++        return;
++
++    d->arch.scf |= SCF_verw;
++
++    /* Pairs with the dirty_cpumask update in __context_switch(). */
++    smp_mb();
++    on_selected_cpus(d->dirty_cpumask, update_cpu_scf, d, 1);
++}
++
+ void __init init_speculation_mitigations(void)
+ {
+     enum ind_thunk thunk = THUNK_DEFAULT;
+diff --git a/xen/common/domctl.c b/xen/common/domctl.c
+index f2e90ffb60..539d7be811 100644
+--- a/xen/common/domctl.c
++++ b/xen/common/domctl.c
+@@ -408,7 +408,10 @@ long do_domctl(XEN_GUEST_HANDLE_PARAM(xen_domctl_t) u_domctl)
+                                      mfn, mfn + nr_mfns - 1) )
+             ret = -EPERM;
+         else if ( allow )
++        {
++            arch_iomem_permit(d);
+             ret = iomem_permit_access(d, mfn, mfn + nr_mfns - 1);
++        }
+         else
+             ret = iomem_deny_access(d, mfn, mfn + nr_mfns - 1);
+ 
+diff --git a/xen/include/asm-generic/iocap.h b/xen/include/asm-generic/iocap.h
+index dd7cb45488..c0515d3dbb 100644
+--- a/xen/include/asm-generic/iocap.h
++++ b/xen/include/asm-generic/iocap.h
+@@ -2,6 +2,8 @@
+ #ifndef __ASM_GENERIC_IOCAP_H__
+ #define __ASM_GENERIC_IOCAP_H__
+ 
++#define arch_iomem_permit(d) ((void)(d))
++
+ #define cache_flush_permitted(d)                        \
+     (!rangeset_is_empty((d)->iomem_caps))
+ 
+-- 
+2.43.0
+
