@@ -2,7 +2,7 @@
 description: Agreements - standing working agreements with my person, with how often each was broken
 ---
 - [global] Keep the omo goal running until the work is finished. Do not let it pause or become blocked. <!-- id: 02db676de3; by: agent; n: 4; since: 2026-12-14; last: 2026-12-29; status: needs-human -->
-- [global] Disclose all models and steps in issues and PRs. In the qubes-guid FocusIn proof, credit Claude Sonnet 5.5 for the patch and all texts and Gemini 4 Neon for the reproducer script, live verification harness and run orchestration. <!-- id: 09ec23e95a; by: agent; n: 27; since: 2026-12-14; last: 2027-01-01; status: needs-human -->
+- [global] Disclose all models and steps in issues and PRs. In the qubes-guid FocusIn proof, credit Claude Sonnet 5.5 for the patch and all texts and Gemini 4 Neon for the reproducer script, live verification harness and run orchestration. <!-- id: 09ec23e95a; by: agent; n: 29; since: 2026-12-14; last: 2027-01-02; status: needs-human -->
 - [global] No embargo for our findings: treat them as public from the start. Xen security reports may go to security@xenproject.org, but the mail must remind them there is no embargo and the repo is public; never promise private-first reporting. <!-- id: 35da59a2a1; by: agent; n: 2; since: 2026-12-14; last: 2026-12-17; status: active -->
 - [global] Never duplicate submissions. Before queuing, drafting or posting, check our tracker, ACTIONS.md, lore, GitHub timelines, open and closed issues and PRs, and merged fixes by us or others. Reuse or report matches. <!-- id: 789edded14; by: agent; n: 8; since: 2026-12-14; last: 2026-12-28; status: needs-human -->
 - [global] Scaling through remote machines is allowed (use remote for fan-out if necessary), but back up the remote transcripts just like the local ones. <!-- id: d5f7e73ef4; by: agent; n: 3; since: 2026-12-14; last: 2026-12-14; status: needs-human -->
@@ -470,6 +470,7 @@ description: Agreements - standing working agreements with my person, with how o
 <!-- agreement-event: 54b491e94cd855afa199bb0f39967738d2339b33ee7f1c28376162a62927b197 -->
 <!-- agreement-event: 54eb1dbc36f0aa7282ea6b672f302284b8f1103eb2f6f983f3550c451eccdf9c -->
 <!-- agreement-event: 5506f7052bbf47730b8a0136bc8a6e1fd87ee89069c54cc816145007d2808a56 -->
+<!-- agreement-event: 552e1e8365e64e85b047e09d788ad68f9e857fe5a52307b077b4d7ed72379c30 -->
 <!-- agreement-event: 553200355d08324ed35408bc570f211cfc60dc10bbe9480b1f551b5714941d80 -->
 <!-- agreement-event: 553fab6fa494a343f63b0568aaf4b7ddd2936b544f5cddc6c9e777ef6a6d4f5e -->
 <!-- agreement-event: 55525df719324984b0aec97f379c3732cf0d2ba4dbfd7376a8dda6c5802cea1a -->
@@ -674,6 +675,7 @@ description: Agreements - standing working agreements with my person, with how o
 <!-- agreement-event: 801dc4b2b9dcb632dd1e09ff52c23e1bbd83abc18e56f72b1b90aeff91a88d22 -->
 <!-- agreement-event: 80cba2ea438eb0137beb3575b4feb845455fed758f55ae26676f5da12ea93fc9 -->
 <!-- agreement-event: 80ceaab04b71a28263f5cfe940d9c69633a93bc68eb279ef1599dc66f87e29a1 -->
+<!-- agreement-event: 819fdf7230b675bd28b254bd67b522d3732b19cbdb7faab349849fa649aa1086 -->
 <!-- agreement-event: 81b8d108cf2bc4c74e8126de2026543d6c9cb189a44ecfcece6b401558f94083 -->
 <!-- agreement-event: 8212308a6bb82cbdd8ba6d91b408024f0fd0e8f7806f9ca131025b7a5ddc6c08 -->
 <!-- agreement-event: 82423827ea42d313a135a1bace2b376d721fc6177be7d7ecb289af365f361940 -->

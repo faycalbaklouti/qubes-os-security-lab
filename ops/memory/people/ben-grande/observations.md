@@ -43,5 +43,6 @@ provenance: "inferred, not a user decision"
 - [2026-12-26] Qubes Security Bulletin 099, published January 19, 2024, credits Ben Grande with discovering the policy.RegisterArgument qrexec policy disclosure. (source: inferred, not a user decision)
 - [2026-12-26] Ben Grande requested a mention on new QubesOS/qubes-issues reports about disposables or deferred templates in the December 14 status room. Poster.step3_text() checks for @ben-grande in the body when the title mentions disposables, DispVMs, preloading or deferred templates. (source: inferred, not a user decision)
 - [2026-12-17] QubesOS/qubes-app-linux-usb-proxy#65 review 6388377284: Ben suggested squashing fixes 79e6917 and e5bf068 so Marek could revert both at once. Tests stayed separate.
+- [2027-01-02] On QubesOS/qubes-app-linux-usb-proxy#65 Ben requested docstrings for the new test functions. In `qubesusbproxy/tests.py`, follow the neighboring tests’ one-sentence descriptions of expected behavior. (Review 6590145565, agent summary.)
 - [2026-12-16] PLAN-1041.md: Ben opposed writing active_template in property-pre-set:template (later veto possible). He suggested trying deferred tags in Whonix and Kicksecure, not approving a patch.
 

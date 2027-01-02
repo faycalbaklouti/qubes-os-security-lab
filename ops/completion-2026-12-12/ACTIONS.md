@@ -1435,3 +1435,5 @@
 
 - 2027-01-01T19:43:39Z | QubesOS/qubes-issues#11534 | https://github.com/QubesOS/qubes-issues/issues/11534 | USB keyboard serial with a carriage return spoofs the physical port in input-proxy policy [sec:mid] | proof bc493c14214d
 - 2027-01-01T19:43:39Z | QubesOS/qubes-app-linux-input-proxy#46 | https://github.com/QubesOS/qubes-app-linux-input-proxy/pull/46 | Allow only safe characters in qrexec argument [sec:mid] | Fixes QubesOS/qubes-issues#11534 | signed head 4b1cbaa6a8d4 | proof bc493c14214d
+- 2027-01-02T13:15Z | PATCH_TITLE_BODY | QubesOS/qubes-issues#11521 + QubesOS/qubes-core-agent-linux#725 | retagged [sec:low]->[bug:low] and dropped Security grounds from #725 per @ben-grande triage (drafted Claude Sonnet 5.5/5.6, reviewed GPT 6.3 Astra PASS, sha256 5c3d334f541b23b2)
+- 2027-01-02T13:55Z | PR_REVIEW_REPLY | QubesOS/qubes-core-admin#1011 | replied to @ben-grande comment 5122346741 with signed test commit a190e2cc31aa (url: https://github.com/QubesOS/qubes-core-admin/pull/1011#discussion_r5122664228, sha256 cbea12cd7b51e8d9)
