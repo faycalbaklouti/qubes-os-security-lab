@@ -1,0 +1,67 @@
+From 4159d7e626f7637957628e967c957db4e3335acc Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Sat, 2 Jan 2027 14:43:51 +0000
+Subject: [PATCH 1/2] Reject malformed MSG_DATA_EXIT_CODE messages
+
+The client returns the remote exit code as its own, and exit() keeps
+only the low eight bits.  A remote exit code of 256 therefore becomes
+status 0, even if the local program failed.  qvm-move then deletes the
+source files that qfile-agent did not copy.
+
+Accept only a message of four bytes with a code from 0 to 255, and
+report 255 for a message that fails either check.  The client already
+returned 255 for a message that was too short and for a connection
+that closed before an exit code arrived.  A Windows agent can report a
+larger code from GetExitCodeProcess().  The client now returns 255 for
+it instead of the low byte.
+
+Related to QubesOS/qubes-issues#7905
+---
+ libqrexec/qrexec.h |  2 +-
+ libqrexec/remote.c | 14 +++++++++++---
+ 2 files changed, 12 insertions(+), 4 deletions(-)
+
+diff --git a/libqrexec/qrexec.h b/libqrexec/qrexec.h
+index 1af5fbe..847cd41 100644
+--- a/libqrexec/qrexec.h
++++ b/libqrexec/qrexec.h
+@@ -174,7 +174,7 @@ enum {
+     MSG_DATA_STDOUT,
+     /* stderr VM->dom0 */
+     MSG_DATA_STDERR,
+-    /* VM process exit code VM->dom0 (uint32_t) */
++    /* VM process exit code VM->dom0 (uint32_t, 0-255) */
+     MSG_DATA_EXIT_CODE,
+ };
+ 
+diff --git a/libqrexec/remote.c b/libqrexec/remote.c
+index b831e7a..271c9c7 100644
+--- a/libqrexec/remote.c
++++ b/libqrexec/remote.c
+@@ -128,12 +128,20 @@ int handle_remote_data_v2(
+ 
+                 /* remote process exited, so there is no sense to send any data
+                  * to it */
+-                if (hdr.len < sizeof(*status)) {
+-                    LOG(ERROR, "MSG_DATA_EXIT_CODE too short: %u < %zu",
++                if (hdr.len != sizeof(*status)) {
++                    LOG(ERROR, "MSG_DATA_EXIT_CODE has invalid length: %u != %zu",
+                         hdr.len, sizeof(*status));
+                     *status = 255;
+-                } else
++                } else {
+                     memcpy(status, buf, sizeof(*status));
++                    /* The caller returns this as its exit code and exit()
++                     * keeps only the low 8 bits: 256 would look like success. */
++                    if (*status < 0 || *status > 255) {
++                        LOG(ERROR, "MSG_DATA_EXIT_CODE out of range: %d",
++                            *status);
++                        *status = 255;
++                    }
++                }
+                 rc = REMOTE_EXITED;
+                 goto out;
+             default:
+-- 
+2.43.0
+

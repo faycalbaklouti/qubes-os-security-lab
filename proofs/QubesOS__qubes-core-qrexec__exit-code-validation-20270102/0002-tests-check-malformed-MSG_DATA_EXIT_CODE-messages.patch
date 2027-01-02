@@ -1,0 +1,88 @@
+From 3cf320455ded131ac458a0c9323ace9833c59770 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Sat, 2 Jan 2027 14:28:57 +0000
+Subject: [PATCH 2/2] tests: check malformed MSG_DATA_EXIT_CODE messages
+
+Send qrexec-client-vm an exit code of 256, a negative one with zero
+low bits, and messages that are too short or too long.  The client must
+exit with 255.  Also run it with a local program that fails, and
+qrexec-client with a failing local command.
+
+Without the fix, all cases except the short message make the clients
+exit with status 0.
+---
+ qrexec/tests/socket/agent.py  | 25 +++++++++++++++++++++++++
+ qrexec/tests/socket/daemon.py | 21 +++++++++++++++++++++
+ 2 files changed, 46 insertions(+)
+
+diff --git a/qrexec/tests/socket/agent.py b/qrexec/tests/socket/agent.py
+index 039461c..2dd2fcc 100644
+--- a/qrexec/tests/socket/agent.py
++++ b/qrexec/tests/socket/agent.py
+@@ -1889,6 +1889,31 @@ read < "$1"
+         # qfile-agent fails.
+         self.assertEqual(self.client.returncode, 1)
+ 
++    def _test_run_client_bad_exit_code(self, data, local_program=None):
++        target_client = self.run_service(local_program=local_program)
++        target_client.send_message(qrexec.MSG_DATA_STDOUT, b"")
++        target_client.send_message(qrexec.MSG_DATA_EXIT_CODE, data)
++        target_client.close()
++        self.client.wait()
++        self.assertEqual(self.client.returncode, 255)
++
++    def test_run_client_exit_code_out_of_range(self):
++        self._test_run_client_bad_exit_code(struct.pack("<L", 256))
++
++    def test_run_client_exit_code_negative(self):
++        self._test_run_client_bad_exit_code(struct.pack("<l", -256))
++
++    def test_run_client_exit_code_too_short(self):
++        self._test_run_client_bad_exit_code(b"\0\0")
++
++    def test_run_client_exit_code_too_long(self):
++        self._test_run_client_bad_exit_code(struct.pack("<LL", 0, 0))
++
++    def test_run_client_with_local_proc_bad_exit_code(self):
++        self._test_run_client_bad_exit_code(
++            struct.pack("<L", 256), local_program=["/bin/false"]
++        )
++
+     def test_run_client_with_local_proc_refused(self):
+         server = self.connect_server()
+         flag_file = os.path.join(self.tempdir, "flag")
+diff --git a/qrexec/tests/socket/daemon.py b/qrexec/tests/socket/daemon.py
+index ab49f95..9de6d80 100644
+--- a/qrexec/tests/socket/daemon.py
++++ b/qrexec/tests/socket/daemon.py
+@@ -917,6 +917,27 @@ class TestClient(unittest.TestCase):
+         # Should always return remote exit code.
+         self.assertEqual(self.client.returncode, 42)
+ 
++    def test_run_vm_command_from_dom0_bad_exit_code(self):
++        target_daemon = self.connect_daemon(42, "target_domain")
++        self.start_client(
++            ["-d", "target_domain", "-l", "exit 44", "user:command"]
++        )
++        target_daemon.accept()
++        target_daemon.handshake(QREXEC_PROTOCOL_V3)
++        target_daemon.recv_message()
++        target_daemon.send_message(
++            qrexec.MSG_EXEC_CMDLINE, struct.pack("<LL", 42, 513)
++        )
++        target = self.connect_target(42, 513)
++        target.handshake()
++        target.send_message(qrexec.MSG_DATA_STDOUT, b"")
++        target.send_message(qrexec.MSG_DATA_EXIT_CODE, struct.pack("<L", 256))
++        self.client.wait()
++
++        # Must not be 0: the local command failed and the exit code is not
++        # valid.
++        self.assertEqual(self.client.returncode, 255)
++
+     def test_run_vm_command_and_connect_vm(self):
+         cmd = "user:command"
+         request_id = "SOCKET11"
+-- 
+2.43.0
+
