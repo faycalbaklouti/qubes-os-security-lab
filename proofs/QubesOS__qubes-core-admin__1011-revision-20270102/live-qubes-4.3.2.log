@@ -1,0 +1,203 @@
+=== META ===
+$ date -u
+Sun Dec 27 03:04:14 AM UTC 2026
+[rc=0]
+$ uname -a
+Linux dom0 6.18.51-1.qubes.fc41.x86_64 #1 SMP PREEMPT_DYNAMIC Sat Sep 12 20:19:12 UTC 2026 x86_64 GNU/Linux
+[rc=0]
+$ cat /etc/qubes-release 2>/dev/null || cat /etc/fedora-release
+Qubes release 4.3.2 (R4.3)
+[rc=0]
+$ rpm -q qubes-core-dom0 qubes-core-admin-client
+qubes-core-dom0-4.3.51-1.fc41.noarch
+qubes-core-admin-client-4.3.35-1.fc41.noarch
+[rc=0]
+$ cat /sys/kernel/mm/ksm/run 2>/dev/null || echo n/a
+0
+[rc=0]
+$ qvm-ls --no-spinner --raw-list
+anon-whonix
+debian-13-xfce
+default-dvm
+default-mgmt-dvm
+dom0
+fedora-44-xfce
+personal
+sys-firewall
+sys-net
+sys-usb
+sys-whonix
+test-dvm-t
+test-tz-fw
+untrusted
+vault
+whonix-gateway-18
+whonix-workstation-18
+whonix-workstation-18-dvm
+work
+[rc=0]
+$ rpm -V qubes-core-dom0
+..5....T.    /usr/lib/python3.13/site-packages/qubes/vm/mix/__pycache__/net.cpython-313.pyc
+.......T.    /usr/lib/python3.13/site-packages/qubes/vm/mix/net.py
+.M.......    /var/run/qubes
+[rc=1]
+pre_net_py_sha256=9ab6c00948a2b180744fc4ab1ffae5fad526e03e3db43537d11aaec3168374e5
+$ cp -a /usr/lib/python3.13/site-packages/qubes/vm/mix/net.py /tmp/t1011-bak/net.py
+[rc=0]
+$ cp -a /usr/lib/python3.13/site-packages/qubes/vm/mix/__pycache__/net.cpython-313.pyc /tmp/t1011-bak/net.cpython-313.pyc
+[rc=0]
+
+=== SETUP THROWAWAY QUBES ===
+$ qvm-create --class AppVM --template fedora-44-xfce --label gray t1011-net
+[rc=0]
+$ qvm-prefs t1011-net provides_network True
+[rc=0]
+$ qvm-prefs t1011-net netvm ''
+[rc=0]
+$ qvm-prefs t1011-net memory 400
+[rc=0]
+$ qvm-prefs t1011-net maxmem 800
+[rc=0]
+$ qvm-features t1011-net ipv6 1
+[rc=0]
+$ qvm-create --class AppVM --template fedora-44-xfce --label gray t1011-a
+[rc=0]
+$ qvm-prefs t1011-a netvm t1011-net
+[rc=0]
+$ qvm-prefs t1011-a memory 400
+[rc=0]
+$ qvm-prefs t1011-a maxmem 800
+[rc=0]
+$ qvm-prefs t1011-a ip 10.137.0.211
+[rc=0]
+$ qvm-create --class AppVM --template fedora-44-xfce --label gray t1011-b
+[rc=0]
+$ qvm-prefs t1011-b netvm t1011-net
+[rc=0]
+$ qvm-prefs t1011-b memory 400
+[rc=0]
+$ qvm-prefs t1011-b maxmem 800
+[rc=0]
+$ qvm-prefs t1011-b ip 10.137.0.211
+[rc=0]
+
+=== PHASE 1: BEFORE (STOCK 4.3.51) ===
+$ qvm-start t1011-a
+[rc=0]
+$ qvm-start t1011-b
+[rc=0]
+$ qvm-ls --no-spinner --fields NAME,STATE,IP,IP6,NETVM t1011-net t1011-a t1011-b
+NAME       STATE    IP            IP6                     NETVM
+t1011-a    Running  10.137.0.211  fd09:24ef:4179::a89:13  t1011-net
+t1011-b    Running  10.137.0.211  fd09:24ef:4179::a89:14  t1011-net
+t1011-net  Running  10.137.0.18   fd09:24ef:4179::a89:12  -
+[rc=0]
+$ qvm-shutdown --wait t1011-b t1011-a
+[rc=0]
+
+=== PHASE 2: APPLY #1011 PATCH + RESTART QUBESD ===
+patched_net_py_sha256=a8c9f5df857f4463fc403bfec7ac6ab7bf16b37e0f5dcc697f614fb9c7dfc306
+$ python3 -m py_compile /usr/lib/python3.13/site-packages/qubes/vm/mix/net.py
+[rc=0]
+$ systemctl restart qubesd
+[rc=0]
+
+=== PHASE 3A: REGRESSION (HALTED PEER SHARES IP) ===
+$ qvm-start t1011-a
+[rc=0]
+
+=== PHASE 3B: AFTER (IPV4 CONFLICT REFUSED) ===
+$ qvm-start t1011-b
+[stderr] Error: IP address already in use by a qube connected to t1011-net. To list qubes with this address, run 'qvm-ls --prefs ip=10.137.0.211' in the interface qube.
+[rc=1]
+
+=== PHASE 3C: VERIFY HINTED IPV4 LOOKUP COMMAND ===
+$ qvm-ls --no-spinner --prefs ip=10.137.0.211
+NAME     STATE    CLASS  LABEL  TEMPLATE        NETVM
+t1011-a  Running  AppVM  gray   fedora-44-xfce  t1011-net
+t1011-b  Halted   AppVM  gray   fedora-44-xfce  t1011-net
+[rc=0]
+$ qvm-ls --no-spinner --raw-list --prefs ip=10.137.0.212
+[rc=0]
+
+=== PHASE 3D: AFTER (IPV6 CONFLICT WITH DISTINCT IPV4) ===
+$ qvm-prefs t1011-b ip 10.137.0.212
+[rc=0]
+$ qvm-prefs t1011-a ip6
+fd09:24ef:4179::a89:13
+[rc=0]
+$ qvm-prefs t1011-b ip6 fd09:24ef:4179::a89:13
+[rc=0]
+$ qvm-start t1011-b
+[stderr] Error: IP address already in use by a qube connected to t1011-net. To list qubes with this address, run 'qvm-ls --prefs ip6=fd09:24ef:4179::a89:13' in the interface qube.
+[rc=1]
+$ qvm-ls --no-spinner --prefs ip6=fd09:24ef:4179::a89:13
+NAME     STATE    CLASS  LABEL  TEMPLATE        NETVM
+t1011-a  Running  AppVM  gray   fedora-44-xfce  t1011-net
+t1011-b  Halted   AppVM  gray   fedora-44-xfce  t1011-net
+[rc=0]
+$ qvm-ls --no-spinner --raw-list --prefs ip6=fd09:24ef:4179::fffe
+[rc=0]
+
+=== PHASE 3E: REGRESSION (DISTINCT IPV4 & IPV6 START) ===
+$ qvm-prefs -D t1011-b ip6
+[rc=0]
+$ qvm-start t1011-b
+[rc=0]
+$ qvm-ls --no-spinner --fields NAME,STATE,IP,IP6,NETVM t1011-net t1011-a t1011-b
+NAME       STATE    IP            IP6                     NETVM
+t1011-a    Running  10.137.0.211  fd09:24ef:4179::a89:13  t1011-net
+t1011-b    Running  10.137.0.212  fd09:24ef:4179::a89:14  t1011-net
+t1011-net  Running  10.137.0.18   fd09:24ef:4179::a89:12  -
+[rc=0]
+
+=== PHASE 4: CLEANUP & RESTORE ===
+$ qvm-shutdown --wait --force t1011-b 2>/dev/null || true
+[rc=0]
+$ qvm-shutdown --wait --force t1011-a 2>/dev/null || true
+[rc=0]
+$ qvm-shutdown --wait --force t1011-net 2>/dev/null || true
+[rc=0]
+$ qvm-remove -f t1011-b 2>/dev/null || true
+[rc=0]
+$ qvm-remove -f t1011-a 2>/dev/null || true
+[rc=0]
+$ qvm-remove -f t1011-net 2>/dev/null || true
+[rc=0]
+$ cp -a /tmp/t1011-bak/net.py /usr/lib/python3.13/site-packages/qubes/vm/mix/net.py
+[rc=0]
+$ cp -a /tmp/t1011-bak/net.cpython-313.pyc /usr/lib/python3.13/site-packages/qubes/vm/mix/__pycache__/net.cpython-313.pyc
+[rc=0]
+$ systemctl restart qubesd
+[rc=0]
+$ rpm -V qubes-core-dom0
+..5....T.    /usr/lib/python3.13/site-packages/qubes/vm/mix/__pycache__/net.cpython-313.pyc
+.......T.    /usr/lib/python3.13/site-packages/qubes/vm/mix/net.py
+.M.......    /var/run/qubes
+[rc=1]
+$ qvm-ls --no-spinner --raw-list
+anon-whonix
+debian-13-xfce
+default-dvm
+default-mgmt-dvm
+dom0
+fedora-44-xfce
+personal
+sys-firewall
+sys-net
+sys-usb
+sys-whonix
+test-dvm-t
+test-tz-fw
+untrusted
+vault
+whonix-gateway-18
+whonix-workstation-18
+whonix-workstation-18-dvm
+work
+[rc=0]
+post_net_py_sha256=9ab6c00948a2b180744fc4ab1ffae5fad526e03e3db43537d11aaec3168374e5 matches_orig=True
+rpmv_matches_baseline=True
+roster_matches_baseline=True count=19
+T1011_ALL_PASSED
+
