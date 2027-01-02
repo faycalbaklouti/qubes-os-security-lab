@@ -1,0 +1,50 @@
+From d81a52575cffd638749e48b297ae8e105ad61986 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Sat, 2 Jan 2027 14:28:54 +0000
+Subject: [PATCH 1/2] Poll the death watch even when it is unarmed
+
+A server keeps the @releaseDomain watch out of the epoll fd until its
+client has connected. libvchan__wait_event() also polled the watch only
+once armed, and arming reads cli_live, which the client writes. A client
+that keeps it at 2 leaves a blocking call waiting on the event channel
+alone. A client can also change the field between two reads, with the
+same result. Nothing then ends the call when the client domain dies.
+
+Poll the watch in libvchan__wait_event() whether or not it is armed.
+Arming still decides only whether the watch joins the epoll fd.
+---
+ vchan/io.c | 8 +++++---
+ 1 file changed, 5 insertions(+), 3 deletions(-)
+
+diff --git a/vchan/io.c b/vchan/io.c
+index c05f93d..ed7c9b3 100644
+--- a/vchan/io.c
++++ b/vchan/io.c
+@@ -173,7 +173,9 @@ static void libvchan__arm_death_watch(libvchan_t *ctrl) {
+ /*
+  * Wait for a vchan event, or return -1 once the remote domain is dying. With
+  * once, also return 0 after a watch event for a live domain (watches fire
+- * spuriously) instead of waiting more.
++ * spuriously) instead of waiting more. The watch is polled even if it is not
++ * armed: arming depends on a state the peer writes, so it cannot decide that
++ * a wait needs no watch.
+  */
+ static int libvchan__wait_event(libvchan_t *ctrl, bool once) {
+     struct pollfd fds[2];
+@@ -191,14 +193,14 @@ static int libvchan__wait_event(libvchan_t *ctrl, bool once) {
+     fds[1] = (struct pollfd) {
+         .fd = xs_fileno(ctrl->death_xs), .events = POLLIN };
+     for (;;) {
+-        if (poll(fds, ctrl->death_watch_armed ? 2 : 1, -1) < 0) {
++        if (poll(fds, 2, -1) < 0) {
+             /* poll() is never restarted by SA_RESTART, unlike read() */
+             if (errno == EINTR)
+                 continue;
+             perror("poll");
+             return -1;
+         }
+-        if (ctrl->death_watch_armed && fds[1].revents) {
++        if (fds[1].revents) {
+             while ((vec = xs_check_watch(ctrl->death_xs)))
+                 free(vec);
+             if (!libvchan__check_domain_alive(ctrl->xc_handle, ctrl->remote_domain)) {

@@ -1,0 +1,41 @@
+From eacd0b8d653c9b45306b4ce7461dfc054ae44132 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Sat, 2 Jan 2027 14:28:54 +0000
+Subject: [PATCH 1/2] Keep waiting while the vchan client has not connected
+
+qubes_wait_for_vchan_connection_with_timeout() returned success for a
+server on any wakeup of its event channel. The client writes the
+connection state, so it can notify without connecting. The caller then
+started a blocking handshake on a vchan that libvchan_is_open() still
+reported as waiting.
+
+Return only when the vchan is connected, and keep waiting within the
+same deadline while it is not. A disconnected vchan ends the wait with
+an error.
+---
+ libqrexec/vchan_timeout.c | 12 +++++++++++-
+ 1 file changed, 11 insertions(+), 1 deletion(-)
+
+diff --git a/libqrexec/vchan_timeout.c b/libqrexec/vchan_timeout.c
+index 5d346ac..c1e6436 100644
+--- a/libqrexec/vchan_timeout.c
++++ b/libqrexec/vchan_timeout.c
+@@ -53,7 +53,17 @@ int qubes_wait_for_vchan_connection_with_timeout(
+         if (fds.revents & POLLIN) {
+             if (is_server) {
+                 libvchan_wait(conn);
+-                return 0;
++                /* The client writes the state: it can notify without
++                 * connecting. */
++                switch (libvchan_is_open(conn)) {
++                    case VCHAN_CONNECTED:
++                        return 0;
++                    case VCHAN_WAITING:
++                        break;
++                    default:
++                        LOG(ERROR, "vchan connection error");
++                        return -1;
++                }
+             } else {
+                 int connect_ret = libvchan_client_init_async_finish(conn, true);
+ 

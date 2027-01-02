@@ -1,0 +1,192 @@
+vchan-xen: base 866285adb87896e3e25d97c5865e3fef1ec73689 fix d81a52575cffd638749e48b297ae8e105ad61986 test 47bca114dfe8ac7c18a537ace360909b4b60c549
+qrexec:    base e0e9458a9e3a439a4e81bed97fe6b0a8a5ec1770 fix eacd0b8d653c9b45306b4ce7461dfc054ae44132 test 56539f8569a4929f3b858a659342464fd85f9396
+host: gcc (Ubuntu 13.3.0-6ubuntu2~24.04.2) 13.3.0; Ubuntu clang version 18.1.3 (1ubuntu1); xen headers 4.17.0
+
+##### vchan-xen
+## V1. production build as shipped: make all (gcc, -Wall -Wextra -Werror)
+cc -g -Wall -Wextra -Werror -fPIC -O2 -D_GNU_SOURCE -MD -MP -MF init.o.dep     -c -o init.o init.c
+cc -g -Wall -Wextra -Werror -fPIC -O2 -D_GNU_SOURCE -MD -MP -MF io.o.dep     -c -o io.o io.c
+cc  -Wl,-soname,libvchan-xen.so.1 -shared -o libvchan-xen.so.1 init.o io.o -lxenvchan -lxenctrl -lxenstore
+exit=0
+## V2. FIX arm: make -C test check, gcc ASan+UBSan
+./death-watch
+PASS notify_without_connect
+PASS state_changing_between_reads
+PASS connected_peer_dies
+exit=0
+## V3. FIX arm: clang ASan+UBSan (-Wno-single-bit-bitfield-constant-conversion: unchanged init.c fails clang -Werror otherwise, see report)
+./death-watch
+PASS notify_without_connect
+PASS state_changing_between_reads
+PASS connected_peer_dies
+exit=0
+## V4. FIX arm: clang ThreadSanitizer
+./death-watch
+PASS notify_without_connect
+PASS state_changing_between_reads
+PASS connected_peer_dies
+exit=0
+## V5. FIX arm built as for Xen >= 4.22 (getinfo_single + per-domain watch; prototype shim, headers here are 4.17)
+./death-watch
+PASS notify_without_connect
+PASS state_changing_between_reads
+PASS connected_peer_dies
+exit=0
+## V6. BASE arm: same tests, vchan/io.c from origin/main (fix absent), gcc ASan+UBSan
+./death-watch
+FAIL: still blocked 5000 ms after the peer died
+FAIL: the call did not wait again after the watch fired
+FAIL: still blocked 5000 ms after the peer died
+FAIL notify_without_connect
+FAIL state_changing_between_reads
+PASS connected_peer_dies
+exit=2
+## V7. BASE arm under clang ThreadSanitizer (the hang path and its cleanup run; no data race may be reported)
+./death-watch
+FAIL: still blocked 5000 ms after the peer died
+FAIL: the call did not wait again after the watch fired
+FAIL: still blocked 5000 ms after the peer died
+FAIL notify_without_connect
+FAIL state_changing_between_reads
+PASS connected_peer_dies
+exit=2
+## V8. REVERT arm: the fix commit reverted on a scratch clone (git revert), same tests, gcc ASan+UBSan
+79baab0 Revert "Poll the death watch even when it is unarmed"
+47bca11 Test that waits end when the peer domain dies
+d81a525 Poll the death watch even when it is unarmed
+./death-watch
+FAIL: still blocked 5000 ms after the peer died
+FAIL: the call did not wait again after the watch fired
+FAIL: still blocked 5000 ms after the peer died
+FAIL notify_without_connect
+FAIL state_changing_between_reads
+PASS connected_peer_dies
+exit=2
+## V9. rebuild check: touch vchan/io.c, make -C test check must recompile io.o and relink
+gcc -g -Wall -Wextra -Werror -fPIC -O2 -D_GNU_SOURCE -MD -MP -MF io.o.dep     -c -o io.o io.c
+gcc -g -o death-watch death-watch.o mock-xen.o ../vchan/init.o ../vchan/io.o -pthread
+PASS notify_without_connect
+PASS state_changing_between_reads
+PASS connected_peer_dies
+## V10. MUTANT (premature failure): a wait on an unarmed watch returns -1 at once instead of waiting; the tests must fail
+death-watch.c:185: FAIL: libvchan_wait(ctrl) == 0
+death-watch.c:185: FAIL: libvchan_wait(ctrl) == 0
+death-watch.c:185: FAIL: libvchan_wait(ctrl) == 0
+FAIL: the call did not wait for an event
+FAIL: the call did not wait again after an event
+FAIL: the call did not wait for an event
+FAIL: the call did not wait again after the watch fired
+FAIL: the call did not wait again after an event
+FAIL notify_without_connect
+FAIL state_changing_between_reads
+PASS connected_peer_dies
+## V11. MUTANT (second review): libvchan_wait() returns -1 instead of 0 after a watch event for a live domain; the tests must fail
+FAIL: the call did not wait again after the watch fired
+FAIL: the call did not wait again after an event
+PASS notify_without_connect
+FAIL state_changing_between_reads
+PASS connected_peer_dies
+
+##### qrexec
+## Q1. libqrexec + check (test), daemon, agent: BACKEND_VMM=socket, gcc, repo flags incl. -Werror
+Package 'vchan', required by 'virtual:world', not found
+./vchan_timeout_test
+2027-01-02 15:21:41.897 qrexec[2962799]: vchan_timeout.c:64:qubes_wait_for_vchan_connection_with_timeout: vchan connection error
+2027-01-02 15:21:42.897 qrexec[2962799]: vchan_timeout.c:46:qubes_wait_for_vchan_connection_with_timeout: vchan connection timeout
+PASS connected
+PASS waiting_then_connected
+PASS disconnected
+PASS notifications_do_not_extend_the_timeout
+exit=0
+agent exit=0
+daemon exit=0
+## Q2. clang + ASan/UBSan as in run-tests USE_ASAN=1
+Package 'vchan', required by 'virtual:world', not found
+./vchan_timeout_test
+2027-01-02 15:21:46.520 qrexec[2963279]: vchan_timeout.c:64:qubes_wait_for_vchan_connection_with_timeout: vchan connection error
+2027-01-02 15:21:47.520 qrexec[2963279]: vchan_timeout.c:46:qubes_wait_for_vchan_connection_with_timeout: vchan connection timeout
+PASS connected
+PASS waiting_then_connected
+PASS disconnected
+PASS notifications_do_not_extend_the_timeout
+exit=0
+## Q3. vchan_timeout.c against the real vchan-xen libvchan.h (gcc and clang, repo flags)
+gcc OK
+clang OK
+## Q4. BASE arm: same test, vchan_timeout.c from origin/main
+Package 'vchan', required by 'virtual:world', not found
+./vchan_timeout_test
+tests/vchan_timeout_test.c:147: FAIL: wakeups == 3
+tests/vchan_timeout_test.c:156: FAIL: wait_server(&(struct scenario){ .states = list, .state_count = COUNT(list), .queued = 2, .timeout = LONG_TIMEOUT }) == -1
+tests/vchan_timeout_test.c:160: FAIL: wakeups == 2
+tests/vchan_timeout_test.c:172: FAIL: wait_server(&(struct scenario){ .states = list, .state_count = COUNT(list), .feed = true, .timeout = SHORT_TIMEOUT }) == -1
+PASS connected
+FAIL waiting_then_connected
+FAIL disconnected
+FAIL notifications_do_not_extend_the_timeout
+exit=2
+## Q5. REVERT arm: the fix commit reverted on a scratch clone (git revert), same test
+8dfe8a2 Revert "Keep waiting while the vchan client has not connected"
+56539f8 tests: check that a vchan server waits for its client
+eacd0b8 Keep waiting while the vchan client has not connected
+Package 'vchan', required by 'virtual:world', not found
+./vchan_timeout_test
+tests/vchan_timeout_test.c:147: FAIL: wakeups == 3
+tests/vchan_timeout_test.c:156: FAIL: wait_server(&(struct scenario){ .states = list, .state_count = COUNT(list), .queued = 2, .timeout = LONG_TIMEOUT }) == -1
+tests/vchan_timeout_test.c:160: FAIL: wakeups == 2
+tests/vchan_timeout_test.c:172: FAIL: wait_server(&(struct scenario){ .states = list, .state_count = COUNT(list), .feed = true, .timeout = SHORT_TIMEOUT }) == -1
+PASS connected
+FAIL waiting_then_connected
+FAIL disconnected
+FAIL notifications_do_not_extend_the_timeout
+exit=2
+## Q6. MUTANT 1: DISCONNECTED treated like WAITING (waits until the deadline); the test must fail
+tests/vchan_timeout_test.c:161: FAIL: end.tv_sec - start.tv_sec < LONG_TIMEOUT / 2
+PASS connected
+PASS waiting_then_connected
+FAIL disconnected
+PASS notifications_do_not_extend_the_timeout
+## Q7. MUTANT 2: the deadline restarts at every wakeup; the test must fail
+tests/vchan_timeout_test.c:176: FAIL: wakeups < FEEDS
+PASS connected
+PASS waiting_then_connected
+PASS disconnected
+FAIL notifications_do_not_extend_the_timeout
+## Q8. MUTANT (second review): the deadline check is 'remaining < 1 s' instead of 'passed', so the wait times out without polling; the test must fail
+tests/vchan_timeout_test.c:175: FAIL: wakeups >= 1
+PASS connected
+PASS waiting_then_connected
+PASS disconnected
+FAIL notifications_do_not_extend_the_timeout
+
+##### style-check (repo conventions and shape)
+## commit-msg vchan-xen d81a525 Poll the death watch even when it is unarmed
+INFO subject: 44 characters; QubesOS/qubes-core-vchan-xen subjects: median 30, p90 46
+INFO S3 agentless_passive: [low] line 10: "is armed" -> name the actor as subject: `qubesd removes the rule`
+result: 0 failures, 0 warnings
+## commit-msg vchan-xen 47bca11 Test that waits end when the peer domain dies
+INFO subject: 45 characters; QubesOS/qubes-core-vchan-xen subjects: median 30, p90 46
+INFO S2 heavy_subject: [low] line 4: "The test runs vchan/init.c and vchan/io.c against a small mock of l..." -> start with a short subject; move the detail after the verb or into its own sentence
+result: 0 failures, 0 warnings
+## commit-msg qrexec eacd0b8 Keep waiting while the vchan client has not connected
+INFO subject: 53 characters; QubesOS/qubes-core-qrexec subjects: median 41, p90 56
+result: 0 failures, 0 warnings
+## commit-msg qrexec 56539f8 tests: check that a vchan server waits for its client
+INFO subject: 53 characters; QubesOS/qubes-core-qrexec subjects: median 41, p90 56
+INFO S2 heavy_subject: [low] line 4: "A wakeup while the client has not connected" -> start with a short subject; move the detail after the verb or into its own sentence
+INFO S3 agentless_passive: [low] line 6: "is gone" -> name the actor as subject: `qubesd removes the rule`
+INFO W3 light_verb: [low] line 8: "make -C libqrexec check" -> use the verb the noun names (check)
+result: 0 failures, 0 warnings
+## shape vchan-xen
+INFO tree: c570cacde122ae8eea691eed8d34cc70568c1025 (record this hash with the shape review; push only this tree)
+INFO size: 8 changed non-test code lines (above 30 needs a written reason, C3.1)
+FAIL test-ratio: 429 test code lines for 2 non-test lines (214.5; WARN above 60, FAIL above 120 lines at ratio > 3.0, C4.3)
+INFO review-gap: no review to wait for (pass --last-review or --pr for a revision)
+result: 1 failures, 0 warnings
+## shape qrexec
+INFO tree: 7c07f8ce881f6ef5a1cd7c44043e22cadb496148 (record this hash with the shape review; push only this tree)
+INFO size: 14 changed non-test code lines (above 30 needs a written reason, C3.1)
+WARN test-ratio: 107 test code lines for 7 non-test lines (15.3; WARN above 60, FAIL above 120 lines at ratio > 3.0, C4.3)
+INFO review-gap: no review to wait for (pass --last-review or --pr for a revision)
+result: 0 failures, 1 warnings
+finished

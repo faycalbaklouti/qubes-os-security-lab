@@ -1,0 +1,264 @@
+From 56539f8569a4929f3b858a659342464fd85f9396 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Sat, 2 Jan 2027 14:36:28 +0000
+Subject: [PATCH 2/2] tests: check that a vchan server waits for its client
+
+Run qubes_wait_for_vchan_connection_with_timeout() for a server against
+a stand-in vchan. The test chooses what the vchan reports. A wakeup
+while the client has not connected must not end the wait. A client that
+is gone must. A client that keeps notifying must not extend the timeout.
+
+Add "make -C libqrexec check" and call it from run-tests.
+---
+ .gitignore                           |   1 +
+ libqrexec/Makefile                   |   9 +-
+ libqrexec/tests/vchan_timeout_test.c | 193 +++++++++++++++++++++++++++
+ run-tests                            |   2 +-
+ 4 files changed, 203 insertions(+), 2 deletions(-)
+ create mode 100644 libqrexec/tests/vchan_timeout_test.c
+
+diff --git a/.gitignore b/.gitignore
+index 991b9ad..7fdc18f 100644
+--- a/.gitignore
++++ b/.gitignore
+@@ -10,6 +10,7 @@ build/
+ /agent/qrexec-agent
+ /daemon/qrexec-client
+ /daemon/qrexec-daemon
++/libqrexec/vchan_timeout_test
+ /agent/qrexec-client-vm.1.gz
+ /qrexec.egg-info
+ *.patch
+diff --git a/libqrexec/Makefile b/libqrexec/Makefile
+index 7d0b6ce..c69cd82 100644
+--- a/libqrexec/Makefile
++++ b/libqrexec/Makefile
+@@ -25,8 +25,15 @@ libqrexec-utils.so: libqrexec-utils.so.$(SO_VER)
+ 
+ %.a:
+ 	$(AR) rcs $@ $^
++
++check: vchan_timeout_test
++	./vchan_timeout_test
++
++vchan_timeout_test: tests/vchan_timeout_test.c vchan_timeout.o log.o
++	$(CC) $(CFLAGS) -o $@ $^ -pthread
++
+ clean:
+-	rm -f -- *.o *~ *.a *.so *.so.* *.o.dep *.gcda *.gcno
++	rm -f -- *.o *~ *.a *.so *.so.* *.o.dep *.gcda *.gcno vchan_timeout_test
+ 
+ install:
+ 	install -d -m 0755 $(DESTDIR)$(LIBDIR)
+diff --git a/libqrexec/tests/vchan_timeout_test.c b/libqrexec/tests/vchan_timeout_test.c
+new file mode 100644
+index 0000000..687afdd
+--- /dev/null
++++ b/libqrexec/tests/vchan_timeout_test.c
+@@ -0,0 +1,193 @@
++/*
++ * The Qubes OS Project, http://www.qubes-os.org
++ *
++ * This program is free software; you can redistribute it and/or
++ * modify it under the terms of the GNU General Public License
++ * as published by the Free Software Foundation; either version 2
++ * of the License, or (at your option) any later version.
++ *
++ * This program is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++ * GNU General Public License for more details.
++ *
++ * You should have received a copy of the GNU General Public License
++ * along with this program; if not, write to the Free Software
++ * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
++ *
++ */
++
++/*
++ * A server waits for a vchan connection until libvchan_is_open() says it is
++ * connected. The client writes that state, so it can wake the server up
++ * without connecting. The vchan is a stand-in here: every wakeup is one byte
++ * in a pipe, and libvchan_is_open() returns the states listed by the test.
++ */
++
++#include <pthread.h>
++#include <stdbool.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <time.h>
++#include <unistd.h>
++
++#include "libqrexec-utils.h"
++
++#define LONG_TIMEOUT 20
++#define SHORT_TIMEOUT 1
++#define FEED_PERIOD_MS 300
++#define FEEDS 8
++#define COUNT(list) (sizeof(list) / sizeof((list)[0]))
++
++static int failures;
++
++#define CHECK(cond) do { \
++    if (!(cond)) { \
++        fprintf(stderr, "%s:%d: FAIL: %s\n", __FILE__, __LINE__, #cond); \
++        failures++; \
++    } \
++} while (0)
++
++struct scenario {
++    const int *states;
++    size_t state_count;
++    int queued;
++    bool feed;
++    time_t timeout;
++};
++
++static int wake_pipe[2];
++static int wakeups;
++static const int *states;
++static size_t state_count;
++static size_t state_next;
++
++int libvchan_wait(libvchan_t *ctrl) {
++    char byte;
++
++    (void)ctrl;
++    wakeups++;
++    return read(wake_pipe[0], &byte, 1) == 1 ? 0 : -1;
++}
++
++int libvchan_is_open(libvchan_t *ctrl) {
++    (void)ctrl;
++    if (state_next < state_count)
++        return states[state_next++];
++    return states[state_count - 1];
++}
++
++int libvchan_client_init_async_finish(libvchan_t *ctrl, bool blocking) {
++    (void)ctrl;
++    (void)blocking;
++    abort();
++}
++
++static void *feeder(void *stop) {
++    struct timespec period = { 0, FEED_PERIOD_MS * 1000000L };
++
++    for (int i = 0; i < FEEDS; i++) {
++        if (__atomic_load_n((bool *)stop, __ATOMIC_ACQUIRE) ||
++                write(wake_pipe[1], "w", 1) != 1)
++            break;
++        nanosleep(&period, NULL);
++    }
++    return NULL;
++}
++
++static int wait_server(const struct scenario *scenario) {
++    static char vchan;
++    pthread_t thread;
++    bool stop = false;
++    int ret;
++
++    if (pipe(wake_pipe) != 0) {
++        perror("pipe");
++        exit(2);
++    }
++    for (int i = 0; i < scenario->queued; i++)
++        if (write(wake_pipe[1], "w", 1) != 1) {
++            perror("write");
++            exit(2);
++        }
++    states = scenario->states;
++    state_count = scenario->state_count;
++    state_next = 0;
++    wakeups = 0;
++    if (scenario->feed && pthread_create(&thread, NULL, feeder, &stop) != 0) {
++        perror("pthread_create");
++        exit(2);
++    }
++    ret = qubes_wait_for_vchan_connection_with_timeout(
++            (libvchan_t *)&vchan, wake_pipe[0], true, scenario->timeout);
++    if (scenario->feed) {
++        __atomic_store_n(&stop, true, __ATOMIC_RELEASE);
++        pthread_join(thread, NULL);
++    }
++    close(wake_pipe[0]);
++    close(wake_pipe[1]);
++    return ret;
++}
++
++static void test_connected(void) {
++    static const int list[] = { VCHAN_CONNECTED };
++
++    CHECK(wait_server(&(struct scenario){
++            .states = list, .state_count = COUNT(list), .queued = 1,
++            .timeout = LONG_TIMEOUT }) == 0);
++    CHECK(wakeups == 1);
++}
++
++static void test_waiting_then_connected(void) {
++    static const int list[] = { VCHAN_WAITING, VCHAN_WAITING, VCHAN_CONNECTED };
++
++    CHECK(wait_server(&(struct scenario){
++            .states = list, .state_count = COUNT(list), .queued = 3,
++            .timeout = LONG_TIMEOUT }) == 0);
++    CHECK(wakeups == 3);
++}
++
++/* An error ends the wait at once, not when the timeout runs out. */
++static void test_disconnected(void) {
++    static const int list[] = { VCHAN_WAITING, VCHAN_DISCONNECTED };
++    struct timespec start, end;
++
++    clock_gettime(CLOCK_MONOTONIC, &start);
++    CHECK(wait_server(&(struct scenario){
++            .states = list, .state_count = COUNT(list), .queued = 2,
++            .timeout = LONG_TIMEOUT }) == -1);
++    clock_gettime(CLOCK_MONOTONIC, &end);
++    CHECK(wakeups == 2);
++    CHECK(end.tv_sec - start.tv_sec < LONG_TIMEOUT / 2);
++}
++
++/*
++ * A client that keeps notifying for longer than the timeout and never
++ * connects: the timeout still ends the wait, so it does not use up every
++ * notification.
++ */
++static void test_notifications_do_not_extend_the_timeout(void) {
++    static const int list[] = { VCHAN_WAITING };
++
++    CHECK(wait_server(&(struct scenario){
++            .states = list, .state_count = COUNT(list), .feed = true,
++            .timeout = SHORT_TIMEOUT }) == -1);
++    CHECK(wakeups >= 1);
++    CHECK(wakeups < FEEDS);
++}
++
++static void run(const char *name, void (*test)(void)) {
++    int before = failures;
++
++    test();
++    printf("%s %s\n", failures == before ? "PASS" : "FAIL", name);
++}
++
++int main(void) {
++    run("connected", test_connected);
++    run("waiting_then_connected", test_waiting_then_connected);
++    run("disconnected", test_disconnected);
++    run("notifications_do_not_extend_the_timeout",
++        test_notifications_do_not_extend_the_timeout);
++    return failures ? 1 : 0;
++}
+diff --git a/run-tests b/run-tests
+index 9e465ab..30164fe 100755
+--- a/run-tests
++++ b/run-tests
+@@ -27,7 +27,7 @@ if pkg-config vchan-socket; then
+         export CFLAGS="--coverage -DCOVERAGE"
+         export LDFLAGS=--coverage
+     fi
+-    make -C libqrexec BACKEND_VMM=socket clean all
++    make -C libqrexec BACKEND_VMM=socket clean all check
+     make -C agent BACKEND_VMM=socket clean all
+     make -C daemon BACKEND_VMM=socket clean all
+ else

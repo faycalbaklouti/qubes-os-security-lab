@@ -1,0 +1,47 @@
+=== ENVIRONMENT ===
+Qubes release 4.3.2 (R4.3)
+xen-hypervisor-4.19.5-2.fc41.x86_64
+qubes-libvchan-xen-4.2.8-1.fc41.x86_64
+qubes-core-qrexec-libs-4.3.15-1.fc41.x86_64
+52552b6c0e01a36fad2645823816b16631b684cea983ad089573984922be81d9  /tmp/t219-dom0/libqrexec-utils-patched.so.4
+7f24138cfa9bebf55c79a856a8574970eb116c0062333e974320789d8051b7b9  /tmp/t219-dom0/libvchan-xen-patched.so.1
+cea89461fd5ad1af43292c950cb137b61a0a852fcd26e4c4105279eec0c46be2  /tmp/t219-dom0/libvchan-xen-stock.so.1
+927557bf272ffd03c2d2ebe1e67bf4b6605cbf4ba21ea2b1b00e43d7fb1d492a  /tmp/t219-dom0/run_t219.sh
+52bb6ba00f278e271ef81473a6fd2bd0795a3f203c4724ba2263bad02cc038d2  /tmp/t219-dom0/t219_cli
+aa4f3a0a2d655261e17988642720081c2a270f283ed2d40bf6640f7b46ac1506  /tmp/t219-dom0/t219_srv
+TEMPLATE=fedora-44-xfce
+=== CASE 1 (BEFORE): stock qrexec wait + stock main vchan-xen (866285adb878), spoofed evtchn notify with cli_live=2, then qvm-kill peer ===
+[0;31m[0;31m[0m[0mPEER1 domid=51
+[0;31m[0;31mCLI_SPOOF_NOTIFIED remote_port=117 local_port=29
+[0m[0mKilling ta-t219-p1 (xl destroy / qvm-kill) while dom0 is blocked in libvchan_recv...
+SRV1_RC=124
+SERVER_READY domid=51 port=10240
+WAIT_RC=0 IS_OPEN=2 ELAPSED_MS=1906
+RECV_HUNG_TIMEOUT
+=== CASE 2 (AFTER qrexec fix eacd0b8d653c + vchan fix d81a52575cff): spoofed evtchn notify with cli_live=2 ===
+[0;31m[0;31m[0m[0mPEER2 domid=52
+[0;31m[0;31mCLI_SPOOF_NOTIFIED remote_port=118 local_port=29
+[0m[0mSRV2_RC=0
+SERVER_READY domid=52 port=10241
+2027-01-02 16:36:35.308 qrexec[79952]: vchan_timeout.c:46:qubes_wait_for_vchan_connection_with_timeout: vchan connection timeout
+WAIT_RC=-1 IS_OPEN=2 ELAPSED_MS=3001
+=== CASE 3 (AFTER vchan fix d81a52575cff direct libvchan_recv while cli_live=2, then qvm-kill peer): MUST NOT HANG ===
+Killing ta-t219-p2 while dom0 is blocked in patched libvchan_recv with cli_live=2...
+SRV3_RC=0
+SERVER_READY domid=52 port=10242
+RECV_RETURNED=-1 IS_OPEN=0 ELAPSED_MS=1366
+=== CASE 4 (REGRESSION): normal unmodified libvchan_client_init + send HELO through patched libraries ===
+[0;31m[0;31m[0m[0mPEER3 domid=53
+[0;31m[0;31mCLI_NORMAL_SENT=4
+[0m[0mSRV4_RC=0
+SERVER_READY domid=53 port=10243
+WAIT_RC=0 IS_OPEN=1 ELAPSED_MS=1628
+NORMAL_RECV=4 PAYLOAD=HELO
+=== CASE 5 (REVERSAL): stock main vchan-xen (866285adb878) direct libvchan_recv while cli_live=2 + qvm-kill hangs ===
+[0;31m[0;31m[0m[0mPEER4 domid=54
+SRV5_RC=124
+SERVER_READY domid=54 port=10244
+RECV_HUNG_TIMEOUT
+=== CLEANUP ===
+NO_TA_T219_VMS
+

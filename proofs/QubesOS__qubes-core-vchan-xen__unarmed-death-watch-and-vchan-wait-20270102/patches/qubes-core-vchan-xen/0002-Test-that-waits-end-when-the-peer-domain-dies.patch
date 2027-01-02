@@ -1,0 +1,869 @@
+From 47bca114dfe8ac7c18a537ace360909b4b60c549 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Sat, 2 Jan 2027 14:36:28 +0000
+Subject: [PATCH 2/2] Test that waits end when the peer domain dies
+
+A peer that keeps cli_live at 2 must not stop libvchan from noticing its
+death. The test runs vchan/init.c and vchan/io.c against a small mock of
+libxenvchan, libxenctrl and libxenstore, and plays the peer: it notifies
+without connecting, shows a different cli_live at each read, and dies.
+
+Run it with "make -C test check". It needs the Xen headers but no
+running Xen.
+---
+ test/Makefile      |  11 +-
+ test/death-watch.c | 253 +++++++++++++++++++++++
+ test/mock-xen.c    | 491 +++++++++++++++++++++++++++++++++++++++++++++
+ test/mock-xen.h    |  64 ++++++
+ 4 files changed, 818 insertions(+), 1 deletion(-)
+ create mode 100644 test/death-watch.c
+ create mode 100644 test/mock-xen.c
+ create mode 100644 test/mock-xen.h
+
+diff --git a/test/Makefile b/test/Makefile
+index 7c9ad83..19b77ec 100644
+--- a/test/Makefile
++++ b/test/Makefile
+@@ -7,6 +7,15 @@ node:	node.o
+ 	gcc -g -o node node.o -L../vchan -lvchan-xen
+ node-select:	node-select.o
+ 	gcc -g -o node-select node-select.o -L../vchan -lvchan-xen
++check: death-watch
++	./death-watch
++death-watch: death-watch.o vchan-objects
++	$(CC) -g -o death-watch death-watch.o mock-xen.o ../vchan/init.o ../vchan/io.o -pthread
++# The mock is built with the library's flags, which select the libxenctrl API.
++vchan-objects:
++	$(MAKE) -C ../vchan -f Makefile.linux init.o io.o ../test/mock-xen.o
++.PHONY: vchan-objects
++death-watch.o: mock-xen.h ../vchan/libvchan.h ../vchan/libvchan_private.h
+ clean:
+-	rm -f *.o node node-select
++	rm -f *.o node node-select death-watch
+ 	
+diff --git a/test/death-watch.c b/test/death-watch.c
+new file mode 100644
+index 0000000..5972ec0
+--- /dev/null
++++ b/test/death-watch.c
+@@ -0,0 +1,253 @@
++/*
++ * The Qubes OS Project, http://www.qubes-os.org
++ *
++ * This program is free software; you can redistribute it and/or
++ * modify it under the terms of the GNU General Public License
++ * as published by the Free Software Foundation; either version 2
++ * of the License, or (at your option) any later version.
++ *
++ * This program is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++ * GNU General Public License for more details.
++ *
++ * You should have received a copy of the GNU General Public License
++ * along with this program; if not, write to the Free Software
++ * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
++ *
++ */
++
++/*
++ * A server must stop waiting when its peer domain dies, also when the peer
++ * keeps the server from seeing it connect: the peer writes the state that
++ * tells. The real vchan/init.c and vchan/io.c run against mock-xen.c.
++ */
++
++#include <errno.h>
++#include <poll.h>
++#include <pthread.h>
++#include <stdbool.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <sys/eventfd.h>
++#include <unistd.h>
++#include <xenctrl.h>
++#include "libvchan.h"
++#include "libvchan_private.h"
++#include "mock-xen.h"
++
++#define DOMAIN 5
++#define PORT 513
++#define TIMEOUT_MS 5000
++
++static int failures;
++
++#define CHECK(cond) do { \
++	if (!(cond)) { \
++		fprintf(stderr, "%s:%d: FAIL: %s\n", __FILE__, __LINE__, #cond); \
++		failures++; \
++	} \
++} while (0)
++
++struct blocked {
++	libvchan_t *ctrl;
++	int (*call)(libvchan_t *);
++	int ret;
++	int done;
++	unsigned polls;
++	pthread_t thread;
++};
++
++static void *blocked_main(void *arg)
++{
++	struct blocked *b = arg;
++
++	b->ret = b->call(b->ctrl);
++	eventfd_write(b->done, 1);
++	return NULL;
++}
++
++static void blocked_start(struct blocked *b, libvchan_t *ctrl,
++		int (*call)(libvchan_t *))
++{
++	b->ctrl = ctrl;
++	b->call = call;
++	b->polls = mock_polls();
++	b->done = eventfd(0, EFD_CLOEXEC);
++	if (b->done < 0 || pthread_create(&b->thread, NULL, blocked_main, b)) {
++		perror("blocked_start");
++		exit(2);
++	}
++}
++
++static bool wait_done(struct blocked *b)
++{
++	struct pollfd done = { .fd = b->done, .events = POLLIN };
++	int ret;
++
++	do
++		ret = poll(&done, 1, TIMEOUT_MS);
++	while (ret < 0 && errno == EINTR);
++	return ret == 1;
++}
++
++/* The call has entered its wait. */
++static void expect_waiting(struct blocked *b)
++{
++	if (!mock_wait_for_poll(b->polls + 1, TIMEOUT_MS)) {
++		fprintf(stderr, "FAIL: the call did not wait for an event\n");
++		failures++;
++	}
++}
++
++/* An event that changes nothing is taken, and the call waits again. */
++static void expect_survives_event(void)
++{
++	if (!mock_notify_and_wait_again(TIMEOUT_MS)) {
++		fprintf(stderr, "FAIL: the call did not wait again after an event\n");
++		failures++;
++	}
++}
++
++/* The same for the watch: another domain died, this peer did not. */
++static void expect_survives_watch(void)
++{
++	if (!mock_fire_watch_and_wait_again(TIMEOUT_MS)) {
++		fprintf(stderr, "FAIL: the call did not wait again after the watch fired\n");
++		failures++;
++	}
++}
++
++/*
++ * A call that is still blocked when the time is up has hung. Let it go the
++ * way a live peer would, so that the test can finish and report it.
++ */
++static bool expect_end(struct blocked *b)
++{
++	bool ended = wait_done(b);
++
++	if (!ended) {
++		fprintf(stderr, "FAIL: still blocked %d ms after the peer died\n",
++				TIMEOUT_MS);
++		failures++;
++		mock_peer_end_script();
++		mock_peer_set_cli_live(0);
++		mock_peer_notify();
++		if (!wait_done(b)) {
++			fprintf(stderr, "FAIL: the call cannot be released\n");
++			abort();
++		}
++	}
++	pthread_join(b->thread, NULL);
++	close(b->done);
++	return ended;
++}
++
++static libvchan_t *server_init(void)
++{
++	libvchan_t *ctrl;
++
++	mock_reset();
++	ctrl = libvchan_server_init(DOMAIN, PORT, 1024, 1024);
++	if (!ctrl || !ctrl->death_xs) {
++		fprintf(stderr, "libvchan_server_init failed\n");
++		exit(2);
++	}
++	return ctrl;
++}
++
++static int recv_header(libvchan_t *ctrl)
++{
++	char header[8];
++
++	return libvchan_recv(ctrl, header, sizeof(header));
++}
++
++/* libvchan_wait() as qubesdb-daemon uses it, to wait for the peer to write. */
++static int wait_for_data(libvchan_t *ctrl)
++{
++	while (libvchan_data_ready(ctrl) == 0)
++		if (libvchan_wait(ctrl) < 0)
++			return -1;
++	return 0;
++}
++
++/* A peer that notifies over and over and never connects. */
++static void test_notify_without_connect(void)
++{
++	libvchan_t *ctrl = server_init();
++	struct blocked b;
++	int i;
++
++	mock_peer_bind();
++	for (i = 0; i < 3; i++) {
++		mock_peer_notify();
++		CHECK(libvchan_wait(ctrl) == 0);
++		CHECK(libvchan_is_open(ctrl) == VCHAN_WAITING);
++	}
++	CHECK(!ctrl->death_watch_armed);
++	blocked_start(&b, ctrl, recv_header);
++	expect_waiting(&b);
++	expect_survives_event();
++	mock_peer_die();
++	expect_end(&b);
++	CHECK(b.ret == -1);
++	libvchan_close(ctrl);
++}
++
++/* A peer that writes a different cli_live for each read, so the watch never arms. */
++static void test_state_changing_between_reads(void)
++{
++	static const uint8_t cli_live[] = { 1, 2 };
++	libvchan_t *ctrl = server_init();
++	struct blocked b;
++
++	mock_peer_bind();
++	mock_peer_script_cli_live(cli_live, sizeof(cli_live));
++	blocked_start(&b, ctrl, wait_for_data);
++	expect_waiting(&b);
++	expect_survives_watch();
++	expect_survives_event();
++	mock_peer_die();
++	if (expect_end(&b))
++		CHECK(!ctrl->death_watch_armed);
++	CHECK(b.ret == -1);
++	libvchan_close(ctrl);
++}
++
++/* The watch was armed by a peer that connected: the case that worked. */
++static void test_connected_peer_dies(void)
++{
++	libvchan_t *ctrl = server_init();
++	struct blocked b;
++
++	mock_peer_bind();
++	mock_peer_set_cli_live(1);
++	mock_peer_notify();
++	CHECK(libvchan_wait(ctrl) == 0);
++	CHECK(libvchan_is_open(ctrl) == VCHAN_CONNECTED);
++	CHECK(ctrl->death_watch_armed);
++	blocked_start(&b, ctrl, recv_header);
++	expect_waiting(&b);
++	expect_survives_event();
++	mock_peer_die();
++	expect_end(&b);
++	CHECK(b.ret == -1);
++	libvchan_close(ctrl);
++}
++
++static void run(const char *name, void (*test)(void))
++{
++	int before = failures;
++
++	test();
++	printf("%s %s\n", failures == before ? "PASS" : "FAIL", name);
++}
++
++int main(void)
++{
++	run("notify_without_connect", test_notify_without_connect);
++	run("state_changing_between_reads", test_state_changing_between_reads);
++	run("connected_peer_dies", test_connected_peer_dies);
++	return failures ? 1 : 0;
++}
+diff --git a/test/mock-xen.c b/test/mock-xen.c
+new file mode 100644
+index 0000000..f87d6c2
+--- /dev/null
++++ b/test/mock-xen.c
+@@ -0,0 +1,491 @@
++/*
++ * The Qubes OS Project, http://www.qubes-os.org
++ *
++ * This program is free software; you can redistribute it and/or
++ * modify it under the terms of the GNU General Public License
++ * as published by the Free Software Foundation; either version 2
++ * of the License, or (at your option) any later version.
++ *
++ * This program is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++ * GNU General Public License for more details.
++ *
++ * You should have received a copy of the GNU General Public License
++ * along with this program; if not, write to the Free Software
++ * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
++ *
++ */
++
++/*
++ * The calls that vchan/init.c and vchan/io.c make into libxenvchan,
++ * libxenctrl and libxenstore, for the server side of a peer that never
++ * sends data. The blocking wait follows libxenvchan, the watch follows
++ * libxenstore: an event is queued when the watch is set and when a domain
++ * dies, and xs_check_watch() takes it without blocking.
++ */
++
++#define XC_WANT_COMPAT_EVTCHN_API
++
++#include <errno.h>
++#include <pthread.h>
++#include <stdbool.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++#include <sys/eventfd.h>
++#include <time.h>
++#include <unistd.h>
++#include <xenctrl.h>
++#include <xenstore.h>
++#include <libxenvchan.h>
++#include "mock-xen.h"
++
++#define READ_ORDER 10
++#define WRITE_ORDER 11
++
++struct xs_handle {
++	int fd;
++};
++
++static struct {
++	struct libxenvchan *vchan;
++	int event_fd;
++	struct xs_handle *death_xs;
++	bool peer_bound;
++	bool peer_dying;
++	bool cli_live_script_on;
++	const uint8_t *cli_live_script;
++	size_t cli_live_script_count;
++	size_t cli_live_reads;
++	unsigned polls;
++	unsigned waits;
++	unsigned polls_at_wait;
++	unsigned events;
++	unsigned polls_at_event;
++} mock;
++
++static pthread_mutex_t polls_lock = PTHREAD_MUTEX_INITIALIZER;
++static pthread_cond_t polls_changed = PTHREAD_COND_INITIALIZER;
++
++static void __attribute__((noreturn)) not_implemented(const char *call)
++{
++	fprintf(stderr, "mock-xen: %s is not implemented\n", call);
++	abort();
++}
++
++void mock_reset(void)
++{
++	memset(&mock, 0, sizeof(mock));
++}
++
++void mock_peer_bind(void)
++{
++	__atomic_store_n(&mock.peer_bound, true, __ATOMIC_RELAXED);
++}
++
++void mock_peer_notify(void)
++{
++	eventfd_write(mock.event_fd, 1);
++}
++
++void mock_peer_set_cli_live(uint8_t live)
++{
++	__atomic_store_n(&mock.vchan->ring->cli_live, live, __ATOMIC_RELAXED);
++}
++
++void mock_peer_script_cli_live(const uint8_t *live, size_t count)
++{
++	mock.cli_live_script = live;
++	mock.cli_live_script_count = count;
++	mock.cli_live_reads = 0;
++	__atomic_store_n(&mock.cli_live_script_on, true, __ATOMIC_RELEASE);
++}
++
++void mock_peer_end_script(void)
++{
++	__atomic_store_n(&mock.cli_live_script_on, false, __ATOMIC_RELEASE);
++}
++
++unsigned mock_polls(void)
++{
++	unsigned polls;
++
++	pthread_mutex_lock(&polls_lock);
++	polls = mock.polls;
++	pthread_mutex_unlock(&polls_lock);
++	return polls;
++}
++
++static struct timespec deadline(int timeout_ms)
++{
++	struct timespec end;
++
++	clock_gettime(CLOCK_REALTIME, &end);
++	end.tv_sec += timeout_ms / 1000;
++	end.tv_nsec += (timeout_ms % 1000) * 1000000L;
++	if (end.tv_nsec >= 1000000000L) {
++		end.tv_sec++;
++		end.tv_nsec -= 1000000000L;
++	}
++	return end;
++}
++
++bool mock_wait_for_poll(unsigned count, int timeout_ms)
++{
++	struct timespec end = deadline(timeout_ms);
++	bool reached;
++
++	pthread_mutex_lock(&polls_lock);
++	while (mock.polls < count &&
++			pthread_cond_timedwait(&polls_changed, &polls_lock, &end) == 0)
++		;
++	reached = mock.polls >= count;
++	pthread_mutex_unlock(&polls_lock);
++	return reached;
++}
++
++static void fire_watch(void)
++{
++	if (mock.death_xs)
++		eventfd_write(mock.death_xs->fd, 1);
++}
++
++static bool wake_and_wait_again(void (*wake)(void), const unsigned *taken,
++		const unsigned *polls_at_take, int timeout_ms)
++{
++	struct timespec end = deadline(timeout_ms);
++	unsigned before;
++	bool again;
++
++	pthread_mutex_lock(&polls_lock);
++	before = *taken;
++	pthread_mutex_unlock(&polls_lock);
++	wake();
++	pthread_mutex_lock(&polls_lock);
++	while ((*taken == before || mock.polls == *polls_at_take) &&
++			pthread_cond_timedwait(&polls_changed, &polls_lock, &end) == 0)
++		;
++	again = *taken != before && mock.polls != *polls_at_take;
++	pthread_mutex_unlock(&polls_lock);
++	return again;
++}
++
++bool mock_notify_and_wait_again(int timeout_ms)
++{
++	return wake_and_wait_again(mock_peer_notify, &mock.waits,
++			&mock.polls_at_wait, timeout_ms);
++}
++
++bool mock_fire_watch_and_wait_again(int timeout_ms)
++{
++	return wake_and_wait_again(fire_watch, &mock.events,
++			&mock.polls_at_event, timeout_ms);
++}
++
++void mock_peer_die(void)
++{
++	__atomic_store_n(&mock.peer_dying, true, __ATOMIC_RELAXED);
++	fire_watch();
++}
++
++struct libxenvchan *libxenvchan_server_init(struct xentoollog_logger *logger,
++		int domain, const char *xs_path, size_t read_min, size_t write_min)
++{
++	struct libxenvchan *ctrl = calloc(1, sizeof(*ctrl));
++	struct vchan_interface *ring = calloc(1, sizeof(*ring));
++
++	(void)logger;
++	(void)domain;
++	(void)xs_path;
++	(void)read_min;
++	(void)write_min;
++	if (!ctrl || !ring)
++		abort();
++	ring->srv_live = 1;
++	ring->cli_live = 2;
++	ctrl->ring = ring;
++	ctrl->is_server = 1;
++	ctrl->read.order = READ_ORDER;
++	ctrl->read.shr = &ring->left;
++	ctrl->write.order = WRITE_ORDER;
++	ctrl->write.shr = &ring->right;
++	mock.event_fd = eventfd(0, EFD_CLOEXEC);
++	if (mock.event_fd < 0)
++		abort();
++	mock.vchan = ctrl;
++	return ctrl;
++}
++
++struct libxenvchan *libxenvchan_client_init(struct xentoollog_logger *logger,
++		int domain, const char *xs_path)
++{
++	(void)logger;
++	(void)domain;
++	(void)xs_path;
++	not_implemented("libxenvchan_client_init()");
++}
++
++void libxenvchan_close(struct libxenvchan *ctrl)
++{
++	close(mock.event_fd);
++	free(ctrl->ring);
++	free(ctrl);
++	mock.vchan = NULL;
++}
++
++int libxenvchan_fd_for_select(struct libxenvchan *ctrl)
++{
++	(void)ctrl;
++	return mock.event_fd;
++}
++
++int libxenvchan_wait(struct libxenvchan *ctrl)
++{
++	eventfd_t events;
++	int ret = eventfd_read(mock.event_fd, &events) ? -1 : 0;
++
++	(void)ctrl;
++	pthread_mutex_lock(&polls_lock);
++	mock.waits++;
++	mock.polls_at_wait = mock.polls;
++	pthread_cond_broadcast(&polls_changed);
++	pthread_mutex_unlock(&polls_lock);
++	return ret;
++}
++
++int libxenvchan_is_open(struct libxenvchan *ctrl)
++{
++	if (!ctrl->is_server)
++		return ctrl->ring->srv_live;
++	if (__atomic_load_n(&mock.cli_live_script_on, __ATOMIC_ACQUIRE))
++		return mock.cli_live_script[
++			__atomic_fetch_add(&mock.cli_live_reads, 1,
++					__ATOMIC_RELAXED) % mock.cli_live_script_count];
++	return __atomic_load_n(&ctrl->ring->cli_live, __ATOMIC_RELAXED);
++}
++
++static int ring_used(const struct libxenvchan_ring *ring)
++{
++	uint32_t used = __atomic_load_n(&ring->shr->prod, __ATOMIC_ACQUIRE) -
++		__atomic_load_n(&ring->shr->cons, __ATOMIC_ACQUIRE);
++
++	return used > (1U << ring->order) ? 0 : (int)used;
++}
++
++int libxenvchan_data_ready(struct libxenvchan *ctrl)
++{
++	return ring_used(&ctrl->read);
++}
++
++int libxenvchan_buffer_space(struct libxenvchan *ctrl)
++{
++	return (1 << ctrl->write.order) - ring_used(&ctrl->write);
++}
++
++int libxenvchan_recv(struct libxenvchan *ctrl, void *data, size_t size)
++{
++	(void)data;
++	for (;;) {
++		if (size <= (size_t)libxenvchan_data_ready(ctrl))
++			not_implemented("libxenvchan_recv() of data");
++		if (!libxenvchan_is_open(ctrl))
++			return -1;
++		if (!ctrl->blocking)
++			return 0;
++		if (size > (1U << ctrl->read.order) || libxenvchan_wait(ctrl))
++			return -1;
++	}
++}
++
++int libxenvchan_read(struct libxenvchan *ctrl, void *data, size_t size)
++{
++	(void)ctrl;
++	(void)data;
++	(void)size;
++	not_implemented("libxenvchan_read()");
++}
++
++int libxenvchan_send(struct libxenvchan *ctrl, const void *data, size_t size)
++{
++	(void)ctrl;
++	(void)data;
++	(void)size;
++	not_implemented("libxenvchan_send()");
++}
++
++int libxenvchan_write(struct libxenvchan *ctrl, const void *data, size_t size)
++{
++	(void)ctrl;
++	(void)data;
++	(void)size;
++	not_implemented("libxenvchan_write()");
++}
++
++xc_interface *xc_interface_open(xentoollog_logger *logger,
++		xentoollog_logger *dombuild_logger, unsigned open_flags)
++{
++	(void)logger;
++	(void)dombuild_logger;
++	(void)open_flags;
++	return (xc_interface *)&mock;
++}
++
++int xc_interface_close(xc_interface *xch)
++{
++	(void)xch;
++	return 0;
++}
++
++#ifdef HAVE_XC_DOMAIN_GETINFO_SINGLE
++int xc_domain_getinfo_single(xc_interface *xch, uint32_t domid,
++		xc_domaininfo_t *info)
++{
++	(void)xch;
++	memset(info, 0, sizeof(*info));
++	info->domain = domid;
++	if (__atomic_load_n(&mock.peer_dying, __ATOMIC_RELAXED))
++		info->flags = XEN_DOMINF_dying;
++	return 0;
++}
++#else
++int xc_domain_getinfo(xc_interface *xch, uint32_t first_domid,
++		unsigned int max_doms, xc_dominfo_t *info)
++{
++	(void)xch;
++	(void)max_doms;
++	memset(info, 0, sizeof(*info));
++	info->domid = first_domid;
++	info->dying = __atomic_load_n(&mock.peer_dying, __ATOMIC_RELAXED);
++	return 1;
++}
++#endif
++
++int xc_evtchn_status(xc_interface *xch, xc_evtchn_status_t *status)
++{
++	(void)xch;
++	status->status = __atomic_load_n(&mock.peer_bound, __ATOMIC_RELAXED) ?
++		EVTCHNSTAT_interdomain : EVTCHNSTAT_unbound;
++	return 0;
++}
++
++int xc_evtchn_notify(xc_evtchn *xce, evtchn_port_t port)
++{
++	(void)xce;
++	(void)port;
++	not_implemented("xc_evtchn_notify()");
++}
++
++struct xs_handle *xs_open(unsigned long flags)
++{
++	struct xs_handle *xs = malloc(sizeof(*xs));
++
++	(void)flags;
++	if (!xs)
++		abort();
++	xs->fd = eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK);
++	if (xs->fd < 0)
++		abort();
++	return xs;
++}
++
++void xs_close(struct xs_handle *xs)
++{
++	if (xs == mock.death_xs)
++		mock.death_xs = NULL;
++	close(xs->fd);
++	free(xs);
++}
++
++bool xs_watch(struct xs_handle *xs, const char *path, const char *token)
++{
++	(void)token;
++	if (strncmp(path, "@releaseDomain", strlen("@releaseDomain")) == 0) {
++		mock.death_xs = xs;
++		eventfd_write(xs->fd, 1);
++	}
++	return true;
++}
++
++bool xs_unwatch(struct xs_handle *xs, const char *path, const char *token)
++{
++	(void)xs;
++	(void)path;
++	(void)token;
++	return true;
++}
++
++int xs_fileno(struct xs_handle *xs)
++{
++	pthread_mutex_lock(&polls_lock);
++	mock.polls++;
++	pthread_cond_broadcast(&polls_changed);
++	pthread_mutex_unlock(&polls_lock);
++	return xs->fd;
++}
++
++char **xs_check_watch(struct xs_handle *xs)
++{
++	eventfd_t events;
++	char **vec;
++
++	if (eventfd_read(xs->fd, &events)) {
++		errno = EAGAIN;
++		return NULL;
++	}
++	pthread_mutex_lock(&polls_lock);
++	mock.events++;
++	mock.polls_at_event = mock.polls;
++	pthread_cond_broadcast(&polls_changed);
++	pthread_mutex_unlock(&polls_lock);
++	vec = calloc(2, sizeof(*vec));
++	if (!vec)
++		abort();
++	vec[XS_WATCH_PATH] = (char *)"@releaseDomain";
++	vec[XS_WATCH_TOKEN] = (char *)"release";
++	return vec;
++}
++
++void *xs_read(struct xs_handle *xs, xs_transaction_t t, const char *path,
++		unsigned int *len)
++{
++	(void)xs;
++	(void)t;
++	(void)path;
++	(void)len;
++	errno = ENOENT;
++	return NULL;
++}
++
++xs_transaction_t xs_transaction_start(struct xs_handle *xs)
++{
++	(void)xs;
++	return 1;
++}
++
++bool xs_transaction_end(struct xs_handle *xs, xs_transaction_t t, bool abort_it)
++{
++	(void)xs;
++	(void)t;
++	(void)abort_it;
++	return true;
++}
++
++bool xs_rm(struct xs_handle *xs, xs_transaction_t t, const char *path)
++{
++	(void)xs;
++	(void)t;
++	(void)path;
++	return true;
++}
++
++char **xs_directory(struct xs_handle *xs, xs_transaction_t t, const char *path,
++		unsigned int *num)
++{
++	(void)xs;
++	(void)t;
++	(void)path;
++	(void)num;
++	errno = ENOENT;
++	return NULL;
++}
+diff --git a/test/mock-xen.h b/test/mock-xen.h
+new file mode 100644
+index 0000000..849e809
+--- /dev/null
++++ b/test/mock-xen.h
+@@ -0,0 +1,64 @@
++/*
++ * The Qubes OS Project, http://www.qubes-os.org
++ *
++ * This program is free software; you can redistribute it and/or
++ * modify it under the terms of the GNU General Public License
++ * as published by the Free Software Foundation; either version 2
++ * of the License, or (at your option) any later version.
++ *
++ * This program is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++ * GNU General Public License for more details.
++ *
++ * You should have received a copy of the GNU General Public License
++ * along with this program; if not, write to the Free Software
++ * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
++ *
++ */
++
++#ifndef MOCK_XEN_H
++#define MOCK_XEN_H
++
++#include <stdbool.h>
++#include <stddef.h>
++#include <stdint.h>
++
++/*
++ * Xen as libvchan calls it, for one server vchan. The test plays the peer
++ * domain: it can write the shared ring page, send events and die without
++ * telling anyone, as a real peer can.
++ */
++
++/* Call before libvchan_server_init(). */
++void mock_reset(void);
++
++void mock_peer_bind(void);
++void mock_peer_notify(void);
++void mock_peer_set_cli_live(uint8_t live);
++/*
++ * Make the peer write cli_live between the reads the library makes of it:
++ * the n-th read returns live[n % count] and the ring field is ignored, until
++ * mock_peer_end_script(). Call it while no other thread reads cli_live.
++ */
++void mock_peer_script_cli_live(const uint8_t *live, size_t count);
++void mock_peer_end_script(void);
++/*
++ * Count the times the library has built the poll set of a wait since
++ * mock_reset(). mock_wait_for_poll() waits until the count reaches the given
++ * number, and returns false if it does not within the timeout.
++ */
++unsigned mock_polls(void);
++bool mock_wait_for_poll(unsigned count, int timeout_ms);
++/*
++ * Send an event that changes nothing: on the event channel, or on the watch
++ * as if another domain had died. Returns true when the library took it and
++ * then built the poll set of a wait again, so the event did not end the call
++ * that was waiting.
++ */
++bool mock_notify_and_wait_again(int timeout_ms);
++bool mock_fire_watch_and_wait_again(int timeout_ms);
++/* Fire the @releaseDomain watch, and make domctl report the domain dying. */
++void mock_peer_die(void);
++
++#endif /* MOCK_XEN_H */
