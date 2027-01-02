@@ -1,0 +1,126 @@
+From 293afcd4e0f944cec205c6e5c58d28961e9938f0 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Sat, 2 Jan 2027 15:16:10 +0000
+Subject: [PATCH] Validate the user name given by policy
+
+The user= parameter of a policy rule goes in front of ':' in the command
+line that qrexec-daemon sends to the target qube. The agent splits that
+line at the first ':'. A user like this one ends the name early:
+
+    * * @anyvm @anyvm allow target=work user=root:sh;#
+
+The rest of the line no longer starts with QUBESRPC, so the agent runs
+it as a shell command as root instead of calling the service. A '/' in
+the name changes the path of the fork server socket. An empty name
+leaves the line without a user in front of the ':'.
+
+Accept only a nonempty name of ASCII letters, digits, '-', '.' and '_',
+the characters that dom0 allows for the default_user property. The
+policy parser reports anything else, an empty user= included, as a
+syntax error, so a policy that has one stops loading. A rule without
+user= still uses the default user. qrexec-daemon checks the name again
+in the policy response, which comes from another process. Correct the
+documentation, which said that the daemon does not check the name.
+---
+ daemon/qrexec-daemon.c        |  9 +++++++++
+ doc/execution.rst             |  7 +++++--
+ doc/multifile-policy.markdown |  3 ++-
+ qrexec/policy/parser.py       | 19 +++++++++++++++++++
+ 4 files changed, 35 insertions(+), 3 deletions(-)
+
+diff --git a/daemon/qrexec-daemon.c b/daemon/qrexec-daemon.c
+index 0a77df4..1d841b6 100644
+--- a/daemon/qrexec-daemon.c
++++ b/daemon/qrexec-daemon.c
+@@ -930,6 +930,15 @@ static int parse_policy_response(
+             *user = strdup(current_response + (sizeof("user=") - 1));
+             if (*user == NULL)
+                 abort();
++            /* The name goes in front of ':' in the command line sent to the
++             * target qube, so refuse an empty name and any name that
++             * sanitize_name() changes. */
++            sanitize_name(*user, NULL);
++            if (**user == '\0' ||
++                strcmp(*user, current_response + (sizeof("user=") - 1)) != 0) {
++                LOG(ERROR, "Invalid user name");
++                goto bad_response;
++            }
+         } else if (!strncmp(current_response, "target=", sizeof("target=") - 1)) {
+             if (*target != NULL)
+                 goto bad_response;
+diff --git a/doc/execution.rst b/doc/execution.rst
+index e142cc0..f7079df 100644
+--- a/doc/execution.rst
++++ b/doc/execution.rst
+@@ -25,8 +25,7 @@ qrexec-daemon assumes (but does not check) that:
+ - The VM name passed on its command line is not empty and does not contain a space.
+ - For calls to dom0, the requested target from the policy engine is not empty,
+   does not contain a space, and is not the literal string ``@``.
+-- Neither the default username passed on its command line nor the username
+-  from the policy engine contain a colon.
++- The default username passed on its command line does not contain a colon.
+ 
+ If any of these assumptions are violated, qrexec-daemon will produce commands
+ that will not be parsed correctly.  In addition, its serialization of the
+@@ -34,6 +33,10 @@ request to the policy engine assumes the target VM name on its command line does
+ not contain a newline.  These are only minor bugs, not security vulnerabilities,
+ because the inputs -- the policy engine and qubesd -- are ultimately trusted.
+ 
++The username from the policy engine is checked: qrexec-daemon refuses a policy
++response whose username is empty or contains anything but ASCII letters,
++digits, ``-``, ``.`` and ``_``.
++
+ Commands sent to a VM are submitted as ``MSG_JUST_EXEC`` or ``MSG_EXEC_CMDLINE``
+ messages to the VM's ``qrexec-daemon``'s listening socket.  ``qrexec-daemon``
+ preprocesses these commands before sending them to the VM's ``qrexec-agent``.
+diff --git a/doc/multifile-policy.markdown b/doc/multifile-policy.markdown
+index 648ba87..4f21e8f 100644
+--- a/doc/multifile-policy.markdown
++++ b/doc/multifile-policy.markdown
+@@ -25,7 +25,8 @@ supported. Rationale: simplicity.
+ 
+ Supported params for actions other than `deny` (*NO CHANGE*):
+ - `target` means the call is directed to this domain; see below for possible
+-- `user`
++- `user` is the user to run the service as; it must not be empty and can contain
++  only ASCII letters, digits, `-`, `.` and `_`
+ - `default_target` (only for `ask`)
+ 
+ Service may be specified as `*` (a single asterisk) which means "any service".
+diff --git a/qrexec/policy/parser.py b/qrexec/policy/parser.py
+index 4da47f6..263ad60 100644
+--- a/qrexec/policy/parser.py
++++ b/qrexec/policy/parser.py
+@@ -211,6 +211,23 @@ def validate_service_and_argument(
+     return service, argument
+ 
+ 
++def validate_user(
++    user: str, *, filepath: pathlib.Path, lineno: Optional[int]
++) -> None:
++    """Check the user name, which qrexec-daemon puts in front of ``:``"""
++    if not user:
++        raise PolicySyntaxError(filepath, lineno, "user= must not be empty")
++    invalid_chars = get_invalid_characters(user, disallowed="+")
++    if invalid_chars:
++        raise PolicySyntaxError(
++            filepath,
++            lineno,
++            "user {!r} contains invalid characters: {!r}".format(
++                user, invalid_chars
++            ),
++        )
++
++
+ class VMTokenMeta(abc.ABCMeta):
+     # pylint: disable=missing-docstring
+     exacts: collections.OrderedDict[str, Type[str]] = collections.OrderedDict()
+@@ -1448,6 +1465,8 @@ class Rule:
+                 raise PolicySyntaxError(
+                     filepath, lineno, "parameter given twice: {!r}".format(key)
+                 )
++            if key == "user":
++                validate_user(value, filepath=filepath, lineno=lineno)
+             kwds[key] = value
+ 
+         # boolean parameters

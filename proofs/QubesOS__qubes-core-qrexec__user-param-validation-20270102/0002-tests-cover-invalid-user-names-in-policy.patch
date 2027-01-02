@@ -1,0 +1,205 @@
+From 9bc1c3d004067287397446ea66735054cef5f0ab Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Sat, 2 Jan 2027 15:16:10 +0000
+Subject: [PATCH] tests: cover invalid user names in policy
+
+Check that the policy parser refuses an empty user name, a name with ':'
+and a name with another character outside the allowed set. Check that
+policy.include.Replace refuses to write an included file with a ':' in
+the user. Check that qrexec-daemon refuses a policy response with any
+of these names, instead of sending the command line on to the target
+qube. Check that valid names still pass.
+
+The stub policy program of the daemon tests returns the user stored in
+qrexec-policy-user. The test setup stores toto there, as before, and a
+test can change it.
+---
+ qrexec/tests/policy/admin.py  | 22 +++++++++++++
+ qrexec/tests/policy/parser.py | 39 ++++++++++++++++++++++
+ qrexec/tests/socket/daemon.py | 62 ++++++++++++++++++++++++++++++++++-
+ 3 files changed, 122 insertions(+), 1 deletion(-)
+
+diff --git a/qrexec/tests/policy/admin.py b/qrexec/tests/policy/admin.py
+index f96ce04..8542c4a 100644
+--- a/qrexec/tests/policy/admin.py
++++ b/qrexec/tests/policy/admin.py
+@@ -202,6 +202,28 @@ def test_api_replace_validate(api):
+         )
+ 
+ 
++def test_api_include_replace_validate_user(policy_dir, api):
++    inc = policy_dir / "include/inc"
++    api.handle_request("policy.include.Replace", "inc", b"any\n")
++    api.handle_request(
++        "policy.Replace", "file1", b"any\n!include-service * * include/inc"
++    )
++    api.handle_request(
++        "policy.include.Replace", "inc", b"any\n@anyvm @anyvm allow user=root"
++    )
++    assert inc.read_text() == "@anyvm @anyvm allow user=root"
++
++    with pytest.raises(
++        PolicyAdminSyntaxException, match="contains invalid characters"
++    ):
++        api.handle_request(
++            "policy.include.Replace",
++            "inc",
++            b"any\n@anyvm @anyvm allow user=root:sh;#",
++        )
++    assert inc.read_text() == "@anyvm @anyvm allow user=root"
++
++
+ def test_api_remove(policy_dir, api):
+     (policy_dir / "file1.policy").touch()
+     (policy_dir / "include/inc").touch()
+diff --git a/qrexec/tests/policy/parser.py b/qrexec/tests/policy/parser.py
+index 595ef84..7a28726 100644
+--- a/qrexec/tests/policy/parser.py
++++ b/qrexec/tests/policy/parser.py
+@@ -842,6 +842,19 @@ class TC_10_Rule(ParserTestCase):
+         self.assertIsNone(line.action.user)
+         self.assertEqual(line.action.default_target, "@adminvm")
+ 
++    def test_025_line_user(self):
++        for user in ("root", "user", "1000", "DEFAULT", "a_b-c.d"):
++            for action in ("allow target=test-vm2", "ask"):
++                with self.subTest(action=action, user=user):
++                    line = parser.Rule.from_line(
++                        None,
++                        f"test.Service +argument @anyvm @anyvm {action}"
++                        f" user={user}",
++                        filepath=Path("filename"),
++                        lineno=12,
++                    )
++                    self.assertEqual(line.action.user, user)
++
+     def test_030_line_invalid(self):
+         invalid_lines = [
+             "test.Service +argument @dispvm @default allow",  # @dispvm can't be a source
+@@ -874,6 +887,32 @@ class TC_10_Rule(ParserTestCase):
+                         None, line, filepath=Path("filename"), lineno=12
+                     )
+ 
++    def test_031_line_invalid_user(self):
++        # The user name is put in front of ':' in the command line sent to the
++        # target qube, so a ':' in it would make that qube run the rest of the
++        # line as a shell command instead of calling the service
++        invalid_users = [
++            "",  # an empty user=, not the same as no user= at all
++            "root:sh;#",
++            "a:b",
++            "a/b",
++            "a\x00b",
++            "a\x1bb",
++            "a+b",
++            "usér",
++        ]
++        for user in invalid_users:
++            for action in ("allow target=test-vm2", "ask"):
++                with self.subTest(action=action, user=user):
++                    with self.assertRaises(exc.PolicySyntaxError):
++                        parser.Rule.from_line(
++                            None,
++                            f"test.Service +argument @anyvm @anyvm {action}"
++                            f" user={user}",
++                            filepath=Path("filename"),
++                            lineno=12,
++                        )
++
+     def test_050_match(self):
+         line = parser.Rule.from_line(
+             None,
+diff --git a/qrexec/tests/socket/daemon.py b/qrexec/tests/socket/daemon.py
+index ab49f95..c56ec3e 100644
+--- a/qrexec/tests/socket/daemon.py
++++ b/qrexec/tests/socket/daemon.py
+@@ -64,7 +64,7 @@ if [ "$exit_code" -eq 0 ]; then
+     # Allow response
+     printf 'result=allow\n'
+     printf 'autostart=True\n'
+-    printf 'user=toto\n'
++    printf 'user=%s\n' "$(cat {tempdir}/qrexec-policy-user)"
+     printf 'target=%s\n' "$3"
+     printf 'requested_target=%s\n' "$3"
+ else
+@@ -79,6 +79,7 @@ exit $exit_code
+     def setUp(self):
+         self.tempdir = tempfile.mkdtemp()
+         self.addCleanup(shutil.rmtree, self.tempdir)
++        self.set_policy_user(b"toto")
+         self.daemon = None
+ 
+     def tearDown(self):
+@@ -144,6 +145,10 @@ exit $exit_code
+         ) as f:
+             f.write(str(exitcode))
+ 
++    def set_policy_user(self, user: bytes):
++        with open(os.path.join(self.tempdir, "qrexec-policy-user"), "wb") as f:
++            f.write(user)
++
+     def start_daemon_with_agent(self, stderr=None):
+         agent = self.connect_agent()
+         self.start_daemon(stderr=stderr)
+@@ -394,6 +399,61 @@ requested_target=anotherdomain
+             os.path.exists(os.path.join(self.tempdir, "qrexec-policy-params"))
+         )
+ 
++    def test_policy_response_user(self):
++        """
++        Test that qrexec-daemon puts the user from the policy response in front
++        of the command line sent to the target.
++        """
++        agent = self.start_daemon_with_agent()
++        agent.handshake()
++        agent.conn.settimeout(10)
++        self.set_policy_params(0, 0)
++
++        for user in (b"root", b"user", b"1000", b"a_b-c.d"):
++            with self.subTest(user=user):
++                self.set_policy_user(user)
++                # the target is this qube, so the command line reaches the agent
++                message_type, data = self.trigger_service(
++                    agent, self.domain_name, "a", "ab"
++                )
++                self.assertEqual(message_type, qrexec.MSG_EXEC_CMDLINE)
++                self.assertEqual(
++                    data[struct.calcsize("<LL") :],
++                    user + b":QUBESRPC a+ " + self.domain_name.encode() + b"\0",
++                )
++                # the source is this qube too, so it is told to connect
++                message_type, _ = agent.recv_message()
++                self.assertEqual(message_type, qrexec.MSG_SERVICE_CONNECT)
++
++    def test_policy_response_invalid_user(self):
++        """
++        Test that qrexec-daemon refuses a policy response with an empty user
++        or with a user that could end the user name early, like "root:sh;#"
++        would in "root:sh;#:QUBESRPC a+ domain_name".
++        """
++        agent = self.start_daemon_with_agent()
++        agent.handshake()
++        agent.conn.settimeout(10)
++        self.set_policy_params(0, 0)
++
++        ident = "ab"
++        invalid_users = (
++            b"",
++            b"root:sh;#",
++            b"a:b",
++            b"a/b",
++            b"a b",
++            b"us\xc3\xa9r",
++        )
++        for user in invalid_users:
++            with self.subTest(user=user):
++                self.set_policy_user(user)
++                message_type, data = self.trigger_service(
++                    agent, self.domain_name, "a", ident
++                )
++                self.assertEqual(message_type, qrexec.MSG_SERVICE_REFUSED)
++                self.assertEqual(data, struct.pack("<32s", ident.encode()))
++
+     def test_qsb_089(self):
+         """
+         Test that qrexec-daemon doesn't corrupt memory on empty request

@@ -1,0 +1,72 @@
+=== ENVIRONMENT ===
+Qubes release 4.3.2 (R4.3)
+qubes-core-qrexec-4.3.15-1.fc41.x86_64
+qubes-core-qrexec-dom0-4.3.15-1.fc41.x86_64
+qubes-core-qrexec-libs-4.3.15-1.fc41.x86_64
+a6f5ca9908311597aa83e09c650f577d53133439b52199078ad65279eb9174b4  /usr/sbin/qrexec-daemon
+15d9cecb504900114af68238cafdd87b506dd9f16862da8a6944967efac35e3e  /usr/lib/python3.13/site-packages/qrexec/policy/parser.py
+TEMPLATE=fedora-44-xfce
+[0;31m[0;31m[0m[0m=== PHASE: BEFORE_STOCK_4.3.15 ===
+[1] Policy with user=root:sh;# (colon injection -> arbitrary root shell in target):
+[0;31m[0;31mRCE_AS_root_UID_0
+RC=0
+[0m[0m[2] Policy parser direct check on user=root:sh;#, user=../../evil, user=, user=user, omitted:
+PARSED_OK: 'user=root:sh;#' user= 'root:sh;#'
+PARSED_OK: 'user=../../evil' user= '../../evil'
+PARSED_OK: 'user=' user= ''
+PARSED_OK: 'user=user' user= 'user'
+PARSED_OK: 'allow' user= None
+[3] Normal regression: valid user=user and omitted user (default):
+[0;31m[0;31mSAFE_SERVICE:user
+NORM_USER_RC=0
+[0m[0m[0;31m[0;31mSAFE_SERVICE:user
+NORM_DEFAULT_RC=0
+[0m[0m=== PHASE: AFTER_DAEMON_ONLY (defense-in-depth: patched qrexec-daemon for ta-t204-src vs stock parser) ===
+2f74bb528b70d64b711015c38c5bddb095c5d121d2128e0013978a11fed1729e  /usr/sbin/qrexec-daemon
+[D1] Patched qrexec-daemon rejecting colon-injected user= from stock policy daemon:
+[0;31m[0;31mRequest refused
+RC=126
+[0m[0mJan 02 16:23:27 dom0 qubesd[60164]: WARNING: protocol error for call b'admin.vm.device.webcam.Attached'+b'' (b'dom0' → b'ta-t204-src') with payload of 0 bytes
+Jan 02 16:23:27 dom0 qrexec-policy-daemon[65190]: qrexec: qubes.GetDate+nanoseconds: ta-t204-src -> @default: allowed to dom0
+Jan 02 16:23:28 dom0 qrexec-policy-daemon[65190]: qrexec: qubes.Notifications+: ta-t204-src -> @default: allowed to dom0
+Jan 02 16:23:29 dom0 qrexec-policy-daemon[65190]: qrexec: test.T204+: ta-t204-src -> ta-t204-dst: allowed to ta-t204-dst
+Jan 02 16:23:29 dom0 qrexec[67610]: test.T204+: ta-t204-src -> ta-t204-dst: allowed to ta-t204-dst
+=== INSTALLING PATCHED parser.py + RESTARTING qubes-qrexec-policy-daemon ===
+active
+=== PHASE: AFTER_BOTH_PATCHED_4.3.15 ===
+[1] Policy with user=root:sh;# (colon injection -> arbitrary root shell in target):
+[0;31m[0;31mRC=126
+Request refused
+[0m[0m[2] Policy parser direct check on user=root:sh;#, user=../../evil, user=, user=user, omitted:
+REJECTED : 'user=root:sh;#' test:1: user 'root:sh;#' contains invalid characters: ('#', ':', ';')
+REJECTED : 'user=../../evil' test:1: user '../../evil' contains invalid characters: ('/',)
+REJECTED : 'user=' test:1: user= must not be empty
+PARSED_OK: 'user=user' user= 'user'
+PARSED_OK: 'allow' user= None
+[3] Normal regression: valid user=user and omitted user (default):
+[0;31m[0;31mSAFE_SERVICE:user
+NORM_USER_RC=0
+[0m[0m[0;31m[0;31mSAFE_SERVICE:user
+NORM_DEFAULT_RC=0
+[0m[0m=== REVERSAL: RESTORING STOCK parser.py AND qrexec-daemon ===
+a6f5ca9908311597aa83e09c650f577d53133439b52199078ad65279eb9174b4  /usr/sbin/qrexec-daemon
+15d9cecb504900114af68238cafdd87b506dd9f16862da8a6944967efac35e3e  /usr/lib/python3.13/site-packages/qrexec/policy/parser.py
+=== PHASE: REVERSAL_STOCK_4.3.15 ===
+[1] Policy with user=root:sh;# (colon injection -> arbitrary root shell in target):
+[0;31m[0;31mRCE_AS_root_UID_0
+RC=0
+[0m[0m[2] Policy parser direct check on user=root:sh;#, user=../../evil, user=, user=user, omitted:
+PARSED_OK: 'user=root:sh;#' user= 'root:sh;#'
+PARSED_OK: 'user=../../evil' user= '../../evil'
+PARSED_OK: 'user=' user= ''
+PARSED_OK: 'user=user' user= 'user'
+PARSED_OK: 'allow' user= None
+[3] Normal regression: valid user=user and omitted user (default):
+[0;31m[0;31mSAFE_SERVICE:user
+NORM_USER_RC=0
+[0m[0m[0;31m[0;31mSAFE_SERVICE:user
+NORM_DEFAULT_RC=0
+[0m[0m=== CLEANUP ===
+RPM_V_CONTENT_CLEAN
+NO_TA_T204_VMS
+
