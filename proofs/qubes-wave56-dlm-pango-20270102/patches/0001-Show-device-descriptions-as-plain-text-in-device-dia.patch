@@ -1,0 +1,157 @@
+From 4a57ceec12115359cd3a31a9c0d73bcac6ef0025 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Sat, 2 Jan 2027 12:50:30 +0000
+Subject: [PATCH 1/2] Show device descriptions as plain text in device dialogs
+
+The device description comes from the USB device and is not markup.
+AttachmentConfirmationWindow passed it to set_markup(), so a name with
+"&" or "<" failed to parse and the dialog kept the glade placeholder
+instead of the description, while valid Pango tags took effect. Use
+set_text() there.
+
+Global Config has the same problem: the assignment rows and the delete
+question use AssignmentWrapper.device_description() as markup. Escape
+its fields when the caller asks for markup. str() stays plain text,
+because the unsaved changes dialog shows it in a plain label.
+---
+ .../global_config/device_attachments.py       | 31 ++++++++++++-------
+ qubes_config/global_config/device_widgets.py  |  8 ++++-
+ qui/devices/AttachConfirmationWindow.glade    |  2 --
+ qui/tools/qubes_device_agent.py               |  2 +-
+ 4 files changed, 28 insertions(+), 15 deletions(-)
+
+diff --git a/qubes_config/global_config/device_attachments.py b/qubes_config/global_config/device_attachments.py
+index cac27dd..804d226 100644
+--- a/qubes_config/global_config/device_attachments.py
++++ b/qubes_config/global_config/device_attachments.py
+@@ -50,7 +50,7 @@ import qubesadmin.vm
+ import qubesadmin.exc
+ 
+ gi.require_version("Gtk", "3.0")
+-from gi.repository import Gtk, Pango
++from gi.repository import GLib, Gtk, Pango
+ 
+ import gettext
+ 
+@@ -717,8 +717,13 @@ class AssignmentWrapper:
+         return ""
+ 
+     def __str__(self):
++        return self.description()
++
++    def description(self, markup: bool = False) -> str:
++        """Readable description of the assignment; with markup=True the device
++        fields are escaped for use in a Pango markup label."""
+         return (
+-            self.device_description()
++            self.device_description(markup)
+             + " "
+             + self.action_description()
+             + " "
+@@ -733,23 +738,22 @@ class AssignmentWrapper:
+             return _("is required by ")
+         return _("will ask to be attached to")
+ 
+-    def device_description(self):
++    def device_description(self, markup: bool = False):
+         """
+         Description of the assignment row, for use in the List of rows
+         """
++        escape = GLib.markup_escape_text if markup else str
+         if not self.device_identity_required:
+             # we are at port
+             return _("Any {} device attached to <b>{}</b> ").format(
+-                self.device.devclass, str(self.port)
++                escape(self.device.devclass), escape(str(self.port))
+             )
+         # device ID required
+-        if self.port_required:
+-            return "<b>({}) {}</b> ".format(
+-                str(self.device.port_id), self.device.long_name
+-            )
+-
++        location = (
++            self.device.port_id if self.port_required else self.device.backend_domain
++        )
+         return "<b>({}) {}</b> ".format(
+-            self.device.backend_domain, self.device.long_name
++            escape(str(location)), escape(self.device.long_name)
+         )
+ 
+     def remove(self):
+@@ -866,7 +870,9 @@ class AttachmentDescriptionRow(DevPolicyRow):
+ 
+     def update(self):
+         """Update row display."""
+-        self.dev_label.set_markup(self.assignment_wrapper.device_description())
++        self.dev_label.set_markup(
++            self.assignment_wrapper.device_description(markup=True)
++        )
+         self.action_label.set_markup(self.assignment_wrapper.action_description())
+ 
+         for child in self.vm_box.get_children():
+@@ -903,6 +909,9 @@ class AttachmentDescriptionRow(DevPolicyRow):
+         """
+         return str(self.assignment_wrapper)
+ 
++    def description_markup(self) -> str:
++        return self.assignment_wrapper.description(markup=True)
++
+ 
+ class AttachmentHandler(DevicePolicyHandler):
+     def __init__(
+diff --git a/qubes_config/global_config/device_widgets.py b/qubes_config/global_config/device_widgets.py
+index d91dc18..d00dc53 100644
+--- a/qubes_config/global_config/device_widgets.py
++++ b/qubes_config/global_config/device_widgets.py
+@@ -117,6 +117,11 @@ class DevPolicyRow(Gtk.ListBoxRow):
+         This should remove the current assignment or policy from the system.
+         """
+ 
++    def description_markup(self) -> str:
++        """Description of the row as Pango markup; override if str(self)
++        contains text that needs escaping."""
++        return str(self)
++
+ 
+ class DevPolicyDialogHandler:
+     """
+@@ -284,7 +289,8 @@ class DevicePolicyHandler:
+         response = ask_question(
+             self.main_window,
+             "Delete rule",
+-            _("Are you sure you want to delete rule:\n") + str(current_row),
++            _("Are you sure you want to delete rule:\n")
++            + current_row.description_markup(),
+         )
+         if response == Gtk.ResponseType.NO:
+             return
+diff --git a/qui/devices/AttachConfirmationWindow.glade b/qui/devices/AttachConfirmationWindow.glade
+index 1594cbc..5baf123 100644
+--- a/qui/devices/AttachConfirmationWindow.glade
++++ b/qui/devices/AttachConfirmationWindow.glade
+@@ -267,8 +267,6 @@
+                         <property name="visible">True</property>
+                         <property name="can_focus">False</property>
+                         <property name="xalign">0</property>
+-                        <property name="label" translatable="yes">qubes.&lt;b&gt;MyOperation&lt;/b&gt;</property>
+-                        <property name="use_markup">True</property>
+                       </object>
+                       <packing>
+                         <property name="left_attach">1</property>
+diff --git a/qui/tools/qubes_device_agent.py b/qui/tools/qubes_device_agent.py
+index 82f9642..35f1469 100644
+--- a/qui/tools/qubes_device_agent.py
++++ b/qui/tools/qubes_device_agent.py
+@@ -159,7 +159,7 @@ class AttachmentConfirmationWindow(RPCConfirmationWindow):
+ 
+         self._focus_helper = self._new_focus_stealing_helper()
+ 
+-        self._device_label.set_markup(device_name)
++        self._device_label.set_text(device_name)
+ 
+         self._entries_info = entries_info
+ 
+-- 
+2.43.0
+

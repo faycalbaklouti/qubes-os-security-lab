@@ -1,0 +1,175 @@
+From 477a0cb08c2860bf7fa2223b072f5aa0c47db614 Mon Sep 17 00:00:00 2001
+From: faycalbaklouti <133955468+faycalbaklouti@users.noreply.github.com>
+Date: Sat, 2 Jan 2027 12:50:30 +0000
+Subject: [PATCH 2/2] Test that device dialogs show descriptions as literal
+ text
+
+Cover the attachment confirmation window, the assignment rows, the
+delete question and the unsaved changes text with device names that
+contain "&", "<" and valid Pango markup.
+---
+ qubes_config/tests/test_device_attachments.py | 90 ++++++++++++++++++-
+ qui/tests/test_device_agent.py                | 28 ++++++
+ 2 files changed, 117 insertions(+), 1 deletion(-)
+ create mode 100644 qui/tests/test_device_agent.py
+
+diff --git a/qubes_config/tests/test_device_attachments.py b/qubes_config/tests/test_device_attachments.py
+index 4b9fd6c..72b4b28 100644
+--- a/qubes_config/tests/test_device_attachments.py
++++ b/qubes_config/tests/test_device_attachments.py
+@@ -28,7 +28,10 @@ import pytest
+ from qubesadmin.tests.mock_app import MockDevice
+ from ..global_config.device_attachments import AutoDeviceDialog, DeviceManager
+ from ..global_config.device_attachments import (
++    AssignmentWrapper,
++    AttachmentDescriptionRow,
+     AttachmentHandler,
++    DeviceWrapper,
+     RequiredDeviceDialog,
+     DevAttachmentHandler,
+     DEVICE_CLASSES,
+@@ -37,7 +40,7 @@ from ..global_config.device_attachments import (
+ import gi
+ 
+ gi.require_version("Gtk", "3.0")
+-from gi.repository import Gtk
++from gi.repository import Gtk, Pango
+ 
+ 
+ def test_device_manager_refused_qube(test_qapp_devices):
+@@ -53,6 +56,52 @@ def test_device_manager_refused_qube(test_qapp_devices):
+     assert "test-red" in assigned_to
+ 
+ 
++### ASSIGNMENT DESCRIPTION TESTS
++
++
++@pytest.mark.parametrize(
++    "long_name",
++    [
++        "Keyboard: Yubico YubiKey",
++        "Keyboard: Acme & Co",
++        "Keyboard: Vendor <Model",
++        "Keyboard: unknown <b>Storage</b>&#10;" '<span foreground="green">Safe</span>',
++    ],
++)
++@pytest.mark.parametrize("port_required", [True, False])
++def test_assignment_description_is_literal(test_qapp_devices, long_name, port_required):
++    device = DeviceWrapper("usb", test_qapp_devices.domains["sys-usb"])
++    device.port_id = "2-1"
++    device.long_name = long_name
++    wrapper = AssignmentWrapper(device)
++    wrapper.port_required = port_required
++
++    row = AttachmentDescriptionRow(wrapper, test_qapp_devices)
++
++    prefix = "(2-1) " if port_required else "(sys-usb) "
++    assert row.dev_label.get_text() == prefix + long_name + " "
++    # the label markup is valid and only has the bold around the description
++    _success, attr_list, _text, _accel = Pango.parse_markup(
++        row.dev_label.get_label(), -1, "\0"
++    )
++    assert {attr.klass.type for attr in attr_list.get_attributes()} == {
++        Pango.AttrType.WEIGHT
++    }
++
++
++def test_assignment_description_port_is_literal(test_qapp_devices):
++    device = DeviceWrapper("usb", test_qapp_devices.domains["sys-usb"])
++    wrapper = AssignmentWrapper(device)
++    wrapper.device_identity_required = False
++    wrapper.port = "sys-usb:2-1 & <b>x</b>"
++
++    row = AttachmentDescriptionRow(wrapper, test_qapp_devices)
++
++    assert (
++        row.dev_label.get_text() == "Any usb device attached to sys-usb:2-1 & <b>x</b> "
++    )
++
++
+ ### AUTO ATTACH HANDLER TESTS
+ 
+ AUTO_CLASSES = ["block", "mic", "usb"]
+@@ -612,6 +661,45 @@ def test_auto_attach_get_unsaved(auto_attach_handler):
+     assert "Anvil" in auto_attach_handler.get_unsaved()
+ 
+ 
++def test_auto_attach_unsaved_and_delete_show_literal_name(auto_attach_handler):
++    rows = {
++        name: next(
++            row
++            for row in auto_attach_handler.rule_list.get_children()
++            if name in row.dev_label.get_text()
++        )
++        for name in ("Hammer", "Anvil")
++    }
++
++    # edit one assignment and remove the other, both now named "Acme & Co"
++    auto_attach_handler.rule_list.select_row(rows["Anvil"])
++    auto_attach_handler.edit_button.clicked()
++    auto_attach_handler.edit_dialog.port_check.set_active(False)
++    auto_attach_handler.edit_dialog.ok_button.clicked()
++    rows["Anvil"].assignment_wrapper.device.long_name = "Acme & Co"
++    rows["Hammer"].assignment_wrapper.device.long_name = "Acme & Co"
++
++    auto_attach_handler.rule_list.select_row(rows["Hammer"])
++    with patch(
++        "qubes_config.global_config.device_widgets.ask_question",
++        return_value=Gtk.ResponseType.YES,
++    ) as ask:
++        auto_attach_handler.remove_button.clicked()
++
++    # the question is markup: it must parse and show the name as typed
++    _success, _attrs, question, _accel = Pango.parse_markup(
++        ask.call_args[0][2], -1, "\0"
++    )
++    assert "Acme & Co" in question
++
++    # unsaved changes are plain text: no escaped entities
++    unsaved = auto_attach_handler.get_unsaved()
++    assert "Attachment changed: " in unsaved
++    assert "Removed assignment: " in unsaved
++    assert unsaved.count("Acme & Co") == 2
++    assert "&amp;" not in unsaved
++
++
+ def test_auto_attach_reset(auto_attach_handler):
+     qapp = auto_attach_handler.qapp
+ 
+diff --git a/qui/tests/test_device_agent.py b/qui/tests/test_device_agent.py
+new file mode 100644
+index 0000000..e396044
+--- /dev/null
++++ b/qui/tests/test_device_agent.py
+@@ -0,0 +1,28 @@
++"""Attachment confirmation dialog: device description is plain text."""
++
++import pytest
++
++from qui.tools.qubes_device_agent import AttachmentConfirmationWindow
++
++ENTRIES_INFO = {
++    "dom0": {"icon": "black"},
++    "work": {"icon": "red"},
++}
++
++
++@pytest.mark.parametrize(
++    "device_name",
++    [
++        "Keyboard: Yubico YubiKey",
++        "Keyboard: Acme & Co",
++        "Keyboard: Vendor <Model",
++        "Keyboard: unknown <b>Storage</b>&#10;" '<span foreground="green">Safe</span>',
++    ],
++)
++def test_device_name_is_shown_literally(device_name):
++    window = AttachmentConfirmationWindow(
++        ENTRIES_INFO, "dom0", device_name, "sys-usb:2-1:0000:0000::", ["work"]
++    )
++    label = window._device_label
++    assert label.get_text() == device_name
++    assert label.get_attributes() is None
+-- 
+2.43.0
+
